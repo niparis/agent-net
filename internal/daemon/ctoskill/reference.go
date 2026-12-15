@@ -33,7 +33,6 @@ func Reference() string {
 		values string
 		def    string
 	}{
-		{protocol.SettingTestsBeforeMerge, codeList([]string{protocol.TestsOptional, protocol.TestsSuite, protocol.TestsSuiteNewTests, protocol.TestsSuiteNewTestsReview}), defaults.TestsBeforeMerge},
 		{protocol.SettingWorkerSandbox, strings.Join(protocol.WorkersLevels, ", "), defaults.WorkerSandbox},
 		{protocol.SettingAutonomy, strings.Join([]string{protocol.AutonomyOff, protocol.AutonomyWake}, ", "), protocol.NodeAutonomy(nil)},
 		{protocol.SettingWakeOnMessage, strings.Join([]string{protocol.WakeOnMessageOn, protocol.WakeOnMessageOff}, ", "), protocol.NodeWakeOnMessage(nil)},

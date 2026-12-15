@@ -11,9 +11,9 @@ Charter ────────────────────────
 purpose          Document and evidence API. Generic endpoints and bug fixes.
                  Deploy through homelab.
 Rules ──────────────────────────────────────────────────────────────────────────
-tests_before_merge suite                  default
 worker_sandbox     sandboxed              default
 autonomy           off                    default
+
 
 
 

@@ -279,9 +279,9 @@ uses the owner-only body relay. The CTO uses those same checks on ordinary agent
 **Charters and rules are public.** The owner decided, twice, that every agent
 may read the whole graph, read-only. `agent_graph_read` returns every node's charter
 fields, every node's rules with name and value, and every edge's
-kind and mode. The rules are the three node settings resolved
-against the network defaults (`tests_before_merge`, `worker_sandbox`,
-`autonomy`). `agent_sessions_find` with `session` set puts the same rules on the
+kind and mode. The rules are the node settings resolved
+against the network defaults (`worker_sandbox`, `autonomy`).
+`agent_sessions_find` with `session` set puts the same rules on the
 session's node, so a session can check its own rules directly. The owner and CTO
 can change them. There is no merge authority and no deploy rule: those settings
 are gone (Wave 4B-1a), so no delivered message carries them.

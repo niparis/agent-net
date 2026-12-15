@@ -10,9 +10,9 @@
   project-08 repo    offline                       Charter ─────────────────────────────────────────────────────────────
   project-09 repo    offline                       no charter set
   project-10 repo    offline                       Rules ───────────────────────────────────────────────────────────────
-  project-11 repo    offline                       tests_before_merge suite                  default
-  project-12 repo    offline                       worker_sandbox     sandboxed              default
-  project-13 repo    offline                       autonomy           off                    default
+  project-11 repo    offline                       worker_sandbox     sandboxed              default
+  project-12 repo    offline                       autonomy           off                    default
+  project-13 repo    offline
   project-14 repo    offline
 
 

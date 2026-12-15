@@ -85,11 +85,10 @@ type StoreDeps struct {
 	// atomic, so a store read after migrate never asks the Repo schema.
 	RepoFolded *atomic.Bool
 
-	SettingsNotify          func()
-	RefreshDeliveryTasks    func()
-	DeliverySettingsChanged func(changes []SettingsChange)
-	CharterWrote            func(err error) error
-	ReadThrough             func(key string, tables []string, timed bool, load func() (any, error)) (any, error)
+	SettingsNotify       func()
+	RefreshDeliveryTasks func()
+	CharterWrote         func(err error) error
+	ReadThrough          func(key string, tables []string, timed bool, load func() (any, error)) (any, error)
 
 	SettingsSnapshot     func() (settings.Snapshot, error)
 	WriteSettingsTx      func(tx *sql.Tx, changes []SettingsChange, actor string) (SettingsResult, error)
@@ -177,12 +176,6 @@ func (s *Store) settingsNotify() {
 func (s *Store) refreshDeliveryTasks() {
 	if s.deps.RefreshDeliveryTasks != nil {
 		s.deps.RefreshDeliveryTasks()
-	}
-}
-
-func (s *Store) deliverySettingsChanged(changes []SettingsChange) {
-	if s.deps.DeliverySettingsChanged != nil {
-		s.deps.DeliverySettingsChanged(changes)
 	}
 }
 
@@ -610,14 +603,13 @@ var agentListTables = []string{"sessions", "nodes.id", "nodes.hostname", "apps",
 	"messages", "gateway_state"}
 
 var deliveryNodeKeys = map[string]string{
-	protocol.SettingWorkerSandbox:    "workers.sandbox_level",
-	protocol.SettingTestsBeforeMerge: "delivery.tests_before_merge",
-	protocol.SettingAutonomy:         "charter.autonomy_mode",
-	protocol.SettingWakeOnMessage:    "charter.wake_on_message",
-	protocol.SettingLoopEvery:        "loop.every",
-	protocol.SettingLoopPrompt:       "loop.prompt",
-	protocol.SettingLoopMode:         "loop.mode",
-	protocol.SettingLoopPlan:         "loop.plan",
+	protocol.SettingWorkerSandbox: "workers.sandbox_level",
+	protocol.SettingAutonomy:      "charter.autonomy_mode",
+	protocol.SettingWakeOnMessage: "charter.wake_on_message",
+	protocol.SettingLoopEvery:     "loop.every",
+	protocol.SettingLoopPrompt:    "loop.prompt",
+	protocol.SettingLoopMode:      "loop.mode",
+	protocol.SettingLoopPlan:      "loop.plan",
 }
 
 // DeliveryValue reads one delivery setting as a string.
@@ -640,7 +632,7 @@ func NodeEffectiveSettings(snap settings.Snapshot, name string, existing map[str
 		existing = map[string]string{}
 	}
 	defaults := protocol.DefaultNodeRules()
-	base := map[string]string{protocol.SettingTestsBeforeMerge: defaults.TestsBeforeMerge, protocol.SettingAutonomy: protocol.AutonomyOff, protocol.SettingWakeOnMessage: protocol.WakeOnMessageOn, protocol.SettingWorkerSandbox: defaults.WorkerSandbox, protocol.SettingLoopEvery: "0s", protocol.SettingLoopPrompt: "", protocol.SettingLoopMode: protocol.LoopModeAlways, protocol.SettingLoopPlan: ""}
+	base := map[string]string{protocol.SettingAutonomy: protocol.AutonomyOff, protocol.SettingWakeOnMessage: protocol.WakeOnMessageOn, protocol.SettingWorkerSandbox: defaults.WorkerSandbox, protocol.SettingLoopEvery: "0s", protocol.SettingLoopPrompt: "", protocol.SettingLoopMode: protocol.LoopModeAlways, protocol.SettingLoopPlan: ""}
 	for old, key := range deliveryNodeKeys {
 		e, err := snap.Resolve(key, settings.Where{Repo: name})
 		if err != nil {

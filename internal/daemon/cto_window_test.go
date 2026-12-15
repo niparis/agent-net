@@ -75,7 +75,7 @@ func TestCTOGraphMovedNodeRule(t *testing.T) {
 	if err := n.d.registerCTOSession(ctx); err != nil {
 		t.Fatal(err)
 	}
-	got, err := n.d.runCTOToolRaw(ctx, "graph_change", ctoGraphArgs("settings_set", `{"node":"alpha","setting":"tests_before_merge","value":"suite-new-tests"}`))
+	got, err := n.d.runCTOToolRaw(ctx, "graph_change", ctoGraphArgs("settings_set", `{"node":"alpha","setting":"autonomy","value":"wake"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

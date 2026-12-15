@@ -9,14 +9,13 @@ import (
 )
 
 var deliveryNodeKeys = map[string]string{
-	protocol.SettingWorkerSandbox:    "workers.sandbox_level",
-	protocol.SettingTestsBeforeMerge: "delivery.tests_before_merge",
-	protocol.SettingAutonomy:         "charter.autonomy_mode",
-	protocol.SettingWakeOnMessage:    "charter.wake_on_message",
-	protocol.SettingLoopEvery:        "loop.every",
-	protocol.SettingLoopPrompt:       "loop.prompt",
-	protocol.SettingLoopMode:         "loop.mode",
-	protocol.SettingLoopPlan:         "loop.plan",
+	protocol.SettingWorkerSandbox: "workers.sandbox_level",
+	protocol.SettingAutonomy:      "charter.autonomy_mode",
+	protocol.SettingWakeOnMessage: "charter.wake_on_message",
+	protocol.SettingLoopEvery:     "loop.every",
+	protocol.SettingLoopPrompt:    "loop.prompt",
+	protocol.SettingLoopMode:      "loop.mode",
+	protocol.SettingLoopPlan:      "loop.plan",
 }
 
 // nodeEffectiveSettings lives in internal/org. Gateway callers that still need

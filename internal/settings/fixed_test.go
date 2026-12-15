@@ -20,7 +20,6 @@ func TestFixedValuesAreTheCutDefaults(t *testing.T) {
 		"delivery.contract.test":                 "\"Merge onto the current default branch in your own worktree. Resolve conflicts yourself, keeping the intent of both sides, and list each resolution. Run the tests the change touches and CI. Run every local suite through `agent-net test-run -- \\u003ccommand\\u003e`, which takes the machine's test slot and the timeout. Fail the step for a real failure in this change, with the failing test names. A broken or flaky test on the default branch that this change did not cause is yours to fix with a normal reviewed change; never write the change's features to make a test pass. If a test also fails on the default branch, report this change waiting, not failed, say the default branch is red, and fix the default branch first.\"",
 		"delivery.contract.verify":               "\"Check the change works in the real setup, the way the owner will use it. Pass, fail with what is wrong, or needs_owner when only the owner can check.\"",
 		"delivery.save_unfinished":               "true",
-		"delivery.tests_before_merge":            "\"suite\"",
 		"delivery.trailer_caller":                "\"Agent-Net-Caller\"",
 		"delivery.trailer_difficulty":            "\"Agent-Net-Difficulty\"",
 		"delivery.trailer_harness":               "\"Agent-Net-Harness\"",

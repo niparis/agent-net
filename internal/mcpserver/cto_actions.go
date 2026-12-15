@@ -44,7 +44,7 @@ var ctoActionFields = map[string]string{
 
 // ctoNodeSettings are the node settings graph_change settings_set accepts.
 var ctoNodeSettings = []string{
-	"tests_before_merge", "worker_sandbox", "autonomy", "loop_every",
+	"worker_sandbox", "autonomy", "loop_every",
 	"loop_prompt", "loop_mode", "loop_plan", "wake_on_message",
 }
 

@@ -17,7 +17,7 @@ func TestCTOChangeParity(t *testing.T) {
 		"node_remove":             {"graph_change", `{"action":"node_remove","name":"architect"}`},
 		"edge_set":                {"graph_change", `{"action":"edge_set","from":"first","to":"second","kind":"depends","rule":"auto"}`},
 		"edge_remove":             {"graph_change", `{"action":"edge_remove","from":"first","to":"second","kind":"depends"}`},
-		"node_settings_set":       {"graph_change", `{"action":"settings_set","node":"component","setting":"tests_before_merge","value":"suite-new-tests"}`},
+		"node_settings_set":       {"graph_change", `{"action":"settings_set","node":"component","setting":"autonomy","value":"wake"}`},
 		"machine_remove":          {"settings_change", `{"area":"machine_remove","node_id":"n_test"}`},
 		"machine_rotate":          {"settings_change", `{"area":"machine_rotate","node_id":"n_test"}`},
 		"node_rename":             {"settings_change", `{"area":"machine_name","node_id":"n_test","name":"test"}`},

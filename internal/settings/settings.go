@@ -56,21 +56,6 @@ var standard = func() *Recipe {
 	return r
 }()
 
-// foldedAliases are the removed shorthands that the gateway still projects as
-// rows for an older daemon. Writes go to their pipeline component.
-var foldedAliases = map[string]bool{
-	"delivery.tests_before_merge": true,
-}
-
-func fixedRow(values []Value, key, level, scope string) json.RawMessage {
-	for _, v := range values {
-		if v.Key == key && v.Level == level && v.Scope == scope && v.Item == "" {
-			return v.Value
-		}
-	}
-	return nil
-}
-
 func DefinitionFor(key string) (Definition, bool) {
 	d, ok := standard.Definition(key)
 	d.Values = append([]string(nil), d.Values...)
@@ -427,9 +412,6 @@ func (d Definition) codec(raw json.RawMessage, expected bool) (json.RawMessage, 
 		}
 		seen := map[string]bool{}
 		for _, x := range a {
-			if d.Key == "delivery.pipeline.merge.requires" && !contains([]string{"accept", "review", "review:findings_open=0", "test:suite", "test:tests_added"}, x) {
-				return nil, fmt.Errorf("unknown delivery requirement %q", x)
-			}
 			if d.Key == "workers.env" && !envEntryRE.MatchString(x) {
 				return nil, fmt.Errorf("workers.env items are NAME=value, not %q", x)
 			}
@@ -545,40 +527,10 @@ func (s Snapshot) Clone() Snapshot {
 	return c
 }
 func (s Snapshot) Resolve(key string, w Where) (Effective, error) {
-	if s.DeliveryPipelineCutover {
-		if canonical := DeliveryCanonicalKey(key); canonical != "" {
-			e, err := s.Resolve(canonical, w)
-			if err != nil {
-				return Effective{}, err
-			}
-			e.Value, err = DeliveryShorthandValue(key, e.Value)
-			return e, err
-		}
-	}
 	if raw, ok := fixedValues[key]; ok {
 		// A fixed value is code now. No level changed it and no stored row is
 		// read, so a stale row cannot bring an old value back.
-		e := Effective{Value: json.RawMessage(raw), Source: "network default", SourceLevel: "recipe", Revision: s.Revision}
-		if foldedAliases[key] {
-			// The folded delivery shorthand keeps the rows the gateway
-			// projects for an older daemon. Writes still go to the pipeline.
-			if v := fixedRow(s.Values, key, "network", "network"); v != nil {
-				e.Value = v
-				e.Source = "network"
-				e.SourceLevel = "network"
-				e.SourceID = "network"
-			}
-			if w.Repo != "" {
-				if v := fixedRow(s.Values, key, "repo", w.Repo); v != nil {
-					e.Value = v
-					e.Source = "repo " + w.Repo
-					e.SourceLevel = "repo"
-					e.SourceID = w.Repo
-					return e, nil
-				}
-			}
-		}
-		return e, nil
+		return Effective{Value: json.RawMessage(raw), Source: "network default", SourceLevel: "recipe", Revision: s.Revision}, nil
 	}
 	d, ok := standard.Definition(key)
 	if !ok {

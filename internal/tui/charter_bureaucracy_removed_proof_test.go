@@ -21,12 +21,14 @@ func TestCharterBureaucracyRemovedProofScenario(t *testing.T) {
 		if !strings.Contains(card, "autonomy           wake") {
 			t.Fatalf("%dx%d: rules did not come into view:\n%s", size[0], size[1], card)
 		}
-		if strings.Contains(card, "judge_consumers") {
-			t.Fatalf("%dx%d: the dead setting is still on the card:\n%s", size[0], size[1], card)
+		for _, gone := range []string{"judge_consumers", "tests_before_merge"} {
+			if strings.Contains(card, gone) {
+				t.Fatalf("%dx%d: the dead setting %s is still on the card:\n%s", size[0], size[1], gone, card)
+			}
 		}
 		writeProofFrame(t, "charter-bureaucracy-removed", size[0], size[1], "rules",
 			"open Graph, select tenebrae, scroll to Rules",
-			"the three effective settings, with no judge_consumers line", card)
+			"the two effective settings, with no judge_consumers or tests_before_merge line", card)
 
 		m = keys(m, "e")
 		if m.mode != modeCharterForm {

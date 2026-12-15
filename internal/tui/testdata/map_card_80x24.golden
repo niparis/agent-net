@@ -7,7 +7,7 @@ IN 3                                     OUT 2
 all projects ──▶ depends                 ──▶ cogforge depends
 homelab ──▶ deploys                      ──▶ homelab depends
 wbg-architect ──▶ deploys
-Card 1-13/14  ctrl+u/d scroll ──────────────────────────────────────────────────
+Card ───────────────────────────────────────────────────────────────────────────
 Charter ────────────────────────────────────────────────────────────────────────
 purpose          Research platform that turns papers, figures and strategies
                  into a searchable library for the trading desk, with citations
@@ -19,6 +19,6 @@ purpose          Research platform that turns papers, figures and strategies
                  Deploys go through homelab. Keep the library read only on
                  laptops.
 Rules ──────────────────────────────────────────────────────────────────────────
-tests_before_merge suite                  default
 worker_sandbox     sandboxed              default
+autonomy           wake                   owner override
 enter sessions  esc Graph  ctrl+u/ctrl+d scroll  n new  ? help  q quit

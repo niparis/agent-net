@@ -12,7 +12,6 @@ import (
 
 	"github.com/niparis/agent-net/internal/mcpserver"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/settings"
 )
 
 func TestCTOOperatorActionsClassified(t *testing.T) {
@@ -187,14 +186,6 @@ func TestCTOOperatorMergerUndo(t *testing.T) {
 			}
 			before := cli.mustCall("merger_get", map[string]string{"project": "fixture"})
 			graphBefore := cli.mustCall("graph_get", map[string]bool{"all": true})
-			snapshot, err := g.gw.Store().SettingsSnapshot()
-			if err != nil {
-				t.Fatal(err)
-			}
-			settingBefore, err := snapshot.Resolve("delivery.pipeline.merge.requires", settings.Where{Repo: "fixture"})
-			if err != nil {
-				t.Fatal(err)
-			}
 
 			raw, _ := json.Marshal(map[string]any{"area": "operator", "method": "merger_set", "arguments": request})
 			if _, err := n.d.runCTOTool(ctx, "settings_change", raw); err != nil {
@@ -205,7 +196,6 @@ func TestCTOOperatorMergerUndo(t *testing.T) {
 			}
 			_ = before
 			_ = graphBefore
-			_ = settingBefore
 		})
 	}
 }

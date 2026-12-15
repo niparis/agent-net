@@ -13,8 +13,7 @@ import (
 func deliveryFixture() []byte {
 	out := map[string]any{}
 	choices := map[string][]string{
-		"none": {""}, SettingTestsBeforeMerge: {"optional", "suite", "suite-new-tests", "suite-new-tests-review"},
-		SettingWorkerSandbox: {"sandboxed"}, SettingAutonomy: {"off", "wake"},
+		"none": {""}, SettingWorkerSandbox: {"sandboxed"}, SettingAutonomy: {"off", "wake"},
 	}
 	for key, values := range choices {
 		for _, value := range values {

@@ -13,9 +13,8 @@ import (
 )
 
 func TestMergerStartStopByCTO(t *testing.T) {
-	for _, tc := range []struct{ remote, optional bool }{{false, false}, {false, true}, {true, false}, {true, true}} {
-		remote := tc.remote
-		t.Run(map[bool]string{false: "local", true: "remote"}[remote]+map[bool]string{false: "-default", true: "-optional"}[tc.optional], func(t *testing.T) {
+	for _, remote := range []bool{false, true} {
+		t.Run(map[bool]string{false: "local", true: "remote"}[remote], func(t *testing.T) {
 			g := startGateway(t, t.TempDir(), "")
 			caller := startClaudeNode(t, g, shortSet)
 			target := caller
@@ -26,11 +25,6 @@ func TestMergerStartStopByCTO(t *testing.T) {
 			target.register(t, repo)
 			trustClaudeFolder(t, repo)
 			t.Setenv("AGENT_NET_CLAUDE_SESSIONS_DIR", target.sessions)
-			if tc.optional {
-				if _, err := g.gw.Store().WriteSettings([]protocol.SettingsChange{{Key: "delivery.tests_before_merge", Level: "repo", Scope: "garden", Value: json.RawMessage(`"optional"`)}}, "owner", "test disabled tests"); err != nil {
-					t.Fatal(err)
-				}
-			}
 			ctx := context.Background()
 			args, _ := json.Marshal(map[string]any{"action": "merger_start", "project": "garden", "node_id": target.d.NodeID()})
 			started := ctoStartNow(t, caller.d, "session_change", args)
@@ -84,13 +78,6 @@ func TestMergerStartStopByCTO(t *testing.T) {
 			}
 			if started.EnterPlan != nil {
 				t.Fatalf("merger opened a view: %+v", started.EnterPlan)
-			}
-			raw, err := target.d.call(ctx, "merger.plan", map[string]string{"project": "garden"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strings.Contains(string(raw), `"needs_default":true`) {
-				t.Fatalf("pipeline still off: %s", raw)
 			}
 			args, _ = json.Marshal(map[string]any{"action": "merger_stop", "project": "garden", "node_id": target.d.NodeID()})
 			if _, err := ctoRunNow(ctx, caller.d, "session_change", args); err != nil {

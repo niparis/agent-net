@@ -201,7 +201,6 @@ func publicRules(n Node) []PublicRule {
 func RulesFor(settings map[string]string) []PublicRule {
 	d := NodeRulesFor(settings)
 	return []PublicRule{
-		{Name: SettingTestsBeforeMerge, Value: d.TestsBeforeMerge},
 		{Name: SettingWorkerSandbox, Value: d.WorkerSandbox},
 		{Name: SettingAutonomy, Value: NodeAutonomy(settings)},
 	}

@@ -18,7 +18,7 @@ func TestCTOAtOnceRouting(t *testing.T) {
 		needWords  bool
 	}{
 		{"graph_change", `{"action":"edge_set","mode":"auto"}`, false},
-		{"graph_change", `{"action":"settings_set","setting":"tests_before_merge"}`, false},
+		{"graph_change", `{"action":"settings_set","setting":"autonomy"}`, false},
 		{"settings_change", `{"area":"protected_providers"}`, true},
 		{"mcp_change", `{"action":"add"}`, false},
 		{"session_change", `{"action":"rename"}`, false},

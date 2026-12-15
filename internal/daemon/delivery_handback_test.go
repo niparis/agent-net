@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/niparis/agent-net/internal/gateway"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -132,8 +131,8 @@ func hasStep(refs []protocol.StepRef, step string) bool {
 
 func TestCompleteHandbackRecordsAChange(t *testing.T) {
 	c, g, repo := deliveryHandbackNode(t, func(cfg *Config) { cfg.Repo = deliveryTestRepoResolver() })
-	// A clean review is opt-in; this project asks for one.
-	if _, err := g.gw.Store().WriteSettings([]gateway.SettingsChange{{Key: "delivery.pipeline.merge.requires", Level: "network", Scope: "network", Value: json.RawMessage(`["accept","review:findings_open=0","test:suite"]`)}}, "owner", "test"); err != nil {
+	// Review is off by default; this project assigns it to the caller.
+	if err := g.gw.Store().SetEdge(protocol.Edge{From: "/delivery/caller", To: "shop", Kind: "reviews"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	caller, callerID := deliveryCaller(t, c)

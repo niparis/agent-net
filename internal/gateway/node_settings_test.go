@@ -15,18 +15,18 @@ func TestNodeSettingsOverridesAreStoredOnTheNode(t *testing.T) {
 	if err := s.seedLegacyMaturity("shop", "critical - money"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetNodeSetting("shop", protocol.SettingTestsBeforeMerge, protocol.TestsSuiteNewTests, "owner"); err != nil {
+	if err := s.SetNodeSetting("shop", protocol.SettingAutonomy, protocol.AutonomyWake, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	res, err := s.NodeSettings("shop")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Overrides[protocol.SettingTestsBeforeMerge] != protocol.TestsSuiteNewTests {
+	if res.Overrides[protocol.SettingAutonomy] != protocol.AutonomyWake {
 		t.Fatalf("overrides: %#v", res.Overrides)
 	}
-	if res.Defaults.TestsBeforeMerge != protocol.TestsSuite || res.Effective.TestsBeforeMerge != protocol.TestsSuiteNewTests || res.Effective.WorkerSandbox != protocol.WorkersSandboxed {
-		t.Fatalf("defaults/effective: %#v / %#v", res.Defaults, res.Effective)
+	if res.Defaults.WorkerSandbox != protocol.WorkersSandboxed || res.Effective.WorkerSandbox != protocol.WorkersSandboxed || res.Autonomy != protocol.AutonomyWake {
+		t.Fatalf("defaults/effective: %#v / %#v autonomy %q", res.Defaults, res.Effective, res.Autonomy)
 	}
 	g, err := s.Graph()
 	if err != nil {
@@ -36,7 +36,7 @@ func TestNodeSettingsOverridesAreStoredOnTheNode(t *testing.T) {
 	for _, n := range g.Nodes {
 		if n.Name == "shop" {
 			found = true
-			if n.Settings[protocol.SettingTestsBeforeMerge] != protocol.TestsSuiteNewTests {
+			if n.Settings[protocol.SettingAutonomy] != protocol.AutonomyWake {
 				t.Fatalf("graph settings: %#v", n.Settings)
 			}
 		}
@@ -45,7 +45,7 @@ func TestNodeSettingsOverridesAreStoredOnTheNode(t *testing.T) {
 		t.Fatal("node missing")
 	}
 	// An empty value clears the override.
-	if err := s.SetNodeSetting("shop", protocol.SettingTestsBeforeMerge, "", "owner"); err != nil {
+	if err := s.SetNodeSetting("shop", protocol.SettingAutonomy, "", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if res, _ := s.NodeSettings("shop"); len(res.Overrides) != 0 {
@@ -54,11 +54,14 @@ func TestNodeSettingsOverridesAreStoredOnTheNode(t *testing.T) {
 	if err := s.SetNodeSetting("shop", "nonsense", "x", "owner"); err == nil {
 		t.Fatal("unknown setting accepted")
 	}
-	if err := s.SetNodeSetting("shop", protocol.SettingTestsBeforeMerge, "sometimes", "owner"); err == nil {
+	if err := s.SetNodeSetting("shop", protocol.SettingAutonomy, "sometimes", "owner"); err == nil {
 		t.Fatal("invalid value accepted")
 	}
-	if err := s.SetNodeSetting("ghost", protocol.SettingTestsBeforeMerge, protocol.TestsSuiteNewTests, "owner"); err == nil {
+	if err := s.SetNodeSetting("ghost", protocol.SettingAutonomy, protocol.AutonomyWake, "owner"); err == nil {
 		t.Fatal("unknown node accepted")
+	}
+	if err := s.SetNodeSetting("shop", "tests_before_merge", "suite", "owner"); err == nil {
+		t.Fatal("the removed tests_before_merge setting was accepted")
 	}
 }
 
@@ -66,7 +69,7 @@ func TestNodeSettingsRemoval(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	projectNode(t, s, "shop")
-	if err := s.SetNodeSetting("shop", protocol.SettingTestsBeforeMerge, protocol.TestsSuiteNewTests, "owner"); err != nil {
+	if err := s.SetNodeSetting("shop", protocol.SettingAutonomy, protocol.AutonomyWake, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RemoveNode("shop", "owner"); err != nil {
@@ -115,13 +118,13 @@ func TestNodeSettingsValuesAreClean(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ setting, value string }{
 		{protocol.SettingWorkerSandbox, protocol.WorkersSandboxed},
-		{protocol.SettingTestsBeforeMerge, protocol.TestsSuite},
+		{protocol.SettingAutonomy, protocol.AutonomyWake},
 	} {
 		if err := protocol.ValidateNodeSetting(tc.setting, tc.value); err != nil {
 			t.Errorf("%s=%s: %v", tc.setting, tc.value, err)
 		}
 	}
-	if !strings.Contains(strings.Join(protocol.NodeSettingNames(), ","), protocol.SettingTestsBeforeMerge) {
+	if strings.Contains(strings.Join(protocol.NodeSettingNames(), ","), "tests_before_merge") {
 		t.Fatalf("setting names: %v", protocol.NodeSettingNames())
 	}
 }

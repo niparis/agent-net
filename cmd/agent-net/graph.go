@@ -162,7 +162,6 @@ func printNodeSettings(out io.Writer, res protocol.NodeSettingsResult) {
 		}
 	}
 	for _, a := range []struct{ name, value string }{
-		{protocol.SettingTestsBeforeMerge, res.Effective.TestsBeforeMerge},
 		{protocol.SettingWorkerSandbox, res.Effective.WorkerSandbox},
 		{protocol.SettingAutonomy, res.Autonomy},
 	} {

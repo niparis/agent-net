@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/niparis/agent-net/internal/settings"
 )
 
 const (
@@ -137,8 +139,18 @@ func TestPipelineValidate(t *testing.T) {
 // counts only on the exact head commit and current revision, with the right
 // fields, and the latest result of a step wins.
 func TestReadyNeedsEvidenceOnTheExactCommit(t *testing.T) {
-	p, err := PipelineFromShorthand(TestsSuiteNewTestsReview)
-	if err != nil {
+	caller := StepOwner{Kind: OwnerCaller}
+	p := Pipeline{Steps: []PipelineStep{
+		{StepRef: refAccept, Owner: caller},
+		{StepRef: refTest, Owner: caller, Requires: []Requirement{{StepRef: refAccept}}},
+		{StepRef: refReview, Owner: caller},
+		{StepRef: refMerge, Owner: caller, Requires: []Requirement{
+			{StepRef: refAccept},
+			{StepRef: refReview, Fields: map[string]string{FieldFindingsOpen: "0"}},
+			{StepRef: refTest, Fields: map[string]string{FieldSuite: FieldAny, FieldTestsAdded: FieldYes}},
+		}},
+	}}
+	if err := p.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	c := testChange()
@@ -188,7 +200,7 @@ func TestReadyNeedsEvidenceOnTheExactCommit(t *testing.T) {
 
 // suite=* holds for any suite the test step names, but not for none.
 func TestAnySuite(t *testing.T) {
-	p, _ := PipelineFromShorthand(TestsSuite)
+	p := PipelineToday()
 	c := testChange()
 	acc := pass(c, refAccept, 1, nil)
 	if ok, missing := p.Ready(refMerge, c, []Evidence{acc, pass(c, refTest, 2, nil)}); ok || !strings.Contains(strings.Join(missing, "; "), "suite is not set, needs any value") {
@@ -309,9 +321,9 @@ func TestTodayRunsInOrder(t *testing.T) {
 	}
 }
 
-// Wave 4A-2b follow-up: review is opt-in. Today's pipeline leaves it out and
-// merges on accept and test alone; suite-new-tests-review asks for a clean one.
-func TestReviewIsOffByDefaultAndOptIn(t *testing.T) {
+// Review is left out by default. A reviews graph edge assigns an owner, but
+// merge still needs only accept and the test suite.
+func TestReviewIsOffByDefaultAndGraphAssigned(t *testing.T) {
 	p := PipelineToday()
 	if step, ok := p.Find(refReview); !ok || step.Owner.Kind != OwnerNone {
 		t.Fatalf("today's review step = %+v, found %v", step, ok)
@@ -328,20 +340,17 @@ func TestReviewIsOffByDefaultAndOptIn(t *testing.T) {
 		}
 	}
 
-	p, err := PipelineFromShorthand(TestsSuiteNewTestsReview)
+	assigned, err := PipelineFromSettings(settings.Snapshot{DeliveryAssignments: []settings.DeliveryAssignment{
+		{Project: "demo", Step: StepReview, Node: "reviewer", Kind: "reviews"},
+	}}, "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if step, _ := p.Find(refReview); step.Owner.Kind != OwnerCaller {
-		t.Fatalf("opt-in review owner = %s", step.Owner.Kind)
+	if step, _ := assigned.Find(refReview); step.Owner != (StepOwner{Kind: OwnerNode, Node: "reviewer"}) {
+		t.Fatalf("assigned review owner = %+v", step.Owner)
 	}
-	added := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged, FieldTestsAdded: FieldYes})}
-	if ok, _ := p.Ready(refMerge, c, added); ok {
-		t.Fatal("suite-new-tests-review merged without review")
-	}
-	added = append(added, pass(c, refReview, 3, map[string]string{FieldFindingsOpen: "0"}))
-	if ok, missing := p.Ready(refMerge, c, added); !ok {
-		t.Fatalf("a clean review did not unblock merge: %v", missing)
+	if ok, missing := assigned.Ready(refMerge, c, ev); !ok {
+		t.Fatalf("an assigned review gated merge: %v", missing)
 	}
 }
 
@@ -385,25 +394,12 @@ func TestModelFamilyIsTheMaker(t *testing.T) {
 	}
 }
 
-// Each shorthand pipeline reads back as the settings it came from, and today's
-// pipeline reads as the network default.
-func TestShorthandPipelinesReadBack(t *testing.T) {
-	for _, tests := range []string{TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview} {
-		p, err := PipelineFromShorthand(tests)
-		if err != nil {
-			t.Fatalf("%s: %v", tests, err)
-		}
-		if err := p.Validate(); err != nil {
-			t.Fatalf("%s: %v", tests, err)
-		}
-		if got := p.Shorthand(); got != tests {
-			t.Errorf("reads %s, setting is %s", got, tests)
-		}
-	}
+// Today's pipeline is the one fixed pipeline: accept, test, a skipped review,
+// merge on accept and the test, then CI, release and verify after merge.
+func TestTodayIsTheOneFixedPipeline(t *testing.T) {
 	today := PipelineToday()
-	d := DefaultNodeRules()
-	if got := today.Shorthand(); got != d.TestsBeforeMerge {
-		t.Errorf("today's pipeline reads %s", got)
+	if err := today.Validate(); err != nil {
+		t.Fatal(err)
 	}
 	var refs []StepRef
 	for _, s := range today.Steps {
@@ -419,6 +415,10 @@ func TestShorthandPipelinesReadBack(t *testing.T) {
 	if want := []StepRef{refAccept, refTest, refReview, refMerge, refTestAfter, refRelease, refVerify}; !reflect.DeepEqual(refs, want) {
 		t.Errorf("today's steps = %v, want %v", refs, want)
 	}
+	merge, _ := today.Find(refMerge)
+	if got := merge.Requires; len(got) != 2 || got[0].String() != "accept" || got[1].String() != "test(suite=*)" {
+		t.Errorf("merge requires %v", got)
+	}
 	// A fresh copy each time: changing one must not change the next.
 	p := PipelineToday()
 	p.Steps[0].Owner.Kind = OwnerPerson
@@ -428,63 +428,18 @@ func TestShorthandPipelinesReadBack(t *testing.T) {
 	}
 }
 
-func TestShorthandTable(t *testing.T) {
-	reqs := func(p Pipeline) string {
-		m, _ := p.Find(refMerge)
-		var out []string
-		for _, r := range m.Requires {
-			out = append(out, r.String())
-		}
-		return strings.Join(out, ", ")
-	}
-	owner := func(p Pipeline, ref StepRef) string { s, _ := p.Find(ref); return s.Owner.Kind }
-	cases := []struct {
-		tests    string
-		requires string
-	}{
-		{TestsOptional, "accept"},
-		{TestsSuite, "accept, test(suite=*)"},
-		{TestsSuiteNewTests, "accept, test(suite=*, tests_added=yes)"},
-		{TestsSuiteNewTestsReview, "accept, review(findings_open=0), test(suite=*, tests_added=yes)"},
-	}
-	for _, tc := range cases {
-		p, err := PipelineFromShorthand(tc.tests)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := reqs(p); got != tc.requires {
-			t.Errorf("%s: merge requires %s, want %s", tc.tests, got, tc.requires)
-		}
-		wantReview := OwnerNone
-		if tc.tests == TestsSuiteNewTestsReview {
-			wantReview = OwnerCaller
-		}
-		if got := owner(p, refReview); got != wantReview {
-			t.Errorf("%s: review owner %s, want %s", tc.tests, got, wantReview)
-		}
-		if err := p.Validate(); err != nil {
-			t.Fatalf("%s: %v", tc.tests, err)
-		}
-		if got := p.Shorthand(); got != tc.tests {
-			t.Errorf("%s reads back tests=%s", tc.tests, got)
-		}
-	}
-	for _, bad := range []string{"some", "maybe", "later"} {
-		if _, err := PipelineFromShorthand(bad); err == nil {
-			t.Errorf("%s accepted", bad)
-		}
-	}
-
-	// What a shorthand cannot say reads as custom.
-	p := PipelineToday()
-	p.Steps[3].Requires[1].Fields[FieldSuite] = SuiteFull
-	if tests := p.Shorthand(); tests != ShorthandCustom {
-		t.Errorf("suite=full reads %s", tests)
-	}
-}
-
 func TestReportFields(t *testing.T) {
-	p, _ := PipelineFromShorthand(TestsSuiteNewTestsReview)
+	caller := StepOwner{Kind: OwnerCaller}
+	p := Pipeline{Steps: []PipelineStep{
+		{StepRef: refAccept, Owner: caller},
+		{StepRef: refTest, Owner: caller, Requires: []Requirement{{StepRef: refAccept}}},
+		{StepRef: refReview, Owner: caller},
+		{StepRef: refMerge, Owner: caller, Requires: []Requirement{
+			{StepRef: refAccept},
+			{StepRef: refReview, Fields: map[string]string{FieldFindingsOpen: "0"}},
+			{StepRef: refTest, Fields: map[string]string{FieldSuite: FieldAny, FieldTestsAdded: FieldYes}},
+		}},
+	}}
 	for _, tc := range []struct {
 		p    Pipeline
 		ref  StepRef
@@ -720,15 +675,9 @@ func TestDeliveryJSONNames(t *testing.T) {
 }
 
 func TestDeliveryPreMergeTestRequiresAccept(t *testing.T) {
-	for _, tests := range []string{TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview} {
-		p, err := PipelineFromShorthand(tests)
-		if err != nil {
-			t.Fatal(err)
-		}
-		step, ok := p.Find(StepRef{Step: StepTest})
-		if !ok || len(step.Requires) != 1 || step.Requires[0].Step != StepAccept {
-			t.Errorf("tests=%s: test requirements=%+v", tests, step.Requires)
-		}
+	step, ok := PipelineToday().Find(StepRef{Step: StepTest})
+	if !ok || len(step.Requires) != 1 || step.Requires[0].Step != StepAccept {
+		t.Fatalf("test requirements=%+v", step.Requires)
 	}
 }
 

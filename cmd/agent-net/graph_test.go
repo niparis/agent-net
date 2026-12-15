@@ -23,7 +23,7 @@ func (f *graphFake) Call(_ context.Context, method string, params any) (json.Raw
 		return json.RawMessage(`{"nodes":[{"name":"p","kind":"component","charter":{"purpose":"test"}}],"edges":[]}`), nil
 	}
 	if method == "node_settings_get" || method == "node_settings_set" {
-		return json.RawMessage(`{"node":"p","overrides":{},"defaults":{"level":"mature","tests_before_merge":"suite-new-tests","merge_authority":"delegated","worker_sandbox":"sandboxed","deploy_rule":"ask"},"effective":{"level":"mature","tests_before_merge":"suite-new-tests","merge_authority":"delegated","worker_sandbox":"sandboxed","deploy_rule":"ask"}}`), nil
+		return json.RawMessage(`{"node":"p","overrides":{},"defaults":{"worker_sandbox":"sandboxed"},"effective":{"worker_sandbox":"sandboxed"}}`), nil
 	}
 	return json.RawMessage(`[]`), nil
 }
@@ -33,7 +33,7 @@ func TestGraphCommands(t *testing.T) {
 		args   []string
 		method string
 	}{
-		{"charter", []string{"show", "p"}, "graph_get"}, {"charter", []string{"set", "p", "purpose", "hello", "world"}, "charter_set"}, {"charter", []string{"set", "p", "purpose"}, "charter_set"}, {"graph", nil, "graph_get"}, {"node", []string{"remove", "a"}, "node_remove"}, {"node", []string{"settings", "p"}, "node_settings_get"}, {"node", []string{"settings", "p", "merge_authority", "ask"}, "node_settings_set"}, {"edge", []string{"set", "a", "depends", "p"}, "edge_set"}, {"edge", []string{"remove", "a", "depends", "p"}, "edge_remove"},
+		{"charter", []string{"show", "p"}, "graph_get"}, {"charter", []string{"set", "p", "purpose", "hello", "world"}, "charter_set"}, {"charter", []string{"set", "p", "purpose"}, "charter_set"}, {"graph", nil, "graph_get"}, {"node", []string{"remove", "a"}, "node_remove"}, {"node", []string{"settings", "p"}, "node_settings_get"}, {"node", []string{"settings", "p", "worker_sandbox", "sandboxed"}, "node_settings_set"}, {"edge", []string{"set", "a", "depends", "p"}, "edge_set"}, {"edge", []string{"remove", "a", "depends", "p"}, "edge_remove"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.cmd+"/"+tc.method, func(t *testing.T) {

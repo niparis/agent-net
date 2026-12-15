@@ -1,7 +1,6 @@
 package protocol
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -10,22 +9,13 @@ import (
 )
 
 // Node settings (decision 0022). A node's rules come from the network settings:
-// tests before merge and the worker sandbox level. A node may override either
-// of them with a node setting stored beside its charter.
-
-// Values of the node rules. They are stable names, not display text.
-const (
-	TestsOptional            = "optional"
-	TestsSuite               = "suite"
-	TestsSuiteNewTests       = "suite-new-tests"
-	TestsSuiteNewTestsReview = "suite-new-tests-review"
-)
+// the worker sandbox level. A node may override it with a node setting stored
+// beside its charter.
 
 // Node setting names. They are charter-adjacent: stored in the graph beside the
 // charter, with an owner-only method to read and set them.
 const (
-	SettingTestsBeforeMerge = "tests_before_merge"
-	SettingWorkerSandbox    = "worker_sandbox"
+	SettingWorkerSandbox = "worker_sandbox"
 	// SettingAutonomy is whether agent-net may wake an idle agent that still
 	// has work (decision 0036). It is a public rule, so every agent can read
 	// it. The default is off.
@@ -60,8 +50,7 @@ const (
 
 // NodeRules is the set of controls a node's settings resolve to.
 type NodeRules struct {
-	TestsBeforeMerge string `json:"tests_before_merge"`
-	WorkerSandbox    string `json:"worker_sandbox"`
+	WorkerSandbox string `json:"worker_sandbox"`
 }
 
 // NodeSettingsResult answers node_settings_get and node_settings_set: the
@@ -110,41 +99,8 @@ func nodeRules(overrides map[string]string, snap settings.Snapshot, repo string,
 	if repo == "" {
 		repo = "repo"
 	}
-	snap = snap.Clone()
-	keys := map[string]string{SettingTestsBeforeMerge: "delivery.tests_before_merge"}
-	if carry && !snap.DeliveryCutover {
-		// A pre-cutover snapshot may contain shadow values which were not in
-		// force on that gateway. Its graph remains authoritative for them.
-		filtered := snap.Values[:0]
-		for _, v := range snap.Values {
-			moved := false
-			for _, key := range keys {
-				if v.Key == key {
-					moved = true
-					break
-				}
-			}
-			if !moved {
-				filtered = append(filtered, v)
-			}
-		}
-		snap.Values = filtered
-	}
-	for old, key := range keys {
-		v := overrides[old]
-		if v == "" || ValidateNodeSetting(old, v) != nil {
-			continue
-		}
-		// The graph remains the fallback for an older gateway. Once a settings
-		// snapshot says the delivery cutover completed, it is authoritative.
-		if carry && snap.DeliveryCutover {
-			continue
-		}
-		b, _ := json.Marshal(v)
-		snap.Values = append(snap.Values, settings.Value{Key: key, Level: "repo", Scope: repo, Value: b})
-	}
 	where := settings.Where{Repo: repo}
-	d := NodeRules{TestsBeforeMerge: snap.String("delivery.tests_before_merge", where), WorkerSandbox: WorkersSandboxed}
+	d := NodeRules{WorkerSandbox: WorkersSandboxed}
 	if carry && snap.WorkerSandboxCutover {
 		d.WorkerSandbox = WorkerPermissionsOrDefault(snap.String("workers.sandbox_level", where))
 	} else if v := overrides[SettingWorkerSandbox]; v != "" && ValidateNodeSetting(SettingWorkerSandbox, v) == nil {
@@ -155,7 +111,7 @@ func nodeRules(overrides map[string]string, snap settings.Snapshot, repo string,
 
 // NodeSettingNames lists the settings an owner may override.
 func NodeSettingNames() []string {
-	return []string{SettingTestsBeforeMerge, SettingWorkerSandbox, SettingAutonomy, SettingWakeOnMessage}
+	return []string{SettingWorkerSandbox, SettingAutonomy, SettingWakeOnMessage}
 }
 
 // NodeAutonomy returns the node's effective autonomy rule. The default is off,
@@ -218,8 +174,6 @@ func ValidateNodeSetting(setting, value string) error {
 	keys := map[string]string{SettingAutonomy: "charter.autonomy_mode", SettingWakeOnMessage: "charter.wake_on_message"}
 	if setting == SettingWorkerSandbox {
 		allowed = []string{WorkersSandboxed}
-	} else if setting == SettingTestsBeforeMerge {
-		allowed = []string{TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview}
 	} else if key, ok := keys[setting]; ok {
 		d, _ := settings.DefinitionFor(key)
 		allowed = d.Values

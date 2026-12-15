@@ -231,43 +231,19 @@ func TestChangeSubmitCreatesChange(t *testing.T) {
 	}
 }
 
-// Until step owners are stored, a change's pipeline is the one its project's
-// delivery settings describe, with the owner's steps after merge.
-func TestChangePipelineFollowsDeliverySettings(t *testing.T) {
+// Every repo's change runs the one fixed pipeline. A stored row for the
+// removed pipeline settings changes nothing.
+func TestChangePipelineIsFixed(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if _, err := r.s.db.Exec(`INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by) VALUES('repo','demo','purpose','a node kept by its charter',0,'owner')`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.s.WriteSettings([]SettingsChange{
-		{Key: "delivery.tests_before_merge", Level: "network", Scope: "network", Value: settingValue(`"suite-new-tests"`)},
-		{Key: "delivery.tests_before_merge", Level: "repo", Scope: "demo", Value: settingValue(`"suite-new-tests-review"`)},
-	}, "owner", "test"); err != nil {
+	if _, err := r.s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('delivery.pipeline.merge.requires','repo','demo','',?,0)`, `["accept","review","test:suite","test:tests_added"]`); err != nil {
 		t.Fatal(err)
 	}
 	demo := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
-	web := r.workerSubmit("agent-net/w_1", commitA)
-	web.Project = "web"
-	webID := r.submit(r.a, web).Change.Change.ID
-
-	want, err := protocol.PipelineFromShorthand(protocol.TestsSuiteNewTestsReview)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range protocol.PipelineToday().Steps {
-		if s.AfterMerge {
-			want.Steps = append(want.Steps, s)
-		}
-	}
 	got := r.get(demo).Pipeline
+	want := protocol.PipelineToday()
 	if a, b := string(mustJSON(t, got)), string(mustJSON(t, want)); a != b {
 		t.Fatalf("demo pipeline\n got %s\nwant %s", a, b)
-	}
-	if tests := got.Shorthand(); tests != protocol.TestsSuiteNewTestsReview {
-		t.Fatalf("shorthand %s", tests)
-	}
-	if tests := r.get(webID).Pipeline.Shorthand(); tests != protocol.TestsSuiteNewTests {
-		t.Fatalf("web tests shorthand = %s, want suite-new-tests", tests)
 	}
 }
 
@@ -503,7 +479,7 @@ func TestStepReportOnAnotherCommitRefused(t *testing.T) {
 func TestStepReportDoneByMaker(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review:findings_open=0","test:suite"]`)}}, "owner", "test"); err != nil {
+	if err := r.s.SetEdge(protocol.Edge{From: "/delivery/caller", To: "demo", Kind: "reviews"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
