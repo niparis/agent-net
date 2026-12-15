@@ -75,14 +75,16 @@ func TestSettingsSnapshotOfflineAndOrder(t *testing.T) {
 	}
 }
 
-func TestDeliveryPipelineCutoverSurvivesSnapshotValidation(t *testing.T) {
+func TestDeliveryPipelineSnapshotIgnoresRemovedSettings(t *testing.T) {
 	d := &Daemon{}
-	snap, err := d.cleanSettingsSnapshot([]byte(`{"revision":1,"delivery_cutover":true,"delivery_pipeline_cutover":true,"values":[{"key":"delivery.pipeline.merge.requires","level":"repo","scope":"demo","item":"","value":["accept","test:suite","test:tests_added"]}]}`))
+	snap, err := d.cleanSettingsSnapshot([]byte(`{"revision":1,"delivery_cutover":true,"delivery_pipeline_cutover":true,"values":[{"key":"delivery.pipeline.merge.requires","level":"repo","scope":"demo","item":"","value":["accept","test:suite","test:tests_added"]},{"key":"delivery.tests_before_merge","level":"repo","scope":"demo","item":"","value":"suite-new-tests"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := snap.String("delivery.tests_before_merge", settings.Where{Repo: "demo"}); got != "suite-new-tests" {
-		t.Fatalf("pipeline shorthand = %q", got)
+	for _, gone := range []string{"delivery.pipeline.merge.requires", "delivery.tests_before_merge"} {
+		if got := snap.String(gone, settings.Where{Repo: "demo"}); got != "" {
+			t.Fatalf("%s = %q, want empty", gone, got)
+		}
 	}
 }
 
@@ -221,18 +223,18 @@ func TestSettingsOwnerGate(t *testing.T) {
 
 }
 
-func TestSettingsDeliveryRuleCTOAppliesAtOnce(t *testing.T) {
+func TestSettingsRuleCTOAppliesAtOnce(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
 	ctx := context.Background()
-	raw := json.RawMessage(`{"area":"values_write","changes":[{"key":"delivery.tests_before_merge","level":"network","scope":"network","value":"suite-new-tests"}],"reason":"tests"}`)
+	raw := json.RawMessage(`{"area":"values_write","changes":[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":70}],"reason":"compaction"}`)
 	if _, err := n.d.runCTOToolRaw(ctx, "settings_change", raw); err != nil {
 		t.Fatal(err)
 	}
 	snap, _ := g.gw.Store().SettingsSnapshot()
-	e, _ := snap.Resolve("delivery.tests_before_merge", settings.Where{})
-	if string(e.Value) != `"suite-new-tests"` {
+	e, _ := snap.Resolve("sessions.compaction_threshold_percent", settings.Where{})
+	if string(e.Value) != `70` {
 		t.Fatalf("the CTO write did not apply: %s", e.Value)
 	}
 }
@@ -243,15 +245,17 @@ func TestSettingsCTORejectsInvalidChanges(t *testing.T) {
 	n := startNode(t, g, nodeOpts{})
 	ctx := context.Background()
 	invalid := []string{
-		`[{"key":"delivery.tests_before_merge","level":"repo","scope":"","value":"suite-new-tests"}]`,
-		`[{"key":"delivery.tests_before_merge","level":"network","scope":"other","value":"suite-new-tests"}]`,
+		`[{"key":"sessions.compaction_threshold_percent","level":"repo","scope":"","value":70}]`,
+		`[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"other","value":70}]`,
 		`[{"key":"max_agents","level":"session","scope":"alpha","value":2}]`,
-		`[{"key":"delivery.tests_before_merge","level":"network","scope":"network","item":"x","value":"suite-new-tests"}]`,
-		`[{"key":"delivery.tests_before_merge","level":"network","scope":"network","delete":true,"value":"suite-new-tests"}]`,
-		`[{"key":"delivery.tests_before_merge","level":"network","scope":"network"}]`,
-		`[{"key":"delivery.tests_before_merge","level":"network","scope":"network","value":"suite-new-tests","expect":true}]`,
-		`[{"key":"delivery.tests_before_merge","level":"network","scope":"network","value":"suite-new-tests"},{"key":"delivery.tests_before_merge","level":"network","scope":"network","value":"suite"}]`,
+		`[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","item":"x","value":70}]`,
+		`[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","delete":true,"value":70}]`,
+		`[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network"}]`,
 		`[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":70,"expect":true}]`,
+		`[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":70},{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":80}]`,
+		`[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":70,"expect":true}]`,
+		`[{"key":"delivery.tests_before_merge","level":"network","scope":"network","value":"suite"}]`,
+		`[{"key":"delivery.pipeline.merge.requires","level":"network","scope":"network","value":["accept"]}]`,
 	}
 	for _, changes := range invalid {
 		raw := json.RawMessage(`{"area":"values_write","changes":` + changes + `}`)
@@ -369,34 +373,6 @@ func TestCutGuidanceSettingIsRefused(t *testing.T) {
 	got, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(got, original) {
 		t.Fatalf("agent files changed after a refused write: %s %v", got, err)
-	}
-}
-
-func TestSettingsLegacyGraphOverridesBeforeDeliverySync(t *testing.T) {
-	d := &Daemon{}
-	overrides := map[string]string{protocol.SettingTestsBeforeMerge: protocol.TestsOptional}
-	check := func(name string) {
-		t.Helper()
-		got := protocol.NodeRulesWithSettings(overrides, d.SettingsSnapshot(), "repo")
-		if got.TestsBeforeMerge != protocol.TestsOptional {
-			t.Errorf("%s: %+v", name, got)
-		}
-	}
-	check("before sync")
-	old, err := d.cleanSettingsSnapshot([]byte(`{"revision":4,"recipe":"old-recipe","values":[{"key":"delivery.tests_before_merge","level":"repo","scope":"repo","value":"suite"}]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	d.settingsSnapshot.Store(&old)
-	check("pre-cutover snapshot")
-	modern, err := d.cleanSettingsSnapshot([]byte(`{"revision":5,"recipe":"current","delivery_cutover":true,"values":[]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	d.settingsSnapshot.Store(&modern)
-	got := protocol.NodeRulesWithSettings(overrides, d.SettingsSnapshot(), "repo")
-	if got.TestsBeforeMerge != protocol.TestsSuite {
-		t.Fatalf("authoritative snapshot: %+v", got)
 	}
 }
 

@@ -10,7 +10,7 @@ import (
 
 func TestDeliveryUsesLiveRecipe(t *testing.T) {
 	snap := settings.Snapshot{Recipe: "current", DeliveryCutover: true, DeliveryPipelineCutover: true}
-	if d := NodeRulesWithSettings(nil, snap, "repo"); d.TestsBeforeMerge != TestsSuite || d.WorkerSandbox != WorkersSandboxed {
+	if d := NodeRulesWithSettings(nil, snap, "repo"); d.WorkerSandbox != WorkersSandboxed {
 		t.Fatalf("defaults: %+v", d)
 	}
 	if got := WorkerTaskBodyBrief("codex", WorkerBrief{Notes: "task"}, "/tmp/worktree", "branch", "", "", "", "sandboxed", "", snap, ""); !strings.Contains(got, "Commit your work there if the task asks for it.") {

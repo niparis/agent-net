@@ -15,9 +15,9 @@ purpose          Research platform that turns papers, figures and strategies int
                  client reports. Consumers: cogforge, shop, the nightly report job. Needs: MCP tenebrae-library and a
                  GPU box for embeddings. Deploys go through homelab. Keep the library read only on laptops.
 Rules ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-tests_before_merge suite                  default
 worker_sandbox     sandboxed              default
 autonomy           wake                   owner override
+
 
 
 

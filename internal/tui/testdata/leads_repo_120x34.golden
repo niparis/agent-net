@@ -14,9 +14,9 @@ repo lead  ★ cogforge
 Charter ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 no charter set
 Rules ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-tests_before_merge suite                  default
 worker_sandbox     sandboxed              default
 autonomy           off                    default
+
 
 
 

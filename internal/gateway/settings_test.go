@@ -34,10 +34,7 @@ func TestSettingsSnapshotIgnoresLegacyMaturity(t *testing.T) {
 	if err != nil || snap.Revision != 0 || pushes != 0 {
 		t.Fatalf("revision %d pushes %d: %v", snap.Revision, pushes, err)
 	}
-	if got := snap.String("delivery.tests_before_merge", settings.Where{Repo: "alpha"}); got != protocol.TestsSuite {
-		t.Errorf("delivery.tests_before_merge = %q, want %q", got, protocol.TestsSuite)
-	}
-	for _, gone := range []string{"delivery.merge_authority", "delivery.deploy_rule"} {
+	for _, gone := range []string{"delivery.tests_before_merge", "delivery.pipeline.merge.requires", "delivery.merge_authority", "delivery.deploy_rule"} {
 		if got := snap.String(gone, settings.Where{Repo: "alpha"}); got != "" {
 			t.Errorf("%s = %q, want empty", gone, got)
 		}
@@ -230,18 +227,18 @@ func TestSettingsFramesAtomicActor(t *testing.T) {
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	ctx := context.Background()
-	child := `{"changes":[{"key":"delivery.tests_before_merge","level":"repo","scope":"alpha","value":"suite"}],"by":"owner"}`
+	child := `{"changes":[{"key":"charter.wake_on_message","level":"repo","scope":"alpha","value":"off"}],"by":"owner"}`
 	if _, err := g.handle(ctx, &nodeConn{}, "settings.write", []byte(child)); err != nil {
 		t.Fatal(err)
 	}
-	cto := `{"changes":[{"key":"delivery.tests_before_merge","level":"network","scope":"network","value":"suite-new-tests"}],"by":"cto"}`
+	cto := `{"changes":[{"key":"charter.autonomy_mode","level":"network","scope":"network","value":"wake"}],"by":"cto"}`
 	got, err := g.handle(ctx, &nodeConn{}, "settings.write", []byte(cto))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = got
-	bad := `{"changes":[{"key":"charter.wake_on_message","level":"network","scope":"network","value":"off"},{"key":"delivery.tests_before_merge","level":"network","scope":"network","value":"optional","expect":"suite"}],"by":"owner"}`
-	if _, err = g.handle(ctx, &nodeConn{}, "settings.write", []byte(bad)); err == nil || !strings.Contains(err.Error(), `current "suite-new-tests"`) {
+	bad := `{"changes":[{"key":"charter.wake_on_message","level":"network","scope":"network","value":"off"},{"key":"charter.autonomy_mode","level":"network","scope":"network","value":"off","expect":"off"}],"by":"owner"}`
+	if _, err = g.handle(ctx, &nodeConn{}, "settings.write", []byte(bad)); err == nil || !strings.Contains(err.Error(), `current "wake"`) {
 		t.Fatalf("conflict: %v", err)
 	}
 	snap, _ := s.SettingsSnapshot()

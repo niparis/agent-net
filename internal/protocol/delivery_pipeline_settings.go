@@ -6,77 +6,18 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-// PipelineFromSettings resolves the ordered rule components. Owners of graph
-// assignments are overlaid by the gateway after this function returns.
+// PipelineFromSettings returns the one fixed pipeline with the repo's graph
+// assignments overlaid on each step's owner. A setting cannot change the steps
+// or their rules.
 func PipelineFromSettings(snap settings.Snapshot, repo string) (Pipeline, error) {
-	where := settings.Where{Repo: repo}
-	tests := snap.String("delivery.tests_before_merge", where)
-	customTests := tests == ShorthandCustom
-	if customTests {
-		tests = TestsSuite
-	}
-	p, err := PipelineFromShorthand(tests)
-	if err != nil {
-		return Pipeline{}, err
-	}
-	if customTests {
-		set := map[string]bool{}
-		for _, item := range snap.Strings("delivery.pipeline.merge.requires", where) {
-			set[item] = true
-		}
-		var requires []Requirement
-		if set["accept"] {
-			requires = append(requires, Requirement{StepRef: StepRef{Step: StepAccept}})
-		}
-		// A bare legacy "review" no longer asks for review; only a clean
-		// review does, and then the step runs for the caller.
-		if set["review:findings_open=0"] {
-			requires = append(requires, Requirement{StepRef: StepRef{Step: StepReview}, Fields: map[string]string{FieldFindingsOpen: "0"}})
-			for i := range p.Steps {
-				if p.Steps[i].Step == StepReview {
-					p.Steps[i].Owner = StepOwner{Kind: OwnerCaller}
-				}
-			}
-		}
-		if set["test:suite"] || set["test:tests_added"] {
-			req := Requirement{StepRef: StepRef{Step: StepTest}, Fields: map[string]string{}}
-			if set["test:tests_added"] {
-				req.Fields[FieldTestsAdded] = FieldYes
-			}
-			if set["test:suite"] {
-				req.Fields[FieldSuite] = FieldAny
-			}
-			requires = append(requires, req)
-		}
-		for i := range p.Steps {
-			if p.Steps[i].Step == StepMerge {
-				p.Steps[i].Requires = requires
-			}
-		}
-	}
-	for _, step := range PipelineToday().Steps {
-		if step.AfterMerge {
-			if _, have := p.Find(step.StepRef); !have {
-				p.Steps = append(p.Steps, step)
-			}
-		}
-	}
+	p := PipelineToday()
 	for i := range p.Steps {
-		var chosen, fallback string
+		var chosen string
 		for _, a := range snap.DeliveryAssignments {
 			if a.Project != repo || a.Step != p.Steps[i].Step || a.AfterMerge != p.Steps[i].AfterMerge {
 				continue
 			}
-			if a.Kind == "deploys" {
-				if fallback == "" {
-					fallback = a.Node
-				}
-			} else {
-				chosen = a.Node
-			}
-		}
-		if chosen == "" {
-			chosen = fallback
+			chosen = a.Node
 		}
 		// Tests use the same owner in both phases unless the project assigns
 		// an after-merge test owner explicitly.

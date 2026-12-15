@@ -16,9 +16,9 @@ repo lead  ★ shop
 Charter ────────────────────────────────────────────────────────────────────────
 purpose          Build and ship the shop.
 Rules ──────────────────────────────────────────────────────────────────────────
-tests_before_merge suite                  default
 worker_sandbox     sandboxed              default
 autonomy           off                    default
+
 
 
 enter sessions  l lead  esc Graph  ctrl+u/ctrl+d scroll  n new  ? help  q quit

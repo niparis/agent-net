@@ -749,7 +749,6 @@ func workerPreamble(harness string, snap settings.Snapshot, repo string) string 
 // testStepElsewhere tells whether the project's test step belongs to someone
 // other than the worker's caller: the merger, a node or GitHub. It reads the
 // same pipeline as the step tasks, and only the test step's owner decides it.
-// tests_before_merge does not: the test step is in the pipeline either way.
 // Then the brief says to run only the worker's own tests, because that owner
 // runs the suites. A caller-owned step, or no project, gets no line.
 func testStepElsewhere(snap settings.Snapshot, repo string) bool {

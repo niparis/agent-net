@@ -85,7 +85,6 @@ func TestSkillNamesRealSettings(t *testing.T) {
 		"## What matters: guide on tier 1, default the rest",
 		"15. **Auto compaction**",
 		"sessions.compaction_threshold_percent",
-		"delivery.pipeline.merge.requires",
 		"workers.max_per_machine",
 		"picker.ceiling_rule",
 	} {
@@ -95,12 +94,16 @@ func TestSkillNamesRealSettings(t *testing.T) {
 	}
 	for _, key := range []string{
 		"sessions.compaction_threshold_percent",
-		"delivery.pipeline.merge.requires",
 		"workers.max_per_machine",
 		"picker.ceiling_rule",
 	} {
 		if _, ok := settings.DefinitionFor(key); !ok {
 			t.Errorf("SKILL.md names %s, which is not a setting", key)
+		}
+	}
+	for _, gone := range []string{"tests_before_merge", "delivery.pipeline.merge.requires"} {
+		if bytes.Contains(skill, []byte(gone)) {
+			t.Errorf("SKILL.md still names the removed setting %s", gone)
 		}
 	}
 }

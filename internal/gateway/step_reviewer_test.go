@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -17,11 +16,11 @@ type reviewerRig struct {
 	cto, peer, change string
 }
 
-// optInReview makes the demo project ask for a clean review before merge.
-// Review is off by default, so a test that names or reports one opts in.
+// optInReview assigns the demo project's review step to its caller. Review is
+// off by default, so a test that names or reports one opts in on the graph.
 func optInReview(t *testing.T, s *Store) {
 	t.Helper()
-	if _, err := s.WriteSettings([]SettingsChange{{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review:findings_open=0","test:suite"]`)}}, "owner", "test"); err != nil {
+	if err := s.SetEdge(protocol.Edge{From: "/delivery/caller", To: "demo", Kind: "reviews"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 }

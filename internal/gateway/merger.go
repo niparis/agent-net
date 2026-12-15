@@ -2,10 +2,8 @@ package gateway
 
 import (
 	"database/sql"
-	"encoding/json"
 
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/settings"
 )
 
 // SetMerger changes an assignment only through the owner gate.
@@ -22,10 +20,6 @@ func (s *Store) replaceMerger(q protocol.MergerSetRequest, actor string) (previo
 	}
 	if q.Project == "" || q.NodeID == "" {
 		return "", reject("merger needs project and node_id")
-	}
-	needsDefault, err := s.MergerNeedsDefault(q.Project)
-	if err != nil {
-		return "", err
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -76,26 +70,6 @@ func (s *Store) replaceMerger(q protocol.MergerSetRequest, actor string) (previo
 		if err != nil {
 			return "", err
 		}
-		if needsDefault {
-			snap, err := settingsSnapshotTx(tx)
-			if err != nil {
-				return "", err
-			}
-			requires := append(snap.Strings("delivery.pipeline.merge.requires", settings.Where{Repo: q.Project}), "test:suite")
-			value, _ := json.Marshal(requires)
-			var previous string
-			err = tx.QueryRow(`SELECT value FROM setting_values WHERE key='delivery.pipeline.merge.requires' AND level='repo' AND scope=? AND item=''`, q.Project).Scan(&previous)
-			if err != nil && err != sql.ErrNoRows {
-				return "", err
-			}
-			change := SettingsChange{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: q.Project, Value: value}
-			if previous != "" {
-				change.Expect = json.RawMessage(previous)
-			}
-			if _, err = s.writeSettingsTx(tx, []SettingsChange{change}, actor); err != nil {
-				return "", err
-			}
-		}
 		owner := "/delivery/merger"
 		for _, kind := range []string{"accepts", "tests", "merges"} {
 			source := owner
@@ -119,29 +93,6 @@ func (s *Store) replaceMerger(q protocol.MergerSetRequest, actor string) (previo
 	s.refreshDeliveryTasks()
 	s.settingsNotify()
 	return previous, nil
-}
-
-// MergerNeedsDefault detects projects where testing was optional. All projects
-// already have a default pipeline; merger setup makes its test a merge gate.
-func (s *Store) MergerNeedsDefault(project string) (bool, error) {
-	snap, err := s.SettingsSnapshot()
-	if err != nil {
-		return false, err
-	}
-	p, err := protocol.PipelineFromSettings(snap, project)
-	if err != nil {
-		return false, err
-	}
-	merge, have := p.Find(protocol.StepRef{Step: protocol.StepMerge})
-	if !have {
-		return true, nil
-	}
-	for _, req := range merge.Requires {
-		if req.Step == protocol.StepTest && !req.AfterMerge {
-			return false, nil
-		}
-	}
-	return true, nil
 }
 
 // stopMergerTx ends routing for a project. Every @merger edge except accept

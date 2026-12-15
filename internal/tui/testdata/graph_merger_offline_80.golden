@@ -27,8 +27,8 @@ Card ─────────────────────────
 Charter ────────────────────────────────────────────────────────────────────────
 no charter set
 Rules ──────────────────────────────────────────────────────────────────────────
-tests_before_merge suite                  default
 worker_sandbox     sandboxed              default
 autonomy           off                    default
+
   enter card  e charter  up/down select  d dormant  x/X remove  ? help
 1-5 tabs  c CTO  ? help  q quit

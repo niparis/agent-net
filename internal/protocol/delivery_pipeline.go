@@ -162,8 +162,8 @@ const (
 )
 
 // Field values. FieldAny is for requirements only: the field must be set, to
-// any value (tests_before_merge suite names no suite). A CI run of the whole
-// suite reports suite full, with the run link in run.
+// any value (the pre-merge test sets suite to what it ran). A CI run of the
+// whole suite reports suite full, with the run link in run.
 const (
 	SuiteChanged = "changed"
 	SuiteFull    = "full"
@@ -205,10 +205,6 @@ const (
 
 // ChangeIDPrefix starts every change ID. The gateway assigns the IDs.
 const ChangeIDPrefix = "ch_"
-
-// ShorthandCustom is what a step 6 delivery setting reads when the pipeline
-// says something that setting cannot.
-const ShorthandCustom = "custom"
 
 // Limits on what a report may carry. The gateway refuses more.
 const (
@@ -1179,100 +1175,31 @@ func (p Pipeline) ReportFields(ref StepRef) []string {
 	return sortedKeys(set)
 }
 
-// PipelineFromShorthand builds the pipeline the tests before merge setting
-// describes (the mapping table in the design), every step owned by the caller:
-// accept, test, review, merge. Review is left out (owner none) unless the tests
-// choice is suite-new-tests-review, which asks for a clean review. The setting
-// says only what merge requires; the steps after merge (CI, release, verify)
-// come from a repo's recipe, as in PipelineToday.
-func PipelineFromShorthand(tests string) (Pipeline, error) {
-	caller := StepOwner{Kind: OwnerCaller}
-	review := PipelineStep{StepRef: StepRef{Step: StepReview}, Owner: StepOwner{Kind: OwnerNone}}
-	var reviewReq *Requirement
-	var testReq *Requirement
-	switch tests {
-	case TestsOptional:
-	case TestsSuite:
-		testReq = &Requirement{StepRef: StepRef{Step: StepTest}, Fields: map[string]string{FieldSuite: FieldAny}}
-	case TestsSuiteNewTests, TestsSuiteNewTestsReview:
-		testReq = &Requirement{StepRef: StepRef{Step: StepTest}, Fields: map[string]string{FieldSuite: FieldAny, FieldTestsAdded: FieldYes}}
-		if tests == TestsSuiteNewTestsReview {
-			review.Owner = caller
-			reviewReq = &Requirement{StepRef: review.StepRef, Fields: map[string]string{FieldFindingsOpen: "0"}}
-		}
-	default:
-		return Pipeline{}, fmt.Errorf("tests_before_merge must be optional, suite, suite-new-tests or suite-new-tests-review, not %q", tests)
-	}
-	requires := []Requirement{{StepRef: StepRef{Step: StepAccept}}}
-	if reviewReq != nil {
-		requires = append(requires, *reviewReq)
-	}
-	if testReq != nil {
-		requires = append(requires, *testReq)
-	}
-	p := Pipeline{Steps: []PipelineStep{
-		{StepRef: StepRef{Step: StepAccept}, Owner: caller},
-		{StepRef: StepRef{Step: StepTest}, Owner: caller, Requires: []Requirement{{StepRef: StepRef{Step: StepAccept}}}},
-		review,
-		{StepRef: StepRef{Step: StepMerge}, Owner: caller, Requires: requires},
-	}}
-	return p, nil
-}
-
-// PipelineToday is the owner's way today, with every step owned by the caller
-// and no approvals: accept; the caller's test (suite is what it ran); merge
-// into the release branch; then on the merged commit the CI test of the full
-// suite; release, which needs that test on that exact commit (fast-forward
-// main, tag, release workflow, install); verify. Review stays in the pipeline
-// as a skipped step, so a repo or a claim can still ask for one. Its shorthand
-// reads suite: the network default. Each call returns a fresh copy.
+// PipelineToday is the one delivery pipeline every repo runs. Every step is
+// owned by the caller: accept; the caller's test (suite is what it ran);
+// merge into the release branch, which needs accept and that test; then on the
+// merged commit the CI test of the full suite; release, which needs that test
+// on that exact commit (fast-forward main, tag, release workflow, install);
+// verify. Review stays in the pipeline as a skipped step; a reviews graph edge
+// assigns it an owner. Each call returns a fresh copy.
 func PipelineToday() Pipeline {
-	p, err := PipelineFromShorthand(TestsSuite)
-	if err != nil {
-		panic("protocol: today's pipeline: " + err.Error())
-	}
 	caller := StepOwner{Kind: OwnerCaller}
+	accept := StepRef{Step: StepAccept}
+	test := StepRef{Step: StepTest}
 	ci := StepRef{Step: StepTest, AfterMerge: true}
 	release := StepRef{Step: StepRelease, AfterMerge: true}
-	p.Steps = append(p.Steps,
-		PipelineStep{StepRef: ci, Owner: caller},
-		PipelineStep{StepRef: release, Owner: caller, Requires: []Requirement{{StepRef: ci, Fields: map[string]string{FieldSuite: SuiteFull}}}},
-		PipelineStep{StepRef: StepRef{Step: StepVerify, AfterMerge: true}, Owner: caller, Requires: []Requirement{{StepRef: release}}})
-	return p
-}
-
-// Shorthand reads the tests before merge setting back from a pipeline: the
-// value whose part of the pipeline matches exactly, or ShorthandCustom.
-func (p Pipeline) Shorthand() (tests string) {
-	tests = ShorthandCustom
-	part := testsPart(p)
-	for _, v := range []string{TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview} {
-		q, _ := PipelineFromShorthand(v)
-		if testsPart(q) == part {
-			tests = v
-		}
-	}
-	return tests
-}
-
-// testsPart is the part of a pipeline tests_before_merge speaks about: what
-// merge requires of the test and review before it, and whether a required
-// clean review runs for every change.
-func testsPart(p Pipeline) string {
-	m, ok := p.Find(StepRef{Step: StepMerge})
-	if !ok {
-		return "no merge"
-	}
-	test, review := "-", "-"
-	for _, r := range m.Requires {
-		switch r.StepRef {
-		case StepRef{Step: StepTest}:
-			test = r.String()
-		case StepRef{Step: StepReview}:
-			review = r.String()
-		}
-	}
-	return test + " | " + review
+	return Pipeline{Steps: []PipelineStep{
+		{StepRef: accept, Owner: caller},
+		{StepRef: test, Owner: caller, Requires: []Requirement{{StepRef: accept}}},
+		{StepRef: StepRef{Step: StepReview}, Owner: StepOwner{Kind: OwnerNone}},
+		{StepRef: StepRef{Step: StepMerge}, Owner: caller, Requires: []Requirement{
+			{StepRef: accept},
+			{StepRef: test, Fields: map[string]string{FieldSuite: FieldAny}},
+		}},
+		{StepRef: ci, Owner: caller},
+		{StepRef: release, Owner: caller, Requires: []Requirement{{StepRef: ci, Fields: map[string]string{FieldSuite: SuiteFull}}}},
+		{StepRef: StepRef{Step: StepVerify, AfterMerge: true}, Owner: caller, Requires: []Requirement{{StepRef: release}}},
+	}}
 }
 
 func sortedKeys(m map[string]string) []string {

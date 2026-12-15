@@ -54,19 +54,8 @@ func ViewsWithTarget(snapshot settings.Snapshot, q protocol.SettingsReadRequest,
 		row.ContextRevision = snap.Revision
 		row.Target = target
 		for _, v := range snap.Values {
-			valueKey := def.Key
-			if snap.DeliveryPipelineCutover && settings.DeliveryCanonicalKey(def.Key) != "" {
-				valueKey = settings.DeliveryCanonicalKey(def.Key)
-			}
-			if v.Key == valueKey && v.Level == level && v.Scope == scope && v.Item == "" {
+			if v.Key == def.Key && v.Level == level && v.Scope == scope && v.Item == "" {
 				row.Explicit = v.Value
-				if valueKey != def.Key {
-					if shorthand, err := settings.DeliveryShorthandValue(def.Key, v.Value); err == nil {
-						if string(shorthand) != `"custom"` {
-							row.Explicit = shorthand
-						}
-					}
-				}
 				break
 			}
 		}
@@ -84,24 +73,14 @@ func ViewsWithTarget(snapshot settings.Snapshot, q protocol.SettingsReadRequest,
 		if err != nil {
 			return nil, err
 		}
-		var sources []string
-		keys := []string{"delivery.pipeline.merge.requires"}
-		if !snap.DeliveryPipelineCutover {
-			keys = []string{"delivery.tests_before_merge"}
-		}
-		for _, key := range keys {
-			e, err := snap.Resolve(key, where)
-			if err == nil && !containsSource(sources, e.Source) {
-				sources = append(sources, e.Source)
-			}
-		}
+		sources := []string{"fixed pipeline"}
 		for _, a := range snap.DeliveryAssignments {
 			if a.Project == where.Repo {
 				sources = append(sources, "graph assignments")
 				break
 			}
 		}
-		out = append(out, protocol.SettingView{Key: "delivery.pipeline", Description: "Resolved pipeline. Change its ordered rules or graph-backed owner rows.", Kind: "rule", Type: "pipeline_view", Levels: []string{"network", "repo"}, Live: true, Value: value, Source: strings.Join(sources, ", "), Revision: snap.Revision, RecipeDigest: settings.RecipeHash(), ContextRevision: snap.Revision, Target: target})
+		out = append(out, protocol.SettingView{Key: "delivery.pipeline", Description: "The one fixed delivery pipeline. Assign step owners with the graph.", Kind: "rule", Type: "pipeline_view", Levels: []string{"network", "repo"}, Live: true, Value: value, Source: strings.Join(sources, ", "), Revision: snap.Revision, RecipeDigest: settings.RecipeHash(), ContextRevision: snap.Revision, Target: target})
 	}
 	if q.Key != "" && len(out) == 0 {
 		return nil, fmt.Errorf("unknown setting %s", q.Key)
@@ -155,13 +134,4 @@ func sourceLabel(e settings.Effective, target *protocol.SettingsRef) string {
 		return ref.Name
 	}
 	return ref.Kind + " " + ref.Name
-}
-
-func containsSource(sources []string, source string) bool {
-	for _, s := range sources {
-		if s == source {
-			return true
-		}
-	}
-	return false
 }

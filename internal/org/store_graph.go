@@ -246,23 +246,14 @@ func (s *Store) setNodeSetting(node, level, setting, value, actor string, valida
 		return err
 	}
 	if key, moved := deliveryNodeKeys[setting]; moved {
-		storedKey := key
-		if canonical := settings.DeliveryCanonicalKey(key); canonical != "" {
-			storedKey = canonical
-		}
 		var prior sql.NullString
-		err = tx.QueryRow(`SELECT value FROM setting_values WHERE key=? AND level=? AND scope=? AND item=''`, storedKey, targetLevel, node).Scan(&prior)
+		err = tx.QueryRow(`SELECT value FROM setting_values WHERE key=? AND level=? AND scope=? AND item=''`, key, targetLevel, node).Scan(&prior)
 		if err != nil && err != sql.ErrNoRows {
 			return err
 		}
 		change := SettingsChange{Key: key, Level: targetLevel, Scope: node}
 		if prior.Valid {
 			change.Expect = json.RawMessage(prior.String)
-			if storedKey != key {
-				if shorthand, err := settings.DeliveryShorthandValue(key, change.Expect); err == nil {
-					change.Expect = shorthand
-				}
-			}
 		}
 		if value == "" {
 			change.Delete = true
@@ -280,7 +271,6 @@ func (s *Store) setNodeSetting(node, level, setting, value, actor string, valida
 			return err
 		}
 		if result.Changed {
-			s.deliverySettingsChanged([]SettingsChange{change})
 			s.settingsNotify()
 		}
 		return nil

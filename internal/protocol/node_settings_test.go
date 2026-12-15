@@ -6,25 +6,28 @@ import (
 )
 
 func TestNodeRulesAreTheNetworkDefaultsWithValidOverrides(t *testing.T) {
-	want := NodeRules{TestsBeforeMerge: TestsSuite, WorkerSandbox: WorkersSandboxed}
+	want := NodeRules{WorkerSandbox: WorkersSandboxed}
 	if got := DefaultNodeRules(); got != want {
 		t.Fatalf("defaults = %+v, want %+v", got, want)
 	}
-	got := NodeRulesFor(map[string]string{SettingTestsBeforeMerge: TestsSuiteNewTests, SettingWorkerSandbox: "nonsense"})
-	if got.TestsBeforeMerge != TestsSuiteNewTests || got.WorkerSandbox != WorkersSandboxed {
+	got := NodeRulesFor(map[string]string{SettingWorkerSandbox: "nonsense"})
+	if got.WorkerSandbox != WorkersSandboxed {
 		t.Fatalf("overrides = %+v", got)
 	}
 }
 
 func TestValidateNodeSetting(t *testing.T) {
-	if err := ValidateNodeSetting(SettingTestsBeforeMerge, TestsSuite); err != nil {
+	if err := ValidateNodeSetting(SettingWorkerSandbox, WorkersSandboxed); err != nil {
 		t.Fatalf("valid setting refused: %v", err)
 	}
-	if err := ValidateNodeSetting(SettingTestsBeforeMerge, "sometimes"); err == nil {
+	if err := ValidateNodeSetting(SettingWorkerSandbox, "sometimes"); err == nil {
 		t.Fatal("an invalid value was accepted")
 	}
 	if err := ValidateNodeSetting("nonsense", "x"); err == nil {
 		t.Fatal("an unknown setting was accepted")
+	}
+	if err := ValidateNodeSetting("tests_before_merge", "suite"); err == nil {
+		t.Fatal("the removed tests_before_merge setting was accepted")
 	}
 }
 
@@ -32,11 +35,11 @@ func TestValidateNodeSetting(t *testing.T) {
 // back; it does not merge, so no node rule is repeated there.
 func TestCharterBriefIsTheOwnersTextOnly(t *testing.T) {
 	n := Node{Name: "app", Kind: "component", Charter: Charter{Purpose: "Sells things."},
-		Settings: map[string]string{SettingTestsBeforeMerge: TestsOptional}}
+		Settings: map[string]string{SettingAutonomy: AutonomyWake}}
 	if got, want := CharterBrief(n), "Charter of app\npurpose: Sells things."; got != want {
 		t.Fatalf("brief = %q, want %q", got, want)
 	}
-	bare := Node{Name: "bare", Settings: map[string]string{SettingTestsBeforeMerge: TestsOptional}}
+	bare := Node{Name: "bare", Settings: map[string]string{SettingAutonomy: AutonomyWake}}
 	if got := CharterBrief(bare); got != "" {
 		t.Fatalf("a node with settings and no charter got a brief: %q", got)
 	}

@@ -13,11 +13,11 @@ func TestDeliveryAdapterAndRemoval(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	projectNode(t, s, "alpha")
-	if err := s.SetNodeSetting("alpha", protocol.SettingTestsBeforeMerge, "suite-new-tests", "owner"); err != nil {
+	if err := s.SetNodeSetting("alpha", protocol.SettingAutonomy, protocol.AutonomyWake, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.NodeSettings("alpha")
-	if err != nil || got.Effective.TestsBeforeMerge != "suite-new-tests" || got.Overrides[protocol.SettingTestsBeforeMerge] != "suite-new-tests" {
+	if err != nil || got.Autonomy != protocol.AutonomyWake || got.Overrides[protocol.SettingAutonomy] != protocol.AutonomyWake {
 		t.Fatalf("adapter: %+v %v", got, err)
 	}
 	if err = s.RemoveNode("alpha", "owner"); err != nil {
@@ -132,9 +132,8 @@ func TestDeliveryAdaptersMatchFixtures(t *testing.T) {
 	s, _ := newTestStore(t)
 	projectNode(t, s, "repo")
 	choices := map[string][]string{
-		protocol.SettingTestsBeforeMerge: {"optional", "suite", "suite-new-tests", "suite-new-tests-review"},
-		protocol.SettingWorkerSandbox:    {"sandboxed"},
-		protocol.SettingAutonomy:         {"off", "wake"},
+		protocol.SettingWorkerSandbox: {"sandboxed"},
+		protocol.SettingAutonomy:      {"off", "wake"},
 	}
 	for key, values := range choices {
 		for _, value := range values {
@@ -174,7 +173,7 @@ func TestDeliveryCutoverActorCannotWriteOrUndo(t *testing.T) {
 		}
 	}
 	s, _ := newTestStore(t)
-	change := SettingsChange{Key: "delivery.pipeline.merge.requires", Level: "network", Scope: "network", Value: json.RawMessage(`["accept","review","test:suite"]`)}
+	change := SettingsChange{Key: "charter.autonomy_mode", Level: "network", Scope: "network", Value: json.RawMessage(`"wake"`)}
 	if _, err := s.WriteSettings([]SettingsChange{change}, cutoverActor, "spoofed cutover"); err == nil {
 		t.Fatal("cutover actor wrote through settings API")
 	}
@@ -202,17 +201,17 @@ func TestDeliveryNodeSettingsFrameActorCompatibility(t *testing.T) {
 	g := &Gateway{store: s}
 	ctx := context.Background()
 	for _, actor := range []string{"", "agent", "agent-net cutover", "owner (CTO proposal p_bad)"} {
-		raw, _ := json.Marshal(map[string]any{"node": "alpha", "setting": "tests_before_merge", "value": "suite-new-tests", "by": actor})
+		raw, _ := json.Marshal(map[string]any{"node": "alpha", "setting": "autonomy", "value": "wake", "by": actor})
 		if _, err := g.handle(ctx, &nodeConn{}, "node.settings.set", raw); err == nil {
 			t.Errorf("accepted actor %q", actor)
 		}
 	}
-	for _, raw := range []string{`{"node":"alpha","setting":"tests_before_merge","value":"suite-new-tests","by":null}`, `{"node":"alpha","setting":"tests_before_merge","value":"suite-new-tests","by":7}`} {
+	for _, raw := range []string{`{"node":"alpha","setting":"autonomy","value":"wake","by":null}`, `{"node":"alpha","setting":"autonomy","value":"wake","by":7}`} {
 		if _, err := g.handle(ctx, &nodeConn{}, "node.settings.set", []byte(raw)); err == nil {
 			t.Errorf("accepted invalid actor in %s", raw)
 		}
 	}
-	for _, raw := range []string{`{"node":"alpha","setting":"tests_before_merge","value":"suite-new-tests"}`, `{"node":"alpha","setting":"tests_before_merge","value":"suite","by":"owner"}`} {
+	for _, raw := range []string{`{"node":"alpha","setting":"autonomy","value":"wake"}`, `{"node":"alpha","setting":"autonomy","value":"off","by":"owner"}`} {
 		if _, err := g.handle(ctx, &nodeConn{}, "node.settings.set", []byte(raw)); err != nil {
 			t.Fatalf("legacy/owner frame %s: %v", raw, err)
 		}
@@ -226,7 +225,7 @@ func TestDeliveryProfileProjectMatchesChartedRules(t *testing.T) {
 	if _, err := s.db.Exec(`INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by) VALUES('repo','repo','purpose','a node kept by its charter',1,'owner'); UPDATE sessions SET repo_project='',repo_root='',announced_project='repo' WHERE id=?`, ids["repo"]); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetNodeSetting("repo", protocol.SettingTestsBeforeMerge, protocol.TestsSuiteNewTests, "owner"); err != nil {
+	if err := s.SetNodeSetting("repo", protocol.SettingAutonomy, protocol.AutonomyWake, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	a, ok, err := s.Agent(ids["repo"])
@@ -234,12 +233,12 @@ func TestDeliveryProfileProjectMatchesChartedRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rule := range a.Charter.Rules {
-		if rule.Name == protocol.SettingTestsBeforeMerge {
-			if rule.Value != protocol.TestsSuiteNewTests {
+		if rule.Name == protocol.SettingAutonomy {
+			if rule.Value != protocol.AutonomyWake {
 				t.Fatalf("charter: %+v", rule)
 			}
 			return
 		}
 	}
-	t.Fatal("missing tests_before_merge rule")
+	t.Fatal("missing autonomy rule")
 }

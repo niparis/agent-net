@@ -106,7 +106,7 @@ func TestMapCardShowsPurposeOnceAndNoMaturity(t *testing.T) {
 }
 
 func TestMapCardCharterScrolls(t *testing.T) {
-	m := openMap(t, mapModel(80, 24, richGraph()))
+	m := openMap(t, mapModel(80, 18, richGraph()))
 	m.mp.selected = "tenebrae"
 	before := ansi.Strip(m.testView())
 	if !strings.Contains(before, "ctrl+u/ctrl+d scroll") || strings.Contains(before, "autonomy           wake") {
@@ -180,7 +180,6 @@ func TestMapCardRulesShowEffectiveValuesAndOverrides(t *testing.T) {
 		t.Fatalf("no Rules section:\n%s", view)
 	}
 	for _, want := range [][3]string{
-		{"tests_before_merge", protocol.TestsSuite, "default"},
 		{"worker_sandbox", protocol.WorkersSandboxed, "default"},
 		{"autonomy", protocol.AutonomyWake, "owner override"},
 	} {
@@ -195,7 +194,7 @@ func TestMapCardRulesShowEffectiveValuesAndOverrides(t *testing.T) {
 			t.Errorf("no rule line for %s with value %q and source %q:\n%s", want[0], want[1], want[2], view)
 		}
 	}
-	for _, gone := range []string{"merge_authority", "deploy_rule"} {
+	for _, gone := range []string{"tests_before_merge", "merge_authority", "deploy_rule"} {
 		if strings.Contains(view, gone) {
 			t.Errorf("the removed rule %s is still on the card:\n%s", gone, view)
 		}

@@ -17,10 +17,9 @@ func publicGraphFixture() Graph {
 					Purpose: "Sells things",
 				},
 				Settings: map[string]string{
-					SettingTestsBeforeMerge: TestsSuiteNewTests,
-					SettingWorkerSandbox:    WorkersSandboxed,
-					SettingAutonomy:         AutonomyWake,
-					"unknown_setting":       "OWNER_ONLY_NODE_SETTING_CANARY",
+					SettingWorkerSandbox: WorkersSandboxed,
+					SettingAutonomy:      AutonomyWake,
+					"unknown_setting":    "OWNER_ONLY_NODE_SETTING_CANARY",
 				},
 				Locations: []GraphLocation{{Machine: "m1", Path: "/home/owner/PRIVATE_PATH_CANARY"}},
 			},
@@ -95,9 +94,8 @@ func TestPublicGraphDetailReturnsTheFullCharter(t *testing.T) {
 // settings, resolved against the network defaults.
 func TestPublicGraphReturnsNodeRules(t *testing.T) {
 	want := map[string]string{
-		SettingTestsBeforeMerge: TestsSuiteNewTests,
-		SettingWorkerSandbox:    WorkersSandboxed,
-		SettingAutonomy:         AutonomyWake,
+		SettingWorkerSandbox: WorkersSandboxed,
+		SettingAutonomy:      AutonomyWake,
 	}
 	for _, q := range []PublicGraphQuery{{}, {Node: "shop"}} {
 		page := PublicGraph(publicGraphFixture(), q)

@@ -31,7 +31,7 @@ func TestSettingsTabKeepsOnlyKeptSettings(t *testing.T) {
 				m.settingsRow = i
 			}
 		}
-		for _, key := range []string{"delivery.pipeline", "delivery.pipeline.merge.requires", "workers.max_per_machine", "sessions.compaction_threshold_percent"} {
+		for _, key := range []string{"delivery.pipeline", "workers.max_per_machine", "sessions.compaction_threshold_percent"} {
 			if !strings.Contains(all, key) {
 				t.Errorf("%dx%d: kept setting %s is missing", w, h, key)
 			}

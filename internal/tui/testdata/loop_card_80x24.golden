@@ -12,9 +12,9 @@ Loop ─────────────────────────
 loop every 4h · last 14:00 · next 18:00 · today 3 ticks, 2 made progress
 last result: parser: wrote the lexer tests, parser next
 Rules ──────────────────────────────────────────────────────────────────────────
-tests_before_merge suite                  default
 worker_sandbox     sandboxed              default
 autonomy           off                    default
+
 
 
 

@@ -8,53 +8,32 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-func TestPipelineSettingsCustomRequirements(t *testing.T) {
-	snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{
-		{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review:findings_open=0","test:suite"]`)},
-	}}
+// Every repo runs the one fixed pipeline. A stored row for the removed merge
+// requirements setting changes nothing, and graph assignments name the owners.
+func TestPipelineIsFixedWithGraphAssignments(t *testing.T) {
+	snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true,
+		Values: []settings.Value{
+			{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review:findings_open=0","test:suite","test:tests_added"]`)},
+		},
+		DeliveryAssignments: []settings.DeliveryAssignment{
+			{Project: "demo", Step: StepMerge, Node: "merger", Kind: "merges"},
+			{Project: "demo", Step: StepReview, Node: "reviewer", Kind: "reviews"},
+		},
+	}
 	p, err := PipelineFromSettings(snap, "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tests := p.Shorthand(); tests != ShorthandCustom {
-		t.Fatalf("custom pipeline shorthand = %q", tests)
-	}
 	merge, _ := p.Find(StepRef{Step: StepMerge})
-	var review, test bool
-	for _, req := range merge.Requires {
-		if req.Step == StepReview && req.Fields[FieldFindingsOpen] == "0" {
-			review = true
-		}
-		if req.Step == StepTest && req.Fields[FieldSuite] == FieldAny {
-			test = true
-		}
+	if len(merge.Requires) != 2 || merge.Requires[0].Step != StepAccept || merge.Requires[1].Step != StepTest || merge.Requires[1].Fields[FieldSuite] != FieldAny || len(merge.Requires[1].Fields) != 1 {
+		t.Fatalf("merge requirements: %+v", merge.Requires)
 	}
-	if !review || !test {
-		t.Fatalf("custom merge requirements: %+v", merge.Requires)
+	if merge.Owner != (StepOwner{Kind: OwnerNode, Node: "merger"}) {
+		t.Fatalf("merge owner: %+v", merge.Owner)
 	}
-}
-
-func TestPipelineSettingsPreserveDeliveryBaseline(t *testing.T) {
-	for _, value := range []string{TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview} {
-		alias := "delivery.tests_before_merge"
-		raw, _ := json.Marshal(value)
-		canonical, err := settings.DeliveryCanonicalValue(alias, raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{{Key: settings.DeliveryCanonicalKey(alias), Level: "repo", Scope: "demo", Value: canonical}}}
-		legacy := NodeRulesFor(map[string]string{SettingTestsBeforeMerge: value})
-		current := NodeRulesWithSettings(nil, snap, "demo")
-		if current != legacy {
-			t.Fatalf("%s=%s: current %+v, legacy %+v", SettingTestsBeforeMerge, value, current, legacy)
-		}
-		p, err := PipelineFromSettings(snap, "demo")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if tests := p.Shorthand(); tests != current.TestsBeforeMerge {
-			t.Fatalf("%s=%s: pipeline %s, rules %+v", SettingTestsBeforeMerge, value, tests, current)
-		}
+	review, _ := p.Find(StepRef{Step: StepReview})
+	if review.Owner != (StepOwner{Kind: OwnerNode, Node: "reviewer"}) {
+		t.Fatalf("review owner: %+v", review.Owner)
 	}
 }
 
@@ -96,82 +75,6 @@ func TestWorkerNoticeTellsCallerToReportAccept(t *testing.T) {
 	}
 	if notice := FormatWorkerNoticeWithSettings(WorkerNotice{Project: "demo", Worktree: "/w"}, "done", caller); strings.Contains(notice, "Report the accept step") {
 		t.Fatalf("notice names a change that was not recorded: %s", notice)
-	}
-}
-
-func TestMergeSuiteAndTestsAddedBothRequired(t *testing.T) {
-	snap := settings.Snapshot{DeliveryPipelineCutover: true, Values: []settings.Value{{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review","test:suite","test:tests_added"]`)}}}
-	for _, canonical := range []bool{true, false} {
-		var p Pipeline
-		var err error
-		if canonical {
-			p, err = PipelineFromSettings(snap, "demo")
-		} else {
-			p, err = PipelineFromShorthand(TestsSuiteNewTests)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		found := false
-		for _, step := range p.Steps {
-			if step.Step == StepMerge {
-				for _, req := range step.Requires {
-					if req.Step == StepTest {
-						found = req.Fields[FieldSuite] == FieldAny && req.Fields[FieldTestsAdded] == FieldYes
-					}
-				}
-			}
-		}
-		if !found {
-			t.Errorf("canonical=%v: suite and tests_added must both be required: %+v", canonical, p)
-		}
-	}
-}
-
-// A repo whose stored merge requirements still name the old bare "review"
-// copied from the default reads as the suite shorthand: review is not required.
-func TestPipelineSettingsIgnoreLegacyBareReview(t *testing.T) {
-	snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{
-		{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review","test:suite"]`)},
-	}}
-	p, err := PipelineFromSettings(snap, "demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tests := p.Shorthand(); tests != TestsSuite {
-		t.Fatalf("legacy bare review reads as %q, want %q", tests, TestsSuite)
-	}
-	if step, ok := p.Find(refReview); !ok || step.Owner.Kind != OwnerNone {
-		t.Fatalf("legacy bare review step = %+v, found %v", step, ok)
-	}
-	c := testChange()
-	ev := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged})}
-	if ok, missing := p.Ready(refMerge, c, ev); !ok {
-		t.Fatalf("merge waited for review: %v", missing)
-	}
-}
-
-// A clean review requirement still turns review on, even in a combination the
-// shorthand cannot express.
-func TestPipelineSettingsTurnReviewOnForACleanReview(t *testing.T) {
-	snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{
-		{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review:findings_open=0","test:suite"]`)},
-	}}
-	p, err := PipelineFromSettings(snap, "demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if step, _ := p.Find(refReview); step.Owner.Kind != OwnerCaller {
-		t.Fatalf("review owner = %s, want caller", step.Owner.Kind)
-	}
-	c := testChange()
-	ev := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged})}
-	if ok, _ := p.Ready(refMerge, c, ev); ok {
-		t.Fatal("merge passed without the required review")
-	}
-	ev = append(ev, pass(c, refReview, 3, map[string]string{FieldFindingsOpen: "0"}))
-	if ok, missing := p.Ready(refMerge, c, ev); !ok {
-		t.Fatalf("a clean review did not unblock merge: %v", missing)
 	}
 }
 

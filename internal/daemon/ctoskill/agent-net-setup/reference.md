@@ -10,7 +10,6 @@ Set with `graph_change` action `settings_set`, or `settings_change` area `values
 
 | setting | values | default |
 |---|---|---|
-| tests_before_merge | `optional`, `suite`, `suite-new-tests`, `suite-new-tests-review` | suite |
 | worker_sandbox | sandboxed | sandboxed |
 | autonomy | off, wake | off |
 | wake_on_message | on, off | on |
@@ -171,12 +170,6 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | key | levels | default | values or range | tier | description |
 |---|---|---|---|---|---|
 | `cto.models` | network | claude · anthropic · opus | - | 3 | Ordered model list of the CTO session, one full candidate per line as harness, provider, model and effort. The first candidate that can run now is used (decision 0162). |
-
-### `delivery.*`
-
-| key | levels | default | values or range | tier | description |
-|---|---|---|---|---|---|
-| `delivery.pipeline.merge.requires` | network, repo | [accept, test:suite] | - | 1 | Evidence required before merge. |
 
 ### `loop.*`
 

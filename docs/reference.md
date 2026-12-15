@@ -127,9 +127,9 @@ conflict leaves the whole batch unchanged. More specific values override wider
 ones. The owner can also use Settings or the `settings_write` operator call.
 A settings change does not rewrite managed agent files.
 
-Delivery values live in the embedded recipe and gateway settings tables. The
-kept pipeline rule is `delivery.pipeline.merge.requires`; the kept node rules
-are `tests_before_merge`, `worker_sandbox`, `charter.autonomy_mode` and
+Delivery values live in the embedded recipe and gateway settings tables. Every
+repo runs the same fixed delivery pipeline, so its steps and rules are not
+settings. The kept node rules are `worker_sandbox`, `charter.autonomy_mode` and
 `charter.wake_on_message`. The older node settings methods are adapters to the
 same values. The owner can change
 them in Settings or with `settings_write`; the CTO can change these rules
@@ -627,8 +627,8 @@ columns, so a wide terminal does not push them to opposite edges; a narrow one
 stacks them. The body scrolls with ctrl+u/ctrl+d, and its first
 line says `Card A-B/N  ctrl+u/d scroll`. The body has one section each for `Charter`,
 `Loop` (only when the node has a standing loop) and `Rules`, in that order. The other set charter fields
-appear under aligned labels. `Rules` lists the three effective settings, read the
-way `agent_graph_read` reads them: `tests_before_merge`, `worker_sandbox` and
+appear under aligned labels. `Rules` lists the two effective settings, read the
+way `agent_graph_read` reads them: `worker_sandbox` and
 `autonomy`. Each line
 ends with `owner override` when a valid owner setting replaced the network
 value, and `default` otherwise (autonomy is `owner override` only when it is
@@ -741,7 +741,7 @@ Agent list and get include the public charter field `purpose`. List values are l
 - `edge_set {from, to, kind, mode, rule}` and `edge_remove {from, to, kind}` change an edge. `edge_set` answers `ok` and the stored `edge`, with typed endpoints.
 - The kind `reports_to` is refused: the org tree follows Repo leads ([decision 0205](decisions/0205-org-pyramid.md)). Change who leads a Repo with `lead_set`.
 - `node_settings_get {node}` returns the node's overrides, the network defaults, the effective values and `autonomy`.
-- `node_settings_set {node or ref, setting, value}` sets or clears one override; `ref` (`{kind: "repo" or "agent", id}`) names the node exactly and wins over `node`. Settings are `tests_before_merge` (`optional`, `suite`, `suite-new-tests`, `suite-new-tests-review`), `worker_sandbox` (`sandboxed`), `autonomy` (`off`, `wake`), `wake_on_message` (`on`, `off`), `loop_every` (a duration above zero, such as `4h`), `loop_prompt` (free text), `loop_mode` (`always`, `on_change`), `loop_plan` (a relative path). An empty value clears the override; autonomy is off when unset, wake_on_message is on when unset, and a loop is off when `loop_every` is unset. The CTO sets `wake_on_message`, `loop_every` and `loop_prompt` without a proposal (minor / advice). The method is behind the owner gate and refuses agent sessions. The effective values, the autonomy and the delegation policies are readable by every agent through `agent_graph_read` and `agent_sessions_find` with `session` set; only the change is owner-gated.
+- `node_settings_set {node or ref, setting, value}` sets or clears one override; `ref` (`{kind: "repo" or "agent", id}`) names the node exactly and wins over `node`. Settings are `worker_sandbox` (`sandboxed`), `autonomy` (`off`, `wake`), `wake_on_message` (`on`, `off`), `loop_every` (a duration above zero, such as `4h`), `loop_prompt` (free text), `loop_mode` (`always`, `on_change`), `loop_plan` (a relative path). An empty value clears the override; autonomy is off when unset, wake_on_message is on when unset, and a loop is off when `loop_every` is unset. The CTO sets `wake_on_message`, `loop_every` and `loop_prompt` without a proposal (minor / advice). The method is behind the owner gate and refuses agent sessions. The effective values, the autonomy and the delegation policies are readable by every agent through `agent_graph_read` and `agent_sessions_find` with `session` set; only the change is owner-gated.
 
 Gateway frames use the same names with dots instead of underscores; `node_settings_get` and `node_settings_set` use `node.settings.get` and `node.settings.set`.
 
@@ -1502,7 +1502,7 @@ On upgrade, the gateway uses stored origin URLs to move old folder-based project
 
 **Project layout scan (`projects_layout`).** The CTO can query `projects_layout` (with optional `machine`) to inspect how repositories are structured across machines without manual configuration. The daemon on each machine scans disk under the user's home folder up to depth 4 for git repositories (folders with a `.git` directory). It is strictly read-only and never registers, writes, or modifies projects. Results are cached per machine for 10 minutes. Folders that hold 2 or more repositories at depth 1 or 2 become roots, categorized as `flat` (repos directly at depth 1) or `grouped` (repos at depth 2 under group folders, with loose depth-1 repos in `projects`). When the home folder directly holds 2 or more repositories, the home folder itself (`~`) acts as a flat root. Repositories not claimed by any root are listed in a per-machine `loose` list. Repositories and groups report newest commit timestamps, and groups report remote owners with project counts. Noise is dropped: the home folder itself as a repository (`~/.git`), git worktrees (a `.git` file), agent-net worker worktrees (`~/.local/state/agent-net/daemon/worktrees`), `.claude/worktrees`, `~/code/isolated-worktrees`, `node_modules`, `vendor`, caches, hidden folders, and temp folders.
 
-**Agent graph read.** `agent_graph_read` (Claude Code, Pi and OpenCode) returns the graph that every agent may read, read-only: every node's charter fields, every node's rules with name and value, and every edge with its kind, mode and request rule. The rules are the three node settings resolved against the network defaults (`tests_before_merge`, `worker_sandbox`, `autonomy` (`off` or `wake`))  `node` returns that node's full charter, its rules and the edges that touch it. A name that a repo node and an agent node share returns each of them, the repo node first, so the agent's charter is not hidden; `note` names the count and the kinds, and a typed read with `ref` reads one alone. A name that only one node has reads as before. Without `node`, `offset` and `limit` page the list (default 20, at most 50), `total` counts the matching nodes, `next` is the next page offset, and `edge_total` counts the edges. Charters and rules are public; only changes are owner-gated. Secrets and tokens, machine paths and locations, learned-change history with evidence, hidden items and sessions stay hidden. The CTO's `graph` view uses this same read with the CTO caller.
+**Agent graph read.** `agent_graph_read` (Claude Code, Pi and OpenCode) returns the graph that every agent may read, read-only: every node's charter fields, every node's rules with name and value, and every edge with its kind, mode and request rule. The rules are the node settings resolved against the network defaults (`worker_sandbox`, `autonomy` (`off` or `wake`)). `node` returns that node's full charter, its rules and the edges that touch it. A name that a repo node and an agent node share returns each of them, the repo node first, so the agent's charter is not hidden; `note` names the count and the kinds, and a typed read with `ref` reads one alone. A name that only one node has reads as before. Without `node`, `offset` and `limit` page the list (default 20, at most 50), `total` counts the matching nodes, `next` is the next page offset, and `edge_total` counts the edges. Charters and rules are public; only changes are owner-gated. Secrets and tokens, machine paths and locations, learned-change history with evidence, hidden items and sessions stay hidden. The CTO's `graph` view uses this same read with the CTO caller.
 
 ## Workers
 
@@ -1719,7 +1719,7 @@ A daemon that starts adds `ProcessType` to older macOS daemon and gateway plists
 
 ### Delivery changes
 
-The delivery pipeline (decision [0057](decisions/0057-delivery-pipeline.md)) records changes and the evidence of each step in the gateway. Node-owned ready steps have an initial queue; pipeline settings and owner controls are available, and a merge pass is refused until its required steps pass. Git itself is not blocked. A **change** is one unit of delivery: a project, the machine that holds the branch, the branch, its head commit, where it came from (`worker`, `session` or `person`), its caller, and its state (`open`, `merged`, `done` or `stopped`). A **revision** is the head at one complete hand-back or one submit. **Evidence** is one step report on one revision and one exact commit. Evidence of an older revision no longer counts: after a fix, the steps run again on the new head. By default the pre-merge test starts after accept passes on that head. A test task already ready or claimed before this rule remains available. The pipeline uses `delivery.pipeline.merge.requires` and graph-backed owner rows for delivery steps. Legacy `delivery.tests_before_merge` is shorthand for `delivery.pipeline.merge.requires`. When the next step waits only for the step that just became ready and has the same owner (such as `release` then `verify`, or `test` then `merge`), one task message names both and says to claim and report each step in order. Each step still needs its own report on the exact commit. A session eligible to claim a step, or its claimant, can report `waiting` with a required `note` naming the event, such as "owner opens the web console". The report is accepted and records nothing: no evidence, no claim, no snooze and no wait. The step keeps its task and stays as it was, and the reply names the step and the result. An optional `until` is still accepted on a waiting report and has no effect.
+The delivery pipeline (decision [0057](decisions/0057-delivery-pipeline.md)) records changes and the evidence of each step in the gateway. Node-owned ready steps have an initial queue; graph-backed owner rows assign each step, and a merge pass is refused until its required steps pass. Git itself is not blocked. A **change** is one unit of delivery: a project, the machine that holds the branch, the branch, its head commit, where it came from (`worker`, `session` or `person`), its caller, and its state (`open`, `merged`, `done` or `stopped`). A **revision** is the head at one complete hand-back or one submit. **Evidence** is one step report on one revision and one exact commit. Evidence of an older revision no longer counts: after a fix, the steps run again on the new head. By default the pre-merge test starts after accept passes on that head. A test task already ready or claimed before this rule remains available. Every repo runs the same fixed pipeline; graph-backed owner rows assign each step. A stored row for the removed pipeline settings changes nothing. When the next step waits only for the step that just became ready and has the same owner (such as `release` then `verify`, or `test` then `merge`), one task message names both and says to claim and report each step in order. Each step still needs its own report on the exact commit. A session eligible to claim a step, or its claimant, can report `waiting` with a required `note` naming the event, such as "owner opens the web console". The report is accepted and records nothing: no evidence, no claim, no snooze and no wait. The step keeps its task and stays as it was, and the reply names the step and the result. An optional `until` is still accepted on a waiting report and has no effect.
 
 Four tools, for agent sessions, go through the daemon to the gateway:
 
@@ -1732,11 +1732,10 @@ Review is not required by difficulty, by the judge's risk score, or by the files
 a diff touches: Wave 4A-2a removed the risk/path heuristics and the
 `delivery.pipeline.review.required_risk` setting, and Wave 4A-2b removed
 review independence and `delivery.pipeline.review.*` settings. Review is off by
-default: merge needs accept and the test suite. A repo that wants a clean
-review asks for it with `tests_before_merge: suite-new-tests-review`, or names
-`review:findings_open=0` in `delivery.pipeline.merge.requires`; a stored row
-that still names the old bare `review` reads as if it did not, so a change
-never waits for one by default. The `risk` and
+default: merge needs accept and the test suite. A repo that wants a review
+assigns the review step on the graph with `delivery_owner_set`; merge does not
+wait for it. A stored row that names the removed pipeline settings changes
+nothing, so a change never waits for a review by default. The `risk` and
 `sensitive_path` columns stay in the gateway's `delivery_changes` table for
 older rows, and nothing reads or writes them.
 
@@ -2273,7 +2272,7 @@ The owner made charters and edges public to every agent. `agent_graph_read` retu
 
 **The `calls` edge.** Each shared MCP server granted to a bot (`g` in Connected apps) shows in the typed Graph as a read-only `calls` edge from the bot node to the Repo that hosts the server. The gateway derives it on every read, with one query for all grants and the registry, and stores nothing. The Repo is the single project of the server's assignment (scope `projects` with one project), or else the Repo named like the server. A server with neither draws no edge, because the Graph has no machine nodes; the bot card still lists it under `can call`. A disabled or removed server draws no edge. The edge has no rule and no mode. `edge_set`, `edge_remove` and undo refuse the kind `calls`: only the grant changes it. In the TUI it is drawn like a `depends` edge, and its label is `calls`.
 
-**Node rules.** A node's rules are the network settings: tests before merge (`tests_before_merge`, default `suite`) and worker sandbox (`worker_sandbox`, decision 0020, always `sandboxed`). The merge checks (`delivery.pipeline.merge.requires`) are plain repo settings. There is no maturity level: the old one picked these defaults and is gone.
+**Node rules.** A node's rules are the network settings: worker sandbox (`worker_sandbox`, decision 0020, always `sandboxed`), autonomy and wake_on_message. There is no maturity level: the old one picked these defaults and is gone.
 
 Wave 4B-1a removed the merge authority and the deploy rule. No per-turn text names a merge or deploy rule any more; the `Steps:` line carries only the delivery assignments.
 

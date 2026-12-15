@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"sort"
-	"strings"
 
 	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
@@ -29,18 +28,6 @@ func (s *Store) settingsNotify() {
 	s.settingsHookMu.RUnlock()
 	if hook != nil {
 		hook()
-	}
-}
-
-// deliverySettingsChanged queues approvals that become ready under a new
-// delivery rule. The settings commit has already succeeded, so a queue error
-// is logged and retried when the gateway starts.
-func (s *Store) deliverySettingsChanged(changes []SettingsChange) {
-	for _, c := range changes {
-		if settings.DeliveryCanonicalKey(c.Key) != "" || strings.HasPrefix(c.Key, "delivery.pipeline.") {
-			s.refreshDeliveryTasks()
-			return
-		}
 	}
 }
 
@@ -105,16 +92,6 @@ func (s *Store) settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 	rows.Close()
 	if err != nil {
 		return out, err
-	}
-	// Older daemons know the shorthand keys only. These wire values are a
-	// projection of the pipeline rows, never another stored rule.
-	for _, v := range append([]settings.Value(nil), out.Values...) {
-		if alias := settings.DeliveryShorthandKey(v.Key); alias != "" {
-			value, err := settings.DeliveryShorthandValue(alias, v.Value)
-			if err == nil {
-				out.Values = append(out.Values, settings.Value{Key: alias, Level: v.Level, Scope: v.Scope, Item: v.Item, Value: value})
-			}
-		}
 	}
 	// A reader on a machine has no graph: carry the repo's agent so the agent
 	// level resolves without a round trip.
@@ -197,7 +174,6 @@ func (s *Store) writeSettings(changes []SettingsChange, actor string) (result Se
 		return result, err
 	}
 	if result.changed {
-		s.deliverySettingsChanged(changes)
 		s.settingsNotify()
 	}
 	return result, nil
@@ -209,48 +185,9 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor stri
 	}
 	result := SettingsResult{Revision: before.Revision}
 	changes = append([]SettingsChange(nil), changes...)
-	aliases := map[settingAddress]string{}
-	for i := range changes {
-		c := &changes[i]
-		canonical := settings.DeliveryCanonicalKey(c.Key)
-		if canonical == "" {
-			continue
-		}
-		if c.Value != nil {
-			c.Value, err = settings.DeliveryCanonicalValue(c.Key, c.Value)
-			if err != nil {
-				return result, reject("invalid value: %v", err)
-			}
-		}
-		if c.Expect != nil && !bytes.Equal(bytes.TrimSpace(c.Expect), []byte("null")) {
-			expected := c.Expect
-			c.Expect, err = settings.DeliveryCanonicalValue(c.Key, expected)
-			if err != nil {
-				// Invalid migrated values can be repaired only by a writer
-				// that named their exact stored bytes.
-				matched := false
-				for _, v := range before.Values {
-					if v.Key == canonical && v.Level == c.Level && v.Scope == c.Scope && v.Item == c.Item && bytes.Equal(v.Value, expected) {
-						matched = true
-						break
-					}
-				}
-				if !matched {
-					return result, reject("invalid expected shorthand: %v", err)
-				}
-				c.Expect = expected
-			}
-		}
-		alias := c.Key
-		c.Key = canonical
-		aliases[address(*c)] = alias
-	}
 	recipe := settings.Standard()
 	current := map[settingAddress]json.RawMessage{}
 	for _, v := range before.Values {
-		if settings.DeliveryCanonicalKey(v.Key) != "" {
-			continue
-		}
 		current[settingAddress{v.Key, v.Level, v.Scope, v.Item}] = v.Value
 	}
 	staged := map[settingAddress]json.RawMessage{}
@@ -312,16 +249,8 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor stri
 			currentValue := string(old)
 			if old == nil {
 				currentValue = "not set"
-			} else if alias := aliases[a]; alias != "" {
-				if shorthand, err := settings.DeliveryShorthandValue(alias, old); err == nil {
-					currentValue = string(shorthand)
-				}
 			}
-			name := c.Key
-			if alias := aliases[a]; alias != "" {
-				name = alias
-			}
-			return result, reject("setting %s at %s %s changed (current %s)", name, c.Level, c.Scope, currentValue)
+			return result, reject("setting %s at %s %s changed (current %s)", c.Key, c.Level, c.Scope, currentValue)
 		}
 		if c.Delete {
 			if c.Value != nil {

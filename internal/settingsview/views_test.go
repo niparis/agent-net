@@ -83,8 +83,9 @@ func TestViewsNamedTargetStructuredFields(t *testing.T) {
 	}
 }
 
-func TestDeliveryPipelineViewRequiresSuiteAndNewTests(t *testing.T) {
-	snap := settings.Snapshot{DeliveryPipelineCutover: true, Values: []settings.Value{{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "repo", Value: json.RawMessage(`["accept","review","test:suite","test:tests_added"]`)}}}
+func TestDeliveryPipelineViewIsFixedAndGraphOwned(t *testing.T) {
+	snap := settings.Snapshot{DeliveryPipelineCutover: true,
+		DeliveryAssignments: []settings.DeliveryAssignment{{Project: "repo", Step: protocol.StepMerge, Node: "merger", Kind: "merges"}}}
 	rows, err := Views(snap, protocol.SettingsReadRequest{Key: "delivery.pipeline", Repo: "repo"}, true)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("view: %+v, %v", rows, err)
@@ -93,13 +94,16 @@ func TestDeliveryPipelineViewRequiresSuiteAndNewTests(t *testing.T) {
 	if err := json.Unmarshal(rows[0].Value, &p); err != nil {
 		t.Fatal(err)
 	}
-	step, _ := p.Find(protocol.StepRef{Step: protocol.StepMerge})
-	for _, req := range step.Requires {
-		if req.Step == protocol.StepTest && req.Fields[protocol.FieldSuite] == protocol.FieldAny && req.Fields[protocol.FieldTestsAdded] == protocol.FieldYes {
-			return
-		}
+	merge, _ := p.Find(protocol.StepRef{Step: protocol.StepMerge})
+	if len(merge.Requires) != 2 || merge.Requires[0].Step != protocol.StepAccept || merge.Requires[1].Step != protocol.StepTest || merge.Requires[1].Fields[protocol.FieldSuite] != protocol.FieldAny {
+		t.Fatalf("merge requirements: %+v", merge.Requires)
 	}
-	t.Fatalf("view dropped test requirement: %+v", step.Requires)
+	if merge.Owner != (protocol.StepOwner{Kind: protocol.OwnerNode, Node: "merger"}) {
+		t.Fatalf("merge owner: %+v", merge.Owner)
+	}
+	if !strings.Contains(rows[0].Source, "fixed pipeline") || !strings.Contains(rows[0].Source, "graph assignments") {
+		t.Fatalf("pipeline source: %q", rows[0].Source)
+	}
 }
 
 // The owner's own values are settings with history and undo, but they are not

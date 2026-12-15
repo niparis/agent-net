@@ -1492,16 +1492,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			out = append(out, q)
 		}
 		return out, rows.Err()
-	case "merger.plan":
-		p, err := decode[protocol.MergerSetRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.Project == "" {
-			return nil, reject("merger needs project")
-		}
-		needs, err := st.MergerNeedsDefault(p.Project)
-		return map[string]bool{"needs_default": needs}, err
 	case "merger.set":
 		p, err := decodeOperator[protocol.MergerSetRequest](raw)
 		if err != nil {

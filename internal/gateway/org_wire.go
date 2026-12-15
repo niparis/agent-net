@@ -91,10 +91,7 @@ func (s *Store) org() *org.Store {
 			RepoFolded:           &s.repoFolded,
 			SettingsNotify:       s.settingsNotify,
 			RefreshDeliveryTasks: s.refreshDeliveryTasks,
-			DeliverySettingsChanged: func(changes []protocol.SettingsChange) {
-				s.deliverySettingsChanged(changes)
-			},
-			CharterWrote: func(err error) error { return s.charterWrote(err) },
+			CharterWrote:         func(err error) error { return s.charterWrote(err) },
 			ReadThrough: func(key string, tables []string, timed bool, load func() (any, error)) (any, error) {
 				return s.readThrough(key, tables, timed, load)
 			},
