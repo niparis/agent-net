@@ -14,7 +14,7 @@ import (
 // charterSet tells whether a node has any charter at all.
 func charterSet(c Charter) bool {
 	return c.Purpose != "" || c.Maturity != "" || c.Accepts != "" || c.Refuses != "" ||
-		c.FeatureRequests != "" || c.Escalate != "" || c.MaturityNote != "" || c.Rules != "" || WorkModeLine(c) != ""
+		c.FeatureRequests != "" || c.Escalate != "" || c.MaturityNote != "" || c.Rules != ""
 }
 
 // CharterBrief is the whole charter, for a worker's brief. Empty when the node
@@ -73,7 +73,7 @@ func NodeContextWithSettings(g Graph, name string, snap settings.Snapshot) strin
 // reads "hand your branch to your lead" instead of the repo's merge line.
 //
 // The text is short on purpose (decision 0205): the charter on one line, the
-// work mode, the steps and the neighbours by name. A neighbour's own charter
+// steps and the neighbours by name. A neighbour's own charter
 // is read with agent_graph_read when it is needed.
 func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf string) string {
 	node := nodeNamed(g, name)
@@ -101,9 +101,6 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 	}
 	if bar := BarStepSection(node.Bar); bar != "" {
 		lines = append(lines, bar)
-	}
-	if line := WorkModeLine(node.Charter); line != "" {
-		lines = append(lines, line)
 	}
 	d := NodeDefaultsWithSettings(node.Charter.Maturity, node.Settings, snap, node.Name)
 	// Whether there are rules does not depend on memberOf, so one read serves

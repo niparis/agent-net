@@ -41,7 +41,7 @@ func Block(variant string) string { return BlockWithSnapshot(variant, settings.S
 
 // BlockWithSnapshot renders network guidance from a settings snapshot.
 func BlockWithSnapshot(variant string, snapshot settings.Snapshot) string {
-	keys := []string{"intro_text", "peer_help_direct", "decide_not_defer", "owner_check_triggers", "cto_note_trust", "peer_contact_triggers", "ask_peer_after_tries", "relay_unedited", "message_style", "announce_task", "mcp_and_secret_hygiene", "register_projects_when_asked", "start_workers_when_asked", "wait_for_worker_notice", "report_late_defects", "worker_brief_precedence"}
+	keys := []string{"intro_text", "peer_help_direct", "ask_peer_after_tries", "relay_unedited", "message_style", "announce_task", "wait_for_worker_notice", "worker_brief_precedence"}
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {
 		e, err := snapshot.Resolve("guidance."+key, settings.Where{})
@@ -63,6 +63,7 @@ func BlockWithSnapshot(variant string, snapshot settings.Snapshot) string {
 			rules = append(rules, p)
 		}
 	}
+	rules = append(rules, "A direct request from the owner, or verified owner_words, overrides any standing preference.")
 	return Begin + "\n" + heading + "\n\n" + parts[0] + "\n\n" + strings.Join(rules, "\n") + "\n" + End + "\n"
 }
 

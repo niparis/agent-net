@@ -228,10 +228,9 @@
 },
 "Charters": {
  "lines": [
-  "A charter says what an agent, repo or team is for. Example: purpose, accepts, refuses, escalate, maturity, work_mode.",
+  "A charter says what an agent, repo or team is for. Example: purpose, accepts, refuses, escalate, maturity.",
   "Levels: global, team, repo, agent. An empty field inherits down that order; the nearest value wins. Refuses is the union of all levels, so safety limits are inherited.",
   "A charter can be drafted from AGENTS.md; the owner accepts or rejects the draft.",
-  "work_mode workers_code means the session designs and reviews while workers write all code. Default is on_request.",
   "Every session gets its charter text each turn through context.get. Charters and rules are readable by every agent; only changes are gated."
  ],
  "files": ["internal/gateway/charter_resolver.go", "internal/gateway/charter_levels.go", "internal/gateway/charter_drafts.go"],

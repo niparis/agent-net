@@ -37,7 +37,6 @@ type Charter struct {
 	Accepts         string          `json:"accepts,omitempty"`
 	Refuses         string          `json:"refuses,omitempty"`
 	FeatureRequests string          `json:"feature_requests,omitempty"`
-	WorkMode        string          `json:"work_mode,omitempty"`
 	Consumers       string          `json:"consumers,omitempty"`
 	Escalate        string          `json:"escalate,omitempty"`
 	Needs           string          `json:"needs,omitempty"`
@@ -262,12 +261,6 @@ func CleanCharterValue(attr, value string) (string, error) {
 	if len(value) > CharterValueMaxBytes {
 		return "", fmt.Errorf("charter value exceeds %d bytes", CharterValueMaxBytes)
 	}
-	if attr == "work_mode" {
-		value = strings.TrimSpace(value)
-		if err := ValidateWorkMode(value); err != nil {
-			return "", err
-		}
-	}
 	if attr == "maturity" && value != "" {
 		if !ValidMaturityLevel(value) {
 			return "", fmt.Errorf("maturity must be one of %s", strings.Join(MaturityLevels, ", "))
@@ -340,7 +333,7 @@ type EdgeChange struct {
 // CharterAttributeAtLevel describes new writes. Legacy unscoped calls retain
 // repo-local work fields so older clients can edit an existing charter.
 func CharterAttributeAtLevel(level, attr string) bool {
-	if attr == "rules" || attr == "refuses" || attr == "work_mode" {
+	if attr == "rules" || attr == "refuses" {
 		return level == "global" || level == "repo" || level == "agent"
 	}
 	switch level {

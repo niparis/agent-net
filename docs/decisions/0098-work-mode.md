@@ -1,5 +1,7 @@
 # 0098 - Work mode: a session learns who writes code from agent-net
 
+Superseded for this setting by [decision 0228](0228-remove-work-mode.md).
+
 Date: 2026-11-08
 Status: Built. The owner asked for it in session tenebrae on 2026-11-08. Amended by 0225: `workers_code` is a preference, not a ban.
 
@@ -18,7 +20,7 @@ session on every turn.
 
 ## Decision
 
-A new charter attribute, `work_mode`, with two values:
+A new charter attribute, `work mode`, with two values:
 
 - `workers_code`: the session designs, architects and reviews. Workers write all
   code. No owner ask per task.
@@ -38,7 +40,7 @@ your effective work mode says workers write code."
 The owner sets it on the charter form. The CTO sets it without a proposal, like
 advice: with `charter_set` at any level, or with `node_settings_set` at the repo
 level. The Graph card shows it after the rules. `agent_graph_read` and
-`agent_session_get` return it in `charter.work_mode`.
+`agent_session_get` return it in `charter.work mode`.
 
 ## Why a charter attribute and not a node setting
 
@@ -48,7 +50,7 @@ have meant a new level in the resolver, the write checks, the sync and every
 reader. The charter already has global, Team, Repo and Agent levels, the
 precedence, the sources, the TUI form and the CTO write tool. A charter
 attribute is the smallest thing that lets a Team carry the value and its members
-inherit it. `node_settings_set` still takes `work_mode` as a door to the repo
+inherit it. `node_settings_set` still takes `work mode` as a door to the repo
 level, so the CTO tool the owner knows keeps working.
 
 ## Consequences

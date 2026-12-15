@@ -40,7 +40,6 @@ func Reference() string {
 		{protocol.SettingDeployRule, codeList([]string{protocol.DeployBrief, protocol.DeployAsk, protocol.DeployOwner}), growing.DeployRule},
 		{protocol.SettingAutonomy, strings.Join([]string{protocol.AutonomyOff, protocol.AutonomyWake}, ", "), protocol.NodeAutonomy(nil)},
 		{protocol.SettingWakeOnMessage, strings.Join([]string{protocol.WakeOnMessageOn, protocol.WakeOnMessageOff}, ", "), protocol.NodeWakeOnMessage(nil)},
-		{protocol.AttrWorkMode, strings.Join([]string{protocol.WorkModeOnRequest, protocol.WorkModeWorkersCode}, ", "), protocol.WorkModeOnRequest},
 	} {
 		w("| %s | %s | %s | %s |\n", row.name, row.values, row.def, maturityDiff(row.name))
 	}

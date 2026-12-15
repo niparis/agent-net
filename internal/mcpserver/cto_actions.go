@@ -48,7 +48,7 @@ var ctoActionFields = map[string]string{
 var ctoNodeSettings = []string{
 	"tests_before_merge", "merge_authority", "worker_sandbox", "judge_consumers",
 	"deploy_rule", "autonomy", "loop_every", "loop_prompt", "loop_mode",
-	"loop_plan", "work_mode", "wake_on_message",
+	"loop_plan", "wake_on_message",
 }
 
 var ctoActionSpecs = func() []CTOActionSpec {

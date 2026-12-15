@@ -183,7 +183,7 @@ func WithAgentCharter(g protocol.Graph, project string, agent protocol.Charter) 
 		c := &g.Nodes[i].Charter
 		c.Purpose, c.Maturity, c.MaturityNote = agent.Purpose, agent.Maturity, agent.MaturityNote
 		c.Rules, c.FeatureRequests, c.Accepts = agent.Rules, agent.FeatureRequests, agent.Accepts
-		c.Refuses, c.Escalate, c.WorkMode = agent.Refuses, agent.Escalate, agent.WorkMode
+		c.Refuses, c.Escalate = agent.Refuses, agent.Escalate
 		c.Sources = agent.Sources
 	}
 	return g
