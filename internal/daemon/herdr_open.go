@@ -108,6 +108,12 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 	plan = claudePlanEnv(plan)
 	d.herdrOpenMu.Lock()
 	defer d.herdrOpenMu.Unlock()
+	var focusedTab string
+	defer func() {
+		if opened.OpenedHerdr && d.log != nil {
+			d.log.Printf("event=herdr_view session=%q tab=%q pane=%q", key, focusedTab, opened.HerdrPane)
+		}
+	}()
 	// A server that runs without agent-net's config is moved under it here,
 	// before the owner attaches (herdr_handoff.go).
 	sidebarNote := ""
@@ -123,6 +129,7 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 						break
 					}
 					if d.focusHerdrView(old.bin, old.socket, old.tab, old.pane) {
+						focusedTab = old.tab
 						return herdrOpenNotice(hostedHerdrPlan(plan.Host, name, old.pane), plan)
 					}
 				}
@@ -146,6 +153,7 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 	// tab, so ask it before creating a second one.
 	if key != "" {
 		if pane, tab, ok := d.findHerdrView(bin, socket, herdrViewID(key)); ok && d.focusHerdrView(bin, socket, tab, pane) {
+			focusedTab = tab
 			if d.herdrOpened == nil {
 				d.herdrOpened = make(map[string]herdrOpenedPane)
 			}
@@ -226,6 +234,7 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 		}
 		d.herdrOpened[key] = herdrOpenedPane{bin: bin, socket: socket, pane: created.Result.Pane.ID, tab: created.Result.Tab.ID, started: time.Now()}
 	}
+	focusedTab = created.Result.Tab.ID
 	return herdrOpenNotice(hostedHerdrPlan(plan.Host, name, created.Result.Pane.ID), plan)
 }
 

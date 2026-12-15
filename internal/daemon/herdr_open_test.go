@@ -759,6 +759,22 @@ func TestEnterHerdrReopensWhenClientExited(t *testing.T) {
 	}
 }
 
+func TestEnterHerdrLogsCreatedAndFocusedPane(t *testing.T) {
+	fakeOpenHerdr(t)
+	logs := &strings.Builder{}
+	d := &Daemon{log: stdlog.New(logs, "", 0)}
+	plan := protocol.EnterPlan{Argv: []string{"codex", "resume", "thread"}}
+	for range 2 {
+		if p := d.openInHerdr("session", "garden", plan); !p.OpenedHerdr {
+			t.Fatalf("plan %+v", p)
+		}
+	}
+	want := "event=herdr_view session=\"session\" tab=\"w1:t1\" pane=\"w1:p1\""
+	if got := strings.Count(logs.String(), want); got != 2 {
+		t.Fatalf("got %d view logs, want 2: %s", got, logs.String())
+	}
+}
+
 // lastPaneRun returns the shell command the daemon typed into a pane, the way
 // the pane's login shell would receive it.
 func lastPaneRun(t *testing.T, log string) string {
