@@ -1211,11 +1211,12 @@ type WorkerNotice struct {
 	Cost    string // "0.0123", empty when unknown
 	// APICost is the run's cost at API prices, as "$0.43 at API prices", empty
 	// when no price list is known (decision 0161).
-	APICost  string
-	Worktree string
-	Branch   string
-	DiffStat string // git diff --stat of the worktree, empty when none
-	Note     string // why it ended, for a worker that did not hand back
+	APICost    string
+	Worktree   string
+	ReviewDiff string
+	Branch     string
+	DiffStat   string // git diff --stat of the worktree, empty when none
+	Note       string // why it ended, for a worker that did not hand back
 	// Saved is true when the daemon committed the worker's unfinished changes
 	// on its branch.
 	Saved bool
@@ -1336,7 +1337,11 @@ func FormatWorkerNoticeWithSettings(n WorkerNotice, report string, snap settings
 		b.WriteString(frictionDroppedLine(n.FrictionDropped) + "\n")
 	}
 	if n.Worktree != "" {
-		b.WriteString("worktree: " + n.Worktree + " (branch " + n.Branch + ")\n")
+		b.WriteString("worktree: " + n.Worktree)
+		if n.Branch != "" {
+			b.WriteString(" (branch " + n.Branch + ")")
+		}
+		b.WriteString("\n")
 		if n.Head != "" {
 			b.WriteString("head: " + n.Head + "\n")
 		}
@@ -1374,7 +1379,11 @@ func FormatWorkerNoticeWithSettings(n WorkerNotice, report string, snap settings
 	if strings.TrimSpace(report) != "" {
 		b.WriteString("\n" + ReportMarker + "\n" + strings.TrimSpace(report) + "\n")
 	}
-	b.WriteString("\n" + noticeChecklistWithSettings(n.Worktree, snap, acceptReportLine(n, snap)))
+	if n.ReviewDiff != "" {
+		b.WriteString("\n" + noticeChecklistForReview(n.ReviewDiff, snap, acceptReportLine(n, snap)))
+	} else {
+		b.WriteString("\n" + noticeChecklistWithSettings(n.Worktree, snap, acceptReportLine(n, snap)))
+	}
 	if snap.DeliveryPipelineCutover && n.Project != "" {
 		if p, err := PipelineFromSettings(snap, n.Project); err == nil {
 			if merge, ok := p.Find(StepRef{Step: StepMerge}); ok && merge.Owner.Kind != OwnerCaller {
@@ -1421,6 +1430,10 @@ func noticeChecklistWithSettings(worktree string, snap settings.Snapshot, extra 
 	if worktree != "" {
 		where = "the diff in " + worktree
 	}
+	return noticeChecklistForReview(where, snap, extra...)
+}
+
+func noticeChecklistForReview(where string, snap settings.Snapshot, extra ...string) string {
 	line := ChecklistMarker + " " + strings.ReplaceAll(snap.String("delivery.caller_review_and_merge", settings.Where{}), "{{where}}", NeutralizeMarkers(where))
 	for _, e := range extra {
 		if e != "" {

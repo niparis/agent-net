@@ -440,7 +440,7 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 	d.reportFriction(ctx, w, req.Friction, changeID)
 	st := d.workerStats(w)
 	d.wmu.Lock()
-	pending, cc := len(w.turnQueue) > 0, w.codex
+	pending, cc, owner, worktree := len(w.turnQueue) > 0, w.codex, w.owner, w.worktree
 	d.wmu.Unlock()
 	if cc != nil {
 		cc.mu.Lock()
@@ -448,7 +448,7 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 		cc.mu.Unlock()
 	}
 	note := "the worker ended after its hand-back; a message from you starts it again"
-	if w.worktree != "" {
+	if worktree != "" {
 		note += " while its worktree and branch exist"
 	} else {
 		note += fmt.Sprintf(" until %s after it started", d.workerSettings("").MaxAge)
@@ -471,13 +471,35 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 		if pick.head == "" {
 			n.DeliveryBranch = d.deliveredBranch(ctx, w)
 		} else {
-			if pick.branch != w.branch {
+			if pick.branch != n.Branch {
 				n.DeliveryBranch = pick.branch
 			}
 			if n.Head == "" || !strings.HasPrefix(pick.head, n.Head) {
 				n.DeliveryHead = shortHash(pick.head)
 			}
 			n.DeliveryClaim = pick.claimText()
+		}
+	}
+	caller := first(to, owner)
+	if worktree != "" && d.remoteHandbackCaller(ctx, caller) {
+		patch, reason := d.prepareRemoteDiff(ctx, w, files)
+		if patch != nil {
+			defer patch.Remove()
+			if files == nil {
+				files = patch
+			} else {
+				files = &OutgoingFiles{Files: append(append([]OutgoingFile(nil), files.Files...), patch.Files...)}
+			}
+			n.ReviewDiff = "the attached diff.patch"
+		} else {
+			n.Note += "; diff.patch was not attached because " + reason
+			if branch := first(n.DeliveryBranch, n.Branch); branch != "" {
+				n.ReviewDiff = "the diff on origin branch " + branch
+				n.Note += "; see origin branch " + branch
+			} else {
+				n.ReviewDiff = "the changes in the project folder"
+				n.Note += "; no branch is available"
+			}
 		}
 	}
 	noticeKey := t.noticeKey

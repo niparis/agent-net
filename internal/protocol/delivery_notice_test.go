@@ -39,3 +39,15 @@ func TestWorkerNoticeNamesTheRecordedBranch(t *testing.T) {
 		t.Errorf("notice without a recorded branch:\n%s", out)
 	}
 }
+
+func TestWorkerNoticeReviewDiffPhrases(t *testing.T) {
+	for _, tc := range []struct{ review, want string }{
+		{"the attached diff.patch", "read the attached diff.patch"},
+		{"the diff on origin branch feature", "read the diff on origin branch feature"},
+	} {
+		n := WorkerNotice{Worktree: "/w", ReviewDiff: tc.review}
+		if out := FormatWorkerNotice(n, "done"); !strings.Contains(out, tc.want) {
+			t.Errorf("want %q in:\n%s", tc.want, out)
+		}
+	}
+}
