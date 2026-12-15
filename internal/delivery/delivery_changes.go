@@ -443,6 +443,57 @@ func (s *Store) ReportOwnerStep(machine string, q protocol.StepReportRequest, ow
 	return s.reportStep(machine, q, true)
 }
 
+// reportStepWaiting accepts the "waiting" result a session reports when a step
+// cannot go ahead yet, as a merger does when the default branch is red. It
+// records nothing and changes nothing: the step stays ready, its open task
+// stays as it is, and the step keeps its own proof. The reply still names the
+// step and the result, so the reporter sees what was accepted.
+func (s *Store) reportStepWaiting(machine string, q protocol.StepReportRequest) (protocol.StepReportResult, error) {
+	c, ok, err := QueryChange(s.db, `id=?`, q.ChangeID)
+	if err != nil {
+		return protocol.StepReportResult{}, err
+	}
+	if !ok {
+		return protocol.StepReportResult{}, reject("unknown change %q", q.ChangeID)
+	}
+	p, err := s.Pipeline(c.Project)
+	if err != nil {
+		return protocol.StepReportResult{}, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return protocol.StepReportResult{}, err
+	}
+	defer tx.Rollback()
+	c, _, err = QueryChange(tx, `id=?`, q.ChangeID)
+	if err != nil {
+		return protocol.StepReportResult{}, err
+	}
+	want := c.HeadCommit
+	if q.AfterMerge {
+		want = c.MergedCommit
+	}
+	if (q.AfterMerge && c.State != protocol.ChangeMerged) || (!q.AfterMerge && c.State != protocol.ChangeOpen) || q.Commit != want {
+		return protocol.StepReportResult{}, reject("%s is not open on the requested commit", q.StepRef)
+	}
+	if err := s.checkApprovalTaskPolicy(tx, c, p, q.StepRef); err != nil {
+		return protocol.StepReportResult{}, err
+	}
+	if err := checkStepReady(tx, c, p, q.StepRef); err != nil {
+		return protocol.StepReportResult{}, err
+	}
+	found, err := CheckNodeTask(tx, c, q.StepRef, q.SessionID, machine, false, false, s.deps.MergerLeads)
+	if err != nil {
+		return protocol.StepReportResult{}, err
+	}
+	if !found {
+		return protocol.StepReportResult{}, missingTaskError(tx, c, q.StepRef, "no ready node task for %s")
+	}
+	v, err := s.ChangeView(c, p, false)
+	ev := protocol.Evidence{ChangeID: c.ID, Revision: c.Revision, StepRef: q.StepRef, Result: protocol.StepResultWaiting, Commit: q.Commit, Note: strings.TrimSpace(q.Note)}
+	return protocol.StepReportResult{Evidence: ev, Change: v}, err
+}
+
 func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWordsApproval bool) (protocol.StepReportResult, error) {
 	if err := q.Validate(); err != nil {
 		return protocol.StepReportResult{}, reject("%s", err.Error())
@@ -927,10 +978,6 @@ func (s *Store) listChanges(q protocol.ChangeListRequest) (protocol.ChangeListRe
 			pipelines[c.Project] = p
 		}
 	}
-	waiting, err := s.changeListWaiting(changes)
-	if err != nil {
-		return protocol.ChangeListResult{}, err
-	}
 	evidence, err := s.changeListEvidence(changes)
 	if err != nil {
 		return protocol.ChangeListResult{}, err
@@ -955,7 +1002,7 @@ func (s *Store) listChanges(q protocol.ChangeListRequest) (protocol.ChangeListRe
 	if err != nil {
 		return protocol.ChangeListResult{}, err
 	}
-	data := &changeListData{waiting: waiting, evidence: evidence, checks: checks, owners: owners, callers: callers, mergers: mergers, nodes: nodes}
+	data := &changeListData{evidence: evidence, checks: checks, owners: owners, callers: callers, mergers: mergers, nodes: nodes}
 	for _, c := range changes {
 		p := pipelines[c.Project]
 		v, err := s.changeView(c, p, false, data)
@@ -982,12 +1029,18 @@ func (s *Store) ChangeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 	return s.changeView(c, p, full, nil)
 }
 
+// stepKey names one step of one revision of a change.
+type stepKey struct {
+	id       string
+	revision int
+	ref      protocol.StepRef
+}
+
 type changeListData struct {
-	waiting  map[waitingKey]string
 	evidence map[string][]protocol.Evidence
 	checks   map[string]*protocol.HandbackCheck
 	owners   map[string][]taskOwner
-	callers  map[waitingKey]callerAvailability
+	callers  map[stepKey]callerAvailability
 	mergers  map[string]bool
 	nodes    map[string]bool
 }
@@ -1155,7 +1208,7 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool, da
 					online = 1
 				}
 			case protocol.OwnerCaller:
-				available := data.callers[waitingKey{c.ID, c.Revision, st.StepRef}]
+				available := data.callers[stepKey{c.ID, c.Revision, st.StepRef}]
 				byParent, noLead = available.byParent, available.noLead
 				if available.online {
 					online = 1
@@ -1199,23 +1252,6 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool, da
 				waiting = "the merger has no project lead"
 			}
 			st.Note = deliveryStatusNote(st.Note, waiting)
-		}
-	}
-	for i := range v.Steps {
-		st := &v.Steps[i]
-		var active bool
-		var note string
-		if data != nil {
-			note, active = data.waiting[waitingKey{c.ID, c.Revision, st.StepRef}]
-		} else {
-			active, note, err = s.StepWaiting(TaskTarget{id: c.ID, revision: c.Revision, ref: st.StepRef})
-			if err != nil {
-				return protocol.ChangeView{}, err
-			}
-		}
-		if active {
-			st.State, st.Note = protocol.StepStateWaiting, note
-			startedSteps[st.StepRef] = true
 		}
 	}
 	if len(startedSteps) > 0 {

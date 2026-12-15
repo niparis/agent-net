@@ -26,8 +26,6 @@ const (
 	FixedDeliveryMergeTextDelegated          = "\"merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the CTO (send your lead a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words\""
 	FixedDeliveryMergeTextFull               = "\"merge and push to the default branch\""
 	FixedDeliverySaveUnfinished              = "true"
-	FixedDeliveryStepReminder                = "\"2h\""
-	FixedDeliveryStepStuck                   = "\"12h\""
 	FixedDeliveryTestTextOptional            = "\"tests optional\""
 	FixedDeliveryTestTextSuite               = "\"run the suite\""
 	FixedDeliveryTestTextSuiteNewTests       = "\"run the suite and add tests for new behavior\""
@@ -118,8 +116,6 @@ var fixedValues = map[string]string{
 	"delivery.merge_text_delegated":             FixedDeliveryMergeTextDelegated,
 	"delivery.merge_text_full":                  FixedDeliveryMergeTextFull,
 	"delivery.save_unfinished":                  FixedDeliverySaveUnfinished,
-	"delivery.step_reminder":                    FixedDeliveryStepReminder,
-	"delivery.step_stuck":                       FixedDeliveryStepStuck,
 	"delivery.test_text_optional":               FixedDeliveryTestTextOptional,
 	"delivery.test_text_suite":                  FixedDeliveryTestTextSuite,
 	"delivery.test_text_suite_new_tests":        FixedDeliveryTestTextSuiteNewTests,

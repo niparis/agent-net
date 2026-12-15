@@ -1,9 +1,7 @@
 package gateway
 
 import (
-	"bytes"
 	"context"
-	"log"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +62,7 @@ func (r *deliveryRig) inbox(session string) []string {
 }
 
 // A hand-back's step task waits for its done notice, also when the caller has
-// a reminder due in the same pass and a later pass or the quiet-window timer
+// other work ready in the same pass and a later pass or the quiet-window timer
 // comes before the notice. The caller then gets one message.
 func TestHandbackStepTaskWaitsForTheDoneNotice(t *testing.T) {
 	t.Parallel()
@@ -74,7 +72,7 @@ func TestHandbackStepTaskWaitsForTheDoneNotice(t *testing.T) {
 	defer r.g.flushStepTaskBatches()
 	older := r.submit(r.a, r.workerSubmit("feature/older", commitA)).Change.Change
 	r.g.dispatchStepTasks(context.Background())
-	r.clk.advance(3 * time.Hour) // the older step is due for a reminder
+	r.clk.advance(3 * time.Hour)
 	before := len(r.inbox(r.caller))
 
 	c := r.handback("feature/handback")
@@ -120,8 +118,8 @@ func TestHandbackFlushesOnlyItsOwnChange(t *testing.T) {
 }
 
 // A session that submits its own change reads the next steps in the reply, so
-// no step task wakes it for them. Another owner still gets its task, and the
-// submitter is still reminded later.
+// no step task wakes it for them. Another owner still gets its task, and a
+// later pass sends the submitter nothing more.
 func TestSelfSubmitSendsTheSubmitterNoStepTask(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
@@ -144,27 +142,7 @@ func TestSelfSubmitSendsTheSubmitterNoStepTask(t *testing.T) {
 	}
 	r.clk.advance(3 * time.Hour)
 	r.g.dispatchStepTasks(context.Background())
-	var reminded bool
-	for _, body := range r.inbox(r.caller) {
-		reminded = reminded || (strings.HasPrefix(body, "[agent-net step task reminder") && strings.Contains(body, c.ID))
-	}
-	if !reminded {
-		t.Fatalf("no reminder for the submitter: %q", r.inbox(r.caller))
-	}
-}
-
-// A stuck step task that cannot be read ends the pass with the error.
-func TestStuckStepScanErrorIsReported(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	var logged bytes.Buffer
-	c := r.submit(r.a, r.workerSubmit("feature/stuck", commitA)).Change.Change
-	r.g.logger = log.New(&logged, "", 0)
-	if _, err := r.s.db.Exec(`UPDATE delivery_step_tasks SET created_at=0.5 WHERE change_id=?`, c.ID); err != nil {
-		t.Fatal(err)
-	}
-	r.g.checkStuckStepTasks(context.Background(), time.Minute)
-	if !strings.Contains(logged.String(), "stuck step tasks scan") {
-		t.Fatalf("the scan error was not reported: %q", logged.String())
+	if got := r.inbox(r.caller); len(got) != 0 {
+		t.Fatalf("a later pass sent the submitter %q", got)
 	}
 }

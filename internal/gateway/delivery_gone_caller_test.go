@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -149,44 +148,6 @@ func TestGoneCallerLeadClosesAnOwnerOnlyDeployApproval(t *testing.T) {
 	if err := r.s.db.QueryRow(`SELECT count(*) FROM delivery_step_tasks WHERE change_id=?`, c.ID).Scan(&tasks); err != nil || tasks != 0 {
 		t.Fatalf("open step tasks after the close = %d, %v", tasks, err)
 	}
-}
-
-// An offered repo lead may close while owning review, but may not accept.
-func TestGoneCallerRepoLeadCannotAcceptWhileOwningReview(t *testing.T) {
-	r := newCallerAgentRig(t)
-	lead := r.leadOf()
-	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: protocol.StepReview, Node: "lead"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	caller := r.onlyOfflineSession("pi")
-	q := r.workerSubmit("feature/gone-repo-lead", commitA)
-	q.SessionID, q.Difficulty = caller, "hard"
-	id := r.submit(r.a, q).Change.Change.ID
-	var reviewOwner string
-	if err := r.s.db.QueryRow(`SELECT owner_node FROM delivery_step_tasks WHERE change_id=? AND step='review'`, id).Scan(&reviewOwner); err != nil {
-		t.Fatalf("the repo lead has no open step of its own: %v", err)
-	}
-	if reviewOwner != "lead" {
-		t.Fatalf("review task owner = %q, want lead", reviewOwner)
-	}
-	// No session of the caller's agent can be woken, so the steps are offered
-	// to the repo lead once they waited past the stuck limit.
-	for _, s := range []string{r.caller, r.second} {
-		if _, err := r.s.db.Exec(`UPDATE sessions SET wake_failed_at=?,wake_failed_reason='test' WHERE id=?`, r.clk.t.UnixNano(), s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	r.clk.advance(13 * time.Hour)
-	r.g.dispatchStepTasks(context.Background())
-	r.g.flushStepTaskBatches()
-	var acceptNotices int
-	if err := r.s.db.QueryRow(`SELECT count(*) FROM `+stepNoticesSQL+` d WHERE d.session_id=? AND d.change_id=? AND d.step='accept'`, lead, id).Scan(&acceptNotices); err != nil {
-		t.Fatal(err)
-	}
-	if acceptNotices != 0 {
-		t.Fatal("the repo lead got an accept task while owning review")
-	}
-	assertGoneCallerCannotAcceptButCanClose(t, r, lead, id)
 }
 
 // A session that does not stand for the caller still cannot close the change,

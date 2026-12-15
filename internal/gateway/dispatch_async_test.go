@@ -24,13 +24,14 @@ func TestSessionUpsertDoesNotWaitForSlowDispatch(t *testing.T) {
 	finished := make(chan error, 1)
 	r.g.deliveryOnce.Do(func() {
 		r.g.deliveryCoord.Store(delivery.NewCoordinator(r.s.delivery(), delivery.CoordDeps{
-			DispatchNudge: func(_ context.Context, _ protocol.Message) {
+			Dispatch: func(_ context.Context, _ protocol.Message) bool {
 				select {
 				case <-entered:
 				default:
 					close(entered)
 					<-release
 				}
+				return false
 			},
 		}))
 	})
@@ -78,17 +79,15 @@ func TestHandbackNoticeBeforeDispatchKeepsItsStep(t *testing.T) {
 	var releaseOnce sync.Once
 	r.g.deliveryOnce.Do(func() {
 		r.g.deliveryCoord.Store(delivery.NewCoordinator(r.s.delivery(), delivery.CoordDeps{
-			DispatchNudge: r.g.dispatchNudge,
-			BeginNudgeBatch: func(ctx context.Context, seed protocol.Message) (context.Context, func()) {
-				ctx, flush := r.g.beginNudgeBatch(ctx, seed)
-				return ctx, func() {
+			Dispatch: r.g.dispatch,
+			StartLoop: func(string) func() {
+				return func() {
 					select {
 					case <-entered:
 					default:
 						close(entered)
 						<-release
 					}
-					flush()
 				}
 			},
 		}))
@@ -144,10 +143,10 @@ func TestDispatchCoalescesBurstAndDeliversEveryTask(t *testing.T) {
 	messages := make(chan protocol.Message, 32)
 	r.g.deliveryOnce.Do(func() {
 		r.g.deliveryCoord.Store(delivery.NewCoordinator(r.s.delivery(), delivery.CoordDeps{
-			LogLine:       func(event string, kv ...any) { t.Log(event, kv) },
-			DispatchNudge: func(_ context.Context, m protocol.Message) { messages <- m },
-			BeginNudgeBatch: func(ctx context.Context, _ protocol.Message) (context.Context, func()) {
-				return ctx, func() {
+			LogLine:  func(event string, kv ...any) { t.Log(event, kv) },
+			Dispatch: func(_ context.Context, m protocol.Message) bool { messages <- m; return false },
+			StartLoop: func(string) func() {
+				return func() {
 					select {
 					case <-entered:
 					default:
@@ -252,14 +251,18 @@ func TestDispatchCoalescesSustainedWritesAndDeliversLastTask(t *testing.T) {
 
 func TestDispatchSeesCommittedSessionUpsert(t *testing.T) {
 	r := newDeliveryRig(t)
-	seen := make(chan string, 1)
+	type seenStatus struct {
+		status string
+		err    error
+	}
+	seen := make(chan seenStatus, 1)
 	r.g.deliveryOnce.Do(func() {
 		r.g.deliveryCoord.Store(delivery.NewCoordinator(r.s.delivery(), delivery.CoordDeps{
-			DueNudgeSessions: func(_ time.Duration, _ ...string) (map[string]bool, error) {
+			StartLoop: func(string) func() {
 				var status string
 				err := r.s.db.QueryRow(`SELECT status FROM sessions WHERE id=?`, r.caller).Scan(&status)
-				seen <- status
-				return nil, err
+				seen <- seenStatus{status, err}
+				return func() {}
 			},
 		}))
 	})
@@ -275,9 +278,12 @@ func TestDispatchSeesCommittedSessionUpsert(t *testing.T) {
 		t.Fatal(err)
 	}
 	select {
-	case status := <-seen:
-		if status != "busy" {
-			t.Fatalf("dispatch saw status %q, want committed status busy", status)
+	case got := <-seen:
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		if got.status != "busy" {
+			t.Fatalf("dispatch saw status %q, want committed status busy", got.status)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("dispatch did not observe the upsert")

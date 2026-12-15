@@ -255,26 +255,6 @@ func TestLiteAgentsReadSharesTheCachedRead(t *testing.T) {
 	}
 }
 
-// One SQL text means the writer and the pool keep one prepared statement.
-func TestStepNotWaitingSQLDoesNotChangeWithTheClock(t *testing.T) {
-	t.Parallel()
-	s, c := newTestStore(t)
-	texts := map[string]bool{}
-	for range 3 {
-		c.advance(time.Hour)
-		for _, q := range statementsRun(s, func() {
-			if _, err := s.stepTaskDeliverable(nodeTaskTarget{id: "none"}); err != nil {
-				t.Fatal(err)
-			}
-		}) {
-			texts[q] = true
-		}
-	}
-	if len(texts) != 1 {
-		t.Fatalf("%d SQL texts for 3 times, want 1", len(texts))
-	}
-}
-
 func TestQuietStallCheckDoesNotWaitForTheWriter(t *testing.T) {
 	t.Parallel()
 	s, c := newTestStore(t)

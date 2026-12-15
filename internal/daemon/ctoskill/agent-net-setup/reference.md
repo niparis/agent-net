@@ -102,7 +102,7 @@ Review is required from difficulty `hard` or risk `4`; evidence independence is 
 
 `session_change` action `merger_start` starts the project's merger and assigns it the test and merge steps; `merger_stop` ends the merger session and its running tests, gives the steps it claimed back to the queue, and returns the steps to the caller. A new `merger_start` ends the old merger the same way, so a project never has two. A release after merge can also be assigned to `@merger` with `delivery_owner_set` step `release`, `after_merge` true.
 
-A deploy step runs only when the deploy rule is not `brief`; with `brief` the caller deploys as briefed. Step reminders wait `2h` and a stuck step is reported after `12h`.
+A deploy step runs only when the deploy rule is not `brief`; with `brief` the caller deploys as briefed.
 
 ## Edges
 

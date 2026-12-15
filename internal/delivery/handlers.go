@@ -81,7 +81,7 @@ func (c *Coordinator) HandleFrame(ctx context.Context, nodeID, typ string, raw [
 			if nerr != nil {
 				c.logLine("error", "where", "reviewer step task message", "err", nerr)
 			} else if m.ID != "" {
-				c.dispatchNudge(ctx, m)
+				c.deliver(ctx, m)
 				c.logStepSent([]TaskTarget{{id: q.ChangeID, ref: q.StepRef}})
 			}
 		}

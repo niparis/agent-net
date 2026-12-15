@@ -31,8 +31,6 @@ func TestFixedValuesAreTheCutDefaults(t *testing.T) {
 		"delivery.merge_text_delegated":             "\"merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the CTO (send your lead a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words\"",
 		"delivery.merge_text_full":                  "\"merge and push to the default branch\"",
 		"delivery.save_unfinished":                  "true",
-		"delivery.step_reminder":                    "\"2h\"",
-		"delivery.step_stuck":                       "\"12h\"",
 		"delivery.test_text_optional":               "\"tests optional\"",
 		"delivery.test_text_suite":                  "\"run the suite\"",
 		"delivery.test_text_suite_new_tests":        "\"run the suite and add tests for new behavior\"",

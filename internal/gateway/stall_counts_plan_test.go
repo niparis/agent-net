@@ -68,45 +68,6 @@ func TestStallAndCountQueriesUseSelectiveIndexes(t *testing.T) {
 	if !strings.Contains(checks, "idem_key") || strings.Contains(checks, "SCAN messages") {
 		t.Fatalf("check counts scan message history:\n%s", checks)
 	}
-
-	nudgePlan := explainPlanText(t, s, "SELECT id FROM messages WHERE "+emptyNudgeWhere)
-	if !strings.Contains(nudgePlan, "messages_agent_net_pending") || !strings.Contains(nudgePlan, "messages_waiting (recipient=?)") {
-		t.Fatalf("empty nudge retirement does not use pending and recipient/state indexes:\n%s", nudgePlan)
-	}
-}
-
-func TestStuckNoticeRetirementUsesPendingIndex(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	plan := observedQueryPlan(t, s, func() error { return s.retireObsoleteStepTasks() }, func(q string) bool {
-		return strings.Contains(q, "delivery:stuck:") && strings.HasPrefix(q, "SELECT")
-	})
-	if !strings.Contains(plan, "messages_agent_net_pending") {
-		t.Fatalf("stuck notice retirement does not use messages_agent_net_pending:\n%s", plan)
-	}
-}
-
-func TestEmptyNudgeIgnoresAnotherRecipientsBatchItem(t *testing.T) {
-	t.Parallel()
-	s, c := newTestStore(t)
-	if _, err := s.db.Exec(`INSERT INTO messages(id,conversation_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
- VALUES('nudge_parent','c','agent-net','recipient-a','notification','nudge',0,'nudge:recipient-a',?,?, 'stored')`, c.t.UnixNano(), c.t.Add(time.Hour).UnixNano()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`INSERT INTO messages(id,conversation_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state,batch_id)
- VALUES('other_batch_item','c','agent-net','recipient-b','notification','item',0,'item:other',?,?, 'stored','nudge_parent')`, c.t.UnixNano(), c.t.Add(time.Hour).UnixNano()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := retireEmptyNudgeBatches(s.db); err != nil {
-		t.Fatal(err)
-	}
-	var state string
-	if err := s.db.QueryRow(`SELECT state FROM messages WHERE id='nudge_parent'`).Scan(&state); err != nil {
-		t.Fatal(err)
-	}
-	if state != "expired" {
-		t.Fatalf("empty nudge state=%q, want expired", state)
-	}
 }
 
 func TestStallCandidateTimingAgainstGeneratedHistory(t *testing.T) {

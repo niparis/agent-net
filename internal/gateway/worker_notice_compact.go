@@ -132,10 +132,42 @@ func (s *Store) combineWorkerHandback(ms []protocol.Message) (protocol.Message, 
 
 // The submit already queued the caller's targets. Flush this change's targets
 // from that queue directly instead of scanning every project's tasks again for
-// each worker's notice.
+// each worker's notice. The done notice carries the first of them, so the
+// caller reads one message.
 func (g *Gateway) dispatchWorkerHandback(ctx context.Context, m protocol.Message) bool {
-	batch := &nudgeCollection{messages: []protocol.Message{m}}
-	ctx = context.WithValue(ctx, nudgeCollectionKey{}, batch)
-	g.delivery().FlushHandback(ctx, m.To, m.From, noticeField(noticeMetadata(m.Body), "change"))
-	return g.flushNudges(ctx, batch)
+	tasks := g.delivery().FlushHandback(m.To, m.From, noticeField(noticeMetadata(m.Body), "change"))
+	carrier, joined := m, ""
+	for _, task := range tasks {
+		if combined, ok, err := g.store.combineWorkerHandback([]protocol.Message{task, carrier}); err != nil {
+			g.logLine("error", "where", "combine worker hand-back", "err", err)
+		} else if ok {
+			carrier, joined = combined, task.ID
+			break
+		}
+	}
+	started := g.dispatch(ctx, carrier)
+	for _, task := range tasks {
+		if task.ID == joined {
+			continue
+		}
+		started = g.dispatch(ctx, task) || started
+	}
+	return started
+}
+
+// currentHandback rechecks the step folded into a worker's done notice. A step
+// completed while the notice waited is dropped, so the notice goes alone.
+func (s *Store) currentHandback(m protocol.Message) (protocol.Message, bool, error) {
+	if !doneWorkerNotice(m.Body) || len(m.Batch) != 2 || m.Batch[1].ID != m.ID {
+		return m, true, nil
+	}
+	current, err := s.stepMessageCurrent(m.Batch[0].ID)
+	if err != nil {
+		return m, false, err
+	}
+	if !current {
+		m.Body = m.Batch[1].Body
+		m.Batch = nil
+	}
+	return m, true, nil
 }

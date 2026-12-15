@@ -116,13 +116,10 @@ const (
 	liveNoticeSQL = `t.revision=c.revision AND (t.claimed_by='' OR t.claimed_by=d.key) AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))`
 )
 
-// The messages that RetireUnlinkedStepMessages and RetireEmptyNudgeBatches
-// expire.
+// The messages that RetireUnlinkedStepMessages expires.
 const (
 	UnlinkedStepWhere = `sender='agent-net' AND state IN ('stored','dispatched') AND idem_key GLOB 'step_*'
  AND NOT EXISTS (SELECT 1 FROM ` + noticeLinksSQL + ` WHERE d.value=messages.id AND ` + liveNoticeSQL + `)`
-	EmptyNudgeWhere = `sender='agent-net' AND state IN ('stored','dispatched') AND idem_key GLOB 'nudge:*'
-	 AND NOT EXISTS (SELECT 1 FROM messages o WHERE o.recipient=messages.recipient AND o.batch_id=messages.id AND o.state<>'expired')`
 )
 
 // retireStepMessages removes undelivered notices for obsolete revisions or
@@ -177,14 +174,7 @@ func (s *Store) RetireObsoleteStepTasks() error {
 	if err != nil {
 		return err
 	}
-	// A stuck notice is a plain message, not linked from a task, so it needs
-	// its own retirement even when its task row is already gone.
-	var stuck int
-	if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM messages WHERE sender='agent-net'
-		AND state IN ('stored','dispatched') AND idem_key GLOB 'delivery:stuck:*')`).Scan(&stuck); err != nil {
-		return err
-	}
-	if len(changes) == 0 && stuck == 0 {
+	if len(changes) == 0 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -200,42 +190,16 @@ func (s *Store) RetireObsoleteStepTasks() error {
 			return err
 		}
 	}
-	if stuck != 0 {
-		// The change id follows the prefix "delivery:stuck:", and the last
-		// field of the key is the after-merge flag.
-		const id = `substr(idem_key,16,instr(substr(idem_key,16),':')-1)`
-		if _, err := tx.Exec(`UPDATE messages SET state='expired' WHERE sender='agent-net'
-			AND state IN ('stored','dispatched') AND idem_key GLOB 'delivery:stuck:*'
-			AND (EXISTS (SELECT 1 FROM delivery_changes c WHERE c.id=` + id + ` AND c.state IN ('done','stopped'))
-			 OR (substr(idem_key,-1)='0' AND EXISTS (SELECT 1 FROM delivery_changes c WHERE c.id=` + id + ` AND c.state='merged')))`); err != nil {
-			return err
-		}
-	}
 	if _, err := RetireUnlinkedStepMessages(tx); err != nil {
-		return err
-	}
-	if _, err := RetireEmptyNudgeBatches(tx); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
 // RetireUnlinkedStepMessages expires a step notice that no task association
-// points at any more. Creating a reminder moves the association to the new
-// message, so the earlier notice is stale even when its task is still open.
+// points at any more.
 func RetireUnlinkedStepMessages(ex Execer) (int64, error) {
 	res, err := ex.Exec(`UPDATE messages SET state='expired' WHERE ` + UnlinkedStepWhere)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
-}
-
-// RetireEmptyNudgeBatches expires a nudge carrier whose messages have all
-// expired. The carrier is the text a session sees, so retiring only the
-// originals would still deliver a reminder that no longer applies.
-func RetireEmptyNudgeBatches(ex Execer) (int64, error) {
-	res, err := ex.Exec(`UPDATE messages SET state='expired' WHERE ` + EmptyNudgeWhere)
 	if err != nil {
 		return 0, err
 	}
@@ -516,73 +480,15 @@ func (s *Store) SessionHasRecentStepMessage(session string, recentWindow time.Du
 	return exists != 0, err
 }
 
-// StepReminderCutoff returns the oldest message time that still counts as a
-// delivered task notice. Zero disables reminders, so any recorded notice
-// suppresses a new one.
-func (s *Store) StepReminderCutoff() int64 {
-	interval := 2 * time.Hour
-	if snap, err := s.deps.Settings(); err == nil {
-		interval = snap.Duration("delivery.step_reminder", settings.Where{})
-	}
-	if interval <= 0 {
-		return 0
-	}
-	return s.now().Add(-interval).UnixNano()
-}
-
-// verifyReminderAges are measured from the time the step became ready.
-var verifyReminderAges = [...]time.Duration{30 * time.Minute, 2 * time.Hour, 8 * time.Hour, 24 * time.Hour}
-
-func VerifyReminderDue(ready, last time.Time) time.Time {
-	for _, age := range verifyReminderAges {
-		if due := ready.Add(age); due.After(last) {
-			return due
-		}
-	}
-	age := last.Sub(ready)
-	return ready.Add((age/(24*time.Hour) + 1) * 24 * time.Hour)
-}
-
 // StepMessageRecorded reports whether the step already has a live task notice
-// for this session that is newer than the reminder cutoff.
-func (s *Store) StepMessageRecorded(t TaskTarget, cutoff int64) (bool, error) {
-	return s.StepMessageRecordedAt(t, cutoff, s.now())
-}
-
-func (s *Store) StepMessageRecordedAt(t TaskTarget, cutoff int64, at time.Time) (bool, error) {
-	active, _, err := s.StepWaiting(t)
-	if err != nil || active {
-		return active, err
-	}
-
-	if t.ref.AfterMerge && t.ref.Step == protocol.StepVerify && cutoff != 0 {
-		var ready, last int64
-		var claimed string
-		err := s.db.QueryRow(`SELECT created_at,MAX(last_notice_at,last_notice_due_at),claimed_by FROM delivery_step_tasks WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=1`, t.id, t.revision, t.ref.Step, t.ref.For).Scan(&ready, &last, &claimed)
-		if err != nil {
-			return false, err
-		}
-		if claimed == "" && last != 0 {
-			return at.Before(VerifyReminderDue(time.Unix(ready, 0), time.Unix(0, last))), nil
-		}
-	}
-	// Waiting retires undelivered notices. Keep their durable send time so
-	// ending the wait cannot bring an ordinary reminder forward or bypass 0s.
-	if !t.ref.AfterMerge || t.ref.Step != protocol.StepVerify || cutoff == 0 {
-		var last int64
-		err := s.db.QueryRow(`SELECT last_notice_at FROM delivery_step_tasks WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=? AND waiting_reason<>''`, t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge)).Scan(&last)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return false, err
-		}
-		if last != 0 && (cutoff == 0 || last >= cutoff) {
-			return true, nil
-		}
-	}
+// for this session. A task is handed out once; an expired notice lets a fresh
+// one go.
+func (s *Store) StepMessageRecorded(t TaskTarget) (bool, error) {
 	var recorded int
-	err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t, json_each(t.notices) d JOIN messages m ON m.id=d.value
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t, json_each(t.notices) d JOIN messages m ON m.id=d.value
 		WHERE t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=? AND d.key=?
-		AND m.state<>'expired' AND (?=0 OR m.created_at>=?))`,
-		t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge), t.session, cutoff, cutoff).Scan(&recorded)
+		AND m.state<>'expired')`,
+		t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge), t.session).Scan(&recorded)
 	return recorded != 0, err
 }
 
@@ -683,38 +589,22 @@ func stepRunNames(run []protocol.StepRef) []string {
 	return names
 }
 
-// stepReadyNote says when the run's first step became ready. Only that step is
-// ready; the rest are the then steps of the same task.
-func stepReadyNote(readySince time.Time, run []protocol.StepRef) string {
-	note := "ready since " + readySince.UTC().Format(time.RFC3339) + ", not claimed"
-	if len(run) > 1 {
-		note += ", then " + strings.Join(stepRunNames(run[1:]), ", then ") + " (not ready yet)"
-	}
-	return note
-}
-
-// stepThenNote names a step that still waits on another step of its run.
-func stepThenNote(run []protocol.StepRef) string {
-	return "then " + strings.Join(stepRunNames(run), ", then ") + " (not ready yet)"
-}
-
 // StepTaskDeliverable reports whether a task selected before a batch was
 // flushed is still waiting for this session: current revision, unclaimed,
-// unfinished, not waiting, and in the phase the task belongs to. The one
-// exception is the word a reviewer naming sends: that task is claimed by the
-// reviewer from the start, and this session is the reviewer.
+// unfinished, and in the phase the task belongs to. The one exception is the
+// word a reviewer naming sends: that task is claimed by the reviewer from the
+// start, and this session is the reviewer.
 func (s *Store) StepTaskDeliverable(t TaskTarget) (bool, error) {
 	claimed, args := `t.claimed_by=''`, []any{t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge)}
 	if t.reviewerNotice {
 		claimed, args = `(t.claimed_by='' OR t.claimed_by=?)`, append(args, t.session)
 	}
-	args = append(args, t.owner, s.now().Unix())
+	args = append(args, t.owner)
 	var n int
 	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t
 		JOIN delivery_changes c ON c.id=t.change_id
 		WHERE t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?
 		AND t.revision=c.revision AND `+claimed+` AND t.owner_node=?
-		AND `+StepNotWaitingSQL+`
 		AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged')))`,
 		args...).Scan(&n)
 	return n != 0, err
@@ -734,11 +624,6 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 		body, line string
 		doneLine   string
 		order      string
-		isReminder bool
-		// first marks a notice that hands the session work it has not been
-		// told of yet. A batch that holds one is a task batch, whatever
-		// reminders travel with it.
-		first bool
 	}
 	type details struct {
 		change   protocol.Change
@@ -788,22 +673,11 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 	// A dispatch pass can select a task while another pass is flushing the
 	// same batch, before that message and its rows are committed. Re-check at
 	// write time so a step already recorded is not sent again.
-	cutoff := s.StepReminderCutoff()
 	kept := queue[:0]
 	for _, t := range queue {
-		recorded, err := s.StepMessageRecorded(t, cutoff)
+		recorded, err := s.StepMessageRecorded(t)
 		if err != nil {
 			return protocol.Message{}, err
-		}
-		if recorded && t.pullForward {
-			futureCutoff := cutoff
-			if futureCutoff != 0 {
-				futureCutoff += int64(s.deps.NudgeLookahead)
-			}
-			recorded, err = s.StepMessageRecordedAt(t, futureCutoff, s.now().Add(s.deps.NudgeLookahead))
-			if err != nil {
-				return protocol.Message{}, err
-			}
 		}
 		if recorded {
 			continue
@@ -816,16 +690,6 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 		}
 		if !deliverable {
 			continue
-		}
-		if !t.isReminder {
-			var prior bool
-			if err := s.db.QueryRow(`SELECT COALESCE(MAX(m.state<>'expired'),0),COUNT(d.value)>0
-                FROM delivery_step_tasks t, json_each(t.notices) d LEFT JOIN messages m ON m.id=d.value
-				WHERE t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=? AND d.key=?`,
-				t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge), t.session).Scan(&prior, &t.wasNotified); err != nil {
-				return protocol.Message{}, err
-			}
-			t.isReminder = prior
 		}
 		kept = append(kept, t)
 	}
@@ -867,13 +731,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 			continue
 		}
 		// A task whose pair partner was claimed or reported before the batch
-		// flushed is only the next step of a run. It is not ready on its own,
-		// so a reminder must not announce it as ready.
-		firstReady, _ := d.pipeline.Ready(t.ref, c, d.evidence)
-		if t.createdAt == 0 {
-			_ = s.db.QueryRow(`SELECT created_at FROM delivery_step_tasks WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`,
-				t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge)).Scan(&t.createdAt)
-		}
+		// flushed is only the next step of a run, so it goes out alone.
 		commit := c.HeadCommit
 		if t.ref.AfterMerge {
 			commit = c.MergedCommit
@@ -901,20 +759,8 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 			run = append(run, ref)
 		}
 		displayOwner := taskDisplayOwner(t.owner)
-		readyNote := stepReadyNote(time.Unix(t.createdAt, 0), run)
-		if !firstReady {
-			readyNote = stepThenNote(run)
-		}
 		if len(group) == 1 {
-			// A reminder for a step that still waits on another step has
-			// nothing to act on. Keep handing it out as a first notice only.
-			if t.isReminder && !firstReady {
-				continue
-			}
 			line := fmt.Sprintf("change: %s | step: %s | after_merge: %t | commit: %s | title: %s", c.ID, t.ref.String(), t.ref.AfterMerge, commit, protocol.NeutralizeMarkers(c.Title))
-			if t.isReminder {
-				line += " | " + readyNote
-			}
 			var body string
 			if !isBatch {
 				encoded, err := json.Marshal(d.evidence)
@@ -939,22 +785,14 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 					}
 				}
 				header := "[agent-net step task]"
-				reminderNote := ""
-				if t.isReminder {
-					header = "[agent-net step task reminder]"
-					reminderNote = "\n" + readyNote
-				}
-				body = fmt.Sprintf("%s%s\nchange: %s\nproject: %s\nbranch: %s\nrevision: %d\ncommit: %s\nuncommitted: %t\nstep: %s\nowner: %s\ntitle: %s\ndiff stat:\n%s\nevidence: %s\nreport fields: %s",
-					header, reminderNote, c.ID, protocol.NeutralizeMarkers(c.Project), protocol.NeutralizeMarkers(c.Branch), c.Revision, commit, c.Uncommitted, t.ref.String()+"\n"+s.stepContract(c.Project, t.ref.Step), protocol.NeutralizeMarkers(displayOwner),
+				body = fmt.Sprintf("%s\nchange: %s\nproject: %s\nbranch: %s\nrevision: %d\ncommit: %s\nuncommitted: %t\nstep: %s\nowner: %s\ntitle: %s\ndiff stat:\n%s\nevidence: %s\nreport fields: %s",
+					header, c.ID, protocol.NeutralizeMarkers(c.Project), protocol.NeutralizeMarkers(c.Branch), c.Revision, commit, c.Uncommitted, t.ref.String()+"\n"+s.stepContract(c.Project, t.ref.Step), protocol.NeutralizeMarkers(displayOwner),
 					protocol.NeutralizeMarkers(c.Title), protocol.NeutralizeMarkers(stat), protocol.NeutralizeMarkers(string(encoded)), strings.Join(d.pipeline.ReportFields(t.ref), ", "))
 				if doneText := changeDoneText(c, []protocol.StepRef{t.ref}); doneText != "" {
 					body += "\n" + doneText
 				}
 				body += "\nClaim the task with agent_step_claim before starting, then report the result with agent_step_report from your session."
 			}
-			waitNote := s.WasWaiting(group)
-			body += waitNote
-			line += waitNote
 			if doneLine := changeDoneLine(c, []protocol.StepRef{t.ref}); doneLine != "" {
 				line += doneLine
 			}
@@ -962,21 +800,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 				body += "\n" + protocol.FrictionReportLine
 			}
 			line += "\n" + s.stepContract(c.Project, t.ref.Step)
-			notices = append(notices, notice{targets: group, body: body, line: line, doneLine: changeDoneLine(c, run), isReminder: t.isReminder, first: !t.isReminder})
-			continue
-		}
-		isReminder, allReminder := false, true
-		for _, gt := range group {
-			if gt.isReminder {
-				isReminder = true
-			} else {
-				allReminder = false
-			}
-		}
-		// A group of reminders that starts with a step still waiting on another
-		// step has nothing to act on. A first notice in the group keeps today's
-		// hand-out behaviour.
-		if allReminder && !firstReady {
+			notices = append(notices, notice{targets: group, body: body, line: line, doneLine: changeDoneLine(c, run)})
 			continue
 		}
 		names := stepRunNames(run)
@@ -1016,31 +840,20 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 		}
 		order := strings.Join(names, ", then ")
 		line := fmt.Sprintf("change: %s | steps: %s | after_merge: %t | commit: %s | title: %s", c.ID, steps, t.ref.AfterMerge, commit, protocol.NeutralizeMarkers(c.Title))
-		if isReminder {
-			line += " | " + readyNote
-		}
 		header := "[agent-net step tasks]"
-		reminderNote := ""
-		if isReminder {
-			header = "[agent-net step task reminder]"
-			reminderNote = "\n" + readyNote
-		}
-		body := fmt.Sprintf("%s%s\nchange: %s\nproject: %s\nbranch: %s\nrevision: %d\ncommit: %s\nuncommitted: %t\nsteps: %s\nowner: %s\ntitle: %s\ndiff stat:\n%s\nevidence: %s\nreport fields:\n%s",
-			header, reminderNote, c.ID, protocol.NeutralizeMarkers(c.Project), protocol.NeutralizeMarkers(c.Branch), c.Revision, commit, c.Uncommitted, steps+"\n"+contracts(c.Project, run), protocol.NeutralizeMarkers(displayOwner),
+		body := fmt.Sprintf("%s\nchange: %s\nproject: %s\nbranch: %s\nrevision: %d\ncommit: %s\nuncommitted: %t\nsteps: %s\nowner: %s\ntitle: %s\ndiff stat:\n%s\nevidence: %s\nreport fields:\n%s",
+			header, c.ID, protocol.NeutralizeMarkers(c.Project), protocol.NeutralizeMarkers(c.Branch), c.Revision, commit, c.Uncommitted, steps+"\n"+contracts(c.Project, run), protocol.NeutralizeMarkers(displayOwner),
 			protocol.NeutralizeMarkers(c.Title), protocol.NeutralizeMarkers(stat), protocol.NeutralizeMarkers(string(encoded)), strings.Join(fields, "\n"))
 		if doneText := changeDoneText(c, run); doneText != "" {
 			body += "\n" + doneText
 		}
 		body += "\nClaim and report each step in order: " + order + "."
-		waitNote := s.WasWaiting(group)
-		body += waitNote
-		line += waitNote
 		if doneLine := changeDoneLine(c, run); doneLine != "" {
 			line += doneLine
 		}
 		body += "\n" + protocol.FrictionReportLine
 		line += "\n" + contracts(c.Project, run)
-		notices = append(notices, notice{targets: group, body: body, line: line, doneLine: changeDoneLine(c, run), order: order, isReminder: isReminder, first: !allReminder})
+		notices = append(notices, notice{targets: group, body: body, line: line, doneLine: changeDoneLine(c, run), order: order})
 	}
 	if len(notices) == 0 {
 		return protocol.Message{}, nil
@@ -1065,11 +878,10 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 			if t.reviewerNotice {
 				claimed, claimArgs = `(claimed_by='' OR claimed_by=?)`, []any{t.session}
 			}
-			args := []any{t.session, m.ID, s.now().UnixNano(), t.noticeDue, t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge)}
+			args := []any{t.session, m.ID, s.now().UnixNano(), t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge)}
 			args = append(args, claimArgs...)
 			args = append(args, t.owner)
-			res, err := tx.Exec(`UPDATE delivery_step_tasks SET notices=json_patch(notices,json_object(?,?)),
-			last_notice_at=?,last_notice_due_at=MAX(last_notice_due_at,?)
+			res, err := tx.Exec(`UPDATE delivery_step_tasks SET notices=json_patch(notices,json_object(?,?)),last_notice_at=?
 			WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=? AND `+claimed+` AND owner_node=?
 			AND EXISTS(SELECT 1 FROM delivery_changes c WHERE c.id=delivery_step_tasks.change_id AND c.revision=delivery_step_tasks.revision
 			AND ((delivery_step_tasks.after_merge=0 AND c.state='open') OR (delivery_step_tasks.after_merge=1 AND c.state='merged')))`,
@@ -1093,21 +905,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 	if len(included) == 1 && included[0].body != "" {
 		m.Body = included[0].body
 	} else {
-		// Only a batch of reminders alone says so. A batch that hands out work
-		// the session has not seen yet is a task batch, even when a reminder
-		// due within the lookahead travels with it.
-		allReminders := true
-		for _, item := range included {
-			if item.first {
-				allReminders = false
-				break
-			}
-		}
-		header := "[agent-net step tasks]"
-		if allReminders {
-			header = "[agent-net step task reminders]"
-		}
-		lines := []string{header}
+		lines := []string{"[agent-net step tasks]"}
 		seenDone := map[string]bool{}
 		for _, item := range included {
 			line := item.line
@@ -1147,8 +945,8 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 }
 
 // noticeSubmitterSteps records that the caller of c was told of its own open
-// steps. The message is stored as delivered, so it wakes nobody, and the usual
-// reminders count from it. It returns no message when the caller holds none.
+// steps. The message is stored as delivered, so it wakes nobody. It returns no
+// message when the caller holds none.
 func (s *Store) noticeSubmitterSteps(tx *sql.Tx, c protocol.Change) (protocol.Message, error) {
 	var none protocol.Message
 	leads, err := CallerLeadsJSON(tx, s.deps.MergerLeads)
@@ -1161,9 +959,9 @@ func (s *Store) noticeSubmitterSteps(tx *sql.Tx, c protocol.Change) (protocol.Me
 		Body:      "[agent-net step task]\nchange: " + c.ID + "\nYour next steps were in the answer to agent_change_submit.",
 		CreatedAt: now, ExpiresAt: now.Add(protocol.DefaultTTL), State: protocol.StateDelivered}
 	res, err := tx.Exec(`WITH `+CallerHoldersSQL+` UPDATE delivery_step_tasks AS t SET notices=json_patch(notices,json_object(?,?)),last_notice_at=?
-		WHERE t.change_id=? AND t.revision=? AND t.owner_node=? AND t.claimed_by='' AND `+StepNotWaitingSQL+`
+		WHERE t.change_id=? AND t.revision=? AND t.owner_node=? AND t.claimed_by=''
 		AND (SELECT h.id FROM holders h WHERE h.task=t.rowid)=?`,
-		leads, m.To, m.ID, now.UnixNano(), c.ID, c.Revision, callerTaskOwner, now.Unix(), m.To)
+		leads, m.To, m.ID, now.UnixNano(), c.ID, c.Revision, callerTaskOwner, m.To)
 	if err != nil {
 		return none, err
 	}
@@ -1792,63 +1590,4 @@ func (s *Store) stepContract(project, step string) string {
 	key := "delivery.contract." + step
 	text := protocol.NeutralizeMarkers(snap.String(key, settings.Where{Repo: project}))
 	return "contract:\n  " + strings.ReplaceAll(text, "\n", "\n  ")
-}
-
-// CallerOnlyHolds tells which caller step tasks are kept from the dispatch.
-type CallerOnlyHolds struct {
-	s       *Store
-	cutoff  int64
-	changes map[string][2]string // change -> project, caller session
-	shared  map[string]bool
-}
-
-// CallerOnlyHold keeps a caller step quiet while it is young, in a project
-// whose steps all belong to the caller. That caller does its own steps and
-// reports each one at once, so a notice for each would only be noise (a batch
-// of 25 changes made 9 messages). The task still exists: it lets any session of
-// the agent act, and it is what the stuck check, the wake and the waiting-work log read.
-// The first notice goes out once the task has waited as long as one reminder
-// interval. A pipeline with a step owned by someone else is not held, and
-// reminders off (cutoff 0) hold such a task until the stuck check takes over.
-// An urgent task is never held.
-func (s *Store) CallerOnlyHold(reminderCutoff int64) *CallerOnlyHolds {
-	return &CallerOnlyHolds{s: s, cutoff: reminderCutoff, changes: map[string][2]string{}, shared: map[string]bool{}}
-}
-
-// holds says whether the notice of this task to the session is held. Only the
-// caller session itself is held back: another session of its agent, offered the
-// task because the caller is gone, hears of it at once.
-func (h *CallerOnlyHolds) Holds(change, owner string, createdAt int64, session string) bool {
-	if owner != callerTaskOwner {
-		return false
-	}
-	if h.cutoff != 0 && createdAt*int64(time.Second) <= h.cutoff {
-		return false
-	}
-	info, ok := h.changes[change]
-	if !ok {
-		if err := h.s.db.QueryRow(`SELECT project,caller FROM delivery_changes WHERE id=?`, change).Scan(&info[0], &info[1]); err != nil {
-			return false
-		}
-		h.changes[change] = info
-	}
-	project := info[0]
-	if session != info[1] {
-		return false
-	}
-	shared, ok := h.shared[project]
-	if !ok {
-		p, err := h.s.Pipeline(project)
-		if err != nil {
-			return false
-		}
-		for _, step := range p.Steps {
-			if step.Owner.Kind != protocol.OwnerCaller && step.Owner.Kind != protocol.OwnerNone {
-				shared = true
-				break
-			}
-		}
-		h.shared[project] = shared
-	}
-	return !shared
 }
