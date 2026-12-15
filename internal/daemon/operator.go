@@ -335,8 +335,12 @@ func trimBriefLines(lines []string) []string {
 	return out
 }
 
-func (d *Daemon) workerStartCall(ctx context.Context, caller string, p protocol.WorkerStartRequest, callerProject bool, callerPath string, fromCTO ...bool) (*protocol.WorkerStartResult, error) {
-	cto := len(fromCTO) > 0 && fromCTO[0]
+// workerStartCall asks the gateway to start a worker for caller. checkSelection
+// runs the picker's owner check on a caller that is not an agent's MCP start:
+// the CTO starts through its own channel, and its exceptional start names a
+// model like any agent's.
+func (d *Daemon) workerStartCall(ctx context.Context, caller string, p protocol.WorkerStartRequest, callerProject bool, callerPath string, checkSelection ...bool) (*protocol.WorkerStartResult, error) {
+	check := len(checkSelection) > 0 && checkSelection[0]
 	ph := phasesOf(ctx)
 	var err error
 	end := ph.begin("validate")
@@ -348,9 +352,9 @@ func (d *Daemon) workerStartCall(ctx context.Context, caller string, p protocol.
 	// A caller cannot override the picker without the owner's words
 	// (worker_override.go). Without them the start is refused, not held
 	// (decision 0196). The owner's own command line and TUI
-	// are not callers here. The CTO is one.
+	// are not callers here. The CTO's exceptional start is.
 	agent, _ := ctx.Value(answerEarlyKey{}).(bool)
-	selection, hold, _, receipt := d.checkOverride(ctx, caller, &p, agent)
+	selection, hold, _, receipt := d.checkOverride(ctx, caller, &p, agent || check)
 	if hold {
 		d.Logf("worker.override_refused project=%s fields=%q", p.Project, strings.Join(fieldNames(p.SelectionFields()), ","))
 		return nil, errors.New(protocol.OverrideNeedsOwner)
@@ -365,7 +369,7 @@ func (d *Daemon) workerStartCall(ctx context.Context, caller string, p protocol.
 		}
 		p.Continue = target
 	}
-	frame := protocol.WorkerStartFrame{WorkerStartRequest: p, Owner: caller, CallerProject: callerProject, CallerPath: callerPath, FromCTO: cto,
+	frame := protocol.WorkerStartFrame{WorkerStartRequest: p, Owner: caller, CallerProject: callerProject, CallerPath: callerPath,
 		OwnerSelected: selection == protocol.SelectionOwnerWords}
 	if p.Continue == "" {
 		// Everything that needs no judge is checked first, in a moment: the
@@ -389,7 +393,7 @@ func (d *Daemon) workerStartCall(ctx context.Context, caller string, p protocol.
 		return res, err
 	}
 	var res *protocol.WorkerStartResult
-	if !agent || cto {
+	if !agent {
 		res, err = run(ctx)
 	} else {
 		res, err = d.startWithinBudget(ctx, caller, p, ph, run)

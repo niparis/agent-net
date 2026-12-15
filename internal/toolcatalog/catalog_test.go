@@ -51,8 +51,8 @@ func checkInputRoot(t *testing.T, name string, raw json.RawMessage) {
 }
 
 func TestInputSchemaShape(t *testing.T) {
-	if len(Tools) != 44 {
-		t.Errorf("catalog has %d tools, want 44", len(Tools))
+	if len(Tools) != 43 {
+		t.Errorf("catalog has %d tools, want 43", len(Tools))
 	}
 	for _, tool := range Tools {
 		checkInputRoot(t, tool.Name, tool.InputSchema)
@@ -172,7 +172,7 @@ func contains(tools []Tool, name string) bool {
 
 var ctoOnlyTools = []string{
 	"cto_ui_show", "graph_change", "session_change",
-	"worker_change", "mcp_change",
+	"mcp_change",
 	"settings_change", "project_change", "sessions_archive", "mcp_call", "cto_new",
 }
 
@@ -303,7 +303,7 @@ func TestExistingRoleListsUnchanged(t *testing.T) {
 	if got, want := names(ForRole(RoleWorker)), []string{"agent_changes_find", "agent_file_send", "agent_friction_report", "agent_graph_read", "agent_handback", "agent_machine_log", "agent_machines_find", "agent_mcp_servers_find", "agent_message_reply", "agent_message_send", "agent_message_withdraw", "agent_messages_find", "agent_projects_find", "agent_sessions_find", "agent_settings_read", "agent_workers_find"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("RoleWorker tools changed: %v", got)
 	}
-	if got, want := names(ForRole(RoleCTO)), []string{"agent_graph_read", "agent_machine_log", "agent_machines_find", "agent_mcp_servers_find", "agent_message_reply", "agent_message_send", "agent_message_withdraw", "agent_messages_find", "agent_owner_words_find", "agent_projects_find", "agent_protected_providers_get", "agent_protected_providers_set", "agent_sessions_find", "agent_settings_read", "agent_worker_profile_add", "agent_worker_profile_remove", "agent_worker_profiles_find", "agent_workers_find", "cto_new", "cto_ui_show", "graph_change", "mcp_call", "mcp_change", "project_change", "projects_layout", "session_change", "sessions_archive", "settings_change", "worker_change"}; !reflect.DeepEqual(got, want) {
+	if got, want := names(ForRole(RoleCTO)), []string{"agent_graph_read", "agent_machine_log", "agent_machines_find", "agent_mcp_servers_find", "agent_message_reply", "agent_message_send", "agent_message_withdraw", "agent_messages_find", "agent_owner_words_find", "agent_projects_find", "agent_protected_providers_get", "agent_protected_providers_set", "agent_sessions_find", "agent_settings_read", "agent_worker_profile_add", "agent_worker_profile_remove", "agent_worker_profiles_find", "agent_worker_start", "agent_worker_start_override", "agent_worker_stop", "agent_workers_find", "cto_new", "cto_ui_show", "graph_change", "mcp_call", "mcp_change", "project_change", "projects_layout", "session_change", "sessions_archive", "settings_change"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("RoleCTO tools changed: %v", got)
 	}
 	for _, role := range []Role{RoleAgent, RoleWorker, RoleCTO} {
@@ -330,11 +330,9 @@ func TestWorkerModelFieldsBelongOnlyToTheOverrideTool(t *testing.T) {
 		t.Fatalf("missing %s", name)
 		return nil
 	}
-	for _, name := range []string{"agent_worker_start", "worker_change"} {
-		for _, field := range []string{"provider", "model", "effort", "harness", "machine", "not_family", "owner_words"} {
-			if props(name)[field] != nil {
-				t.Errorf("%s still has the selection field %s", name, field)
-			}
+	for _, field := range []string{"provider", "model", "effort", "harness", "machine", "not_family", "owner_words"} {
+		if props("agent_worker_start")[field] != nil {
+			t.Errorf("agent_worker_start still has the selection field %s", field)
 		}
 	}
 	for _, field := range []string{"provider", "model", "effort", "harness", "machine", "not_family", "owner_words"} {

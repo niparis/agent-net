@@ -237,14 +237,28 @@ func TestCTOToolsThroughCodexMCP(t *testing.T) {
 		t.Fatal("CTO reply not delivered")
 	}
 	call("agent_sessions_find", map[string]any{"session": target})
-	call("worker_change", map[string]any{"action": "start", "project": "shop", "task": "test"})
-	eventually(t, "approved worker task comes from the owner", func() bool {
+	call("agent_worker_start", map[string]any{"project": "shop", "task": "test"})
+	eventuallyDetail(t, "the worker task comes from the CTO", func() string {
+		var lines []string
+		for _, view := range w.workers(t) {
+			lines = append(lines, "worker "+view.SessionID+" owner="+view.Owner)
+			for _, m := range w.messagesOf(t, view.SessionID) {
+				lines = append(lines, "message "+m.ID+" from="+m.From+" to="+m.To+" type="+m.Type)
+			}
+		}
+		lines = append(lines, "cto="+w.d.ctoSessionID()+" owner="+w.ownerID())
+		log := w.logs.lines()
+		if len(log) > 30 {
+			log = log[len(log)-30:]
+		}
+		return "\n" + strings.Join(lines, "\n") + "\nlog:\n" + strings.Join(log, "\n")
+	}, func() bool {
 		workers := w.workers(t)
 		if len(workers) != 1 {
 			return false
 		}
 		for _, m := range w.messagesOf(t, workers[0].SessionID) {
-			if m.Type == protocol.TypeRequest && m.From == w.ownerID() && !m.FromCTO {
+			if m.Type == protocol.TypeRequest && m.From == w.d.ctoSessionID() {
 				return true
 			}
 		}

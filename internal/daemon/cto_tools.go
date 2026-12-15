@@ -195,19 +195,10 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 			return "no TUI open", nil
 		}
 		return "shown", nil
-	case "worker_stop":
-		var p protocol.WorkerStopRequest
-		if err := decodeCTOArgs(name, raw, &p, "session"); err != nil {
-			return nil, err
-		}
-		if p.Session == "" {
-			return nil, errors.New("worker_stop needs session")
-		}
-		sid := d.ownerSessionID()
-		if sid == "" {
-			return nil, errNotConnected
-		}
-		return d.stopWorkerCall(ctx, sid, p.Session)
+	case "agent_worker_start", "agent_worker_start_override":
+		return d.ctoWorkerStart(ctx, name, raw)
+	case "agent_worker_stop":
+		return d.ctoWorkerStop(ctx, raw)
 	case "lead_set", "scope_set", "scope_remove", "charter_set", "node_add", "node_remove", "edge_set", "edge_remove", "node_settings_set", "repo_create", "repo_archive", "agent_create", "agent_tombstone":
 		delete(args, "by")
 		if name == "lead_set" || name == "scope_set" || name == "scope_remove" || name == "repo_create" || name == "repo_archive" || name == "agent_create" || name == "agent_tombstone" {
@@ -249,16 +240,6 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 		return withCTOArgsPtr(ctx, name, raw, d.workerProviders, "providers")
 	case "score_set":
 		return withCTOArgsPtr(ctx, name, raw, d.scores, "model")
-	case "worker_start":
-		var p protocol.WorkerStartRequest
-		if err := decodeCTOArgs(name, raw, &p); err != nil {
-			return nil, err
-		}
-		sid := d.ownerSessionID()
-		if sid == "" {
-			return nil, errNotConnected
-		}
-		return d.workerStartCall(ctx, sid, p, false, "", true)
 	case "invite":
 		target, err := url.Parse(d.cfg.GatewayURL)
 		if err != nil || target.Hostname() == "" {
@@ -319,6 +300,10 @@ func (d *Daemon) runCTOTool(ctx context.Context, name string, raw json.RawMessag
 		if json.Unmarshal(raw, &u) == nil && u.Notice != "" {
 			auditName = "ui_notice"
 		}
+	case "agent_worker_start", "agent_worker_start_override":
+		auditName = "worker_start"
+	case "agent_worker_stop":
+		auditName = "worker_stop"
 	}
 	result, err := d.runCTOToolRaw(ctx, name, raw)
 	var a struct {
@@ -330,6 +315,7 @@ func (d *Daemon) runCTOTool(ctx context.Context, name string, raw json.RawMessag
 		Attr    string `json:"attr"`
 		From    string `json:"from"`
 		Kind    string `json:"kind"`
+		Session string `json:"session"`
 	}
 	_ = json.Unmarshal(raw, &a)
 	text := auditName
@@ -359,6 +345,11 @@ func (d *Daemon) runCTOTool(ctx context.Context, name string, raw json.RawMessag
 				verb = r.Status
 			}
 			text = fmt.Sprintf("worker %s: %s", verb, a.Project)
+		case "worker_stop":
+			text = "worker stopped"
+			if a.Session != "" {
+				text += ": " + a.Session
+			}
 		case "invite":
 			text = "printed an invite line"
 		}

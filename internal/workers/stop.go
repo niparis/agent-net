@@ -50,8 +50,9 @@ func (c *Coordinator) Stop(ctx context.Context, nodeID string, p protocol.Worker
 	if !ok || w.Worker == nil {
 		return nil, reject("session %q is not a worker", p.Session)
 	}
-	// The owner at a keyboard may stop any worker. An agent may stop its own.
-	if !protocol.IsOwner(req.Harness) && req.SessionID != w.Worker.Owner {
+	// The owner at a keyboard and the CTO may stop any worker. An agent may
+	// stop its own.
+	if !protocol.IsOwner(req.Harness) && !protocol.IsCTO(req.Harness) && req.SessionID != w.Worker.Owner {
 		return nil, reject("only the worker's owner or the person at the command line can stop it")
 	}
 	kill := protocol.WorkerKill{Session: p.Session, Requester: p.Requester, AsOwner: protocol.IsOwner(req.Harness)}

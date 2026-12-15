@@ -66,7 +66,7 @@ func (d *Daemon) ctoSessionControl(ctx context.Context, concrete string, raw jso
 		return nil, errors.New("session is not known on this machine or through the gateway")
 	}
 	if view.Worker != nil || view.Type == "worker" {
-		return nil, errors.New("use worker_change stop for a worker")
+		return nil, errors.New("use agent_worker_stop for a worker")
 	}
 	if action != "stop" && view.Harness == "pi" {
 		return nil, errors.New("Pi cannot reopen an old session, so it cannot be resumed or restarted. Stop it and start a new Pi session")

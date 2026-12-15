@@ -27,8 +27,6 @@ var ctoOperatorRequests = map[string]func() any{
 	"session_rename":          func() any { return &protocol.SessionRenameRequest{} },
 	"folder_mcp":              func() any { return &protocol.FolderMCPRequest{} },
 	"process_stop":            func() any { return &protocol.ProcessStopRequest{} },
-	"worker_start":            func() any { return &protocol.WorkerStartRequest{} },
-	"worker_stop":             func() any { return &protocol.WorkerStopRequest{} },
 	"settings_values_write":   func() any { return &protocol.SettingsWrite{} },
 	"score_set":               func() any { return &protocol.ScoreSetRequest{} },
 	"protected_providers_set": func() any { return &protocol.ProtectedProviders{} },

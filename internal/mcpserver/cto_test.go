@@ -69,7 +69,7 @@ func TestCTOToolDescriptionsAndEnums(t *testing.T) {
 	for _, tl := range list.Tools {
 		tools[tl.Name] = tl
 	}
-	wantTools := []string{"graph_change", "session_change", "worker_change", "mcp_change", "mcp_call", "settings_change", "project_change", "cto_new", "agent_message_send", "cto_ui_show", "agent_sessions_find"}
+	wantTools := []string{"graph_change", "session_change", "agent_worker_start", "agent_worker_start_override", "agent_worker_stop", "mcp_change", "mcp_call", "settings_change", "project_change", "cto_new", "agent_message_send", "cto_ui_show", "agent_sessions_find"}
 	have := map[string]bool{}
 	for _, name := range wantTools {
 		if tools[name] == nil {
@@ -94,8 +94,9 @@ func TestCTOToolDescriptionsAndEnums(t *testing.T) {
 			"action": {"charter_set", "node_add", "node_remove", "edge_set", "edge_remove", "settings_set", "repo_create", "repo_archive", "agent_create", "agent_tombstone", "lead_set", "scope_set", "scope_remove"},
 			"rule":   {"normal", "auto", "ask", "never"},
 		},
-		"session_change": {"action": {"rename", "replace", "trust", "mcp_servers", "session_start", "merger_start", "merger_stop", "stop", "resume", "restart"}, "folder": {"project", "worktree"}, "harness": {"opencode", "claude", "pi", "codex", "agy"}},
-		"worker_change":  {"action": {"start", "stop"}, "isolation": {"worktree", "none"}},
+		"session_change":              {"action": {"rename", "replace", "trust", "mcp_servers", "session_start", "merger_start", "merger_stop", "stop", "resume", "restart"}, "folder": {"project", "worktree"}, "harness": {"opencode", "claude", "pi", "codex", "agy"}},
+		"agent_worker_start":          {"isolation": {"worktree", "none"}},
+		"agent_worker_start_override": {"isolation": {"worktree", "none"}, "harness": {"claude", "codex", "opencode", "pi", "agy"}},
 		"settings_change": {
 			"area": {"values_write", "worker_profile_add", "worker_profile_remove", "worker_providers", "protected_providers", "score", "integrations", "notifications", "cto", "machine_name", "machine_remove", "machine_rotate", "invite", "process_stop"},
 		},
@@ -184,10 +185,10 @@ func TestCTOToolsForward(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cs.Close()
-	for _, name := range []string{"graph_change", "session_change", "worker_change", "mcp_change", "mcp_call", "settings_change", "project_change", "cto_new", "cto_ui_show"} {
+	for _, name := range []string{"graph_change", "session_change", "agent_worker_start", "agent_worker_start_override", "agent_worker_stop", "mcp_change", "mcp_call", "settings_change", "project_change", "cto_new", "cto_ui_show"} {
 		args := map[string]any{}
 		if field := CTOActionField(name); field != "" {
-			args[field] = map[string]string{"graph_change": "charter_set", "session_change": "rename", "worker_change": "start", "mcp_change": "test", "settings_change": "notifications", "project_change": "add"}[name]
+			args[field] = map[string]string{"graph_change": "charter_set", "session_change": "rename", "mcp_change": "test", "settings_change": "notifications", "project_change": "add"}[name]
 		}
 		switch name {
 		case "settings_change":
@@ -201,10 +202,12 @@ func TestCTOToolsForward(t *testing.T) {
 			args["server"], args["tool"], args["arguments"] = "test", "list", map[string]any{}
 		case "cto_ui_show":
 			args["tab"] = "graph"
-		}
-		if name == "worker_change" {
-			args["project"] = "example"
-			args["task"] = "Do the task"
+		case "agent_worker_start":
+			args["project"], args["task"] = "example", "Do the task"
+		case "agent_worker_start_override":
+			args["project"], args["task"], args["owner_words"] = "example", "Do the task", "use it"
+		case "agent_worker_stop":
+			args["worker"] = "s1"
 		}
 		out, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
 		if err != nil || out.IsError || !seen[name] {
@@ -392,14 +395,14 @@ func TestCTOSchemaBudget(t *testing.T) {
 
 func TestCTOWorkerStartWithoutTouches(t *testing.T) {
 	for _, tc := range []struct{ name, args string }{
-		{"worker_start", `{"task":"x","project":"p"}`}, {"worker_change", `{"action":"start","task":"x","project":"p"}`},
+		{"agent_worker_start", `{"task":"x","project":"p"}`}, {"agent_worker_start_override", `{"task":"x","project":"p"}`},
 	} {
 		if err := CTOArguments(tc.name, json.RawMessage(tc.args)); err != nil {
 			t.Errorf("%s refused a start without touches: %v", tc.name, err)
 		}
 	}
 	for _, tc := range []struct{ name, args string }{
-		{"worker_start", `{"continue":"old"}`}, {"worker_change", `{"action":"start","continue":"old"}`}, {"worker_change", `{"action":"stop"}`},
+		{"agent_worker_start", `{"continue":"old"}`}, {"agent_worker_start_override", `{"continue":"old"}`}, {"agent_worker_stop", `{"worker":"w"}`},
 	} {
 		if err := CTOArguments(tc.name, json.RawMessage(tc.args)); err != nil {
 			t.Errorf("%s %s: %v", tc.name, tc.args, err)
@@ -455,9 +458,10 @@ func TestCTOProjectRemoveMachineSchema(t *testing.T) {
 	}
 }
 
-// The CTO uses worker_change start to launch agy workers on machines where
-// antigravity is installed (m_fc8bf55ce081fe07).
-func TestCTOWorkerChangeStartHasNoSelection(t *testing.T) {
+// The CTO uses agent_worker_start for the picker and
+// agent_worker_start_override, on the owner's words, to name a harness such as
+// agy on machines where antigravity is installed (m_fc8bf55ce081fe07).
+func TestCTOWorkerToolsSeparateThePickerFromTheException(t *testing.T) {
 	ctx := context.Background()
 	ct, st := mcp.NewInMemoryTransports()
 	var calledMethod string
@@ -481,9 +485,8 @@ func TestCTOWorkerChangeStartHasNoSelection(t *testing.T) {
 	defer cs.Close()
 
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{
-		Name: "worker_change",
+		Name: "agent_worker_start",
 		Arguments: map[string]any{
-			"action":  "start",
 			"project": "agent-net",
 			"task":    "evaluate changes",
 			"harness": "agy",
@@ -493,17 +496,17 @@ func TestCTOWorkerChangeStartHasNoSelection(t *testing.T) {
 		t.Fatalf("call failed: %v", err)
 	}
 	if !res.IsError {
-		t.Fatalf("worker_change start accepted a harness: %+v", res)
+		t.Fatalf("agent_worker_start accepted a harness: %+v", res)
 	}
 	if calledMethod != "" {
 		t.Fatalf("a selection field reached the daemon: %q %v", calledMethod, calledArgs)
 	}
 	for _, tc := range []struct{ name, args string }{
-		{"worker_start", `{"task":"x","project":"p"}`},
-		{"worker_change", `{"action":"start","task":"x","project":"p"}`},
+		{"agent_worker_start", `{"task":"x","project":"p"}`},
+		{"agent_worker_start_override", `{"task":"x","project":"p","harness":"agy","owner_words":"use agy"}`},
 	} {
 		if err := CTOArguments(tc.name, json.RawMessage(tc.args)); err != nil {
-			t.Errorf("%s refused a start without a selection: %v", tc.name, err)
+			t.Errorf("%s refused a valid start: %v", tc.name, err)
 		}
 	}
 }

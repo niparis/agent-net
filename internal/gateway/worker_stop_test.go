@@ -137,6 +137,30 @@ func TestStoppedWorkerStaysEndedWhenItsMachineStillReportsIt(t *testing.T) {
 	}
 }
 
+// The CTO stops any worker, as the owner at a keyboard can. Another agent
+// stops only its own.
+func TestCTOStopsAnotherAgentsWorker(t *testing.T) {
+	g, node, _, worker := stopSetup(t)
+	nc, _ := stopTestNode(t, g, node, func() error { return nil })
+	stranger, err := g.store.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "stranger"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.workerStop(t.Context(), nc, protocol.WorkerStopFrame{Session: worker, Requester: stranger}); err == nil || !strings.Contains(err.Error(), "only the worker's owner") {
+		t.Fatalf("another agent stopped the worker: %v", err)
+	}
+	cto, err := g.store.RegisterCTOSession(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.workerStop(t.Context(), nc, protocol.WorkerStopFrame{Session: worker, Requester: cto}); err != nil {
+		t.Fatalf("the CTO stop: %v", err)
+	}
+	if workerOnline(t, g, worker) {
+		t.Fatal("the worker is still online")
+	}
+}
+
 // A message to a stopped worker does not start it. The caller gets the
 // message back in its own inbox, with a note that the worker was stopped.
 func TestMessageToStoppedWorkerIsKeptForItsCaller(t *testing.T) {

@@ -94,7 +94,7 @@ func TestCTORegisteredReadSizes(t *testing.T) {
 
 	// mcp_call and mcp_test can execute arbitrary external operations. Mutation
 	// tools are classified explicitly and are never invoked here.
-	mutations := strings.Fields("cto_ui_show cto_op graph_change session_change worker_change mcp_change mcp_call settings_change project_change sessions_archive cto_new agent_message_send agent_message_reply agent_message_withdraw agent_protected_providers_set agent_worker_profile_add agent_worker_profile_remove")
+	mutations := strings.Fields("cto_ui_show cto_op graph_change session_change agent_worker_start agent_worker_start_override agent_worker_stop mcp_change mcp_call settings_change project_change sessions_archive cto_new agent_message_send agent_message_reply agent_message_withdraw agent_protected_providers_set agent_worker_profile_add agent_worker_profile_remove")
 	actions := map[string]bool{}
 	for _, name := range mutations {
 		actions[name] = true

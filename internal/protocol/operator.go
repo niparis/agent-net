@@ -368,6 +368,13 @@ func OwnerName(host string) string { return "you (on " + host + ")" }
 // IsOwner tells whether a harness name is the owner pseudo-session.
 func IsOwner(harness string) bool { return harness == OwnerHarness }
 
+// CTOHarness is the harness of the network's one CTO session.
+const CTOHarness = "cto"
+
+// IsCTO tells whether a harness name is the CTO session's. The owner's agent in
+// his chat acts for him on worker stops, as the person at the keyboard does.
+func IsCTO(harness string) bool { return harness == CTOHarness }
+
 // OwnerSendRequest is OpSend: a message from the owner to a session.
 type OwnerSendRequest struct {
 	// To is a session ID, or an exact name that is unique among online agents.
