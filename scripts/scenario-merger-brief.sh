@@ -3,4 +3,4 @@
 set -eu
 cd "$(dirname "$0")/.."
 printf 'build: %s\n' "$(git rev-parse HEAD)"
-LC_ALL=C TZ=UTC go test ./internal/daemon -run '^(TestMergerBriefRestoredAfterCompaction|TestExternallyStartedMergerGetsBriefAfterDaemonRestart)$' -v
+LC_ALL=C TZ=UTC go test ./internal/daemon -run '^(TestMergerBriefRestoredAfterCompaction|TestExternallyStartedMergerGetsBriefAfterDaemonRestart|TestCodexChangedCharterDeliveredOnce|TestCodexNewMergerGetsBrief|TestCodexUnchangedCharterAddsNothing|TestCodexCompactionNoticeRestoresCharter)$' -v

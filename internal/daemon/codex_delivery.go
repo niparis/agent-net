@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -125,4 +126,21 @@ func (a *codexAdapter) restartQueuedDelivery(ctx context.Context, native, msgID,
 	}); err != nil {
 		a.d.Logf("session.delivery_unconfirmed msg=%s reason=restart_failed detail=%q", msgID, err.Error())
 	}
+}
+
+// noteCompaction restores the start context after Codex compacts a peer thread.
+func (a *codexAdapter) noteCompaction(method string, raw json.RawMessage) {
+	if method != "item/completed" && method != "thread/compacted" {
+		return
+	}
+	var p struct {
+		ThreadID string `json:"threadId"`
+		Item     struct {
+			Type string `json:"type"`
+		} `json:"item"`
+	}
+	if json.Unmarshal(raw, &p) != nil || p.ThreadID == "" || (method == "item/completed" && p.Item.Type != "contextCompaction") || p.ThreadID == a.d.activeCTOCodexThread() {
+		return
+	}
+	a.d.noteCompacted("codex", p.ThreadID, time.Now().Unix(), "codex")
 }

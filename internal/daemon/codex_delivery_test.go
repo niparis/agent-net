@@ -139,6 +139,11 @@ func TestCodexSessionStartBlockAgainAfterCompaction(t *testing.T) {
 	if block == "" {
 		t.Fatal("the session has no start block to send")
 	}
+	got, ok := n.d.policyOf(ctx, sid)
+	if !ok {
+		t.Fatal("cannot read initial charter")
+	}
+	n.d.charterSends.record(n.d.charterSends.planSend(sid, got.Charter, got.Notes))()
 	first := protocol.Message{ID: "msg-codex-c1", Body: "first", From: "agent-a", FromName: "agent-a"}
 	codexDeliver(t, n, first)
 	if got := queuedText(f, first.ID); got != codexFrame(first) {
@@ -171,4 +176,76 @@ func TestCodexBusySessionKeepsOneCheck(t *testing.T) {
 	f.remove("t-open")
 	f.notify("thread/closed")
 	eventually(t, "the check ends when the session goes offline", func() bool { return n.d.checkRuns.Load() == 0 })
+}
+
+func codexCharterRig(t *testing.T) (*testGateway, *fakeShared, *node, string) {
+	t.Helper()
+	g := startGateway(t, t.TempDir(), "")
+	f := startFakeShared(t)
+	f.set(fakeThread{ID: "t-open", Cwd: "/work/api", Status: "idle", Source: "cli"})
+	n, _ := codexConfirmNode(t, g, f, false)
+	sid := n.d.SessionID("codex", "t-open")
+	n.d.mu.Lock()
+	ls := n.d.sessions[key("codex", "t-open")]
+	n.d.mu.Unlock()
+	if text := n.d.charterTextFor(context.Background(), ls); text == "" {
+		t.Fatal("cannot read initial charter")
+	}
+	return g, f, n, sid
+}
+
+func TestCodexChangedCharterDeliveredOnce(t *testing.T) {
+	g, f, n, _ := codexCharterRig(t)
+	if err := g.gw.Store().SetCharter("api", "purpose", "Build reliable services", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	n.d.charterEpoch.Add(1)
+	first := protocol.Message{ID: "changed-one", Body: "first"}
+	codexDeliver(t, n, first)
+	if got := queuedText(f, first.ID); !strings.Contains(got, "Build reliable services") || !strings.Contains(got, protocol.CharterChangedNotice) {
+		t.Fatalf("missing changed charter: %q", got)
+	}
+	t.Logf("step: change charter and deliver; frame: %s", queuedText(f, first.ID))
+	second := protocol.Message{ID: "changed-two", Body: "second"}
+	codexDeliver(t, n, second)
+	if got := queuedText(f, second.ID); got != codexFrame(second) {
+		t.Fatalf("charter repeated: %q", got)
+	}
+	t.Logf("step: deliver again; frame: %s", queuedText(f, second.ID))
+}
+
+func TestCodexNewMergerGetsBrief(t *testing.T) {
+	g, f, n, sid := codexCharterRig(t)
+	if err := g.gw.Store().SetMerger(protocol.MergerSetRequest{Project: "api", NodeID: n.d.cfg.NodeID, SessionID: sid}, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	n.d.charterEpoch.Add(1)
+	m := protocol.Message{ID: "new-merger", Body: "merge"}
+	codexDeliver(t, n, m)
+	if got := queuedText(f, m.ID); !strings.Contains(got, protocol.MergerBrief) || !strings.Contains(got, protocol.CharterChangedNotice) {
+		t.Fatalf("missing merger brief: %q", got)
+	}
+	t.Logf("step: assign merger and deliver; frame: %s", queuedText(f, m.ID))
+}
+
+func TestCodexUnchangedCharterAddsNothing(t *testing.T) {
+	_, f, n, _ := codexCharterRig(t)
+	m := protocol.Message{ID: "unchanged-charter", Body: "hello"}
+	codexDeliver(t, n, m)
+	if got := queuedText(f, m.ID); got != codexFrame(m) {
+		t.Fatalf("unchanged charter added: %q", got)
+	}
+	t.Logf("step: deliver with unchanged charter; frame: %s", queuedText(f, m.ID))
+}
+
+func TestCodexCompactionNoticeRestoresCharter(t *testing.T) {
+	_, f, n, _ := codexCharterRig(t)
+	a := n.d.adapters["codex"].(*codexAdapter)
+	a.onNote("item/completed", []byte(`{"threadId":"t-open","item":{"type":"contextCompaction"}}`))
+	m := protocol.Message{ID: "compacted-notice", Body: "continue"}
+	codexDeliver(t, n, m)
+	if got := queuedText(f, m.ID); got == codexFrame(m) {
+		t.Fatalf("compaction did not restore the start block: %q", got)
+	}
+	t.Logf("step: compact and deliver; frame: %s", queuedText(f, m.ID))
 }

@@ -54,6 +54,9 @@ func (d *Daemon) charterTextFor(ctx context.Context, ls *localSession) string {
 		if sid := d.currentSessionID(ls); sid != "" {
 			if got, ok := d.policyOf(ctx, sid); ok {
 				if text := joinCharter(got.Charter, got.Notes); text != "" {
+					if ls.info.Harness == "codex" {
+						d.charterSends.seed(sid, got.Charter, got.Notes)
+					}
 					return text
 				}
 			}
