@@ -516,6 +516,120 @@ func TestQueuedStartTaskSendEndsByTheIdleLimitWhenTheTaskNeverComes(t *testing.T
 	noOpenStarts(t, g)
 }
 
+type workerStartLinkRecovery struct {
+	g      *testGateway
+	w      *workerNode
+	owner  string
+	result protocol.WorkerStartResult
+}
+
+func beginWorkerStartWhileGatewayRestarts(t *testing.T) workerStartLinkRecovery {
+	t.Helper()
+	g := startGateway(t, t.TempDir(), "")
+	judgeStarted := make(chan struct{})
+	releaseJudge := make(chan struct{})
+	startAttempt := make(chan struct{}, 4)
+	w := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.testStartBudget = 50 * time.Millisecond
+		c.testWorkerStartLinkWait = 250 * time.Millisecond
+		c.testAssess = func(ctx context.Context, project, task string) *protocol.WorkerAssessment {
+			close(judgeStarted)
+			select {
+			case <-releaseJudge:
+			case <-ctx.Done():
+			}
+			return &protocol.WorkerAssessment{RunID: protocol.NewID("k"), Label: "normal", PickerLabel: "normal", AssessedAt: time.Now().Unix()}
+		}
+		c.testGatewayCall = func(ctx context.Context, typ string, params any) (json.RawMessage, bool, error) {
+			if typ == "worker.start" {
+				select {
+				case startAttempt <- struct{}{}:
+				default:
+				}
+			}
+			return nil, false, nil
+		}
+	})
+	repo := newRepo(t, "shop")
+	w.register(t, repo)
+	pi, owner := helloPi(t, w.node, "owner", repo, true)
+	res := startFrom(t, pi, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1", Task: "do work", Isolation: protocol.IsolationWorktree})
+	if res.Status != "accepted" || res.StartID == "" {
+		t.Fatalf("answer %+v", res)
+	}
+	t.Logf("step: open worker start; frame: accepted start %s, no worker session yet", res.StartID)
+	select {
+	case <-judgeStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the difficulty judge did not start")
+	}
+	g.stop()
+	eventually(t, "gateway link down", func() bool { return !w.d.Connected() })
+	t.Log("step: restart gateway during judge; frame: gateway link disconnected")
+	close(releaseJudge)
+	select {
+	case <-startAttempt:
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker.start did not reach the disconnected gateway")
+	}
+	t.Log("step: finish judge; frame: worker.start reached the daemon while the link was down")
+	return workerStartLinkRecovery{g: g, w: w, owner: owner, result: res}
+}
+
+func TestAcceptedWorkerStartRetriesWhenGatewayReconnects(t *testing.T) {
+	r := beginWorkerStartWhileGatewayRestarts(t)
+	g := startGatewayWith(t, r.g.dir, r.g.addr, 0, nil)
+	eventually(t, "the worker start reaches the caller", func() bool {
+		return len(r.w.logs.lines("worker.started")) == 1 && r.w.d.Connected()
+	})
+	if r.w.d.workerCount() != 1 {
+		t.Fatalf("worker count = %d, want 1", r.w.d.workerCount())
+	}
+	r.w.d.wmu.Lock()
+	var session string
+	for _, worker := range r.w.d.workers {
+		session = worker.sessionID
+		break
+	}
+	r.w.d.wmu.Unlock()
+	eventually(t, "the task reaches the worker once", func() bool { return taskCount(t, r.w, session, r.owner) == 1 })
+	if ns := notStartedNotices(t, r.w, r.owner); len(ns) != 0 {
+		t.Fatalf("not-started notice for a recovered start: %s", ns[0].Body)
+	}
+	t.Logf("step: reconnect gateway; frame: worker session %s received the task once, caller has no not-started notice", session)
+	noOpenStarts(t, g)
+}
+
+func TestAcceptedWorkerStartReportsWhenGatewayStaysDown(t *testing.T) {
+	r := beginWorkerStartWhileGatewayRestarts(t)
+	eventually(t, "the bounded worker.start retry expires", func() bool {
+		return len(r.w.logs.lines("worker.not_started", "start="+r.result.StartID)) == 1
+	})
+	g := startGatewayWith(t, r.g.dir, r.g.addr, 0, nil)
+	eventually(t, "the not-started notice reaches the caller", func() bool {
+		if !r.w.d.Connected() {
+			return false
+		}
+		for _, m := range notStartedNotices(t, r.w, r.owner) {
+			if strings.Contains(m.Body, "start: "+r.result.StartID) {
+				return true
+			}
+		}
+		return false
+	})
+	notices := notStartedNotices(t, r.w, r.owner)
+	for _, notice := range notices {
+		if strings.Contains(notice.Body, "start: "+r.result.StartID) {
+			t.Logf("step: reconnect after retry bound; frame: caller inbox notice %q", notice.Body)
+			break
+		}
+	}
+	if r.w.d.workerCount() != 0 {
+		t.Fatalf("worker count = %d, want 0", r.w.d.workerCount())
+	}
+	noOpenStarts(t, g)
+}
+
 // The worker process ends while the task send waits for the link. The start
 // ends as not started, with the reason that the worker ended.
 func TestQueuedStartTaskSendStopsWaitingWhenTheWorkerEnds(t *testing.T) {

@@ -476,6 +476,7 @@ func (d *Daemon) runLink(ctx context.Context) (up bool, err error) {
 		}
 	}
 	d.lk = l
+	d.signalLinkChangedLocked()
 	d.linkEpoch++
 	d.connecting = false
 	// A new link may have missed mcp.changed pushes: the next catalog read
@@ -548,6 +549,7 @@ func (d *Daemon) runLink(ctx context.Context) (up bool, err error) {
 	d.mu.Lock()
 	if d.lk == l {
 		d.lk = nil
+		d.signalLinkChangedLocked()
 	}
 	d.mu.Unlock()
 	if ctx.Err() != nil {

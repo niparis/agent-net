@@ -454,10 +454,35 @@ func (d *Daemon) runWorkerStartCall(ctx context.Context, caller string, p protoc
 		end()
 		frame.Level = protocol.WorkerLevel(frame.Assessment)
 	}
-	cctx := withCallWait(ctx, d.workerSettings("").StartTimeout+40e9)
-	end := ph.begin("gateway")
-	data, err := d.call(cctx, "worker.start", frame)
-	end()
+	linkWait := restartRedialFor
+	if d.cfg.testWorkerStartLinkWait > 0 {
+		linkWait = d.cfg.testWorkerStartLinkWait
+	}
+	linkDeadline := time.Now().Add(linkWait)
+	var data json.RawMessage
+	var err error
+	for {
+		cctx := withCallWait(ctx, d.workerSettings("").StartTimeout+40e9)
+		end := ph.begin("gateway")
+		data, err = d.call(cctx, "worker.start", frame)
+		end()
+		if !errors.Is(err, errNotConnected) {
+			break
+		}
+		remaining := time.Until(linkDeadline)
+		if remaining <= 0 {
+			return nil, err
+		}
+		waitCtx, cancel := context.WithTimeout(ctx, remaining)
+		connected := d.waitForLink(waitCtx)
+		cancel()
+		if !connected {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, err
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -496,7 +521,7 @@ func (d *Daemon) runWorkerStartCall(ctx context.Context, caller string, p protoc
 		brief = protocol.WorkerBrief{Notes: ans.Task}
 	}
 	charter := d.charterBrief(ctx, ans.Project)
-	end = ph.begin("task")
+	end := ph.begin("task")
 	raw, err := d.send(ctx, protocol.MsgSend{Sender: caller, Recipient: ans.SessionID, Type: protocol.TypeRequest, WorkerTask: true, WorkerTaskRef: ans.StartRef,
 		Body: protocol.WorkerTaskBodyBriefBar(ans.Harness, brief, ans.Worktree, ans.Branch, ans.Base, ans.ProjectRules, charter, ans.Permissions, ans.OSSandbox, d.SettingsSnapshot(), ans.Project, d.barOf(ctx, ans.Project))})
 	end()

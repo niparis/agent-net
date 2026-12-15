@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"errors"
-	"time"
 )
 
 // errHandbackDeferred ends a hand-back that waits for the gateway link. The
@@ -22,14 +21,18 @@ func harnessKeepsHandback(harness string) bool {
 // waitForLink returns once the gateway link is up, or false when ctx ends
 // first. Adoption runs before Start launches the link.
 func (d *Daemon) waitForLink(ctx context.Context) bool {
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
-	for !d.Connected() {
+	for {
+		d.mu.Lock()
+		if d.lk != nil {
+			d.mu.Unlock()
+			return true
+		}
+		changed := d.linkChanged
+		d.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return false
-		case <-tick.C:
+		case <-changed:
 		}
 	}
-	return true
 }
