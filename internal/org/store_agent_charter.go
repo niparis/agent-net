@@ -21,7 +21,7 @@ func (s *Store) SetAgentCharter(agent, attr, value, actor string) error {
 }
 
 func setAgentCharterTx(tx *sql.Tx, agent, attr, value, actor string, now int64) error {
-	return setAgentCharterIn(tx, charterValuesLayout, agent, attr, value, actor, now)
+	return setAgentCharterIn(tx, charterValuesLayout, agent, attr, value, actor, now, false)
 }
 
 // CharterLayout is where agent charter values are stored. A migration step
@@ -40,7 +40,7 @@ var charterValuesLayout = CharterLayout{
 	},
 }
 
-func setAgentCharterIn(tx *sql.Tx, layout CharterLayout, agent, attr, value, actor string, now int64) error {
+func setAgentCharterIn(tx *sql.Tx, layout CharterLayout, agent, attr, value, actor string, now int64, report bool) error {
 	value, err := protocol.CleanCharterValue(attr, value)
 	if err != nil {
 		return err
@@ -61,6 +61,9 @@ func setAgentCharterIn(tx *sql.Tx, layout CharterLayout, agent, attr, value, act
 	}
 	if err = layout.put(tx, agent, attr, value, actor, now); err != nil {
 		return err
+	}
+	if report {
+		return graphRecordAuthorized(tx, "agent_charter", agent, attr, old, value, actor, now)
 	}
 	return GraphRecord(tx, "agent_charter", agent, attr, old, value, actor, now)
 }

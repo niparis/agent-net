@@ -64,6 +64,10 @@ func GraphRecord(tx *sql.Tx, typ, node, attr, old, value, actor string, at int64
 	default:
 		return reject("unknown graph actor %q", actor)
 	}
+	return graphRecordAuthorized(tx, typ, node, attr, old, value, actor, at)
+}
+
+func graphRecordAuthorized(tx *sql.Tx, typ, node, attr, old, value, actor string, at int64) error {
 	targetKind := ""
 	if typ == "agent_charter" {
 		targetKind = "agent"

@@ -285,6 +285,12 @@ type CharterSetRequest struct {
 	Value string    `json:"value"`
 }
 
+// ReportCharterFrame carries the caller bound by the daemon.
+type ReportCharterFrame struct {
+	CharterSetRequest
+	SessionID string `json:"session_id"`
+}
+
 // CharterSetResult reports advisory warnings without blocking the save.
 type CharterSetResult struct {
 	OK       bool     `json:"ok"`

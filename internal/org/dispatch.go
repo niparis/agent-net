@@ -240,6 +240,16 @@ func (c *Coordinator) serve(ctx context.Context, nodeID, typ string, raw []byte)
 			return nil, err
 		}
 		return map[string]bool{"ok": true}, st.SetLevelCharter(p, "owner", true)
+	case "charter.report_set":
+		p, err := Decode[protocol.ReportCharterFrame](raw)
+		if err != nil || p.SessionID == "" {
+			return nil, reject("bad charter.report_set")
+		}
+		if err := st.SetReportCharter(nodeID, p.SessionID, p.CharterSetRequest); err != nil {
+			return nil, err
+		}
+		c.dispatchStepTasks(ctx)
+		return protocol.CharterSetResult{OK: true}, nil
 	case "charter.set":
 		p, err := DecodeOperator[protocol.CharterSetRequest](raw)
 		if err != nil {
