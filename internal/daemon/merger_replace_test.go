@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/niparis/agent-net/internal/mcpserver"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -149,6 +150,13 @@ func TestCodexMergerStartEndsTheClaudeMergerItReplaces(t *testing.T) {
 	shared := startFakeShared(t)
 	bins := fakeBin(t, "codex")
 	node := startClaudeNodeWith(t, g, shortSet, func(c *Config) {
+		previous := c.ListModels
+		c.ListModels = func(ctx context.Context, name string) ([]string, error) {
+			if name == "codex" {
+				return []string{"gpt-fake"}, nil
+			}
+			return previous(ctx, name)
+		}
 		c.HarnessPaths["codex"] = bins["codex"]
 		c.CodexHome = shared.home
 		c.CodexInterval = 20 * time.Millisecond
@@ -157,6 +165,9 @@ func TestCodexMergerStartEndsTheClaudeMergerItReplaces(t *testing.T) {
 	if err := node.d.registerCTOSession(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	node.d.hmu.Lock()
+	node.d.installed = append(node.d.installed, protocol.HarnessInfo{Name: "codex", Path: bins["codex"], SignedIn: "yes"})
+	node.d.hmu.Unlock()
 	old := startMergerByCTO(t, g, node, node)
 	before, err := g.gw.Store().EdgeHistory("garden", 1)
 	if err != nil || len(before) != 1 {
@@ -164,6 +175,9 @@ func TestCodexMergerStartEndsTheClaudeMergerItReplaces(t *testing.T) {
 	}
 
 	args, _ := json.Marshal(map[string]any{"action": "merger_start", "project": "garden", "node_id": node.d.NodeID(), "harness": "codex", "model": "gpt-fake"})
+	if err := mcpserver.ValidateCTOActionSchema("session_change", args); err != nil {
+		t.Fatal(err)
+	}
 	next := ctoStartNow(t, node.d, "session_change", args)
 	if next.Status != "started" {
 		t.Fatalf("start=%+v", next)
