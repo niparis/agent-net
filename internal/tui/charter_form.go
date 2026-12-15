@@ -2,74 +2,47 @@ package tui
 
 import (
 	"context"
-	"encoding/json"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// A field is edited at one level. Inherited text is shown for reference but
-// never copied into an override merely by opening the form.
+// charterForm edits the single flat plain-text purpose of a repo or agent.
 type charterForm struct {
 	level, scope string
-	charter      protocol.Charter
-	attrs        []string
-	cur          int
 	input        textinput.Model
 	err          string
 }
 type charterSavedMsg struct{ err error }
 
 func (m *Model) startCharterForm(n protocol.Node) {
-	f := charterForm{level: "repo", scope: n.Name, charter: n.Charter, input: newTextInput()}
+	f := charterForm{level: "repo", scope: n.Name, input: newTextInput()}
 	if n.Ref != nil {
 		f.level, f.scope = n.Ref.Kind, n.Ref.ID
 	}
 	f.input.Prompt = ""
 	f.input.CharLimit = protocol.CharterValueMaxBytes
 	f.input.SetVirtualCursor(false)
-	for _, a := range protocol.CharterAttributes {
-		if !protocol.CharterAttributeAtLevel(f.level, a) {
-			continue
-		}
-		f.attrs = append(f.attrs, a)
-	}
+	f.input.SetValue(n.Charter.Purpose)
+	f.input.CursorEnd()
 	m.charterForm = f
-	m.charterForm.load()
 	m.mode = modeCharterForm
 }
-func (f *charterForm) load() {
-	raw, _ := json.Marshal(f.charter)
-	var fields map[string]json.RawMessage
-	_ = json.Unmarshal(raw, &fields)
-	var value string
-	_ = json.Unmarshal(fields[f.attrs[f.cur]], &value)
-	f.input.SetValue(value)
-	f.input.CursorEnd()
-}
+
 func (m Model) charterFormKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	f := &m.charterForm
 	switch k.String() {
 	case "esc":
 		m.mode = modeNormal
 		return m, nil
-	case "tab", "down", "shift+tab", "up":
-		step := 1
-		if k.String() == "shift+tab" || k.String() == "up" {
-			step = len(f.attrs) - 1
-		}
-		f.cur = (f.cur + step) % len(f.attrs)
-		f.load()
-		f.err = ""
-		return m, f.input.Focus()
 	case "enter":
-		attr, value := f.attrs[f.cur], f.input.Value()
-		if _, err := protocol.CleanCharterValue(attr, value); err != nil {
+		value := f.input.Value()
+		if _, err := protocol.CleanCharterValue("purpose", value); err != nil {
 			f.err = err.Error()
 			return m, nil
 		}
-		q := protocol.CharterSetRequest{Level: f.level, Node: f.scope, Attr: attr, Value: value}
+		q := protocol.CharterSetRequest{Level: f.level, Node: f.scope, Attr: "purpose", Value: value}
 		src := m.src
 		return m, func() tea.Msg {
 			caller, ok := src.(localCaller)
@@ -86,18 +59,16 @@ func (m Model) charterFormKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	f.input, cmd = f.input.Update(k)
 	return m, cmd
 }
+
 func (m Model) charterFormView(w, rows int) []string {
 	f := m.charterForm
-	out := []string{section("Charter: "+f.level+" "+sanitize(f.scope), w)}
-	out = append(out, "  tab/up/down field; enter saves field; empty inherits; esc returns")
-	for i, a := range f.attrs {
-		prefix := "  "
-		if i == f.cur {
-			prefix = "> "
-		}
-		out = append(out, clip(prefix+a, w))
+	out := []string{
+		section("Charter: "+f.level+" "+sanitize(f.scope), w),
+		"  enter saves; empty clears; esc returns",
+		clip("> purpose", w),
+		"",
+		clip(f.input.View(), w),
 	}
-	out = append(out, "", clip(f.input.View(), w))
 	if f.err != "" {
 		out = append(out, sBad.Render(clip(f.err, w)))
 	}

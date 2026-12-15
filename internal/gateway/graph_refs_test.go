@@ -61,18 +61,18 @@ func TestGraphRefsReadAndCTOWrite(t *testing.T) {
 	if err := s.SetRefCharter(repo, "purpose", "Repo purpose", "owner", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetRefCharter(agent, "refuses", "deploy", "CTO (minor)", false); err == nil {
+	if err := s.SetRefCharter(agent, "purpose", "deploy", "CTO (minor)", false); err == nil {
 		t.Fatal("agent authority bypass")
 	}
 	graph, err := s.GraphForRef(&agent)
-	if err != nil || len(graph.Nodes) != 1 || graph.Nodes[0].Charter.Purpose != "Actor purpose" {
+	if err != nil || len(graph.Nodes) != 1 || graph.Nodes[0].Charter.Purpose != "Repo purpose\nActor purpose" {
 		t.Fatalf("agent: %+v %v", graph, err)
 	}
 	graph, err = s.GraphForRef(&repo)
 	if err != nil || len(graph.Nodes) != 1 || graph.Nodes[0].Charter.Purpose != "Repo purpose" {
 		t.Fatalf("repo: %+v %v", graph, err)
 	}
-	if err = s.SetRefCharter(agent, "rules", "context", "cto", false); err != nil {
+	if err = s.SetRefCharter(agent, "purpose", "context", "cto", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.GraphForRef(&protocol.GraphRef{Kind: "bogus", ID: "demo"}); err == nil {

@@ -481,14 +481,14 @@ await test("agent_sessions_find shows public charter fields for a list and one s
   extension(p.api);
   const row = { id: "s_x", name: "s_x", kind: "agent", machine: "mac", project: "p", harness: "pi", model: "m",
     online: true, status: "idle", task: "t", function: "housing work", last_seen: "2026-01-01T12:00:00Z", task_started: null,
-    purpose: "description", charter: { purpose: "description", purpose_fallback: true, accepts: ["bugs"], refuses: ["special cases"], rules: "ask first" } };
+    purpose: "description", charter: { purpose: "description", purpose_fallback: true } };
   replies.sessions_find = { items: [row], total: 1 };
   const n = hellos.length;
   await p.fire("session_start", { type: "session_start", reason: "startup" }, sessionCtx());
   await until("hello", () => hellos.length === n + 1);
   for (const args of [{ detail: "full" }, { session: "s_x" }]) {
     const text = (await p.tools.get("agent_sessions_find").execute("id", args)).content[0].text;
-    for (const want of ["description", "purpose_fallback", "bugs", "special cases", "ask first", "housing work"]) if (!text.includes(want)) throw new Error("agent_sessions_find missing " + want + ": " + text);
+    for (const want of ["description", "purpose_fallback", "housing work"]) if (!text.includes(want)) throw new Error("agent_sessions_find missing " + want + ": " + text);
   }
   delete replies.sessions_find;
   await p.fire("session_shutdown", {});
@@ -500,7 +500,7 @@ await test("agent_graph_read reads every charter and edge from the public graph"
   replies.agent_graph = {
     nodes: [{
       name: "shop", kind: "component", purpose: "Sells things",
-      charter: { purpose: "Sells things", accepts: ["bugs"] },
+      charter: { purpose: "Sells things" },
       rules: { deploy_rule: "owner", worker_sandbox: "no-network" },
     }],
     edges: [{ from: "shop", to: "billing", kind: "depends", mode: "advisor", rule: "ask" }],

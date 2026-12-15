@@ -147,14 +147,14 @@ func TestSessionIdentityRepoDrivesAgentCharter(t *testing.T) {
 	if _, err := r.s.AddProjects(r.a, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: "other", Path: "/code/other"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.s.SetCharter("other", "accepts", "Other work", "owner"); err != nil {
+	if err := r.s.SetCharter("other", "purpose", "Other work", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.s.db.Exec(`UPDATE sessions SET repo_id='other' WHERE id=?`, r.sonnet); err != nil {
 		t.Fatal(err)
 	}
 	a, ok, err := r.s.Agent(r.sonnet)
-	if err != nil || !ok || a.Charter.Accepts != "Other work" {
+	if err != nil || !ok || a.Charter.Purpose != "Other work" {
 		t.Fatalf("charter %+v ok=%v err=%v", a.Charter, ok, err)
 	}
 }

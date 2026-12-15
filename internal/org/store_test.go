@@ -64,17 +64,13 @@ func TestCharterInheritanceAndRefusesUnion(t *testing.T) {
 	s := newTestStore(t, StoreDeps{})
 	insertProject(t, s, "alpha")
 	must(t, s.SetCharter("alpha", "purpose", "Sells things.", "owner"))
-	must(t, s.SetCharter("alpha", "refuses", "b; c", "owner"))
 	insertAgent(t, s, "worker1", "worker")
-	must(t, s.SetAgentCharter("worker1", "refuses", "c; d", "owner"))
+	must(t, s.SetAgentCharter("worker1", "purpose", "Handles shipping.", "owner"))
 
 	c, err := s.EffectiveCharter("alpha", "worker1")
 	must(t, err)
-	if c.Refuses != "b; c; d" {
-		t.Errorf("refuses = %q, want the levels united without repeats", c.Refuses)
-	}
-	if c.Purpose != "Sells things." {
-		t.Errorf("purpose = %q, want the repo value", c.Purpose)
+	if c.Purpose != "Sells things.\nHandles shipping." {
+		t.Errorf("purpose = %q, want repo and agent joined", c.Purpose)
 	}
 }
 
@@ -174,7 +170,7 @@ func TestApplyAgentChartersAndScopesBatch(t *testing.T) {
 
 	rows := []protocol.AgentView{{AgentID: "a1", Repo: protocol.RepoInfo{Project: "alpha"}}}
 	must(t, s.ApplyAgentCharters(rows, true))
-	if rows[0].Charter.Purpose != "ship it" || rows[0].Charter.Refuses != "billing" {
+	if rows[0].Charter.Purpose != "ship it\nRefuses: billing" {
 		t.Fatalf("charter = %+v, want the repo values batched in", rows[0].Charter)
 	}
 	must(t, s.ApplyAgentScopes(rows))
@@ -229,8 +225,8 @@ func TestEffectiveCharterIgnoresStoredGlobalValues(t *testing.T) {
 	must(t, err)
 	c, err := s.EffectiveCharter("", "")
 	must(t, err)
-	if c.Rules != "" {
-		t.Fatalf("rules = %q, want no global rule", c.Rules)
+	if c.Purpose != "" {
+		t.Fatalf("purpose = %q, want no global rule", c.Purpose)
 	}
 	var count int
 	must(t, s.db.QueryRow(`SELECT count(*) FROM charter_values WHERE level='global'`).Scan(&count))
@@ -242,7 +238,7 @@ func TestEffectiveCharterIgnoresStoredGlobalValues(t *testing.T) {
 func TestGlobalCharterWritesAreRejected(t *testing.T) {
 	s := newTestStore(t, StoreDeps{})
 	for _, validate := range []bool{true, false} {
-		if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "old"}, "owner", validate); err == nil {
+		if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "purpose", Value: "old"}, "owner", validate); err == nil {
 			t.Fatalf("global write accepted with validate=%v", validate)
 		}
 	}

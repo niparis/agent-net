@@ -1,6 +1,5 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 15 nodes, 8 edges    14:05
 project-03  autonomy: off  component
-no purpose set
 ● 1 session
 accept, review, release, verify: caller
 test, merge: project-03 merger (online)
@@ -17,6 +16,7 @@ merge_authority    full                   default
 worker_sandbox     sandboxed              default
 deploy_rule        brief                  default
 autonomy           off                    default
+
 
 
 

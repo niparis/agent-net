@@ -259,10 +259,8 @@ func TestSessionReadCarriesLegacyCharter(t *testing.T) {
 	t.Parallel()
 	s, c := newTestStore(t)
 	ids := findFixture(t, s, c)
-	for attr, value := range map[string]string{"purpose": "Housing tools", "accepts": "bug fixes; new pages", "refuses": "payment changes", "rules": "ask the owner"} {
-		if err := s.SetCharter("housing", attr, value, "owner"); err != nil {
-			t.Fatal(err)
-		}
+	if err := s.SetCharter("housing", "purpose", "Housing tools", "owner"); err != nil {
+		t.Fatal(err)
 	}
 	legacy, ok, err := s.Agent(ids["s01"])
 	if err != nil || !ok {
@@ -272,11 +270,11 @@ func TestSessionReadCarriesLegacyCharter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if one.Session.Charter == nil || strings.Join(one.Session.Charter.Accepts, "; ") != legacy.Charter.Accepts || strings.Join(one.Session.Charter.Refuses, "; ") != legacy.Charter.Refuses {
+	if one.Session.Charter == nil || one.Session.Charter.Purpose != legacy.Charter.Purpose {
 		t.Fatalf("session charter %+v, legacy %+v", one.Session.Charter, legacy.Charter)
 	}
 	full, err := s.FindSessions(protocol.SessionsFindRequest{Text: "s01", Online: "any", Detail: "full"})
-	if err != nil || len(full.Items) != 1 || full.Items[0].Charter == nil || strings.Join(full.Items[0].Charter.Accepts, "; ") != legacy.Charter.Accepts {
+	if err != nil || len(full.Items) != 1 || full.Items[0].Charter == nil || full.Items[0].Charter.Purpose != legacy.Charter.Purpose {
 		t.Fatalf("full session find charter: %+v %v", full, err)
 	}
 	checkOutput(t, "agent_sessions_find", full)

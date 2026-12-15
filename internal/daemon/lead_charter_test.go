@@ -33,26 +33,26 @@ func newLeadCharterFixture(t *testing.T) leadCharterFixture {
 func TestLeadCharterSetDirectReport(t *testing.T) {
 	f := newLeadCharterFixture(t)
 	start := time.Now()
-	f.w.cli.mustCall("charter_set", map[string]any{"level": "agent", "node": "charter-member", "attr": "accepts", "value": "Before."})
+	f.w.cli.mustCall("charter_set", map[string]any{"level": "agent", "node": "charter-member", "attr": "purpose", "value": "Before."})
 	baseline := time.Since(start)
 	start = time.Now()
-	raw, err := f.lead.call("agent_charter_set", map[string]any{"node": "charter-member", "attr": "accepts", "value": "Review changes."})
+	raw, err := f.lead.call("agent_charter_set", map[string]any{"node": "charter-member", "attr": "purpose", "value": "Review changes."})
 	if err != nil {
 		t.Fatalf("lead sets report charter: %v", err)
 	}
 	t.Logf("single-call timing: operator=%s lead=%s", baseline, time.Since(start))
 	t.Logf("step set: call agent_charter_set; frame: %s; error: none", raw)
 	c, err := f.g.gw.Store().EffectiveCharter("", "charter-member")
-	if err != nil || c.Accepts != "Review changes." {
+	if err != nil || c.Purpose != "Review changes." {
 		t.Fatalf("effective charter: %+v %v", c, err)
 	}
-	t.Logf("step read: read effective charter; frame: accepts=%q; error: none", c.Accepts)
+	t.Logf("step read: read effective charter; frame: purpose=%q; error: none", c.Purpose)
 
 }
 
 func TestLeadCharterRefusesNonLead(t *testing.T) {
 	f := newLeadCharterFixture(t)
-	_, err := f.other.call("agent_charter_set", map[string]any{"node": "charter-member", "attr": "accepts", "value": "Review changes."})
+	_, err := f.other.call("agent_charter_set", map[string]any{"node": "charter-member", "attr": "purpose", "value": "Review changes."})
 	if err == nil || !strings.Contains(err.Error(), "direct lead") {
 		t.Fatalf("non-lead error = %v", err)
 	}
@@ -62,7 +62,7 @@ func TestLeadCharterRefusesNonLead(t *testing.T) {
 func TestLeadCharterRefusesOtherLevels(t *testing.T) {
 	f := newLeadCharterFixture(t)
 	for _, level := range []string{"repo", "global"} {
-		_, err := f.lead.call("agent_charter_set", map[string]any{"level": level, "node": "charter-member", "attr": "rules", "value": "Rule."})
+		_, err := f.lead.call("agent_charter_set", map[string]any{"level": level, "node": "charter-member", "attr": "purpose", "value": "Rule."})
 		if err == nil || !strings.Contains(err.Error(), "only agent charters") {
 			t.Fatalf("%s error = %v", level, err)
 		}

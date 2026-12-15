@@ -10,17 +10,14 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// richGraph has a node with all four charter fields, a long purpose, a
-// wildcard edge, a deploys edge and a changed rule.
+// richGraph has a node with a long purpose, a wildcard edge, a deploys edge
+// and a changed rule.
 func richGraph() protocol.GraphView {
 	g := fakeGraph()
 	for i := range g.Nodes {
 		if g.Nodes[i].Name == "tenebrae" {
 			g.Nodes[i].Charter = protocol.Charter{
-				Purpose: "Research platform that turns papers, figures and strategies into a searchable library for the trading desk, with citations kept for every claim.",
-				Accepts: "New document sources, retrieval fixes, and schema changes that keep old ids working.",
-				Refuses: "Anything that writes to the trading accounts; one-off client reports.",
-				Rules:   "Consumers: cogforge, shop, the nightly report job. Needs: MCP: tenebrae-library; a GPU box for embeddings. Notes: Deploys go through homelab. Keep the library read only on laptops.",
+				Purpose: "Research platform that turns papers, figures and strategies into a searchable library for the trading desk, with citations kept for every claim. Takes new document sources, retrieval fixes, and schema changes that keep old ids working. Refuses anything that writes to the trading accounts or one-off client reports. Consumers: cogforge, shop, the nightly report job. Needs: MCP tenebrae-library and a GPU box for embeddings. Deploys go through homelab. Keep the library read only on laptops.",
 			}
 			g.Nodes[i].Settings = map[string]string{
 				protocol.SettingAutonomy:   protocol.AutonomyWake,
@@ -66,8 +63,9 @@ func TestMapCardCharterShowsBlockFieldsWrappedAndNeverCut(t *testing.T) {
 	m := openMap(t, mapModel(120, 55, richGraph()))
 	m.mp.selected = "tenebrae"
 	v := ansi.Strip(m.testView())
-	for _, want := range []string{"accepts", "refuses", "rules", "New document sources", "one-off client reports.", "nightly report job", "tenebrae-library", "read only on laptops."} {
-		if !strings.Contains(v, want) {
+	flat := strings.Join(strings.Fields(v), " ")
+	for _, want := range []string{"purpose", "new document sources", "one-off client reports.", "nightly report job", "tenebrae-library", "read only on laptops."} {
+		if !strings.Contains(flat, want) {
 			t.Errorf("missing %q:\n%s", want, v)
 		}
 	}
@@ -96,7 +94,6 @@ func TestMapCardShowsPurposeOnceAndNoMaturity(t *testing.T) {
 	g := fakeGraph()
 	g.Nodes = append(g.Nodes, protocol.Node{Name: "once", Kind: "component", Charter: protocol.Charter{
 		Purpose: "Serves exactly one purpose.",
-		Accepts: "Small fixes.",
 	}})
 	m := openMap(t, mapModel(120, 34, g))
 	m.mp.selected = "once"
@@ -128,7 +125,7 @@ func TestMapCardCharterScrolls(t *testing.T) {
 	}
 	// Another node starts at the top again.
 	m.mp.selected = "cogforge"
-	if v := ansi.Strip(m.testView()); !strings.Contains(v, "accepts") {
+	if v := ansi.Strip(m.testView()); !strings.Contains(v, "purpose") {
 		t.Fatal(v)
 	}
 }
@@ -157,7 +154,7 @@ func TestMapCardLegendLivesInHelp(t *testing.T) {
 	for _, want := range []string{
 		"Legend", "consumer uses provider",
 		"deployer runs the app's deploys",
-		"free text at every level; read by agents", "every turn",
+		"every turn",
 		"your agent reads it every turn, and a worker's brief",
 	} {
 		if !strings.Contains(shown, want) {

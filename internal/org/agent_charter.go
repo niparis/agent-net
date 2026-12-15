@@ -35,32 +35,6 @@ func (s *Store) ApplyAgentChartersWith(agents []protocol.AgentView, short bool, 
 // applyAgentChartersWith takes the graph and snapshot the caller already read.
 // A short view does not use them.
 func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, in agentViewInputs) error {
-	rows, err := s.db.Query(`SELECT scope,attr,value FROM charter_values WHERE level='repo' AND attr IN ('purpose','accepts','refuses')`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	byNode := map[string]protocol.AgentCharter{}
-	for rows.Next() {
-		var node, attr, value string
-		if err := rows.Scan(&node, &attr, &value); err != nil {
-			return err
-		}
-		c := byNode[node]
-		switch attr {
-		case "purpose":
-			c.Purpose = value
-		case "accepts":
-			c.Accepts = value
-		case "refuses":
-			c.Refuses = value
-		}
-		byNode[node] = c
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	rows.Close()
 	settingsByNode := map[string]map[string]string{}
 	if !short {
 		snap := in.snap
@@ -117,20 +91,18 @@ func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, 
 	for i := range agents {
 		a := &agents[i]
 		project := ProjectOfSession(*a)
-		c := byNode[project]
+		var c protocol.AgentCharter
 		effective, err := charters.resolve(project, a.AgentID)
 		if err != nil {
 			return err
 		}
-		c.Purpose, c.Accepts, c.Refuses = effective.Purpose, effective.Accepts, effective.Refuses
+		c.Purpose = effective.Purpose
 		c.Effective = &effective
 		if c.Purpose == "" && a.Repo.Description != "" {
 			c.Purpose = a.Repo.Description
 			c.PurposeFallback = true
 		}
 		c.Purpose = cut(c.Purpose)
-		c.Accepts = cut(c.Accepts)
-		c.Refuses = cut(c.Refuses)
 		if !short {
 			// A single agent's view carries its node's rules, so a session can
 			// check its own rules. A list stays compact.

@@ -1,7 +1,5 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 7 nodes, 7 edges     14:05
 tenebrae  autonomy: wake  component
-Research platform that turns papers, figures and strategies into a searchable
-library for the trading desk, with citations kept for every claim.
 ● 1 session, 1 busy
 accept, test, review, merge, release, verify: caller
 
@@ -9,15 +7,17 @@ IN 3                                     OUT 2
 all projects ──▶ depends                 ──▶ cogforge depends
 homelab ──▶ deploys                      ──▶ homelab depends
 wbg-architect ──▶ deploys
-Card 1-11/14  ctrl+u/d scroll ──────────────────────────────────────────────────
+Card 1-13/16  ctrl+u/d scroll ──────────────────────────────────────────────────
 Charter ────────────────────────────────────────────────────────────────────────
-accepts          New document sources, retrieval fixes, and schema changes that
-                 keep old ids working.
-refuses          Anything that writes to the trading accounts; one-off client
-                 reports.
-rules            Consumers: cogforge, shop, the nightly report job. Needs: MCP:
-                 tenebrae-library; a GPU box for embeddings. Notes: Deploys go
-                 through homelab. Keep the library read only on laptops.
+purpose          Research platform that turns papers, figures and strategies
+                 into a searchable library for the trading desk, with citations
+                 kept for every claim. Takes new document sources, retrieval
+                 fixes, and schema changes that keep old ids working. Refuses
+                 anything that writes to the trading accounts or one-off client
+                 reports. Consumers: cogforge, shop, the nightly report job.
+                 Needs: MCP tenebrae-library and a GPU box for embeddings.
+                 Deploys go through homelab. Keep the library read only on
+                 laptops.
 Rules ──────────────────────────────────────────────────────────────────────────
 tests_before_merge suite                  default
 merge_authority    full                   default

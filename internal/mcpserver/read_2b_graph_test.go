@@ -61,14 +61,14 @@ func TestGraphReadPagesNodesAndReadsOneNode(t *testing.T) {
 func TestGraphReadCarriesCharterAndKeepsConciseRowsShort(t *testing.T) {
 	f := &roFakeDaemon{graph: protocol.PublicGraphPage{
 		Nodes: []protocol.PublicGraphNode{{Name: "shop", Kind: "component", Charter: &protocol.Charter{
-			Purpose: "Sells things", Accepts: "bug fixes; new pages", Refuses: "payment changes", Rules: "ask the owner",
+			Purpose: "Sells things",
 		}}},
 	}}
 	cs := connect(t, f.call)
 	one := roCall(t, cs, "agent_graph_read", map[string]any{"node": "shop"})
 	nodes := one["nodes"].([]any)
 	charter, ok := nodes[0].(map[string]any)["charter"].(map[string]any)
-	if !ok || charter["purpose"] != "Sells things" || len(charter["accepts"].([]any)) != 2 || charter["refuses"].([]any)[0] != "payment changes" {
+	if !ok || charter["purpose"] != "Sells things" {
 		t.Fatalf("graph charter: %+v", nodes[0])
 	}
 	listFake := &roFakeDaemon{graph: protocol.PublicGraphPage{

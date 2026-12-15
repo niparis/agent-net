@@ -10,7 +10,7 @@ import (
 const CharterValueMaxBytes = 2048
 
 // CharterAttributes are the charter fields an owner may set, in edit order.
-var CharterAttributes = []string{"purpose", "accepts", "refuses", "rules"}
+var CharterAttributes = []string{"purpose"}
 
 // ValidCharterAttribute reports whether name is one of CharterAttributes.
 func ValidCharterAttribute(name string) bool {
@@ -31,12 +31,9 @@ type NodePlace struct {
 	ReportsTo string `json:"reports_to,omitempty"`
 }
 
-// Charter contains the fixed, independently versioned attributes of a node.
+// Charter contains the plain-text charter of a node.
 type Charter struct {
-	Rules   string `json:"rules,omitempty"`
 	Purpose string `json:"purpose,omitempty"`
-	Accepts string `json:"accepts,omitempty"`
-	Refuses string `json:"refuses,omitempty"`
 }
 
 type GraphLocation struct {
@@ -183,23 +180,6 @@ type Graph struct {
 	Edges    []Edge   `json:"edges"`
 }
 
-// SplitCharterList splits a list-type charter value (accepts or refuses)
-// into items on semicolons and newlines. It trims each item and drops
-// empty ones, so every reader sees the same items.
-func SplitCharterList(value string) []string {
-	if strings.TrimSpace(value) == "" {
-		return nil
-	}
-	items := strings.FieldsFunc(value, func(r rune) bool { return r == ';' || r == '\n' })
-	var out []string
-	for _, item := range items {
-		if item = strings.TrimSpace(item); item != "" {
-			out = append(out, item)
-		}
-	}
-	return out
-}
-
 // CleanCharterValue removes control characters other than newlines, then validates the value.
 func CleanCharterValue(attr, value string) (string, error) {
 	if !ValidCharterAttribute(attr) {
@@ -250,17 +230,7 @@ type GraphNodeRequest struct {
 	Name string `json:"name"`
 }
 
-// CharterAttributeAtLevel describes new writes. Legacy unscoped calls retain
-// repo-local work fields so older clients can edit an existing charter.
+// CharterAttributeAtLevel reports whether attr may be written at level.
 func CharterAttributeAtLevel(level, attr string) bool {
-	if attr == "rules" || attr == "refuses" {
-		return level == "repo" || level == "agent"
-	}
-	switch level {
-	case "repo":
-		return attr == "purpose"
-	case "agent":
-		return attr == "accepts"
-	}
-	return false
+	return attr == "purpose" && (level == "repo" || level == "agent")
 }

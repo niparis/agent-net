@@ -149,10 +149,8 @@ func runGraphCommand(ctx context.Context, op graphCaller, out io.Writer, cmd str
 }
 
 func printCharter(out io.Writer, c protocol.Charter) {
-	for _, a := range []struct{ name, value string }{{"purpose", c.Purpose}, {"accepts", c.Accepts}, {"refuses", c.Refuses}, {"rules", c.Rules}} {
-		if a.value != "" {
-			fmt.Fprintf(out, "  %s: %s\n", a.name, a.value)
-		}
+	if c.Purpose != "" {
+		fmt.Fprintf(out, "  purpose: %s\n", c.Purpose)
 	}
 }
 

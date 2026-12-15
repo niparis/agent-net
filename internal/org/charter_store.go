@@ -27,3 +27,10 @@ func putCharterValueTx(tx *sql.Tx, level, scope, attr, value, actor string, now 
 	_, err := tx.Exec(`INSERT INTO charter_values VALUES(?,?,?,?,?,?) ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by`, level, scope, attr, value, now, actor)
 	return err
 }
+
+// clearLegacyCharterValuesTx removes legacy accepts/refuses/rules rows for one
+// scope when its flat purpose is written or cleared.
+func clearLegacyCharterValuesTx(tx *sql.Tx, level, scope string) error {
+	_, err := tx.Exec(`DELETE FROM charter_values WHERE level=? AND scope=? AND attr IN ('accepts','refuses','rules')`, level, scope)
+	return err
+}

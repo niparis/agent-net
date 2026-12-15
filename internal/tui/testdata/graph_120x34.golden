@@ -1,11 +1,10 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy                                updated 14:05:00
   CTO               cto     offline                project-alpha  autonomy: off  repo
-    lead            agent   idle                   no purpose set
-      merger        agent   busy                   ○ no live sessions
-›     project-alpha repo    busy                   accept, test, review, merge, release, verify: caller
-      project-beta  repo    idle
-    project-gamma   repo    idle                   IN 0                               OUT 1
-                                                                                      ──▶ project-beta depends
+    lead            agent   idle                   ○ no live sessions
+      merger        agent   busy                   accept, test, review, merge, release, verify: caller
+›     project-alpha repo    busy
+      project-beta  repo    idle                   IN 0                               OUT 1
+    project-gamma   repo    idle                                                      ──▶ project-beta depends
                                                    Card ────────────────────────────────────────────────────────────────
                                                    PLACE ───────────────────────────────────────────────────────────────
                                                    repo lead  ★ project-alpha (lead)
@@ -18,6 +17,7 @@
                                                    worker_sandbox     sandboxed              default
                                                    deploy_rule        brief                  default
                                                    autonomy           off                    default
+
 
 
 

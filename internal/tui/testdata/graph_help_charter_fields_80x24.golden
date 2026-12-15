@@ -1,11 +1,11 @@
 Keys · Graph ───────────────────────────────────────────────────────────────────
   more above
+  Edges
+  ──▶ depends  consumer uses provider
+  ──▶ deploys  deployer runs the app's deploys
   ──▶ calls    bot uses a shared MCP server it is granted
   Charter fields
-  accepts          your agent reads it every turn, and a worker's brief
-  refuses          same as accepts
   purpose          your agent reads it every turn, and a worker's brief
-  rules            free text at every level; read by agents
 
  Global keys
   1-5                    switch tabs: Sessions, Graph, Quotas, Messages,

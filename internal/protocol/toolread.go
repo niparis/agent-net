@@ -152,14 +152,10 @@ type WaitingRow struct {
 	Since string `json:"since"`
 }
 
-// ReadCharter is the agent-facing charter subset carried by full read rows.
-// Accepts and refuses are lists split on the charter's semicolon separators.
+// ReadCharter is the agent-facing charter carried by full read rows.
 type ReadCharter struct {
-	Rules           string   `json:"rules,omitempty"`
-	Purpose         string   `json:"purpose,omitempty"`
-	PurposeFallback bool     `json:"purpose_fallback,omitempty"`
-	Accepts         []string `json:"accepts,omitempty"`
-	Refuses         []string `json:"refuses,omitempty"`
+	Purpose         string `json:"purpose,omitempty"`
+	PurposeFallback bool   `json:"purpose_fallback,omitempty"`
 }
 
 // SessionWorker is the worker part of a full session row.

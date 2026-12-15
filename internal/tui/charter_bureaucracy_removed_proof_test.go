@@ -69,19 +69,20 @@ func TestCharterProvenanceRemovedProofScenario(t *testing.T) {
 				t.Fatalf("%dx%d: the help still explains a sources map:\n%s", w, h, help)
 			}
 		}
-		for _, want := range []string{"accepts", "refuses", "rules"} {
-			if !strings.Contains(help, want) {
-				t.Fatalf("%dx%d: the charter legend lost %s:\n%s", w, h, want, help)
-			}
+		if !strings.Contains(help, "purpose") {
+			t.Fatalf("%dx%d: the charter legend lost purpose:\n%s", w, h, help)
 		}
-		for _, gone := range []string{"feature_requests", "escalate"} {
-			if strings.Contains(help, gone) {
-				t.Fatalf("%dx%d: the charter legend still has %s:\n%s", w, h, gone, help)
+		for _, line := range strings.Split(help, "\n") {
+			trimmed := strings.TrimSpace(line)
+			for _, gone := range []string{"accepts ", "refuses ", "rules ", "feature_requests ", "escalate "} {
+				if strings.HasPrefix(trimmed, gone) {
+					t.Fatalf("%dx%d: the charter legend still has %q:\n%s", w, h, gone, help)
+				}
 			}
 		}
 		writeProofFrame(t, "charter-provenance-removed", w, h, "legend",
 			"open Graph help and scroll to Charter fields",
-			"the charter fields with no sources line", help)
+			"single flat purpose field in legend with no accepts, refuses, rules or sources", help)
 
 		m = openMap(t, mapModel(w, h, richGraph()))
 		m.mp.selected = "tenebrae"
@@ -90,10 +91,19 @@ func TestCharterProvenanceRemovedProofScenario(t *testing.T) {
 			if strings.Contains(line, "(repo)") || strings.Contains(line, "(agent)") {
 				t.Fatalf("%dx%d: the card still names a charter level:\n%s", w, h, card)
 			}
+			trimmed := strings.TrimSpace(line)
+			for _, gone := range []string{"accepts ", "refuses ", "rules "} {
+				if strings.HasPrefix(trimmed, gone) {
+					t.Fatalf("%dx%d: the card still shows legacy field %q:\n%s", w, h, gone, card)
+				}
+			}
+		}
+		if !strings.Contains(card, "purpose") {
+			t.Fatalf("%dx%d: the card lost purpose:\n%s", w, h, card)
 		}
 		writeProofFrame(t, "charter-provenance-removed", w, h, "card",
 			"open Graph and select tenebrae",
-			"charter values without a level label", card)
+			"single flat purpose field on card with no level labels", card)
 
 		m = keys(m, "e")
 		if m.mode != modeCharterForm {
@@ -108,8 +118,13 @@ func TestCharterProvenanceRemovedProofScenario(t *testing.T) {
 				}
 			}
 		}
+		for _, gone := range []string{"accepts", "refuses", "rules"} {
+			if strings.Contains(form, gone) {
+				t.Fatalf("%dx%d: the form still shows legacy field %q:\n%s", w, h, gone, form)
+			}
+		}
 		writeProofFrame(t, "charter-provenance-removed", w, h, "form",
 			"select tenebrae on Graph and press e",
-			"the field list with no level labels", form)
+			"single flat purpose field on form with no legacy fields or level labels", form)
 	}
 }

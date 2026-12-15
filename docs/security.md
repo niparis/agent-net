@@ -1581,10 +1581,9 @@ Idle Claude compaction types `/compact` only into an idle background session tha
 ## Inherited charter values
 
 Repo and Agent charter writes use the owner/CTO gate. A lead session may also edit a direct report through agent_charter_set. Reading an effective charter
-is public and includes the source of each field. All inherited refuses remain
-visible even when an Agent has its own refusal. Free-text rules grant no tool
+is public and joins Repo and Agent `purpose` text (including any legacy `accepts`, `refuses` or `rules` rows until rewritten). Free-text charter values grant no tool
 rights. An absent charter adds no limit, deploy approval or charter prompt.
-The removed feature_requests, escalate, consumers, needs and notes attributes cannot be written.
+Only `purpose` can be written; accepts, refuses, rules, feature_requests, escalate, consumers, needs, notes, maturity and maturity_note are rejected.
 
 ## Standing orders (removed)
 

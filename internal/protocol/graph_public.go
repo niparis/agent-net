@@ -209,8 +209,7 @@ func RulesFor(settings map[string]string) []PublicRule {
 	}
 }
 
-// publicNodeLine is the compact list row: name, kind, purpose, and
-// the first part of accepts and refuses.
+// publicNodeLine is the compact list row: name, kind and purpose.
 func publicNodeLine(n Node) string {
 	parts := []string{n.Name}
 	if n.Kind != "" {
@@ -218,12 +217,6 @@ func publicNodeLine(n Node) string {
 	}
 	if n.Charter.Purpose != "" {
 		parts = append(parts, flattenCharter(n.Charter.Purpose))
-	}
-	if n.Charter.Accepts != "" {
-		parts = append(parts, "accepts: "+shortCharter(n.Charter.Accepts, 60))
-	}
-	if n.Charter.Refuses != "" {
-		parts = append(parts, "refuses: "+shortCharter(n.Charter.Refuses, 60))
 	}
 	line := strings.Join(parts, " ")
 	if r := []rune(line); len(r) > PublicGraphLineChars {
@@ -267,13 +260,4 @@ func sortPublicEdges(edges []PublicGraphEdge) {
 
 func flattenCharter(s string) string {
 	return strings.Join(strings.Fields(s), " ")
-}
-
-func shortCharter(s string, limit int) string {
-	s = flattenCharter(s)
-	r := []rune(s)
-	if len(r) <= limit {
-		return s
-	}
-	return string(r[:limit-1]) + "..."
 }

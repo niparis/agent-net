@@ -264,11 +264,8 @@ func sessionRow(a protocol.AgentView, full bool, now time.Time, name func(string
 	row.Capabilities = a.Profile.Capabilities
 	row.Purpose = a.Charter.Purpose
 	row.Charter = &protocol.ReadCharter{
-		Purpose: a.Charter.Purpose, PurposeFallback: a.Charter.PurposeFallback,
-		Accepts: charterList(a.Charter.Accepts), Refuses: charterList(a.Charter.Refuses),
-	}
-	if c := a.Charter.Effective; c != nil {
-		row.Charter.Rules = c.Rules
+		Purpose:         a.Charter.Purpose,
+		PurposeFallback: a.Charter.PurposeFallback,
 	}
 	if len(a.Charter.Rules) > 0 {
 		row.Rules = map[string]string{}
@@ -300,10 +297,6 @@ func sessionRow(a protocol.AgentView, full bool, now time.Time, name func(string
 		}
 	}
 	return row
-}
-
-func charterList(value string) []string {
-	return protocol.SplitCharterList(value)
 }
 
 // FindSessions answers agent_sessions_find.

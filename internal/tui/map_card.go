@@ -151,22 +151,14 @@ func (m Model) mapEdgeColumns(node string, w, room int) []string {
 	return lines
 }
 
-// mapCharterField is one set charter field in display order. Purpose is left
-// out: the card shows it already.
+// mapCharterField is one set charter field in display order.
 type mapCharterField struct{ name, value string }
 
 func mapCharterFields(c protocol.Charter) []mapCharterField {
-	var out []mapCharterField
-	for _, f := range []mapCharterField{
-		{"accepts", c.Accepts}, {"refuses", c.Refuses},
-		{"rules", c.Rules},
-	} {
-		if strings.TrimSpace(f.value) != "" {
-			f.value = strings.TrimSpace(sanitize(f.value))
-			out = append(out, f)
-		}
+	if strings.TrimSpace(c.Purpose) == "" {
+		return nil
 	}
-	return out
+	return []mapCharterField{{"purpose", strings.TrimSpace(sanitize(c.Purpose))}}
 }
 
 // mapCharterBlock wraps every set field that the header does not show under an
@@ -187,24 +179,6 @@ func mapCharterBlock(c protocol.Charter, w int) []string {
 		}
 	}
 	return out
-}
-
-// mapPurposeLines wraps the start of a purpose over at most rows lines.
-func mapPurposeLines(purpose string, w, rows int) []string {
-	p := strings.TrimSpace(sanitize(purpose))
-	if p == "" {
-		return []string{sDim.Render("no purpose set")}
-	}
-	lines := wrap(p, w)
-	if len(lines) > rows {
-		lines = lines[:rows]
-		words := strings.Fields(lines[rows-1])
-		for len(words) > 1 && ansi.StringWidth(strings.Join(words, " "))+2 > w {
-			words = words[:len(words)-1]
-		}
-		lines[rows-1] = strings.Join(words, " ") + " …"
-	}
-	return lines
 }
 
 // mapRuleLine is one effective rule of a node, with where its value comes from.
@@ -292,10 +266,7 @@ func mapLegendLines(w int) []string {
 		out = append(out, mapLegendEntry(label, 12, e.text, lipgloss.NewStyle(), w)...)
 	}
 	out = append(out, sBold.Render("  Charter fields"))
-	out = append(out, mapLegendEntry("accepts", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
-	out = append(out, mapLegendEntry("refuses", 16, "same as accepts", sDim, w)...)
 	out = append(out, mapLegendEntry("purpose", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
-	out = append(out, mapLegendEntry("rules", 16, "free text at every level; read by agents", sDim, w)...)
 	return out
 }
 
@@ -384,11 +355,6 @@ func (m Model) mapFocusView(w, h int) []string {
 		}
 		head = append(head, clip("owner: "+name, w))
 	}
-	purposeRows := 3
-	if h < 16 {
-		purposeRows = 2
-	}
-	head = append(head, mapPurposeLines(node.Charter.Purpose, w, purposeRows)...)
 	dots, busy := m.mapSessionDots(node.Name)
 	if n := len(dots); n == 0 {
 		head = append(head, sDim.Render("○ no live sessions"))
