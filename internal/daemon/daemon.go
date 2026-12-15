@@ -491,21 +491,22 @@ type Daemon struct {
 	notifySend          func()
 	// mouseMu guards mouseNotices, the last report of each Claude mouse
 	// problem (claude_mouse.go), when the daemon has no state database.
-	mouseMu          sync.Mutex
-	mouseNotices     map[string]time.Time
-	outboxWake       chan struct{} // a queued message wakes the link's outbox loop
-	claudeReportMu   sync.Mutex
-	claudeReportBusy map[int64]bool // reports a flush is sending, guarded by claudeReportMu
-	ctoDispatchMu    ctoDispatchLock
-	ctoPresenceMu    sync.Mutex
-	ctoEnterMu       sync.Mutex
-	ctoEntering      *ctoEnterCall
-	herdrOpenMu      sync.Mutex
-	herdrOpened      map[string]herdrOpenedPane
-	herdrOwnMu       sync.Mutex
-	herdrOwnSocket   string // agent-net's herdr server, once herdr named it
-	herdrOwnConfPID  int    // the server process known to run with agent-net's config
-	herdrOwnNotePID  int    // the server process the owner was told about
+	mouseMu           sync.Mutex
+	mouseNotices      map[string]time.Time
+	outboxWake        chan struct{} // a queued message wakes the link's outbox loop
+	claudeReportMu    sync.Mutex
+	claudeReportBusy  map[int64]bool // reports a flush is sending, guarded by claudeReportMu
+	ctoDispatchMu     ctoDispatchLock
+	ctoPresenceMu     sync.Mutex
+	ctoEnterMu        sync.Mutex
+	ctoEntering       *ctoEnterCall
+	herdrOpenMu       sync.Mutex
+	codexThreadStarts atomic.Uint64
+	herdrOpened       map[string]herdrOpenedPane
+	herdrOwnMu        sync.Mutex
+	herdrOwnSocket    string // agent-net's herdr server, once herdr named it
+	herdrOwnConfPID   int    // the server process known to run with agent-net's config
+	herdrOwnNotePID   int    // the server process the owner was told about
 	// herdrVersionMu guards the version of each herdr binary and the installer
 	// run in progress (herdr_update.go).
 	herdrVersionMu  sync.Mutex

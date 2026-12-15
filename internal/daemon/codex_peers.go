@@ -134,6 +134,9 @@ func sleepCtx(ctx context.Context, d time.Duration) {
 // onNote reacts to the notifications every client gets: a thread started, a
 // thread changed status, a thread got a name.
 func (a *codexAdapter) onNote(method string, raw json.RawMessage) {
+	if method == "thread/started" {
+		a.d.codexThreadStarts.Add(1)
+	}
 	a.d.noteCodexCTOCompaction(method, raw)
 	a.noteCompaction(method, raw)
 	if strings.HasPrefix(method, "item/") || strings.HasPrefix(method, "turn/") {

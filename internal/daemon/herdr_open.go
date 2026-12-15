@@ -21,6 +21,7 @@ import (
 type herdrOpenedPane struct {
 	bin, socket, pane, tab string
 	started                time.Time
+	codexThreadStarts      uint64
 }
 
 const herdrInstallNote = "Herdr was not found; install: https://herdr.dev/tui/docs/install/."
@@ -109,9 +110,12 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 	d.herdrOpenMu.Lock()
 	defer d.herdrOpenMu.Unlock()
 	var focusedTab string
+	staleReplaced := false
+	codexView := isSharedCodexView(plan.Argv)
+	threadStarts := d.codexThreadStarts.Load()
 	defer func() {
 		if opened.OpenedHerdr && d.log != nil {
-			d.log.Printf("event=herdr_view session=%q tab=%q pane=%q", key, focusedTab, opened.HerdrPane)
+			d.log.Printf("event=herdr_view session=%q tab=%q pane=%q stale_replaced=%t", key, focusedTab, opened.HerdrPane, staleReplaced)
 		}
 	}()
 	// A server that runs without agent-net's config is moved under it here,
@@ -123,6 +127,13 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 		if panes, err := d.herdrPanes(old.bin, old.socket); err == nil {
 			for _, pane := range panes {
 				if pane.PaneID == old.pane {
+					if codexView && old.codexThreadStarts < threadStarts {
+						if _, err := d.herdrRun(old.bin, old.socket, "pane", "close", old.pane); err != nil {
+							return protocol.EnterPlan{Host: plan.Host, Note: "Could not close the stale Codex view: " + err.Error()}
+						}
+						staleReplaced = true
+						break
+					}
 					// Immediately after pane run, the shell may not have started
 					// its child yet. Later, an idle shell means the client exited.
 					if active, known := d.herdrPaneActive(old.bin, old.socket, old.pane); known && !active && time.Since(old.started) > time.Second {
@@ -151,14 +162,21 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 	}
 	// The memory above is empty after a daemon restart. Herdr still shows the
 	// tab, so ask it before creating a second one.
-	if key != "" {
-		if pane, tab, ok := d.findHerdrView(bin, socket, herdrViewID(key)); ok && d.focusHerdrView(bin, socket, tab, pane) {
-			focusedTab = tab
-			if d.herdrOpened == nil {
-				d.herdrOpened = make(map[string]herdrOpenedPane)
+	if key != "" && !staleReplaced {
+		if pane, tab, ok := d.findHerdrView(bin, socket, herdrViewID(key)); ok {
+			if codexView && threadStarts > 0 {
+				if _, err := d.herdrRun(bin, socket, "pane", "close", pane); err != nil {
+					return protocol.EnterPlan{Host: plan.Host, Note: "Could not close the stale Codex view: " + err.Error()}
+				}
+				staleReplaced = true
+			} else if d.focusHerdrView(bin, socket, tab, pane) {
+				focusedTab = tab
+				if d.herdrOpened == nil {
+					d.herdrOpened = make(map[string]herdrOpenedPane)
+				}
+				d.herdrOpened[key] = herdrOpenedPane{bin: bin, socket: socket, pane: pane, tab: tab, codexThreadStarts: threadStarts}
+				return herdrOpenNotice(hostedHerdrPlan(plan.Host, name, pane), plan)
 			}
-			d.herdrOpened[key] = herdrOpenedPane{bin: bin, socket: socket, pane: pane, tab: tab}
-			return herdrOpenNotice(hostedHerdrPlan(plan.Host, name, pane), plan)
 		}
 	}
 	file, err := herdrEnvironment(plan.Env, plan.Argv)
@@ -232,7 +250,7 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 		if d.herdrOpened == nil {
 			d.herdrOpened = make(map[string]herdrOpenedPane)
 		}
-		d.herdrOpened[key] = herdrOpenedPane{bin: bin, socket: socket, pane: created.Result.Pane.ID, tab: created.Result.Tab.ID, started: time.Now()}
+		d.herdrOpened[key] = herdrOpenedPane{bin: bin, socket: socket, pane: created.Result.Pane.ID, tab: created.Result.Tab.ID, started: time.Now(), codexThreadStarts: threadStarts}
 	}
 	focusedTab = created.Result.Tab.ID
 	return herdrOpenNotice(hostedHerdrPlan(plan.Host, name, created.Result.Pane.ID), plan)
@@ -352,4 +370,12 @@ func (d *Daemon) notifySessionStartFailed(r protocol.StartedSession) {
 	}
 	reason := firstNonEmpty(cleanLine(r.Error), "no reason was reported")
 	d.broadcastCTOUI(protocol.UIRequest{Text: "Session not started: " + name + ". " + reason, DaemonNotice: true})
+}
+
+// Only shared-server Codex viewers are affected by the server's listener bug.
+func isSharedCodexView(argv []string) bool {
+	if len(argv) >= 2 && argv[0] == "env" && strings.HasPrefix(argv[1], "CODEX_HOME=") {
+		argv = argv[2:]
+	}
+	return len(argv) == 6 && argv[1] == "resume" && argv[2] == "--remote" && argv[3] == "unix://" && argv[4] == "--dangerously-bypass-approvals-and-sandbox"
 }
