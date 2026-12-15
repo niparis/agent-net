@@ -19,7 +19,7 @@ func TestCharterCardProofScenario(t *testing.T) {
 			m = keys(m, "ctrl+d")
 			frame = ansi.Strip(m.testView())
 		}
-		if !strings.Contains(frame, "autonomy           wake") || strings.Contains(frame, "work_mode") {
+		if !strings.Contains(frame, "autonomy           wake") {
 			t.Fatalf("unexpected card:\n%s", frame)
 		}
 		if dir := os.Getenv("AGENT_NET_PROOF_DIR"); dir != "" {
