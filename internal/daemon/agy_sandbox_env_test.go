@@ -125,15 +125,17 @@ func TestAgySandboxPATHLeavesANixlessPATHAsItIs(t *testing.T) {
 
 // agy runs the command's shell from $SHELL, which on a Nix machine is a link
 // into the store. The system shell of the same name replaces it, and the OS's
-// own list wins over the fixed fallbacks.
+// own list wins over the fixed fallbacks. Both system shells live in a temp
+// folder, so the case does not depend on the shells of the machine.
 func TestAgySandboxShellUsesTheSystemShellOfTheSameName(t *testing.T) {
 	nixRoot, linkProfile, _ := fakeNixTree(t)
+	systemZsh := fakeSystemShell(t, "zsh")
 	systemBash := fakeSystemShell(t, "bash")
-	shells := fakeShellsFile(t, "/bin/zsh", systemBash)
+	shells := fakeShellsFile(t, systemZsh, systemBash)
 	cases := []struct {
 		name, shell, want string
 	}{
-		{"a listed shell", filepath.Join(linkProfile, "zsh"), "/bin/zsh"},
+		{"a listed shell", filepath.Join(linkProfile, "zsh"), systemZsh},
 		{"a listed shell of its own", filepath.Join(linkProfile, "bash"), systemBash},
 		{"a shell the OS does not list", filepath.Join(linkProfile, "fish"), "/bin/sh"},
 	}
@@ -148,8 +150,9 @@ func TestAgySandboxShellUsesTheSystemShellOfTheSameName(t *testing.T) {
 // sandbox is the one that says what it can run.
 func TestAgySandboxShellKeepsAShellOutsideTheStore(t *testing.T) {
 	nixRoot, _, _ := fakeNixTree(t)
-	shells := fakeShellsFile(t, "/bin/zsh")
-	for _, shell := range []string{"/bin/zsh", "/opt/homebrew/bin/bash", ""} {
+	systemZsh := fakeSystemShell(t, "zsh")
+	shells := fakeShellsFile(t, systemZsh)
+	for _, shell := range []string{systemZsh, filepath.Join(t.TempDir(), "zsh"), ""} {
 		if got := agySandboxShell(shell, nixRoot, shells); got != shell {
 			t.Errorf("shell %q became %q, want it kept", shell, got)
 		}
