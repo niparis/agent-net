@@ -22,7 +22,7 @@ func ctoTestSession(t *testing.T) *mcp.ClientSession {
 			return json.Marshal(map[string]any{"nodes": []any{}, "edges": []any{}})
 		}
 		if method == "graph_change" {
-			return json.RawMessage(`{"ok":true,"warnings":["needs: too long/too detailed for a charter: keep it to names and pointers; put detail in AGENTS.md"]}`), nil
+			return json.RawMessage(`{"ok":true}`), nil
 		}
 		return json.RawMessage(`{"ok":true}`), nil
 	}, "test")
@@ -118,7 +118,7 @@ func TestCTOToolDescriptionsAndEnums(t *testing.T) {
 	}
 }
 
-func TestCTOCharterSetWarnsWithoutRefusing(t *testing.T) {
+func TestCTOCharterSetSucceedsWithoutAdvisories(t *testing.T) {
 	cs := ctoTestSession(t)
 	list, err := cs.ListTools(context.Background(), nil)
 	if err != nil {
@@ -152,8 +152,8 @@ func TestCTOCharterSetWarnsWithoutRefusing(t *testing.T) {
 			text += item.Text
 		}
 	}
-	if !strings.Contains(text, "too long/too detailed for a charter: keep it to names and pointers; put detail in AGENTS.md") {
-		t.Fatalf("successful graph change did not include the warning: %q", text)
+	if strings.Contains(text, "too long/too detailed for a charter") {
+		t.Fatalf("successful graph change still carries an advisory: %q", text)
 	}
 }
 

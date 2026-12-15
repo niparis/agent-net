@@ -12,8 +12,7 @@ import (
 // 0014). Only changes are owner-gated. What stays hidden is not a rule: a
 // secret or token, a machine path, the learned-change history with its evidence
 // and the owner's hidden-items preferences. The charter itself is public by
-// design; the charter warnings advise against secrets, addresses, tokens and
-// paths in it.
+// design, so never put a secret in it.
 
 // Page bounds keep one answer small. The list is one line per node.
 const (

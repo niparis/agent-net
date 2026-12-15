@@ -23,14 +23,6 @@ func ValidCharterAttribute(name string) bool {
 	return false
 }
 
-// CharterSource identifies one effective field contribution.
-type CharterSource struct {
-	Level string `json:"level"`
-	Scope string `json:"scope,omitempty"`
-	Value string `json:"value"`
-}
-type CharterSources map[string][]CharterSource
-
 // NodePlace is where one record sits in the tree (decision 0205): its Repo and
 // the leads above it. The gateway builds it from the same data as the turn
 // text, so the card and the turn text agree.
@@ -43,16 +35,15 @@ type NodePlace struct {
 // Charter contains the fixed, independently versioned attributes of a node.
 // Deprecated Consumers, Needs and Notes stay empty for older readers.
 type Charter struct {
-	Rules           string          `json:"rules,omitempty"`
-	Sources         *CharterSources `json:"sources,omitempty"`
-	Purpose         string          `json:"purpose,omitempty"`
-	Accepts         string          `json:"accepts,omitempty"`
-	Refuses         string          `json:"refuses,omitempty"`
-	FeatureRequests string          `json:"feature_requests,omitempty"`
-	Consumers       string          `json:"consumers,omitempty"`
-	Escalate        string          `json:"escalate,omitempty"`
-	Needs           string          `json:"needs,omitempty"`
-	Notes           string          `json:"notes,omitempty"`
+	Rules           string `json:"rules,omitempty"`
+	Purpose         string `json:"purpose,omitempty"`
+	Accepts         string `json:"accepts,omitempty"`
+	Refuses         string `json:"refuses,omitempty"`
+	FeatureRequests string `json:"feature_requests,omitempty"`
+	Consumers       string `json:"consumers,omitempty"`
+	Escalate        string `json:"escalate,omitempty"`
+	Needs           string `json:"needs,omitempty"`
+	Notes           string `json:"notes,omitempty"`
 }
 
 type GraphLocation struct {
@@ -248,10 +239,9 @@ type ReportCharterFrame struct {
 	SessionID string `json:"session_id"`
 }
 
-// CharterSetResult reports advisory warnings without blocking the save.
+// CharterSetResult reports a saved charter change.
 type CharterSetResult struct {
-	OK       bool     `json:"ok"`
-	Warnings []string `json:"warnings,omitempty"`
+	OK bool `json:"ok"`
 }
 
 // GraphLifecycleRequest creates a named identity or deactivates a typed ref.

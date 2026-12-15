@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // The card's rules lose the dead judge_consumers setting, and the charter form
@@ -43,5 +44,65 @@ func TestCharterBureaucracyRemovedProofScenario(t *testing.T) {
 		writeProofFrame(t, "charter-bureaucracy-removed", size[0], size[1], "form",
 			"select tenebrae on Graph and press e",
 			"the attribute list and input, with no per-field prose guide", form)
+	}
+}
+
+// The Graph help no longer explains a sources map, and the card and the form
+// show charter values without a level label.
+func TestCharterProvenanceRemovedProofScenario(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {120, 34}} {
+		w, h := size[0], size[1]
+		m := keys(graphModel(w, h), "?")
+		found := false
+		for i, line := range m.helpContent(w) {
+			if strings.Contains(ansi.Strip(line), "Charter fields") {
+				m.helpScroll, found = i, true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("%dx%d: the help overlay has no charter fields", w, h)
+		}
+		help := ansi.Strip(m.testView())
+		for _, line := range strings.Split(help, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "sources ") {
+				t.Fatalf("%dx%d: the help still explains a sources map:\n%s", w, h, help)
+			}
+		}
+		if !strings.Contains(help, "feature_requests") {
+			t.Fatalf("%dx%d: the charter legend lost its fields:\n%s", w, h, help)
+		}
+		writeProofFrame(t, "charter-provenance-removed", w, h, "legend",
+			"open Graph help and scroll to Charter fields",
+			"the charter fields with no sources line", help)
+
+		m = openMap(t, mapModel(w, h, richGraph()))
+		m.mp.selected = "tenebrae"
+		card := ansi.Strip(m.testView())
+		for _, line := range strings.Split(card, "\n") {
+			if strings.Contains(line, "(repo)") || strings.Contains(line, "(agent)") {
+				t.Fatalf("%dx%d: the card still names a charter level:\n%s", w, h, card)
+			}
+		}
+		writeProofFrame(t, "charter-provenance-removed", w, h, "card",
+			"open Graph and select tenebrae",
+			"charter values without a level label", card)
+
+		m = keys(m, "e")
+		if m.mode != modeCharterForm {
+			t.Fatalf("%dx%d: e did not open the charter form", w, h)
+		}
+		form := ansi.Strip(m.testView())
+		for _, line := range strings.Split(form, "\n") {
+			trimmed := strings.TrimSpace(line)
+			for _, attr := range protocol.CharterAttributes {
+				if strings.HasPrefix(trimmed, attr+" (") {
+					t.Fatalf("%dx%d: the form still labels %s with its level:\n%s", w, h, attr, form)
+				}
+			}
+		}
+		writeProofFrame(t, "charter-provenance-removed", w, h, "form",
+			"select tenebrae on Graph and press e",
+			"the field list with no level labels", form)
 	}
 }

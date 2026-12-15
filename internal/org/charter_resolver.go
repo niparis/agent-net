@@ -167,22 +167,19 @@ func queryIn(db interface {
 // resolve applies the stored levels to one Repo and Agent context.
 func (r *charterResolver) resolve(repo, agent string) (protocol.Charter, error) {
 	var c protocol.Charter
-	sources := protocol.CharterSources{}
 	// refuses and rules are united across levels by item, so a rule set at a
 	// higher level still reaches a member whose repo or agent has rules of its own.
 	// Items are split the same way every reader splits them, each shows once,
 	// and the lower level comes after the higher one (repo before agent).
 	united := map[string]map[string]bool{"refuses": {}, "rules": {}}
-	apply := func(level, scope, attr, value string) error {
+	apply := func(attr, value string) error {
 		if value == "" {
 			return nil
 		}
 		if !protocol.ValidCharterAttribute(attr) {
 			return nil
 		}
-		src := protocol.CharterSource{Level: level, Scope: scope, Value: value}
 		if seen, ok := united[attr]; ok {
-			sources[attr] = append(sources[attr], src)
 			field := &c.Refuses
 			if attr == "rules" {
 				field = &c.Rules
@@ -200,15 +197,11 @@ func (r *charterResolver) resolve(repo, agent string) (protocol.Charter, error) 
 			return nil
 		}
 		b, _ := json.Marshal(map[string]string{attr: value})
-		if err := json.Unmarshal(b, &c); err != nil {
-			return err
-		}
-		sources[attr] = []protocol.CharterSource{src}
-		return nil
+		return json.Unmarshal(b, &c)
 	}
-	applyAll := func(level, scope string, values []charterValue) error {
+	applyAll := func(values []charterValue) error {
 		for _, v := range values {
-			if err := apply(level, scope, v.attr, v.value); err != nil {
+			if err := apply(v.attr, v.value); err != nil {
 				return err
 			}
 		}
@@ -219,7 +212,7 @@ func (r *charterResolver) resolve(repo, agent string) (protocol.Charter, error) 
 		if err != nil {
 			return c, err
 		}
-		if err = applyAll("repo", repo, values); err != nil {
+		if err = applyAll(values); err != nil {
 			return c, err
 		}
 	}
@@ -228,12 +221,9 @@ func (r *charterResolver) resolve(repo, agent string) (protocol.Charter, error) 
 		if err != nil {
 			return c, err
 		}
-		if err = applyAll("agent", agent, values); err != nil {
+		if err = applyAll(values); err != nil {
 			return c, err
 		}
-	}
-	if len(sources) > 0 {
-		c.Sources = &sources
 	}
 	return c, nil
 }

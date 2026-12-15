@@ -9,15 +9,11 @@ import (
 )
 
 // The agent card has the place block on top, taken from the graph's place
-// data, and every charter value names its level.
-func TestAgentCardShowsPlaceAndCharterSources(t *testing.T) {
+// data.
+func TestAgentCardShowsPlace(t *testing.T) {
 	agent := nodeRef("agent", "research")
-	sources := protocol.CharterSources{
-		"purpose": {{Level: "global", Value: "Research work"}},
-		"accepts": {{Level: "repo", Scope: "ingest-forge", Value: "studies"}},
-	}
 	v := protocol.GraphView{Nodes: []protocol.Node{
-		{Ref: agent, Name: "research", Kind: "agent", Charter: protocol.Charter{Purpose: "Research work", Accepts: "studies", Sources: &sources}, Place: &protocol.NodePlace{
+		{Ref: agent, Name: "research", Kind: "agent", Charter: protocol.Charter{Purpose: "Research work", Accepts: "studies"}, Place: &protocol.NodePlace{
 			Repo: "ingest-forge", RepoLead: "research", ReportsTo: "the CTO",
 		}},
 	}}
@@ -27,7 +23,7 @@ func TestAgentCardShowsPlaceAndCharterSources(t *testing.T) {
 	for _, want := range []string{
 		"PLACE",
 		"repo lead  ★ ingest-forge (research), reports to the CTO",
-		"studies (repo)", "Research work (global)",
+		"studies", "Research work",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("agent card missing %q:\n%s", want, text)

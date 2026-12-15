@@ -145,14 +145,6 @@ func runGraphCommand(ctx context.Context, op graphCaller, out io.Writer, cmd str
 	} else {
 		fmt.Fprintln(out, "ok")
 	}
-	if method == protocol.OpCharterSet {
-		var result protocol.CharterSetResult
-		if json.Unmarshal(raw, &result) == nil {
-			for _, warning := range result.Warnings {
-				fmt.Fprintln(out, warning)
-			}
-		}
-	}
 	return nil
 }
 

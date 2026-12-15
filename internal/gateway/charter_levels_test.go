@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestEffectiveCharterLevelsAndSources(t *testing.T) {
+func TestEffectiveCharterLevels(t *testing.T) {
 	t.Parallel()
 	s := typedStore(t)
 	for _, q := range []protocol.CharterSetRequest{
@@ -29,8 +29,8 @@ func TestEffectiveCharterLevelsAndSources(t *testing.T) {
 		t.Fatalf("effective %+v", c)
 	}
 	b, _ := json.Marshal(c)
-	if !strings.Contains(string(b), `"sources"`) || c.Sources == nil || len((*c.Sources)["refuses"]) != 2 || (*c.Sources)["accepts"][0].Level != "agent" {
-		t.Fatalf("sources %s", b)
+	if strings.Contains(string(b), `"sources"`) {
+		t.Fatalf("effective charter still carries provenance: %s", b)
 	}
 	empty, err := s.EffectiveCharter("demo", "")
 	if err != nil || empty.Escalate != "" {
@@ -73,12 +73,11 @@ func TestCharterExplicitLevelFields(t *testing.T) {
 	}
 }
 
-func TestSessionReadCharterSources(t *testing.T) {
+func TestSessionReadCarriesEffectiveCharter(t *testing.T) {
 	t.Parallel()
-	sources := protocol.CharterSources{"rules": {{Level: "repo", Value: "plain text"}}}
-	a := protocol.AgentView{Charter: protocol.AgentCharter{Effective: &protocol.Charter{Rules: "plain text", Sources: &sources}}}
+	a := protocol.AgentView{Charter: protocol.AgentCharter{Effective: &protocol.Charter{Rules: "plain text"}}}
 	row := sessionRow(a, true, time.Now(), func(s string) string { return s })
-	if row.Charter == nil || row.Charter.Rules != "plain text" || row.Charter.Sources == nil {
+	if row.Charter == nil || row.Charter.Rules != "plain text" {
 		t.Fatalf("lost inherited charter: %+v", row.Charter)
 	}
 }

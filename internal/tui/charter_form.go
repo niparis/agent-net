@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"encoding/json"
-	"strings"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -41,20 +40,11 @@ func (m *Model) startCharterForm(n protocol.Node) {
 	m.mode = modeCharterForm
 }
 func (f *charterForm) load() {
-	value := ""
-	if f.charter.Sources != nil {
-		for _, s := range (*f.charter.Sources)[f.attrs[f.cur]] {
-			if s.Level == f.level && s.Scope == f.scope {
-				value = s.Value
-			}
-		}
-	} else {
-		// Legacy gateways return local fields without provenance.
-		raw, _ := json.Marshal(f.charter)
-		var fields map[string]json.RawMessage
-		_ = json.Unmarshal(raw, &fields)
-		_ = json.Unmarshal(fields[f.attrs[f.cur]], &value)
-	}
+	raw, _ := json.Marshal(f.charter)
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &fields)
+	var value string
+	_ = json.Unmarshal(fields[f.attrs[f.cur]], &value)
 	f.input.SetValue(value)
 	f.input.CursorEnd()
 }
@@ -105,17 +95,7 @@ func (m Model) charterFormView(w, rows int) []string {
 		if i == f.cur {
 			prefix = "> "
 		}
-		label := a
-		if f.charter.Sources != nil {
-			var levels []string
-			for _, s := range (*f.charter.Sources)[a] {
-				levels = append(levels, s.Level+" "+s.Scope)
-			}
-			if len(levels) > 0 {
-				label += " (" + strings.Join(levels, ", ") + ")"
-			}
-		}
-		out = append(out, clip(prefix+label, w))
+		out = append(out, clip(prefix+a, w))
 	}
 	out = append(out, "", clip(f.input.View(), w))
 	if f.err != "" {

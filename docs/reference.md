@@ -712,8 +712,7 @@ The daemon shares concurrent identical owner reads for `workers`, `usage`, `usag
 
 Charters resolve Repo and Agent values, in that order.
 The nearest set value wins, except `refuses` and `rules`: all levels contribute to their union. Each item shows once, split on semicolons and newlines, in level order (repo, agent) ([decision 0100](decisions/0100-team-questions-go-to-the-lead.md)).
-An effective charter includes `sources`, keyed by field, with each source's
-`level`, `scope` and `value`. No charter is valid and adds no limit or approval prompt.
+No charter is valid and adds no limit or approval prompt.
 
 `purpose` describes the Repo. The old `maturity` and `maturity_note` fields are gone: a write of either is refused, and stored rows are kept but never read.
 `accepts`, `refuses`, `escalate` and `feature_requests` describe Agent work.
@@ -723,9 +722,8 @@ moves old `consumers`, `needs` and `notes` into `rules` under matching headings,
 and leaves old maturity rows in place unread.
 The removed attributes read empty and are refused on writes.
 
-On a Graph node or card, `e` opens the charter form at that node's level. The form names the level, shows field sources, and saves
-one selected field with Enter. Empty text clears the local override. Inherited
-text is not copied into a local override when opening the form.
+On a Graph node or card, `e` opens the charter form at that node's level. The form names the level, starts each field from its effective text, and saves
+one selected field with Enter. Empty text clears the local override.
 
 The gateway stores repo charter attributes and edges in `charter_values` and `graph_edges`. It has no table of nodes. A repo with a charter value is an explicit node, and a repo that has only an edge is a node too. An agent identity is its own record: a bare agent name is accepted for a charter, an edge or a setting, and the typed Graph shows it as a node of kind `agent`. A repo whose charter is cleared, with no edge, no session and no project folder, drops out of the graph. Both charter levels (repo, agent) use `charter_values`, keyed by level, scope and attribute. Node settings, including the worker sandbox, use the settings layer. Old node and project-policy worker values remain as a downgrade backup. Git working trees reported by sessions and registered projects also appear as implicit component nodes, except roots in temporary folders or the home folder itself. Registrations are checked for Git by the reporting daemon. The following local methods are behind the owner gate and relay to the gateway. Agents cannot call them.
 
@@ -2280,9 +2278,8 @@ Decision [0086](decisions/0086-charter-levels.md) defines charter fields and inh
 The graph separates Repos and lasting Agents. A session resolves its charter
 with its current Repo and Agent. Charters and graph edges are public to enrolled machines.
 
-**Writing a charter.** Budget about 1200 characters for the effective charter.
-Put detailed project instructions in AGENTS.md. Warnings about size and sensitive
-details are advisory; the existing 2 KiB limit applies to each written value.
+**Writing a charter.** Each value holds at most 2048 bytes after control
+characters other than newline are removed. Put detailed project instructions in AGENTS.md.
 
 | Attribute | Set at | Meaning |
 |---|---|---|
@@ -2296,8 +2293,7 @@ details are advisory; the existing 2 KiB limit applies to each written value.
 
 Inheritance is Repo -> Agent. Each level stores only its overrides.
 Every field takes the nearest set value except refuses and rules, which are the union of all levels.
-The effective charter carries a sources map with level, scope and value per field;
-refuses and rules keep all contributors. A standalone Agent graph row uses its sole owned Repo
+Refuses and rules keep all contributors. A standalone Agent graph row uses its sole owned Repo
 when unique; a session view supplies its explicit Repo context.
 
 `graph_change` action `charter_set` takes level, node (the scope), attr and value.
@@ -2306,7 +2302,7 @@ repo clients can still edit existing work boundaries; the removed consumers, nee
 and notes attributes are rejected. The upgrade preserves them under matching headings
 in rules. Old maturity rows stay in the database and are never read. No charter is
 valid and adds no limit,
-deploy approval or charter prompt. The Graph's e key edits the selected level. The form shows sources and never copies inherited text into an override.
+deploy approval or charter prompt. The Graph's e key edits the selected level. The form starts each field from its effective text; an empty save clears the local override.
 
 **Reading it.** The daemon frame `graph.read` takes `{"project": "cogforge"}` and answers `{"graph": {"nodes": [...], "edges": [...]}}`. A project name returns that node, its charter, the nodes its edges name, and the edges that touch it; an empty name returns the whole graph. An eligible project with no stored charter is still an implicit node, with empty charter attributes. Owner-facing graph reads hide inactive empty implicit nodes after seven days; `graph_get {"all":true}` includes them. Nodes with a charter, an edge or stored owner history are retained. No session or peer identity is needed: this is a read, not a change.
 

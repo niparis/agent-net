@@ -97,7 +97,7 @@ func TestNodeSettingsOwnerOnly(t *testing.T) {
 	}
 }
 
-func TestCharterSetReturnsBudgetWarnings(t *testing.T) {
+func TestCharterSetResultCarriesNoAdvisories(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
@@ -105,11 +105,11 @@ func TestCharterSetReturnsBudgetWarnings(t *testing.T) {
 	cli.mustCall("node_add", map[string]any{"name": "architect"})
 	cli.mustCall("charter_set", map[string]any{"node": "architect", "attr": "rules", "value": strings.Repeat("n", 700)})
 	raw := cli.mustCall("charter_set", map[string]any{"node": "architect", "attr": "feature_requests", "value": strings.Repeat("n", 501)})
-	if !strings.Contains(string(raw), "the whole charter exceeds 1200 characters") {
-		t.Fatalf("missing total warning: %s", raw)
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
 	}
-	raw = cli.mustCall("charter_set", map[string]any{"node": "architect", "attr": "feature_requests", "value": ""})
-	if strings.Contains(string(raw), "the whole charter exceeds 1200 characters") {
-		t.Fatalf("warning after clearing: %s", raw)
+	if len(got) != 1 || got["ok"] != true {
+		t.Fatalf("result = %s, want only ok", raw)
 	}
 }
