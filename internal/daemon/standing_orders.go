@@ -54,7 +54,7 @@ func (d *Daemon) ctoStartBlock(ctx context.Context) string {
 	defer cancel()
 	var charter, notes string
 	if sid := d.ctoSessionID(); sid != "" {
-		charter, notes = d.sessionContext(cctx, sid, "")
+		charter, notes, _ = d.sessionContext(cctx, sid, "")
 	}
 	return joinCharter(charter, notes)
 }

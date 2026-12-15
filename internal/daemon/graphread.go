@@ -107,15 +107,19 @@ func (d *Daemon) newSessionCharter(ctx context.Context, project, agent string) s
 // sessionContext is the charter text of a session and, beside it, the titles
 // of its notes. When the gateway cannot answer, the charter comes from the
 // graph and there are no notes.
-func (d *Daemon) sessionContext(ctx context.Context, sid, project string) (charter, notes string) {
+func (d *Daemon) sessionContext(ctx context.Context, sid, project string) (charter, notes string, ok bool) {
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	raw, err := d.call(cctx, "context.get", protocol.PolicyGet{SessionID: sid})
 	var got protocol.PolicyGot
 	if err == nil && json.Unmarshal(raw, &got) == nil {
-		return got.Charter, got.Notes
+		return got.Charter, got.Notes, true
 	}
-	return d.charterContext(ctx, project), ""
+	g, ok := d.graphOf(ctx, project)
+	if !ok {
+		return "", "", false
+	}
+	return protocol.NodeContextWithSettings(g, project, d.SettingsSnapshot()), "", true
 }
 
 // barOf returns the bar of a project from the cached graph read, nil when

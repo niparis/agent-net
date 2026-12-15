@@ -3,6 +3,8 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -68,5 +70,96 @@ func TestForgetSessionDropsBothCaches(t *testing.T) {
 	d.scopesOf(ctx, "s_one")
 	if *gets != 4 {
 		t.Fatalf("policy.get calls = %d, want 4", *gets)
+	}
+}
+
+func TestPolicyContextFailureDoesNotSendPartialCharter(t *testing.T) {
+	failed := true
+	d := &Daemon{cfg: Config{testGatewayCall: func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
+		switch typ {
+		case "policy.get":
+			return json.RawMessage(`{"project":"demo","charter":"Delegated authority: merge"}`), true, nil
+		case "context.get", "graph.read":
+			if failed {
+				return nil, true, errors.New("gateway unavailable")
+			}
+			return json.RawMessage(`{"charter":"Charter: rules"}`), true, nil
+		}
+		return nil, false, nil
+	}}}
+	ctx := context.Background()
+	if got, ok := d.policyOf(ctx, "s_one"); ok {
+		t.Fatalf("partial policy: %+v", got)
+	}
+	if len(d.policy.cache) != 0 {
+		t.Fatal("cached partial policy")
+	}
+	failed = false
+	got, ok := d.policyOf(ctx, "s_one")
+	if !ok || got.Charter != "Charter: rules\nDelegated authority: merge" {
+		t.Fatalf("recovery: %+v, %v", got, ok)
+	}
+	if first := d.charterBlockForTurn("s_one", got.Charter); first != got.Charter {
+		t.Fatalf("first send: %q", first)
+	}
+	t.Logf("step: recover gateway; frame: %q", got.Charter)
+	if again := d.charterBlockForTurn("s_one", got.Charter); again != "" {
+		t.Fatalf("second send: %q", again)
+	}
+}
+
+func TestCharterSendIgnoresOnlyNeighbourChanges(t *testing.T) {
+	var c charterSendState
+	base := "Charter: rules\nNeighbours: one\nYour lead: alice\nDelegated authority: merge"
+	if send, _ := c.take("s", base); !send {
+		t.Fatal("first send missing")
+	}
+	if send, _ := c.take("s", strings.Replace(base, "Neighbours: one", "Neighbours: two", 1)); send {
+		t.Error("neighbour change sent charter")
+	}
+	t.Log("step: change neighbours; frame: no charter sent")
+	var planned charterSendState
+	initial := planned.planSend("s", base, "")
+	planned.record(initial)()
+	if p := planned.planSend("s", strings.Replace(base, "Neighbours: one", "Neighbours: two", 1), ""); p.text != "" {
+		t.Errorf("neighbour change planned: %q", p.text)
+	}
+	for _, change := range [][2]string{{"rules", "new rules"}, {"alice", "bob"}, {"merge", "release"}} {
+		var state charterSendState
+		state.take("s", base)
+		if send, _ := state.take("s", strings.Replace(base, change[0], change[1], 1)); !send {
+			t.Errorf("change %q did not send", change[0])
+		}
+	}
+}
+
+func TestPolicyContextFailureKeepsLastCompleteCharter(t *testing.T) {
+	failed := false
+	d := &Daemon{cfg: Config{testGatewayCall: func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
+		switch typ {
+		case "policy.get":
+			return json.RawMessage(`{"project":"demo","charter":"Delegated authority: merge"}`), true, nil
+		case "context.get":
+			if !failed {
+				return json.RawMessage(`{"charter":"Charter: rules"}`), true, nil
+			}
+			return nil, true, errors.New("offline")
+		case "graph.read":
+			return nil, true, errors.New("offline")
+		}
+		return nil, false, nil
+	}}}
+	first, ok := d.policyOf(context.Background(), "s")
+	if !ok {
+		t.Fatal("initial policy missing")
+	}
+	failed = true
+	d.charterEpoch.Add(1)
+	stale, ok := d.policyOf(context.Background(), "s")
+	if !ok || stale.Charter != first.Charter {
+		t.Fatalf("stale policy: %+v, %v", stale, ok)
+	}
+	if d.policy.cache["s"].got.Charter != first.Charter {
+		t.Fatal("partial policy replaced cache")
 	}
 }
