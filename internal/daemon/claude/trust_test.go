@@ -2,6 +2,8 @@ package claude
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -184,5 +186,28 @@ func TestBuildFrameShowsCitedNotesAfterTheBody(t *testing.T) {
 	c := frameContent(t, m)
 	if !strings.Contains(c, "\n[agent-net] cited m_c0f041a063cd1359: from a (session s_a) to b") || strings.Index(c, "[agent-net] cited") < strings.Index(c, "see m_c0f041a063cd1359") {
 		t.Fatalf("frame: %q", c)
+	}
+}
+
+// The proof uses a message delivered by the gateway fixture, not a hand-made note.
+func TestCitationDeliveryProofFrame(t *testing.T) {
+	dir := os.Getenv("AGENT_NET_PROOF_DIR")
+	if dir == "" {
+		t.Skip("scenario only")
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "delivery.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m protocol.Message
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	content := frameContent(t, m)
+	if !strings.Contains(content, "already in your messages") || !strings.Contains(content, "from your user in person") {
+		t.Fatalf("frame: %s", content)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "citation.txt"), []byte(content+"\n"), 0600); err != nil {
+		t.Fatal(err)
 	}
 }

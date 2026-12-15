@@ -246,6 +246,16 @@ func TestDeliveryCitationToParticipantUsesHeader(t *testing.T) {
 		if !strings.Contains(note, "from your user in person") || !strings.Contains(note, "already in your messages") || strings.Contains(note, strings.Repeat("a", 100)) {
 			t.Errorf("participant note: %q", note)
 		}
+		if dir := os.Getenv("AGENT_NET_PROOF_DIR"); dir != "" && pair[0] == f.alice {
+			raw, err := json.Marshal(delivered)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw = []byte(strings.NewReplacer(approval.ID, "m_0000000000000001", delivered.ID, "m_0000000000000002", delivered.ConversationID, "c_fixture", f.owner, "s_owner", f.alice, "s_alice").Replace(string(raw)))
+			if err := os.WriteFile(filepath.Join(dir, "delivery.json"), raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		t.Logf("step: cite approval to participant; frame: %s", strings.NewReplacer(approval.ID, "m_0000000000000001", f.owner, "s_owner").Replace(note))
 		t.Logf("participant note bytes: %d; expanded bytes: %d", len(note), len(protocol.CitedNote(approval, "Nicolas", "alice")))
 	}

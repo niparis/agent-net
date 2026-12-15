@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -101,6 +103,11 @@ func TestPolicyContextFailureDoesNotSendPartialCharter(t *testing.T) {
 	}
 	if first := d.charterBlockForTurn("s_one", got.Charter); first != got.Charter {
 		t.Fatalf("first send: %q", first)
+	}
+	if dir := os.Getenv("AGENT_NET_PROOF_DIR"); dir != "" {
+		if err := os.WriteFile(filepath.Join(dir, "charter.txt"), []byte(got.Charter+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Logf("step: recover gateway; frame: %q", got.Charter)
 	if again := d.charterBlockForTurn("s_one", got.Charter); again != "" {
