@@ -318,7 +318,14 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 		// the pane carries.
 		d.registerAgyStart(r.ID, r.Path)
 	}
-	plan := protocol.EnterPlan{Argv: args, Dir: r.Path, Host: r.Hostname, Env: map[string]string{"PATH": d.sessionSearchPATH()}}
+	// agy's own sandbox runs the command with $SHELL and finds bare zsh, git and
+	// python3 on $PATH, so both must name programs that sandbox can exec.
+	path, shell := agySandboxEnv(d.sessionSearchPATH(), os.Getenv("SHELL"))
+	env := map[string]string{"PATH": path}
+	if shell != "" {
+		env["SHELL"] = shell
+	}
+	plan := protocol.EnterPlan{Argv: args, Dir: r.Path, Host: r.Hostname, Env: env}
 	if resume == "" {
 		// The hook of this pane claims the start by this variable.
 		plan.Env[AgyStartEnv] = r.ID
