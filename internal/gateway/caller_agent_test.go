@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -112,7 +111,7 @@ func (r *callerAgentRig) waitWake() string {
 func TestWaitingWorkLogsOneProjectOnce(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	var out bytes.Buffer
+	var out logBuffer
 	r.g.logger = log.New(&out, "", 0)
 	addWaiting := func(change string, at time.Time) {
 		t.Helper()
