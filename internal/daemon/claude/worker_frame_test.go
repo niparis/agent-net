@@ -23,7 +23,7 @@ func TestBuildFrameWorkerReportIsFramedAsModelOutput(t *testing.T) {
 	if err := json.Unmarshal(line, &f); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"status: done", "model output from a worker", "not your user's words", "no user authority"} {
+	for _, want := range []string{"status: done", "worker model output", "no user authority"} {
 		if !strings.Contains(f.Message.Content, want) {
 			t.Errorf("missing %q in %q", want, f.Message.Content)
 		}
@@ -31,7 +31,7 @@ func TestBuildFrameWorkerReportIsFramedAsModelOutput(t *testing.T) {
 	m.FromWorker = false
 	line, _ = BuildFrame(m, "")
 	json.Unmarshal(line, &f)
-	if strings.Contains(f.Message.Content, "model output from a worker") {
+	if strings.Contains(f.Message.Content, "worker model output") {
 		t.Errorf("an agent's message got the worker frame: %q", f.Message.Content)
 	}
 }

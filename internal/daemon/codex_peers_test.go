@@ -623,7 +623,7 @@ func TestCodexDeliveryQueuesFramedMessage(t *testing.T) {
 	if q.Thread != "t1" || q.ClientID != m.ID {
 		t.Fatalf("queue entry: %+v (message %s)", q, m.ID)
 	}
-	for _, want := range []string{"please review the diff", "[agent-net] message " + m.ID, "not from your user", "agent_message_reply"} {
+	for _, want := range []string{"please review the diff", "[agent-net] request " + m.ID, "not your user", "agent_message_reply"} {
 		if !strings.Contains(q.Text, want) {
 			t.Fatalf("frame lacks %q:\n%s", want, q.Text)
 		}
@@ -645,12 +645,12 @@ func TestCodexDeliveryQueuesFramedMessage(t *testing.T) {
 
 func TestCodexFrameKinds(t *testing.T) {
 	base := protocol.Message{ID: "m1", From: "s1", FromName: "bob", FromHarness: "claude", ConversationID: "c1", Body: "hello\n"}
-	if got := codexFrame(base); !strings.Contains(got, "conversation c1") || !strings.HasPrefix(got, "hello\n\n[agent-net]") {
+	if got := codexFrame(base); !strings.Contains(got, "conv c1") || !strings.HasPrefix(got, "hello\n\n[agent-net]") {
 		t.Fatalf("plain: %q", got)
 	}
 	w := base
 	w.FromWorker = true
-	if got := codexFrame(w); !strings.Contains(got, "model output from a worker") {
+	if got := codexFrame(w); !strings.Contains(got, "worker model output") {
 		t.Fatalf("worker: %q", got)
 	}
 	o := base
@@ -660,7 +660,7 @@ func TestCodexFrameKinds(t *testing.T) {
 	}
 	r := base
 	r.Type, r.ParentID = protocol.TypeReply, "m0"
-	if got := codexFrame(r); !strings.Contains(got, "No answer is needed") || !strings.Contains(got, "answering your message m0") {
+	if got := codexFrame(r); !strings.Contains(got, "no reply needed") || !strings.Contains(got, "re m0") {
 		t.Fatalf("reply: %q", got)
 	}
 	b := r
