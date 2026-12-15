@@ -131,40 +131,6 @@ func (s *Store) GraphIdentity(session string) (GraphIdentity, bool, error) {
 	return GraphIdentityQuery(s.db, session)
 }
 
-// RequestRuleTx is shared by dispatch and the atomic send path. Resolve each
-// endpoint once so fallback identities cannot differ between those paths.
-func RequestRuleTx(q IdentityQuerier, fromSession, toSession string) (string, error) {
-	from, _, err := GraphIdentityQuery(q, fromSession)
-	if err == sql.ErrNoRows {
-		return "normal", nil
-	}
-	if err != nil {
-		return "normal", err
-	}
-	to, trust, err := GraphIdentityQuery(q, toSession)
-	if err == sql.ErrNoRows {
-		return "normal", nil
-	}
-	if err != nil {
-		return "normal", err
-	}
-	if to.Repo == "" && to.Agent == "" && trust {
-		return "auto", nil
-	}
-	var rule string
-	err = q.QueryRow(`SELECT rule FROM graph_edges WHERE
- (kind IN ('depends','deploys') AND target=? AND target<>'' AND (source=? OR source='*'))
- ORDER BY CASE WHEN source='*' THEN 1 ELSE 0 END, kind LIMIT 1`, to.Repo, from.Repo).Scan(&rule)
-	if err == sql.ErrNoRows {
-		return "normal", nil
-	}
-	return rule, err
-}
-
-func (s *Store) RequestRule(fromSession, toSession string) (string, error) {
-	return RequestRuleTx(s.db, fromSession, toSession)
-}
-
 func ChartedProject(g protocol.Graph, project string) string {
 	for _, node := range g.Nodes {
 		if node.Name == project {

@@ -225,7 +225,7 @@ func TestSendReturnsOneReceipt(t *testing.T) {
 }
 
 // A reply returns one receipt for the peer, and keeps the outcome rules.
-func TestReplyReturnsOneReceiptAndKeepsOutcomeRules(t *testing.T) {
+func TestReplyReturnsOneReceipt(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	fa := &fakeAdapter{harness: "fake"}
@@ -240,7 +240,7 @@ func TestReplyReturnsOneReceiptAndKeepsOutcomeRules(t *testing.T) {
 	}
 	request := pi.nextPush()
 
-	raw, err := pi.call("reply", map[string]any{"message_id": request.ID, "body": "done", "outcome": "accept", "receipt": true})
+	raw, err := pi.call("reply", map[string]any{"message_id": request.ID, "body": "done", "receipt": true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,13 +248,5 @@ func TestReplyReturnsOneReceiptAndKeepsOutcomeRules(t *testing.T) {
 	if err := json.Unmarshal(raw, &receipt); err != nil || receipt.MessageID == "" || receipt.To.ID != aliceID || receipt.To.Name != "alice" {
 		t.Fatalf("reply receipt %s: %v", raw, err)
 	}
-	for _, args := range []map[string]any{
-		{"message_id": request.ID, "body": "no", "outcome": "reject"},
-		{"message_id": request.ID, "body": "elsewhere", "outcome": "redirect", "reason": "not me"},
-		{"message_id": request.ID, "body": "ask", "outcome": "escalate", "reason": "unclear"},
-	} {
-		if _, err := pi.call("reply", args); err == nil {
-			t.Fatalf("reply %v accepted", args)
-		}
-	}
+
 }

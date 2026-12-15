@@ -9,7 +9,7 @@ no purpose set
 accept, test, review, merge, release, verify: caller
 
 IN 0                                     OUT 2
-                                         ──▶ CTO depends ask
+                                         ──▶ CTO depends
                                          ──▶ project-02 depends
 Card 1-7/10 ────────────────────────────────────────────────────────────────────
 Charter ────────────────────────────────────────────────────────────────────────

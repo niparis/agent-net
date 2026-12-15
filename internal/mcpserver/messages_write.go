@@ -31,7 +31,6 @@ type messageSendIn struct {
 	Body       string        `json:"body"`
 	Type       string        `json:"type,omitempty"`
 	AsOwner    bool          `json:"as_owner,omitempty"`
-	Order      bool          `json:"order,omitempty"`
 	Urgent     bool          `json:"urgent,omitempty"`
 	OwnerWords string        `json:"owner_words,omitempty"`
 	// FollowUpAt is an RFC 3339 time or a duration such as 45m.
@@ -39,16 +38,12 @@ type messageSendIn struct {
 }
 
 type messageReplyIn struct {
-	Message        string `json:"message"`
-	Body           string `json:"body"`
-	Ack            bool   `json:"ack,omitempty"`
-	Progress       bool   `json:"progress,omitempty"`
-	FollowUpAt     string `json:"follow_up_at,omitempty"`
-	Outcome        string `json:"outcome,omitempty"`
-	Reason         string `json:"reason,omitempty"`
-	RedirectTo     string `json:"redirect_to,omitempty"`
-	Recommendation string `json:"recommendation,omitempty"`
-	OwnerWords     string `json:"owner_words,omitempty"`
+	Message    string `json:"message"`
+	Body       string `json:"body"`
+	Ack        bool   `json:"ack,omitempty"`
+	Progress   bool   `json:"progress,omitempty"`
+	FollowUpAt string `json:"follow_up_at,omitempty"`
+	OwnerWords string `json:"owner_words,omitempty"`
 }
 
 // addMessageWriteTools registers agent_message_send and agent_message_reply.
@@ -99,7 +94,7 @@ func addMessageWriteTools(s *mcp.Server, run func(context.Context, string, any) 
 			}
 			set["online_only"] = online
 		}
-		out, err := sendCall(ctx, run, in.To, set, in.Body, in.Type, in.AsOwner, in.Order, in.Urgent, in.FollowUpAt, in.OwnerWords, true)
+		out, err := sendCall(ctx, run, in.To, set, in.Body, in.Type, in.AsOwner, in.Urgent, in.FollowUpAt, in.OwnerWords, true)
 		if err != nil {
 			return toolError(err)
 		}
@@ -111,25 +106,13 @@ func addMessageWriteTools(s *mcp.Server, run func(context.Context, string, any) 
 		if err := decodeCatalogInput("agent_message_reply", req, &in); err != nil {
 			return toolError(err)
 		}
-		outcome, err := protocol.CleanOutcome(protocol.ReplyOutcome{
-			Outcome:        in.Outcome,
-			Reason:         in.Reason,
-			RedirectTo:     in.RedirectTo,
-			Recommendation: in.Recommendation,
-		})
-		if err != nil {
-			return toolError(fmt.Errorf("%v. accept needs no extra fields; reject and escalate need reason; redirect needs reason and redirect_to; escalate needs recommendation", err))
-		}
-		if in.Ack && outcome.Outcome != "" {
-			return toolError(errors.New("ack cannot be combined with outcome; ack closes the request without a reply"))
-		}
 		if in.Ack && in.Progress {
 			return toolError(errors.New("ack cannot be combined with progress; ack closes the request without a reply"))
 		}
 		if strings.TrimSpace(in.Body) == "" && !in.Ack {
 			return toolError(errors.New(`body is empty; pass a body, or set ack: true to close a request that needs no answer`))
 		}
-		out, err := replyCall(ctx, run, in, outcome, true)
+		out, err := replyCall(ctx, run, in, true)
 		if err != nil {
 			return toolError(err)
 		}
@@ -250,7 +233,7 @@ func catalogExample(name string) string {
 	case "agent_message_send":
 		return `{"to":"s01","body":"Please review."}`
 	case "agent_message_reply":
-		return `{"message":"m01","body":"Accepted.","outcome":"accept"}`
+		return `{"message":"m01","body":"Accepted."}`
 	}
 	return "{}"
 }

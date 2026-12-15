@@ -19,11 +19,11 @@ const (
 )
 
 const CTOOperatorReads = `info nodes list projects events message_status workers project_display_get sessions_archived worker_log apps.pending
-merger_get session_start_get outcome_inbox
+merger_get session_start_get
 usage usage_top session_text counts conversations conversation_messages graph_view
 session_agent_list integrations_get hidden_get timezone_get
 protected_providers_get worker_floors_get worker_providers_get difficulty_get scores_get scores_weekly
-worker_rotation_get difficulty_judge_pick cto_graph_history held_list
+worker_rotation_get difficulty_judge_pick cto_graph_history
 graph_get charter_history edge_history node_settings_get settings_owner_read changes_owner_find picker_get
 friction_find`
 

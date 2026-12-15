@@ -370,7 +370,7 @@ func ctoOpNormalizesResult(op CTOOp) bool {
 		return true
 	}
 	switch op.Tool {
-	case "graph_change", "session_change", "worker_change", "answer", "mcp_change", "settings_change", "project_change", "mcp_call", "cto_new", "sessions_archive":
+	case "graph_change", "session_change", "worker_change", "mcp_change", "settings_change", "project_change", "mcp_call", "cto_new", "sessions_archive":
 		return true
 	}
 	return false

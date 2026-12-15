@@ -78,7 +78,6 @@ func (d *Daemon) localSend(ctx context.Context, lc *localConn, raw json.RawMessa
 		MessageType    string      `json:"message_type"`
 		Type           string      `json:"type"`
 		AsOwner        bool        `json:"as_owner"`
-		Order          bool        `json:"order"`
 		Urgent         bool        `json:"urgent"`
 		FollowUpAt     string      `json:"follow_up_at"`
 		IdempotencyKey string      `json:"idempotency_key"`
@@ -131,7 +130,7 @@ func (d *Daemon) localSend(ctx context.Context, lc *localConn, raw json.RawMessa
 		address = p.To
 	}
 	data, err := d.send(ctx, protocol.MsgSend{Sender: sid, Recipient: to, Type: kind, LeadAddress: address,
-		Body: p.Body, IdempotencyKey: p.IdempotencyKey, FromCTO: p.AsOwner, OwnerApproved: p.AsOwner, Order: p.Order, Urgent: p.Urgent, FollowUpAt: p.FollowUpAt, OwnerWords: p.OwnerWords})
+		Body: p.Body, IdempotencyKey: p.IdempotencyKey, FromCTO: p.AsOwner, OwnerApproved: p.AsOwner, Urgent: p.Urgent, FollowUpAt: p.FollowUpAt, OwnerWords: p.OwnerWords})
 	if err == nil && sid == d.ctoSessionID() {
 		err = d.recordCTOSent(ctx, to, p.AsOwner)
 	}
@@ -148,7 +147,6 @@ func (d *Daemon) localReply(ctx context.Context, lc *localConn, raw json.RawMess
 		return nil, err
 	}
 	var p struct {
-		protocol.ReplyOutcome
 		MessageID      string `json:"message_id"`
 		Body           string `json:"body"`
 		Ack            bool   `json:"ack"`
@@ -173,13 +171,6 @@ func (d *Daemon) localReply(ctx context.Context, lc *localConn, raw json.RawMess
 			return nil, errors.New("as_owner is for the CTO session only; reply normally instead")
 		}
 	}
-	p.ReplyOutcome, err = protocol.CleanOutcome(p.ReplyOutcome)
-	if err != nil {
-		return nil, err
-	}
-	if p.Ack && p.Outcome != "" {
-		return nil, errors.New("ack cannot be combined with outcome")
-	}
 	if p.Ack && p.Progress {
 		return nil, errors.New("ack cannot be combined with progress")
 	}
@@ -201,7 +192,7 @@ func (d *Daemon) localReply(ctx context.Context, lc *localConn, raw json.RawMess
 		kind = protocol.TypeAck
 	}
 	data, err = d.send(ctx, protocol.MsgSend{Sender: sid, Recipient: parent.Message.From,
-		Type: kind, Body: p.Body, ParentID: p.MessageID, IdempotencyKey: p.IdempotencyKey, ReplyOutcome: p.ReplyOutcome, Ack: p.Ack, Progress: p.Progress, FollowUpAt: p.FollowUpAt, FromCTO: p.AsOwner, OwnerApproved: p.AsOwner, OwnerWords: p.OwnerWords})
+		Type: kind, Body: p.Body, ParentID: p.MessageID, IdempotencyKey: p.IdempotencyKey, Ack: p.Ack, Progress: p.Progress, FollowUpAt: p.FollowUpAt, FromCTO: p.AsOwner, OwnerApproved: p.AsOwner, OwnerWords: p.OwnerWords})
 	if err == nil && sid == d.ctoSessionID() {
 		err = d.recordCTOSent(ctx, parent.Message.From, p.AsOwner)
 	}

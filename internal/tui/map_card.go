@@ -24,18 +24,6 @@ func edgeKindStyle(kind string) lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(roleAccent)
 }
 
-func ruleStyle(rule string) lipgloss.Style {
-	switch rule {
-	case "auto":
-		return sBusy
-	case "ask":
-		return sNeeds
-	case "never":
-		return sBad
-	}
-	return sDim
-}
-
 // mapSessionDots lists the live sessions of a project: one dot each, colored
 // by status.
 func (m Model) mapSessionDots(project string) (dots []string, busy int) {
@@ -62,7 +50,7 @@ func (m Model) mapSessionDots(project string) (dots []string, busy int) {
 }
 
 // mapEdgeEntry draws one edge of the selected node: the peer, an arrow in the
-// color of the kind, the kind, and the rule when it is not "normal".
+// color of the kind and the kind.
 func (m Model) mapEdgeEntry(e protocol.Edge, incoming bool) string {
 	peer := e.To
 	if incoming {
@@ -79,9 +67,6 @@ func (m Model) mapEdgeEntry(e protocol.Edge, incoming bool) string {
 		text = sDim.Render(text)
 	}
 	info := sDim.Render(sanitize(e.Kind))
-	if e.Rule != "" && e.Rule != "normal" {
-		info += " " + ruleStyle(e.Rule).Render(sanitize(e.Rule))
-	}
 	if incoming {
 		return text + " " + arrow + " " + info
 	}
@@ -404,14 +389,6 @@ func mapLegendLines(w int) []string {
 	} {
 		label := edgeKindStyle(e.kind).Render("──▶") + " " + e.kind
 		out = append(out, mapLegendEntry(label, 12, e.text, lipgloss.NewStyle(), w)...)
-	}
-	out = append(out, sBold.Render("  Request rule on an edge from A to B"))
-	out = append(out, mapLegendEntry("normal", 7, "delivered; B judges it", sDim, w)...)
-	out = append(out, mapLegendEntry("auto", 7, "delivered with a trust note; B can act without asking you, still inside B's merge authority and refusals", sBusy, w)...)
-	out = append(out, mapLegendEntry("ask", 7, "held in the Inbox", sNeeds, w)...)
-	out = append(out, mapLegendEntry("never", 7, "refused", sBad, w)...)
-	for _, l := range wrap("a specific edge beats the all projects wildcard; an edge never grants deploy or merge permission by itself (deploy_rule and merge_authority do)", max(w-2, 8)) {
-		out = append(out, "  "+l)
 	}
 	out = append(out, sBold.Render("  Charter fields"))
 	out = append(out, mapLegendEntry("maturity", 16, "sets the default rules; the only charter field with an enforced effect", sDim, w)...)

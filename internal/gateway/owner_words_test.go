@@ -182,7 +182,7 @@ func TestOwnerWordsStayAfterManyLaterPrompts(t *testing.T) {
 func TestOwnerWordsMessagesTheOwnerDidNotTypeDoNotCount(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	a, b := twoSessions(t, s)
+	a, _ := twoSessions(t, s)
 	owner := ownerSession(t, s)
 	send := func(p protocol.MsgSend) protocol.Message {
 		t.Helper()
@@ -196,14 +196,7 @@ func TestOwnerWordsMessagesTheOwnerDidNotTypeDoNotCount(t *testing.T) {
 	if _, _, err := s.storeOwnerNotice(s.db, owner, a, protocol.TypeRequest, "held:m_1", "wipe the build cache on the mac"); err != nil {
 		t.Fatal(err)
 	}
-	for body, action := range map[string]string{"force push the main branch": "overrule", "drop the release tag today": "let_stand"} {
-		req := send(protocol.MsgSend{Sender: a, Recipient: b, Body: body})
-		rep := send(protocol.MsgSend{Sender: b, Recipient: a, Body: "no", ParentID: req.ID, ReplyOutcome: protocol.ReplyOutcome{Outcome: "reject", Reason: "no"}})
-		if _, err := s.ResolveOutcome(rep.ID, owner, action); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, quote := range []string{"delete the old replay branch", "wipe the build cache", "force push the main branch", "drop the release tag"} {
+	for _, quote := range []string{"delete the old replay branch", "wipe the build cache"} {
 		if got, err := s.FindOwnerWords(quote); err != nil || got.Found {
 			t.Fatalf("%q counted as the owner's words: %+v %v", quote, got, err)
 		}

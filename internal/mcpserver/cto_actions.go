@@ -38,7 +38,6 @@ var ctoActionFields = map[string]string{
 	"graph_change":    "action",
 	"session_change":  "action",
 	"worker_change":   "action",
-	"answer":          "kind",
 	"mcp_change":      "action",
 	"settings_change": "area",
 	"project_change":  "action",
@@ -62,10 +61,6 @@ var ctoActionSpecs = func() []CTOActionSpec {
 			Tool: tool, Field: ctoActionFields[tool], Action: action,
 			Concrete: concrete, Class: class, Fields: fields, Required: required,
 		})
-	}
-	addAnswer := func(action, concrete string, fields, actions []string, required ...string) {
-		add("answer", action, concrete, fields, required...)
-		out[len(out)-1].Enums = map[string][]string{"action": actions}
 	}
 
 	add("graph_change", "charter_set", "charter_set", []string{"ref", "level", "node", "attr", "value"})
@@ -97,9 +92,6 @@ var ctoActionSpecs = func() []CTOActionSpec {
 
 	add("worker_change", "start", "worker_start", []string{"project", "base", "continue", "task", "isolation", "mcp_servers", "auto_continue", "fixes", "fixes_severity"})
 	add("worker_change", "stop", "worker_stop", []string{"session"})
-
-	addAnswer("held", "held_answer", []string{"message_id", "action"}, []string{"a", "A", "r", "R"}, "message_id", "action")
-	addAnswer("outcome", "outcome_overrule", []string{"reply_id", "action"}, []string{"let_stand", "overrule"}, "reply_id", "action")
 
 	add("mcp_change", "add", "mcp_add", []string{"server", "on"}, "server")
 	add("mcp_change", "remove", "mcp_remove", []string{"name"}, "name")

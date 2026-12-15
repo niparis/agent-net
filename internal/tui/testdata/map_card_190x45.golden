@@ -5,8 +5,8 @@ Research platform that turns papers, figures and strategies into a searchable li
 accept, test, review, merge, release, verify: caller
 
 IN 3                                                          OUT 2
-all projects ──▶ depends                                      ──▶ cogforge depends ask
-homelab ──▶ deploys auto                                      ──▶ homelab depends ask
+all projects ──▶ depends                                      ──▶ cogforge depends
+homelab ──▶ deploys                                           ──▶ homelab depends
 wbg-architect ──▶ deploys
 Card ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Charter ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -1530,8 +1530,7 @@ func (s *Store) CleanWorkers(nodeID string, age time.Duration, running []string)
 		}
 	}
 	rows, err := tx.Query(`SELECT id FROM sessions WHERE archived_at=0 AND pinned_at=0 AND node_id = ? AND online = 0 AND worker != ''
-		AND (worker_started = 0 OR worker_started < ?)
-        AND NOT EXISTS (SELECT 1 FROM graph_outcomes o JOIN messages req ON req.id=o.message_id JOIN sessions src ON src.id=req.sender WHERE o.resolution='' AND o.outcome IN ('reject','escalate') AND src.harness<>'owner' AND (sessions.id=req.sender OR sessions.id=req.recipient))`, nodeID, cut)
+		AND (worker_started = 0 OR worker_started < ?)`, nodeID, cut)
 	if err != nil {
 		return 0, err
 	}
@@ -1585,8 +1584,7 @@ func (s *Store) CleanWorktreeSessions(nodeID, dir string) (int, error) {
 	}
 	defer tx.Rollback()
 	rows, err := tx.Query(`SELECT id FROM sessions WHERE archived_at=0 AND pinned_at=0 AND owner_used_at < ? AND node_id = ? AND online = 0 AND worker = ''
-		AND substr(cwd, 1, ?) = ?
-        AND NOT EXISTS (SELECT 1 FROM graph_outcomes o JOIN messages req ON req.id=o.message_id JOIN sessions src ON src.id=req.sender WHERE o.resolution='' AND o.outcome IN ('reject','escalate') AND src.harness<>'owner' AND (sessions.id=req.sender OR sessions.id=req.recipient))`, s.now().Add(-7*24*time.Hour).UnixNano(), nodeID, len(prefix), prefix)
+		AND substr(cwd, 1, ?) = ?`, s.now().Add(-7*24*time.Hour).UnixNano(), nodeID, len(prefix), prefix)
 	if err != nil {
 		return 0, err
 	}
@@ -2051,8 +2049,8 @@ func (s *Store) agentsBaseOwned(selectSQL string, f protocol.QueryAgents, owners
 
 const msgSelect = `SELECT m.id, m.conversation_id, m.parent_id, m.sender, m.recipient, m.type, m.body, m.hop,
 	m.idem_key, m.created_at, m.expires_at, m.state, COALESCE((SELECT d.detail FROM deliveries d WHERE d.message_id=m.id AND d.state=m.state ORDER BY d.rowid DESC LIMIT 1),'') || COALESCE((SELECT ' (retry ' || attempts || ' scheduled)' FROM delivery_retries WHERE message_id=m.id AND m.state='failed'),''),
-	COALESCE(s.name,''), COALESCE(s.harness, ''), COALESCE(s.worker, '') != '', m.sender_cto, m.owner_approved, EXISTS(SELECT 1 FROM graph_outcomes go WHERE go.overrule_message_id=m.id), m.approval_note,
-	m.files, m.worker_task, m.is_order,
+	COALESCE(s.name,''), COALESCE(s.harness, ''), COALESCE(s.worker, '') != '', m.sender_cto, m.owner_approved, m.approval_note,
+	m.files, m.worker_task,
 	m.urgent, m.held_for_busy, m.batch_json, m.batch_id
 	FROM messages m LEFT JOIN sessions s ON s.id = m.sender`
 
@@ -2062,7 +2060,7 @@ func scanMessage(sc interface{ Scan(...any) error }) (protocol.Message, error) {
 	var files, batchJSON string
 	var workerTask sql.NullBool
 	err := sc.Scan(&m.ID, &m.ConversationID, &m.ParentID, &m.From, &m.To, &m.Type, &m.Body, &m.Hop,
-		&m.IdempotencyKey, &created, &expires, &m.State, &m.DeliveryDetail, &m.FromName, &m.FromHarness, &m.FromWorker, &m.FromCTO, &m.OwnerApproved, &m.Overruled, &m.ApprovalNote, &files, &workerTask, &m.IsOrder,
+		&m.IdempotencyKey, &created, &expires, &m.State, &m.DeliveryDetail, &m.FromName, &m.FromHarness, &m.FromWorker, &m.FromCTO, &m.OwnerApproved, &m.ApprovalNote, &files, &workerTask,
 		&m.Urgent, &m.HeldForBusy, &batchJSON, &m.BatchCarrier)
 	if workerTask.Valid {
 		m.WorkerTask = &workerTask.Bool
@@ -2185,23 +2183,13 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 	} else if approvalNote, err = s.validateMessageOwnerWords(p); err != nil {
 		return msg, false, err
 	}
-	p.ReplyOutcome, err = protocol.CleanOutcome(p.ReplyOutcome)
-	if err != nil {
-		return msg, false, reject("%v", err)
-	}
 	if p.Ack {
-		if p.Outcome != "" {
-			return msg, false, reject("ack cannot be combined with outcome")
-		}
 		if p.ParentID == "" {
 			return msg, false, reject("ack needs the message_id of the request")
 		}
 		p.Type = protocol.TypeAck
 	} else if p.Type == protocol.TypeAck {
 		return msg, false, reject("message_type ack needs ack: true")
-	}
-	if p.Outcome != "" && (p.ParentID == "" || (p.Type != "" && p.Type != protocol.TypeReply)) {
-		return msg, false, reject("outcome requires a reply")
 	}
 	if len(p.Body) > protocol.MaxBodyBytes {
 		return msg, false, reject("body is %d bytes, the limit is %d", len(p.Body), protocol.MaxBodyBytes)
@@ -2545,37 +2533,13 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 	_, err = tx.Exec(`INSERT INTO messages (id, conversation_id, parent_id, sender, recipient, type, body, hop,
 		idem_key, created_at, expires_at, state, sender_cto, owner_approved, worker_task, is_order, urgent, hold_kind, hold_until, files, progress, progress_until, approval_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body, m.Hop,
-		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State, m.FromCTO, m.OwnerApproved, workerTask, m.IsOrder, m.Urgent, "", int64(0), filesJSON, progress, progressUntil, m.ApprovalNote)
+		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State, m.FromCTO, m.OwnerApproved, workerTask, false, m.Urgent, "", int64(0), filesJSON, progress, progressUntil, m.ApprovalNote)
 	if err != nil {
 		return msg, false, err
 	}
 
 	if len(p.Files) > 0 {
 		m.Files = p.Files
-	}
-	if p.Outcome != "" {
-		if parent.Type != protocol.TypeRequest {
-			desc := parent.Type
-			if parent.Type == protocol.TypeNotification && (parent.ApprovalNote != "" || parent.OwnerApproved) {
-				desc = "notification (an owner approval notice)"
-			}
-			return msg, false, reject("%s is a %s, not a request: omit outcome to reply to it.", parent.ID, desc)
-		}
-		var fromID, toID string
-		if err := tx.QueryRow(`SELECT sender,recipient FROM messages WHERE id=? AND type=?`, p.ParentID, protocol.TypeRequest).Scan(&fromID, &toID); err != nil {
-			return msg, false, reject("%s is a %s, not a request: omit outcome to reply to it.", parent.ID, parent.Type)
-		}
-		from, _, _, _, err := sessionIdentityQuery(tx, fromID)
-		if err != nil {
-			return msg, false, err
-		}
-		to, _, _, _, err := sessionIdentityQuery(tx, toID)
-		if err != nil {
-			return msg, false, err
-		}
-		if _, err := tx.Exec(`INSERT INTO graph_outcomes(source,target,message_id,reply_id,outcome,reason,redirect_to,recommendation,at) VALUES(?,?,?,?,?,?,?,?,?)`, from, to, p.ParentID, m.ID, p.Outcome, p.Reason, p.RedirectTo, p.Recommendation, now.UnixNano()); err != nil {
-			return msg, false, err
-		}
 	}
 	if m.ParentID != "" {
 		if m.Type == protocol.TypeAck {
@@ -3976,4 +3940,17 @@ func sessionNameQuery(nodeID, sessionID string, in protocol.SessionInfo) (string
 		args = append(args, nodeID, in.PID)
 	}
 	return query + `)`, args
+}
+
+// heldReply writes a gateway-generated response in the same transaction as the decision.
+func (s *Store) heldReply(tx *sql.Tx, m protocol.Message, body, reason string) error {
+	now := s.now()
+	id := protocol.NewID("m")
+	_, err := tx.Exec(`INSERT INTO messages (id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state,sender_cto) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0)`,
+		id, m.ConversationID, m.ID, m.To, m.From, protocol.TypeReply, body, m.Hop+1, "held-"+reason+"-"+m.ID, now.UnixNano(), now.Add(protocol.DefaultTTL).UnixNano(), protocol.StateStored)
+	if err != nil {
+		return err
+	}
+	s.event(tx, "msg.stored", "", m.To, id, "type=reply")
+	return nil
 }

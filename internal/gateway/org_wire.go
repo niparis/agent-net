@@ -370,11 +370,6 @@ func (s *Store) RelationFor(fromSession, toSession string) (string, error) {
 	return rel, wrapOrgErr(err)
 }
 
-func (s *Store) RequestRule(fromSession, toSession string) (string, error) {
-	rule, err := s.org().RequestRule(fromSession, toSession)
-	return rule, wrapOrgErr(err)
-}
-
 func (s *Store) MergeAuthorityForSession(session string) (string, error) {
 	authority, err := s.org().MergeAuthorityForSession(session)
 	return authority, wrapOrgErr(err)

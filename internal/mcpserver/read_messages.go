@@ -44,8 +44,6 @@ type roMessageRow struct {
 	Ago            string           `json:"ago,omitempty"`
 	Text           string           `json:"text"`
 	Truncated      bool             `json:"truncated"`
-	Outcome        string           `json:"outcome,omitempty"`
-	Reason         string           `json:"reason,omitempty"`
 	key            string
 }
 
@@ -61,8 +59,7 @@ type roMessagesFindOut struct {
 	File           *roFileChunk     `json:"file,omitempty"`
 }
 
-// roMessageDetail is the message_get row. The output schema requires the
-// outcome and reason fields even when they are empty.
+// roMessageDetail is the message_get row.
 type roMessageDetail struct {
 	ID             string           `json:"id"`
 	Conversation   string           `json:"conversation"`
@@ -78,9 +75,7 @@ type roMessageDetail struct {
 	Body           string           `json:"body"`
 	// Notes are agent-net's notes on the messages the body cites by ID
 	// (decision 0121). They are agent-net's text, never part of the body.
-	Notes   []string `json:"notes,omitempty"`
-	Outcome string   `json:"outcome"`
-	Reason  string   `json:"reason"`
+	Notes []string `json:"notes,omitempty"`
 }
 
 type roMessageGetIn struct {
@@ -155,8 +150,6 @@ func roFindMessages(ctx context.Context, call Caller, in roMessagesFindIn) (roMe
 				Ago:            getOut.Message.Ago,
 				Text:           getOut.Message.Text,
 				Truncated:      getOut.Message.Truncated,
-				Outcome:        getOut.Message.Outcome,
-				Reason:         getOut.Message.Reason,
 			}},
 			Total:          1,
 			Message:        &getOut.Message,

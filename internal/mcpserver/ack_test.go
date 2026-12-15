@@ -26,7 +26,7 @@ func TestAgentMessageReplyAck(t *testing.T) {
 		t.Fatalf("ack: %v %+v", err, res)
 	}
 	if len(calls) != 1 || calls[0].method != "reply" || calls[0].params["ack"] != true ||
-		calls[0].params["body"] != "" || calls[0].params["outcome"] != "" {
+		calls[0].params["body"] != "" {
 		t.Fatalf("ack call: %+v", calls)
 	}
 	validateAgainstCatalog(t, "agent_message_reply", res.StructuredContent)
@@ -37,7 +37,7 @@ func TestAgentMessageReplyAck(t *testing.T) {
 	if err != nil || !res.IsError {
 		t.Fatalf("ack with outcome: %v %+v", err, res)
 	}
-	if !strings.Contains(resultText(t, res), "ack") {
+	if !strings.Contains(resultText(t, res), "outcome") {
 		t.Fatalf("error text: %s", resultText(t, res))
 	}
 	if len(calls) != 1 {

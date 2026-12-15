@@ -1377,7 +1377,7 @@ func (m Model) sessionLine(a protocol.AgentView, mk treeMark, cols []column, w, 
 		case "TRUST":
 			v = m.requestRuleBadge(a)
 		case "RULE":
-			v = m.wildcardRule(firstNonEmpty(a.Repo.Project, a.Profile.Project))
+			v = m.requestRuleBadge(a)
 		case "TASK":
 			v = taskText(a)
 			if pending := m.pendingTask(a, c.width); pending != "" {
@@ -1669,33 +1669,11 @@ func functionText(a protocol.AgentView) string {
 	return ""
 }
 
-func (m Model) wildcardRule(project string) string {
-	for _, e := range m.snap.Edges {
-		if e.From == "*" && e.To == project {
-			return e.Rule
-		}
-	}
-	return "normal"
-}
 func (m Model) requestRuleBadge(a protocol.AgentView) string {
-	project := firstNonEmpty(a.Repo.Project, a.Profile.Project)
-	if a.Harness == "cto" {
-		project = protocol.CTONodeName
+	if a.PeerTrust {
+		return "on"
 	}
-	rule := m.wildcardRule(project)
-	if rule == "normal" {
-		rule = "-"
-	}
-	n := 0
-	for _, e := range m.snap.Edges {
-		if e.To == project && e.From != "*" {
-			n++
-		}
-	}
-	if n > 0 {
-		return fmt.Sprintf("%s +%d", rule, n)
-	}
-	return rule
+	return "off"
 }
 
 // messagesGeometry is the layout of the Messages tab for a body of w by h

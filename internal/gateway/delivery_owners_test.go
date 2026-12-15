@@ -138,9 +138,6 @@ func TestDeliveryDeployAssignmentPreservesRequestEdges(t *testing.T) {
 	if step.Owner.Node != "other" {
 		t.Fatalf("explicit deploy owner: %+v", step.Owner)
 	}
-	if rule, err := r.s.RequestRule(r.deepseek, r.caller); err != nil || rule != "never" {
-		t.Fatalf("assignment changed request permission to %q: %v", rule, err)
-	}
 	var rule string
 	if err := r.s.db.QueryRow(`SELECT rule FROM graph_edges WHERE source='deployer' AND target='demo' AND kind='deploys'`).Scan(&rule); err != nil || rule != "ask" {
 		t.Fatalf("legacy deploy rule = %q, %v", rule, err)
@@ -660,26 +657,13 @@ func TestDeliveryOwnerEdgeDoesNotChangeRequestPermission(t *testing.T) {
 	if err := r.s.SetEdge(protocol.Edge{From: "merger", To: "demo", Kind: "merges"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if rule, err := r.s.RequestRule(r.deepseek, r.caller); err != nil || rule != "ask" {
-		t.Fatalf("request rule = %q, %v", rule, err)
-	}
-	msg, _, err := r.s.StoreMessage(protocol.MsgSend{Sender: r.deepseek, Recipient: r.caller, Body: "hello", IdempotencyKey: "owner-edge-test"})
-	if err != nil || msg.State != protocol.StateHeld {
-		t.Fatalf("request = %+v, %v", msg, err)
-	}
-	if _, err := r.s.AnswerHeld(msg.ID, "A"); err != nil {
-		t.Fatal(err)
-	}
-	if rule, err := r.s.RequestRule(r.deepseek, r.caller); err != nil || rule != "auto" {
-		t.Fatalf("approved request rule = %q, %v", rule, err)
-	}
 	p, err := r.s.deliveryPipeline("demo")
 	if err != nil {
 		t.Fatal(err)
 	}
 	step, _ := p.Find(protocol.StepRef{Step: protocol.StepMerge})
 	if step.Owner != (protocol.StepOwner{Kind: protocol.OwnerNode, Node: "merger"}) {
-		t.Fatalf("approving a request changed the merge owner: %+v", step.Owner)
+		t.Fatalf("merge owner changed: %+v", step.Owner)
 	}
 }
 

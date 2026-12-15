@@ -34,25 +34,25 @@ func TestSettingsTabAndRemovedKeys(t *testing.T) {
 }
 
 func TestSettingsSessionCells(t *testing.T) {
-	src := &ruleSource{fakeSource: fakeSource{snap: fakeSnapshot()}}
+	src := &fakeSource{snap: fakeSnapshot()}
 	m := newModel(120, 34)
 	m.src = src
 	m = selectID(m, "s_0000000000000001")
 	m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyRight})
-	if got := ansi.Strip(m.helpLine(120)); !strings.Contains(got, "space") || !strings.Contains(got, "ask") {
-		t.Errorf("rule hint: %s", got)
+	if got := ansi.Strip(m.helpLine(120)); !strings.Contains(got, "trust on") {
+		t.Fatalf("trust hint: %s", got)
 	}
-	m, cmd := press(m, tea.KeyPressMsg{Code: tea.KeySpace})
+	m, _ = press(m, tea.KeyPressMsg{Code: tea.KeySpace})
+	if m.mode != modeTrust {
+		t.Fatal("missing trust confirmation")
+	}
+	m, cmd := press(m, tea.KeyPressMsg{Text: "y", Code: 'y'})
 	if cmd == nil {
-		t.Fatal("space on RULE did not call the request rule operation")
+		t.Fatal("missing trust action")
 	}
 	cmd()
-	if len(src.edges) != 1 || src.edges[0].Rule != "ask" {
-		t.Errorf("rule calls: %+v", src.edges)
-	}
-	m = keys(m, "esc")
-	if got := ansi.Strip(m.helpLine(120)); strings.Contains(got, "space") {
-		t.Errorf("esc did not return to NAME: %s", got)
+	if len(src.trusts) != 1 || !src.trusts[0].on {
+		t.Fatalf("trust calls: %+v", src.trusts)
 	}
 }
 
@@ -187,7 +187,7 @@ func TestSettingsSectionNavigationAndHelp(t *testing.T) {
 		}
 	}
 	help := ansi.Strip(strings.Join(m.helpContent(120), "\n"))
-	for _, want := range []string{"Settings", "move between session actions", "cycle the request rule", "desktop notifications"} {
+	for _, want := range []string{"Settings", "move between session actions", "toggle peer trust", "desktop notifications"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help lacks %q", want)
 		}

@@ -5,7 +5,7 @@
 ›     project-alpha repo    busy                   accept, test, review, merge, release, verify: caller
       project-beta  repo    idle
     project-gamma   repo    idle                   IN 0                               OUT 1
-                                                                                      ──▶ project-beta depends ask
+                                                                                      ──▶ project-beta depends
                                                    Card ────────────────────────────────────────────────────────────────
                                                    PLACE ───────────────────────────────────────────────────────────────
                                                    repo lead  ★ project-alpha (lead)

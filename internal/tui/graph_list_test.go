@@ -106,8 +106,8 @@ func TestGraphListCardShowsTheSelectedEdgesAndTheirRules(t *testing.T) {
 	m := graphListModel(120, 34)
 	m.mp.selected = "project-alpha"
 	plain := ansi.Strip(m.testView())
-	if !strings.Contains(plain, "project-beta") || !strings.Contains(plain, "depends ask") {
-		t.Fatalf("card for project-alpha lacks its edge and rule:\n%s", plain)
+	if !strings.Contains(plain, "project-beta") || !strings.Contains(plain, "depends") {
+		t.Fatalf("card for project-alpha lacks its edge:\n%s", plain)
 	}
 }
 

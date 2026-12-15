@@ -192,24 +192,3 @@ func TestCTOOpOwnerAnswersNeedOwnerWords(t *testing.T) {
 		}
 	}
 }
-
-func TestCTOOwnerItemsFindListsLearned(t *testing.T) {
-	list, err := ctoTestSession(t).ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tool := range list.Tools {
-		if tool.Name != "cto_owner_items_find" {
-			continue
-		}
-		props, _ := ctoToolSchema(t, tool)
-		got := strings.Join(enumStrings(props["kind"]["enum"]), " ")
-		for _, want := range []string{"all", "held"} {
-			if !strings.Contains(got, want) {
-				t.Errorf("cto_owner_items_find kind enum = %q, want %s", got, want)
-			}
-		}
-		return
-	}
-	t.Fatal("cto_owner_items_find is not listed")
-}

@@ -30,7 +30,6 @@ func ctoClassFixture(name string) json.RawMessage {
 		"graph_change":    {"action": "charter_set"},
 		"session_change":  {"action": "rename"},
 		"worker_change":   {"action": "start"},
-		"answer":          {"kind": "held", "action": "a"},
 		"mcp_change":      {"action": "test"},
 		"settings_change": {"area": "notifications"},
 		"project_change":  {"action": "add"},

@@ -14,9 +14,8 @@ import (
 // guidance. A read whose sources depend on its
 // detail names the extra source after a semicolon.
 var ctoReadSources = map[string]string{
-	"cto_owner_items_find": "held.list",
-	"agent_sessions_find":  "sessions_find",
-	"agent_machines_find":  "machines_find", "agent_machine_log": "machine_log",
+	"agent_sessions_find": "sessions_find",
+	"agent_machines_find": "machines_find", "agent_machine_log": "machine_log",
 	"agent_projects_find": "projects_find", "agent_workers_find": protocol.MethodWorkersFind,
 	"agent_messages_find": protocol.MethodMessagesFind,
 	"agent_graph_read":    mcpserver.ReadGraph, "agent_settings_read": "settings_read", "agent_mcp_servers_find": protocol.MethodMCPServersFind,
@@ -112,26 +111,7 @@ func (d *Daemon) ctoReadConn() *localConn {
 }
 
 func (d *Daemon) readCTOTool(ctx context.Context, name string, raw json.RawMessage) (any, error) {
-	if name != "cto_owner_items_find" {
-		return d.readCTOCatalogTool(ctx, name, raw)
-	}
-	var q struct {
-		Kind   string `json:"kind"`
-		Limit  int    `json:"limit"`
-		Offset int    `json:"offset"`
-	}
-	if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &q) != nil {
-		return nil, errors.New("bad cto_owner_items_find arguments")
-	}
-	kind, err := ctoOwnerKindFilter(q.Kind)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := d.ctoOwnerItemRows(ctx, kind)
-	if err != nil {
-		return nil, err
-	}
-	return ctoOffsetPage(rows, q.Limit, q.Offset), nil
+	return d.readCTOCatalogTool(ctx, name, raw)
 }
 
 type ctoList[T any] struct {

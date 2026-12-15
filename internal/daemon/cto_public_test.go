@@ -14,9 +14,8 @@ import (
 // This independent allowlist pins every data view to its ordinary tool. Static
 // guide text and the CTO's own timeline are the only non-agent sources.
 var wantCTOReads = map[string]string{
-	"cto_owner_items_find": "held.list",
-	"agent_sessions_find":  "sessions_find",
-	"agent_machines_find":  "machines_find", "agent_machine_log": "machine_log",
+	"agent_sessions_find": "sessions_find",
+	"agent_machines_find": "machines_find", "agent_machine_log": "machine_log",
 	"agent_projects_find": "projects_find", "agent_workers_find": protocol.MethodWorkersFind,
 	"agent_messages_find": protocol.MethodMessagesFind,
 	"agent_graph_read":    mcpserver.ReadGraph, "agent_settings_read": "settings_read", "agent_mcp_servers_find": protocol.MethodMCPServersFind,

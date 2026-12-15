@@ -106,14 +106,11 @@ func (m Model) hints() []hint {
 				return []hint{{key: "left/right", label: "cell"}, {key: "space", label: "next agent"}, {key: "esc", label: "name"}, sessionHelp, sessionQuit}
 			}
 			if m.sessionCell == 1 {
-				rule := m.wildcardRule(firstNonEmpty(a.Repo.Project, a.Profile.Project))
-				next := "ask"
-				if rule == "ask" {
-					next = "auto"
-				} else if rule == "auto" {
-					next = "normal"
+				next := "on"
+				if a.PeerTrust {
+					next = "off"
 				}
-				return []hint{{key: "left/right", label: "cell"}, {key: "space", label: rule + " -> " + next}, {key: "esc", label: "name"}, sessionHelp, sessionQuit}
+				return []hint{{key: "left/right", label: "cell"}, {key: "space", label: "trust " + next}, {key: "esc", label: "name"}, sessionHelp, sessionQuit}
 			}
 		}
 	}
