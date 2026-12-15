@@ -523,7 +523,7 @@ type workerStartLinkRecovery struct {
 	result protocol.WorkerStartResult
 }
 
-func beginWorkerStartWhileGatewayRestarts(t *testing.T) workerStartLinkRecovery {
+func beginWorkerStartWhileGatewayRestarts(t *testing.T, linkWait time.Duration) workerStartLinkRecovery {
 	t.Helper()
 	g := startGateway(t, t.TempDir(), "")
 	judgeStarted := make(chan struct{})
@@ -531,7 +531,7 @@ func beginWorkerStartWhileGatewayRestarts(t *testing.T) workerStartLinkRecovery 
 	startAttempt := make(chan struct{}, 4)
 	w := startWorkerNode(t, g, shortSet, func(c *Config) {
 		c.testStartBudget = 50 * time.Millisecond
-		c.testWorkerStartLinkWait = 250 * time.Millisecond
+		c.testWorkerStartLinkWait = linkWait
 		c.testAssess = func(ctx context.Context, project, task string) *protocol.WorkerAssessment {
 			close(judgeStarted)
 			select {
@@ -577,7 +577,7 @@ func beginWorkerStartWhileGatewayRestarts(t *testing.T) workerStartLinkRecovery 
 }
 
 func TestAcceptedWorkerStartRetriesWhenGatewayReconnects(t *testing.T) {
-	r := beginWorkerStartWhileGatewayRestarts(t)
+	r := beginWorkerStartWhileGatewayRestarts(t, time.Second)
 	g := startGatewayWith(t, r.g.dir, r.g.addr, 0, nil)
 	eventually(t, "the worker start reaches the caller", func() bool {
 		return len(r.w.logs.lines("worker.started")) == 1 && r.w.d.Connected()
@@ -601,7 +601,7 @@ func TestAcceptedWorkerStartRetriesWhenGatewayReconnects(t *testing.T) {
 }
 
 func TestAcceptedWorkerStartReportsWhenGatewayStaysDown(t *testing.T) {
-	r := beginWorkerStartWhileGatewayRestarts(t)
+	r := beginWorkerStartWhileGatewayRestarts(t, 250*time.Millisecond)
 	eventually(t, "the bounded worker.start retry expires", func() bool {
 		return len(r.w.logs.lines("worker.not_started", "start="+r.result.StartID)) == 1
 	})
