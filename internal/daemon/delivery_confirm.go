@@ -37,6 +37,9 @@ type deliveryWatch struct {
 	// label prefixes the log lines: "cto" for the CTO, "session" for the rest.
 	label string
 	msgID string
+	// check handles harnesses that need an atomic recovery decision. It returns
+	// true when the check is finished.
+	check func(ctx context.Context) bool
 	// gone reports that the session no longer runs the conversation that took
 	// the delivery.
 	gone func() bool
@@ -44,7 +47,8 @@ type deliveryWatch struct {
 	busy func(ctx context.Context) bool
 	// taken reports that a turn started for the message since the delivery.
 	taken func(ctx context.Context) bool
-	// redeliver sends the message once more. It reports whether the check goes on.
+	// redeliver sends the message once more. Nil means an accepted delivery
+	// cannot safely be repeated. It reports whether the check goes on.
 	redeliver func(ctx context.Context) bool
 	// restart starts the session with the message as its first prompt. Nil when
 	// the harness has no restart.
@@ -123,12 +127,22 @@ func (d *Daemon) runDeliveryWatch(ctx context.Context, w deliveryWatch) {
 			d.Logf("%s.delivery_unconfirmed msg=%s reason=cto_changed", w.label, w.msgID)
 			return
 		}
+		if w.check != nil {
+			if w.check(ctx) {
+				return
+			}
+			continue
+		}
 		if w.taken(ctx) {
 			d.Logf("%s.delivery_confirmed msg=%s attempt=%d", w.label, w.msgID, attempt)
 			return
 		}
 		if w.busy(ctx) {
 			continue
+		}
+		if attempt == 1 && w.redeliver == nil {
+			d.Logf("%s.delivery_unconfirmed msg=%s reason=no_confirmation", w.label, w.msgID)
+			return
 		}
 		if attempt == 1 {
 			d.Logf("%s.delivery_retry msg=%s", w.label, w.msgID)

@@ -78,6 +78,8 @@ type fakeShared struct {
 	archived     map[string]*fakeThread
 	archiveError string
 	queued       []fakeQueued
+	waiting      []fakeQueued
+	queueReads   int
 	// items replaces what thread/read answers for a thread.
 	items map[string][]any
 	// steers holds the turn/steer calls, in order (decision 0180).
@@ -358,6 +360,32 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 			f.mu.Unlock()
 			reply(map[string]any{}, "")
 			continue
+		case "thread/queue/list":
+			f.queueReads++
+			var data []map[string]any
+			for _, q := range f.waiting {
+				if q.Thread == p.ThreadID {
+					data = append(data, map[string]any{"id": q.ClientID, "clientUserMessageId": q.ClientID})
+				}
+			}
+			f.mu.Unlock()
+			reply(map[string]any{"data": data, "nextCursor": nil}, "")
+			continue
+		case "thread/queue/start":
+			var params struct {
+				QueuedSubmissionID string `json:"queuedSubmissionId"`
+			}
+			json.Unmarshal(m.Params, &params)
+			for i, q := range f.waiting {
+				if q.Thread == p.ThreadID && q.ClientID == params.QueuedSubmissionID {
+					f.turns = append(f.turns, q.Text)
+					f.waiting = append(f.waiting[:i], f.waiting[i+1:]...)
+					break
+				}
+			}
+			f.mu.Unlock()
+			reply(map[string]any{"turn": map[string]any{"id": "turn-fake"}}, "")
+			continue
 		case "turn/start":
 			text := ""
 			if len(p.Input) > 0 {
@@ -387,6 +415,7 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 				text = p.Input[0].Text
 			}
 			f.queued = append(f.queued, fakeQueued{p.ThreadID, p.ClientUserMessageID, text})
+			f.waiting = append(f.waiting, fakeQueued{p.ThreadID, p.ClientUserMessageID, text})
 			autoTurn := f.autoTurn
 			if autoTurn {
 				f.turns = append(f.turns, text)
