@@ -23,6 +23,7 @@ func TestWorkerBriefDoneReachesTheChangeAndStepTasks(t *testing.T) {
 	if _, err := r.s.UpsertSession(r.b, protocol.SessionInfo{Harness: "pi", NativeID: "acc", Repo: protocol.RepoInfo{Project: "acc"}}); err != nil {
 		t.Fatal(err)
 	}
+	optInReview(t, r.s)
 	done := []string{"the failing test passes", "no new warnings"}
 	if err := r.s.trackWorkerStart("q_done", r.a, r.caller, "demo", "claude", "sandboxed", done); err != nil {
 		t.Fatal(err)
