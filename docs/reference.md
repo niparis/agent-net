@@ -475,8 +475,9 @@ names are `overview`, `sessions`, `session`, `proposals`, `feed`, `messages`,
 The parity and canary tests cover ordinary agent-shaped views. Those message
 reads remain limited to the CTO's own conversations and omit waiting-question
 contents. Owner operation reads run through `cto_op` and use the owner handlers,
-including protected-provider settings and session text.
-Ordinary agents do not gain access to these owner handlers.
+including session text. Settings, graph and protected-provider reads have their
+own first-class CTO tools over the same owner handlers. Ordinary agents do not
+gain access to these owner handlers.
 The items that wait for the owner are readable through
 `cto_owner_items_find` with `kind: "all"`, so the CTO can answer them when the
 owner does not want to act by hand.
@@ -517,11 +518,18 @@ no-op. This is not an arbitrary RPC passthrough. The available families are:
 
 | Owner operation family | CTO operator methods |
 |---|---|
-| Owner data | `info`, `nodes`, `list`, `projects`, `events`, `message_status`, `workers`, `worker_log`, `sessions_archived`, `project_display_get`, `session_start_get`, `apps.pending`, `outcome_inbox`, `held_list`, `usage`, `usage_top`, `counts`, `session_text`, `conversations`, `conversation_messages`, `graph_view`, `graph_get`, `node_settings_get` |
-| Session controls | `session_pin`, `sessions_archive` (including `restore` and `dry_run`), `session_stop`, `session_resume`, `session_agent_list`, `session_agent_set`, `session_enter`, `cto_enter`, `cto_send`, `loop_resume` |
-| Owner preferences and worker selection | `hidden_get/set`, `timezone_get/set`, `worker_floors_get/set/reset`, `difficulty_get/set`, `integrations_get`, `protected_providers_get`, `worker_providers_get`, `scores_get`, `scores_weekly`, `worker_rotation_get`, `difficulty_judge_pick`, `settings_owner_read` |
-| Delivery and merger | `delivery_owner_set`, `delivery_owner_answer`, `merger_get`, `merger_set`, `merger_restore`, `edge_set`, `changes_owner_find`, `changes_owner_report`, `worker_defect` |
+| Owner data | `info`, `events`, `message_status`, `worker_log`, `sessions_archived`, `project_display_get`, `session_start_get`, `apps.pending`, `outcome_inbox`, `held_list`, `usage`, `usage_top`, `counts`, `session_text`, `conversations`, `conversation_messages` |
+| Session controls | `session_pin`, `session_agent_list`, `session_agent_set`, `session_enter`, `cto_enter`, `cto_send`, `loop_resume` |
+| Owner preferences and worker selection | `hidden_get/set`, `timezone_get/set`, `worker_floors_get/set/reset`, `difficulty_get/set`, `integrations_get`, `worker_providers_get`, `scores_get`, `scores_weekly`, `worker_rotation_get`, `difficulty_judge_pick` |
+| Delivery and merger | `delivery_owner_set`, `delivery_owner_answer`, `merger_get`, `merger_set`, `merger_restore`, `changes_owner_find`, `changes_owner_report`, `worker_defect` |
 | Other owner operations | `gateway_backup` |
+
+A read or change with its own first-class CTO tool is not in this tier. Use
+`agent_machines_find`, `agent_sessions_find`, `agent_projects_find`,
+`agent_workers_find`, `agent_graph_read`, `agent_settings_read` and
+`agent_protected_providers_get` for the reads, `graph_change` action `edge_set`
+for an edge, `sessions_archive` for archiving, and `session_change` actions
+`stop` and `resume` for a session.
 
 Each call is audited, including reads and failures. Successful changes create
 an audit line; archive previews do not create a change notice.
@@ -549,7 +557,7 @@ not change what a call is allowed to do.
 `answer` with `kind: held` takes `action` `a` (approve once), `A` (approve and
 set auto), `r` (decline once) or `R` (decline and set never). `kind: outcome`
 takes `action` `let_stand` or `overrule`.
-`graph_change` with `action: edge_set` (also available as `cto_op` with `method: edge_set`)
+`graph_change` with `action: edge_set`
 takes kind `depends` or `deploys` with request rule `normal`, `auto`, `ask` or `never`. Kind `reports_to` is refused: the org tree follows Repo leads ([decision 0205](decisions/0205-org-pyramid.md)).
 An edge has no mode.
 After typed Graph cutover, the owner can use `repo_create` and `agent_create`
