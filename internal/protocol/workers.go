@@ -1211,11 +1211,12 @@ type WorkerNotice struct {
 	Cost    string // "0.0123", empty when unknown
 	// APICost is the run's cost at API prices, as "$0.43 at API prices", empty
 	// when no price list is known (decision 0161).
-	APICost  string
-	Worktree string
-	Branch   string
-	DiffStat string // git diff --stat of the worktree, empty when none
-	Note     string // why it ended, for a worker that did not hand back
+	APICost    string
+	Worktree   string
+	ReviewDiff string
+	Branch     string
+	DiffStat   string // git diff --stat of the worktree, empty when none
+	Note       string // why it ended, for a worker that did not hand back
 	// Saved is true when the daemon committed the worker's unfinished changes
 	// on its branch.
 	Saved bool
@@ -1374,7 +1375,11 @@ func FormatWorkerNoticeWithSettings(n WorkerNotice, report string, snap settings
 	if strings.TrimSpace(report) != "" {
 		b.WriteString("\n" + ReportMarker + "\n" + strings.TrimSpace(report) + "\n")
 	}
-	b.WriteString("\n" + noticeChecklistWithSettings(n.Worktree, snap, acceptReportLine(n, snap)))
+	review := n.Worktree
+	if n.ReviewDiff != "" {
+		review = n.ReviewDiff
+	}
+	b.WriteString("\n" + noticeChecklistWithSettings(review, snap, acceptReportLine(n, snap)))
 	if snap.DeliveryPipelineCutover && n.Project != "" {
 		if p, err := PipelineFromSettings(snap, n.Project); err == nil {
 			if merge, ok := p.Find(StepRef{Step: StepMerge}); ok && merge.Owner.Kind != OwnerCaller {

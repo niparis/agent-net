@@ -346,3 +346,98 @@ func TestWorkerNoticeLateReplayStillGetsLocalFiles(t *testing.T) {
 		t.Fatalf("two.txt in the inbox: %q, %v", b, err)
 	}
 }
+
+func TestRemoteHandbackDiffArrives(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	a := startWorkerNode(t, g, shortSet, func(c *Config) { c.Files.Home = t.TempDir() })
+	remote := &fakeAdapter{harness: "fake"}
+	b := startNode(t, g, nodeOpts{adapter: remote, cfg: func(c *Config) { c.Files.Home = t.TempDir() }})
+	remote.setSessions(protocol.SessionInfo{Harness: "fake", NativeID: "caller", PID: 1, Cwd: t.TempDir(), Status: "idle"})
+	var caller string
+	eventually(t, "remote caller", func() bool { caller = remote.host.SessionID("fake", "caller"); return caller != "" })
+	a.register(t, newRepo(t, "shop"))
+	ctx, cancel := context.WithTimeout(context.Background(), scaled(30*time.Second))
+	defer cancel()
+	res, err := b.d.workerStartCall(ctx, caller, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1", Task: "FAKE:ignore wait", Isolation: protocol.IsolationWorktree}, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "remote worker ready", func() bool {
+		w := a.d.workerBySession(res.SessionID)
+		if w == nil {
+			return false
+		}
+		a.d.wmu.Lock()
+		defer a.d.wmu.Unlock()
+		return w.taskMsg != "" && w.startDone != nil && isClosed(w.startDone)
+	})
+	writeTestFile(t, filepath.Join(res.Worktree, "result.txt"), []byte("unique patch content\n"))
+	out, err := a.d.handback(ctx, res.SessionID, protocol.WorkerHandbackRequest{Report: "done", Status: protocol.StatusDone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Sent == nil || len(out.Sent.Files) != 1 || out.Sent.Files[0].Name != "diff.patch" {
+		t.Fatalf("missing diff attachment: %+v", out.Sent)
+	}
+	if strings.Contains(out.Sent.Body, "unique patch content") || strings.Contains(out.Sent.Body, "read the diff in "+res.Worktree) {
+		t.Fatalf("notice: %s", out.Sent.Body)
+	}
+	t.Logf("step: receive remote hand-back\nframe:\n%s", out.Sent.Body)
+	dest := filepath.Join(b.cfg.StateDir, "inbox", caller, out.Sent.ID, "diff.patch")
+	eventually(t, "diff in caller inbox", func() bool {
+		data, err := os.ReadFile(dest)
+		return err == nil && strings.Contains(string(data), "+unique patch content")
+	})
+}
+
+func TestHandbackDiffFallbacks(t *testing.T) {
+	for _, tc := range []struct{ name, content, reason string }{
+		{"empty", "", "empty"},
+		{"oversized", strings.Repeat("a", (1<<20)+1), "large"},
+		{"secret", "OPENAI=sk-" + strings.Repeat("a1", 12) + "\n", "secret"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, repo, wt := leftoverWorker(t)
+			if tc.name == "empty" {
+				if err := os.Remove(filepath.Join(wt, "a.txt")); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				writeFiles(t, wt, map[string]string{"a.txt": tc.content})
+			}
+			d, _ := handbackRecordDaemon(t)
+			out, reason := d.prepareRemoteDiff(context.Background(), w, nil)
+			if out != nil {
+				out.Remove()
+				t.Fatal("unexpected attachment")
+			}
+			if !strings.Contains(reason, tc.reason) {
+				t.Fatalf("reason %q does not contain %q (repo %s)", reason, tc.reason, repo)
+			}
+		})
+	}
+}
+
+func TestLocalHandbackKeepsWorktreeDiff(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	a := startWorkerNode(t, g, shortSet, func(c *Config) { c.Files.Home = t.TempDir() })
+	a.register(t, newRepo(t, "shop"))
+	res := a.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1", Task: "FAKE:ignore wait", Isolation: protocol.IsolationWorktree})
+	writeTestFile(t, filepath.Join(res.Worktree, "result.txt"), []byte("local content\n"))
+	out, err := a.d.handback(context.Background(), res.SessionID, protocol.WorkerHandbackRequest{Report: "done", Status: protocol.StatusDone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Sent == nil {
+		t.Fatal("no notice")
+	}
+	for _, file := range out.Sent.Files {
+		if file.Name == "diff.patch" {
+			t.Fatal("local hand-back attached diff.patch")
+		}
+	}
+	if !strings.Contains(out.Sent.Body, "read the diff in "+res.Worktree) {
+		t.Fatalf("notice: %s", out.Sent.Body)
+	}
+	t.Logf("step: receive local hand-back\nframe:\n%s", out.Sent.Body)
+}

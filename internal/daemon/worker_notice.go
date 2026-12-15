@@ -480,6 +480,22 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 			n.DeliveryClaim = pick.claimText()
 		}
 	}
+	caller := first(to, w.owner)
+	if d.remoteHandbackCaller(ctx, caller) {
+		patch, reason := d.prepareRemoteDiff(ctx, w, files)
+		if patch != nil {
+			defer patch.Remove()
+			if files == nil {
+				files = patch
+			} else {
+				files = &OutgoingFiles{Files: append(append([]OutgoingFile(nil), files.Files...), patch.Files...)}
+			}
+			n.ReviewDiff = "the attached diff.patch"
+		} else {
+			n.ReviewDiff = "origin branch " + n.Branch
+			n.Note += "; diff.patch was not attached because " + reason + "; see origin branch " + n.Branch
+		}
+	}
 	noticeKey := t.noticeKey
 	if w.harness == "agy" {
 		d.wmu.Lock()
