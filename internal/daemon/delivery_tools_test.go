@@ -254,7 +254,7 @@ func TestChangeSubmitFromWorktreeSession(t *testing.T) {
 	}
 	var q protocol.ChangeSubmitRequest
 	_ = json.Unmarshal(sent[0], &q)
-	want := protocol.ChangeSubmitRequest{SessionID: sid, Project: "demo", Branch: "feat/x", HeadCommit: head, Title: "Add a", SensitivePath: "diff unavailable",
+	want := protocol.ChangeSubmitRequest{SessionID: sid, Project: "demo", Branch: "feat/x", HeadCommit: head, Title: "Add a",
 		Origin: protocol.ChangeOrigin{Kind: protocol.OriginSession, SessionID: sid, Model: "claude-opus-5-5", ModelFamily: "anthropic"}}
 	if deliveryJSON(q) != deliveryJSON(want) {
 		t.Fatalf("change.submit\n got %s\nwant %s", deliveryJSON(q), deliveryJSON(want))
@@ -355,9 +355,6 @@ func TestChangeSubmitContinueComputesDiffFromChangeBase(t *testing.T) {
 	_ = json.Unmarshal(frames[len(frames)-1], &q)
 	if q.ChangeID != "ch_prev" || q.BaseCommit != base {
 		t.Fatalf("continue submit base %q, want %q: %s", q.BaseCommit, base, deliveryJSON(q))
-	}
-	if q.SensitivePath != "internal/gateway/store.go" {
-		t.Fatalf("sensitive path %q: %s", q.SensitivePath, deliveryJSON(q))
 	}
 	if !strings.Contains(q.DiffStat, "internal/gateway/store.go") {
 		t.Fatalf("diff stat %q", q.DiffStat)

@@ -34,15 +34,10 @@ func TestDeliveryPipelineRejectsUnknownRequirement(t *testing.T) {
 	}
 }
 
-func TestDeliveryReviewRiskBounds(t *testing.T) {
-	d, ok := DefinitionFor("delivery.pipeline.review.required_risk")
-	if !ok {
-		t.Fatal("risk threshold is missing")
+// Wave 4A-2a removed the risk threshold. Older values in a stored snapshot
+// must not bring the setting back.
+func TestDeliveryReviewRiskSettingIsGone(t *testing.T) {
+	if _, ok := DefinitionFor("delivery.pipeline.review.required_risk"); ok {
+		t.Fatal("delivery.pipeline.review.required_risk is still a setting")
 	}
-	for _, raw := range []string{"0", "5", "-1", "2.5"} {
-		if _, err := d.Codec(json.RawMessage(raw)); err == nil {
-			t.Errorf("accepted risk threshold %s", raw)
-		}
-	}
-
 }

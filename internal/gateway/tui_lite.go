@@ -70,8 +70,6 @@ func liteChangeView(v *protocol.ChangeView) {
 	c.BaseCommit = ""
 	c.Uncommitted = false
 	c.Difficulty = ""
-	c.Risk = 0
-	c.SensitivePath = ""
 	for i := range v.Steps {
 		st := &v.Steps[i]
 		st.Missing = nil

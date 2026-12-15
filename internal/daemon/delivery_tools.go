@@ -11,11 +11,9 @@ package daemon
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -257,10 +255,10 @@ func (d *Daemon) changeSubmit(ctx context.Context, sid string, info protocol.Ses
 		}
 	}
 	// A continuation already knows the commit its work started from. Use it
-	// when the submit names no target branch, so the diff stat and the
-	// sensitive path are computed instead of "diff unavailable". The stored
-	// base is kept only when it still holds the new head, and the diff is
-	// measured from the merge-base with the default branch now.
+	// when the submit names no target branch, so the diff stat is computed
+	// instead of "diff unavailable". The stored base is kept only when it
+	// still holds the new head, and the diff is measured from the merge-base
+	// with the default branch now.
 	if q.BaseCommit == "" && a.Change != "" {
 		var view protocol.ChangeView
 		if err := d.deliveryCall(ctx, protocol.FrameChangeGet, protocol.ChangeGetRequest{ChangeID: a.Change}, &view); err == nil && view.Change.Project == q.Project {
@@ -276,7 +274,6 @@ func (d *Daemon) changeSubmit(ctx context.Context, sid string, info protocol.Ses
 			q.DiffStat = deliveryDiffStat(stat)
 		}
 	}
-	q.SensitivePath = deliverySensitivePath(ctx, folder, q.BaseCommit, commit)
 	if err := d.deliveryCall(ctx, protocol.FrameChangeSubmit, q, &out); err != nil {
 		return out, err
 	}
@@ -882,10 +879,6 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	if head == base && !uncommitted && d.changeAtHead(ctx, project, head, owner, protocol.ChangeListAny) != "" {
 		return handbackRecord{}
 	}
-	var risk int
-	if err := d.st.db.QueryRow(`SELECT risk FROM worker_delivery_risk WHERE worker_id=?`, w.id).Scan(&risk); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fail(fmt.Errorf("read delivery risk: %w", err))
-	}
 	// A worker started on the branch of an open change continues that change:
 	// its hand-back is its next revision, not a second change. Only a change of
 	// the same caller can take the work. A kept change that this branch does not
@@ -896,7 +889,7 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 		kept = ""
 	}
 	q := protocol.ChangeSubmitRequest{WithWorkerNotice: true, SessionID: owner, ChangeID: kept, Project: project, Branch: branch, BaseCommit: diffBase,
-		HeadCommit: head, Uncommitted: uncommitted, Risk: risk, SensitivePath: deliverySensitivePath(ctx, dir, diffBase, head), Title: strings.TrimSpace(strings.SplitN(title, "\n", 2)[0]), Difficulty: difficulty,
+		HeadCommit: head, Uncommitted: uncommitted, Title: strings.TrimSpace(strings.SplitN(title, "\n", 2)[0]), Difficulty: difficulty,
 		HandbackCheck: check, Origin: protocol.ChangeOrigin{Kind: protocol.OriginWorker, WorkerID: w.id, SessionID: sid, Model: model}}
 	if len(visual) > 0 {
 		q.Origin.VisualEvidence = &visual[0]
@@ -959,54 +952,6 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	d.Logf("worker.delivery_record worker=%s session=%s change=%s revision=%d head=%s claimed=%s", w.id, sid, id, out.Change.Change.Revision, head, pick.claimed)
 	rec.changeID, rec.problem = id, pushProblem
 	return rec
-}
-
-// Keep the start's risk across daemon restarts. Risk is the judge's Risk
-// field (K in its six-score note), not Reasoning (R). A later assessment
-// cannot erase a higher risk already known for this worker.
-func (d *Daemon) recordDeliveryRisk(workerID string, a *protocol.WorkerAssessment) error {
-	if a == nil {
-		return nil
-	}
-	if a.Risk < 0 || a.Risk > 5 {
-		return errors.New("judge risk must be 0 to 5")
-	}
-	_, err := d.st.db.Exec(`INSERT INTO worker_delivery_risk(worker_id,risk) VALUES(?,?)
- ON CONFLICT(worker_id) DO UPDATE SET risk=MAX(risk,excluded.risk)`, workerID, a.Risk)
-	return err
-}
-
-// Diff names, not the printed stat: -z preserves spaces and unusual names,
-// and --no-renames checks both the removed and added path of a rename.
-// Missing git evidence requires review rather than silently skipping it.
-func deliverySensitivePath(ctx context.Context, dir, base, head string) string {
-	if !protocol.ValidCommit(base) || !protocol.ValidCommit(head) {
-		return "diff unavailable"
-	}
-	names, err := gitOut(ctx, dir, "diff", "--no-renames", "--name-only", "-z", base, head, "--")
-	if err != nil {
-		return "diff unavailable"
-	}
-	paths := strings.Split(names, "\x00")
-	for _, name := range paths {
-		if name == "testdata/migrations.lock" || strings.HasSuffix(name, "/testdata/migrations.lock") {
-			return "migrations"
-		}
-	}
-	for _, name := range paths {
-		lowerPath := strings.ToLower(name)
-		file := path.Base(lowerPath)
-		sensitive := name == "internal/gateway/store.go" || name == "install.sh" || strings.HasPrefix(name, ".github/workflows/") ||
-			(path.Dir(name) == "internal/daemon" && strings.HasPrefix(file, "files") && strings.HasSuffix(file, ".go")) ||
-			strings.Contains(lowerPath, "auth") || strings.Contains(lowerPath, "token") || strings.Contains(lowerPath, "security")
-		if sensitive {
-			if len(name) > 1024 || strings.ContainsFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-				return "sensitive file"
-			}
-			return name
-		}
-	}
-	return ""
 }
 
 // A step owner may work in its own project. Use the target project's local

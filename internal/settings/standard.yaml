@@ -1,14 +1,5 @@
 format: 1
 settings:
-  - key: delivery.pipeline.review.required_risk
-    description: The lowest risk score that requires review, in addition to difficulty and sensitive paths.
-    kind: rule
-    type: int
-    min: 1
-    max: 4
-    levels: [network, repo]
-    default: 4
-    live: true
   - key: delivery.pipeline.review.required_from
     description: The lowest difficulty that requires review.
     kind: rule
