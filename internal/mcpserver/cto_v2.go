@@ -15,7 +15,7 @@ import (
 var ctoV2Tools = map[string]bool{
 	"sessions_archive": true,
 	"graph_change":     true, "session_change": true, "worker_change": true,
-	"cto_ui_show": true, "cto_placement_memory": true, "cto_owner_items_find": true,
+	"cto_ui_show": true, "cto_owner_items_find": true,
 	"answer": true, "mcp_change": true,
 	"settings_change": true, "project_change": true, "mcp_call": true, "cto_new": true,
 }
@@ -119,7 +119,7 @@ func addCTOV2Tools(s *mcp.Server, call Caller, addTool ctoToolAdder) {
 				if err := validateCTOCatalogInput(entry.InputSchema, args); err != nil {
 					return v2Error(fmt.Errorf("invalid arguments: %w; example: %s", err, `{"server":"example","tool":"list","arguments":{}}`)), nil
 				}
-			} else if name == "cto_ui_show" || name == "cto_placement_memory" {
+			} else if name == "cto_ui_show" {
 				if err := validateCTOCatalogInput(entry.InputSchema, args); err != nil {
 					return v2Error(err), nil
 				}

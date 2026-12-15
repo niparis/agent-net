@@ -41,7 +41,7 @@ func TestMigrationClearsAgentNetWorkerSide(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	brief := protocol.WorkerTaskBodyBriefBar("", protocol.WorkerBrief{Notes: "Task"}, "", "", "", "", "", "", "", settings.Snapshot{}, "", nil)
+	brief := protocol.WorkerTaskBodyBrief("", protocol.WorkerBrief{Notes: "Task"}, "", "", "", "", "", "", "", settings.Snapshot{}, "")
 	insertConversationMessage(t, s, "m_brief", "c_brief", alice, "agent-net", brief, at)
 	insertConversationMessage(t, s, "m_plain", "c_plain", alice, "agent-net", "a normal message", at.Add(time.Minute))
 	insertConversationMessage(t, s, "m_notice", "c_notice", "agent-net", worker,

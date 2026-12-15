@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,13 +22,6 @@ func handbackNoticeFixture(t *testing.T, combined bool) (*deliveryRig, protocol.
 		t.Fatal(err)
 	}
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "review", Node: "reviewer"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	var rules []string
-	for i := 1; i <= 14; i++ {
-		rules = append(rules, fmt.Sprintf("Fixture rule %d.", i))
-	}
-	if _, err := r.s.EditBar(r.caller, protocol.BarEditRequest{Project: "demo", Add: rules}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -81,7 +73,7 @@ func TestWorkerHandbackCombinesCallerStepTask(t *testing.T) {
 	}
 	body := bodies[0]
 	contract := strings.Split(r.s.stepContract("demo", protocol.StepAccept), "\n  Project rules")[0]
-	for _, want := range []string{c.ID, "step:", "The login works.", "Checked the login.", "complete: yes", "worktree:", contract, "Project rules: check B1..Bn in your charter."} {
+	for _, want := range []string{c.ID, "step:", "The login works.", "Checked the login.", "complete: yes", "worktree:", contract} {
 		if !strings.Contains(body, want) {
 			t.Errorf("combined hand-back missing %q: %s", want, body)
 		}

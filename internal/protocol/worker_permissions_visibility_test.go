@@ -8,7 +8,7 @@ import (
 
 func TestWorkerPermissionVisibility(t *testing.T) {
 	tc := struct{ level, want string }{WorkersSandboxed, "network on"}
-	got := WorkerTaskBodyBriefBar("codex", WorkerBrief{Notes: "task"}, "", "", "", "", "", tc.level, "", settings.Snapshot{}, "", nil)
+	got := WorkerTaskBodyBrief("codex", WorkerBrief{Notes: "task"}, "", "", "", "", "", tc.level, "", settings.Snapshot{}, "")
 	if !strings.Contains(got, tc.want) || !strings.Contains(got, "permissions: "+tc.level) {
 		t.Errorf("brief %s: %s", tc.level, got)
 	}

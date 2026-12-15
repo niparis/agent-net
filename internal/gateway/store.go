@@ -1809,7 +1809,7 @@ func scanAgent(sc interface{ Scan(...any) error }) (protocol.AgentView, error) {
 // the agent row (agentListTables), its charter and its loop.
 // The long view reads the graph, which carries each project's bar.
 // Keep it equal to those queries (see readThrough).
-var agentOneTables = tableUnion(agentListTables, agentViewTables, shortAgentChartersTables, loopTables, []string{"project_bar_rules"})
+var agentOneTables = tableUnion(agentListTables, agentViewTables, shortAgentChartersTables, loopTables)
 
 type agentOne struct {
 	a  protocol.AgentView

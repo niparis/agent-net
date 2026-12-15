@@ -254,22 +254,6 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			err = d.startSetupRoles(ctx, result.Added)
 		}
 		return result, true, err
-	case "bar_edit":
-		// The CTO's cto_op form of agent_bar_edit. It acts as the owner session,
-		// which the gateway accepts for any project the call names.
-		var p protocol.BarEditRequest
-		if err := decodeCTOArgs(method, raw, &p, "project"); err != nil {
-			return nil, true, err
-		}
-		sid, _, err := lc.callerSession("cli", method)
-		if err != nil {
-			return nil, true, err
-		}
-		out, err := lc.d.editBar(ctx, sid, p)
-		if err != nil {
-			return nil, true, err
-		}
-		return out, true, nil
 	case "worker_floors_reset":
 		result, err := d.call(ctx, "owner.worker_floors.reset", map[string]string{"owner": d.ownerSessionID(), "by": ownerValuesActor(ctx)})
 		return result, true, err

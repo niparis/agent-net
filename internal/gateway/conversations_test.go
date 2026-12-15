@@ -189,7 +189,7 @@ func TestConversationsPageGroupsAnEndedWorkerAndNamesItFromTheTask(t *testing.T)
 	base := c.t
 	worker := endedWorker(t, s, node, alice, "nw", "Polish the sessions panel")
 
-	taskBody := protocol.WorkerTaskBodyBriefBar("", protocol.WorkerBrief{Notes: "Polish the sessions panel\nRun the checks."}, "/tmp/wt", "agent-net/w_8", "", "", "", "", "", settings.Snapshot{}, "", nil)
+	taskBody := protocol.WorkerTaskBodyBrief("", protocol.WorkerBrief{Notes: "Polish the sessions panel\nRun the checks."}, "/tmp/wt", "agent-net/w_8", "", "", "", "", "", settings.Snapshot{}, "")
 	insertConversationMessage(t, s, "m_task", "c_task", alice, worker, taskBody, base.Add(-10*time.Minute))
 	started := protocol.WorkerStartedText(worker, "opencode", "m1", "shop", "mac", time.Minute, "")
 	insertConversationMessage(t, s, "m_started", "c_started", worker, alice, started, base.Add(-9*time.Minute))
@@ -367,7 +367,7 @@ func conversationRealFixture(t *testing.T, s *Store, node, hub string) (total, t
 		worker := fmt.Sprintf("s_worker_%04d", w)
 		at := base.Add(-time.Duration(n) * time.Minute)
 		insert(fmt.Sprintf("m_wb%04d", w), fmt.Sprintf("c_w%04d_0", w), hub, worker,
-			protocol.WorkerTaskBodyBriefBar("", protocol.WorkerBrief{Notes: pad("Task", 420)}, "", "", "", "", "", "", "", settings.Snapshot{}, "", nil), at)
+			protocol.WorkerTaskBodyBrief("", protocol.WorkerBrief{Notes: pad("Task", 420)}, "", "", "", "", "", "", "", settings.Snapshot{}, ""), at)
 		n++
 		insert(fmt.Sprintf("m_ws%04d", w), fmt.Sprintf("c_w%04d_1", w), worker, hub,
 			"[agent-net worker notice]\nstatus: started\nworker: "+worker+"\n", at.Add(-time.Second))
@@ -493,7 +493,7 @@ func TestConversationsPageGroupsWorkerPagesAndTotals(t *testing.T) {
 		worker := endedWorker(t, s, node, alice, fmt.Sprintf("nw%d", i), fmt.Sprintf("Task %d", i))
 		at := base.Add(-time.Duration(10-i*2) * time.Minute)
 		insertConversationMessage(t, s, fmt.Sprintf("m_task_%d", i), fmt.Sprintf("c_task_%d", i), alice, worker,
-			protocol.WorkerTaskBodyBriefBar("", protocol.WorkerBrief{Notes: fmt.Sprintf("Task %d", i)}, "", "", "", "", "", "", "", settings.Snapshot{}, "", nil), at)
+			protocol.WorkerTaskBodyBrief("", protocol.WorkerBrief{Notes: fmt.Sprintf("Task %d", i)}, "", "", "", "", "", "", "", settings.Snapshot{}, ""), at)
 		insertConversationMessage(t, s, fmt.Sprintf("m_started_%d", i), fmt.Sprintf("c_started_%d", i), worker, alice,
 			protocol.WorkerStartedText(worker, "opencode", "m1", "shop", "mac", 0, ""), at.Add(time.Minute))
 		insertConversationMessage(t, s, fmt.Sprintf("m_done_%d", i), fmt.Sprintf("c_done_%d", i), worker, alice,
@@ -556,7 +556,7 @@ func TestConversationMessagesOpensAGroupedWorker(t *testing.T) {
 	base := c.t
 	worker := endedWorker(t, s, node, alice, "nw", "Polish the panels")
 	insertConversationMessage(t, s, "m_task", "c_task", alice, worker,
-		protocol.WorkerTaskBodyBriefBar("", protocol.WorkerBrief{Notes: "Polish the panels"}, "", "", "", "", "", "", "", settings.Snapshot{}, "", nil), base.Add(-2*time.Minute))
+		protocol.WorkerTaskBodyBrief("", protocol.WorkerBrief{Notes: "Polish the panels"}, "", "", "", "", "", "", "", settings.Snapshot{}, ""), base.Add(-2*time.Minute))
 	insertConversationMessage(t, s, "m_started", "c_started", worker, alice,
 		protocol.WorkerStartedText(worker, "opencode", "m1", "shop", "mac", 0, ""), base.Add(-time.Minute))
 
@@ -611,7 +611,7 @@ func TestConversationsPageGroupsTenThousandWorkerMessagesFast(t *testing.T) {
 	for w := 0; w < workers; w++ {
 		worker := fmt.Sprintf("s_worker_%03d", w)
 		for n, body := range []string{
-			protocol.WorkerTaskBodyBriefBar("", protocol.WorkerBrief{Notes: fmt.Sprintf("Task %d", w)}, "", "", "", "", "", "", "", settings.Snapshot{}, "", nil),
+			protocol.WorkerTaskBodyBrief("", protocol.WorkerBrief{Notes: fmt.Sprintf("Task %d", w)}, "", "", "", "", "", "", "", settings.Snapshot{}, ""),
 			"[agent-net worker notice]\nstatus: started\nworker: " + worker + "\n",
 			"[agent-net worker notice]\nstatus: done\nrun time: 1m\n",
 		} {

@@ -76,12 +76,6 @@ func (lc *localConn) callerSession(client, method string) (id string, ls *localS
 	return id, ls, err
 }
 
-// editBar sends one bar change for a session. The gateway decides who may
-// edit: the owner and the CTO name the project, a lead edits its own.
-func (d *Daemon) editBar(ctx context.Context, session string, p protocol.BarEditRequest) (protocol.BarEditResult, error) {
-	return decodeReply[protocol.BarEditResult](d.call(ctx, "bar.edit", protocol.BarEditFrame{BarEditRequest: p, SessionID: session}))
-}
-
 // dispatchActions serves the operator actions. handled is false for other
 // methods.
 func (lc *localConn) dispatchActions(ctx context.Context, client, method string, raw json.RawMessage) (res any, handled bool, err error) {
@@ -198,26 +192,6 @@ func (lc *localConn) dispatchActions(ctx context.Context, client, method string,
 			return nil, true, err
 		}
 		return result, true, nil
-
-	case protocol.OpBarEdit:
-		// The bar is written by the project's lead, the owner or the CTO. The
-		// gateway checks the caller; a worker or the command line cannot.
-		var p protocol.BarEditRequest
-		if json.Unmarshal(raw, &p) != nil {
-			return nil, true, errors.New("bad agent_bar_edit params")
-		}
-		if client == "cli" {
-			return nil, true, errors.New("agent_bar_edit is for agent sessions, not the command line")
-		}
-		sid, _, err := lc.callerSession(client, method)
-		if err != nil {
-			return nil, true, err
-		}
-		out, err := d.editBar(ctx, sid, p)
-		if err != nil {
-			return nil, true, err
-		}
-		return out, true, nil
 
 	case protocol.OpWorkerDefect:
 		// The owner's own path for a defect found later.
@@ -380,7 +354,7 @@ func checkedWorkerStart(p protocol.WorkerStartRequest) (protocol.WorkerStartRequ
 			return p, errors.New("mcp_servers applies to Claude Code workers only")
 		}
 	}
-	if len(protocol.WorkerTaskBodyBriefBar("", protocol.WorkerBrief{Notes: p.BriefText()}, "/x", "b", "", "", "", "", "", settings.Snapshot{}, "", nil)) > protocol.MaxBodyBytes {
+	if len(protocol.WorkerTaskBodyBrief("", protocol.WorkerBrief{Notes: p.BriefText()}, "/x", "b", "", "", "", "", "", settings.Snapshot{}, "")) > protocol.MaxBodyBytes {
 		return p, fmt.Errorf("the task is too long: the message limit is %d bytes", protocol.MaxBodyBytes)
 	}
 
@@ -548,7 +522,7 @@ func (d *Daemon) runWorkerStartCall(ctx context.Context, caller string, p protoc
 	charter := d.charterBrief(ctx, ans.Project)
 	end := ph.begin("task")
 	raw, err := d.send(ctx, protocol.MsgSend{Sender: caller, Recipient: ans.SessionID, Type: protocol.TypeRequest, WorkerTask: true, WorkerTaskRef: ans.StartRef,
-		Body: protocol.WorkerTaskBodyBriefBar(ans.Harness, brief, ans.Worktree, ans.Branch, ans.Base, ans.ProjectRules, charter, ans.Permissions, ans.OSSandbox, d.SettingsSnapshot(), ans.Project, d.barOf(ctx, ans.Project))})
+		Body: protocol.WorkerTaskBodyBrief(ans.Harness, brief, ans.Worktree, ans.Branch, ans.Base, ans.ProjectRules, charter, ans.Permissions, ans.OSSandbox, d.SettingsSnapshot(), ans.Project)})
 	end()
 	if err != nil {
 		return out, fmt.Errorf("worker %s started, but sending the task failed: %w", ans.SessionID, err)

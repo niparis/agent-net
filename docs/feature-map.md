@@ -59,7 +59,6 @@ Key `2` opens it.
 - `Legend`
 - `PLACE`, in Agent card
 - `Charter`, in Agent card
-- `Project rules`, in Agent card
 - `Loop`, in Agent card
 - `Rules`, in Agent card
 - `Locations`, in Agent card
@@ -306,7 +305,6 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | tool | roles | what it does | actions |
 |---|---|---|---|
 | `agent_announce` | agent | REQUIRED: set your current task (one short line) and expertise; fill expertise once. Read AGENTS.md. Call it at the start of every session and whenever your task changes. | - |
-| `agent_bar_edit` | agent | Add, edit or remove the project rules that workers and reviewers check diffs against. Lead of the project, owner or CTO only. | - |
 | `agent_change_submit` | agent | Submit work done outside a worker as a change, so agent-net moves it through the project's delivery steps. A worker's complete hand-back submits its change by itself. A new head commit on the same change makes a new revision. | - |
 | `agent_changes_find` | agent, worker | Find delivery changes: their revision, the step each is in, who owns it and the evidence so far. Give change to read one change in full with its revisions and evidence. | - |
 | `agent_charter_set` | agent | Set an agent charter attribute for your direct report. Changes apply at once and appear in charter history. | - |
@@ -347,7 +345,6 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `answer` | cto | Apply the owner's answer to a held request or a contested outcome (let stand or overrule). | `a`, `A`, `r`, `R`, `let_stand`, `overrule` |
 | `cto_new` | cto | Start a new CTO conversation. The timeline stays. | - |
 | `cto_owner_items_find` | cto | Find the held requests that wait for the owner, each with its answer call. | - |
-| `cto_placement_memory` | cto | Read or save placement answers explicitly given by the owner. | `read`, `save` |
 | `cto_ui_show` | cto | Show the owner a TUI tab with an item selected, or a short notice. Fails with no TUI open when no local TUI is connected. | - |
 | `graph_change` | cto | Change the graph or undo. Lifecycle removal (node_remove, agent_tombstone, repo_archive) is a rare op in cto_op and runs only with the owner's words in owner_words; other actions apply at once. | `charter_set`, `node_add`, `node_remove`, `edge_set`, `edge_remove`, `settings_set`, `undo`, `repo_create`, `repo_archive`, `agent_create`, `agent_tombstone`, `lead_set`, `scope_set`, `scope_remove` |
 | `mcp_call` | cto | Call a tool on a shared MCP server at once. Credentials never appear in the call. | - |

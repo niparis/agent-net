@@ -173,10 +173,9 @@ func Reference() string {
 	w("- `cto_op` method `permission_apply` grants Claude Code permission rules or folder trust with the owner's words in `owner_words`. An agent that needs a permission asks its lead, or the CTO if it is its lead, with a message; nothing is stored for later.\n")
 	w("- `agent_step_report` with the owner's words in `owner_words` passes or fails an approval step the owner or a delegate decides, from any session that is not a worker. `cto_op` method `delivery_owner_answer` completes the other @owner delivery steps on the owner's words. `loop_resume` restarts a paused loop by its node id on his words.\n")
 	w("- `session_change` action `trust` for a folder, and `mcp_servers` to approve or disable a folder's `.mcp.json` servers. Shared MCP servers use `mcp_change`.\n")
-	w("- `bar_edit` adds, edits or removes a project's bar rules; one rule is one line of at most %d characters.\n", protocol.MaxBarRuleLen)
 	w("- Role models are settings: `cto.models` and `merger.models`. Each is an ordered list of candidates, one per line as harness, provider, model and effort; the first one that can run now is used.\n")
 	w("- Owner sessions use harness `claude` by default; `opencode`, `codex`, `pi` and `agy` are also supported. An empty model leaves the choice to the harness, and agent-net sets no default owner-session model.\n")
-	w("- Placement: `projects_layout` scans the owner's home folder for git repos and worktrees, within a bounded depth and count, and caches the result. `cto_placement_memory` saves the owner's placement answers.\n\n")
+	w("- Placement: `projects_layout` scans the owner's home folder for git repos and worktrees, within a bounded depth and count, and caches the result.\n\n")
 
 	w("## Auto compaction\n\n")
 	w("Compaction applies to persistent sessions, not workers. The threshold is a percent of the context window. Idle compaction compacts a session whose provider prompt cache has expired and whose context is above the token floor. The cache window says how long a provider keeps its prompt cache; the idle trigger fires one tenth of the window before it expires. The stall timeout warns about a busy session that stops reporting, and does not compact it.\n\n")

@@ -101,9 +101,6 @@ const (
 	// not an operator action and not open to the command line.
 	OpWorkerHandback = "worker_handback" // takes WorkerHandbackRequest, answers WorkerHandbackResult
 
-	// OpBarEdit adds, edits or removes rules of a project's bar.
-	OpBarEdit = "agent_bar_edit" // takes BarEditRequest, answers BarEditResult
-
 	// OpPermissionApply applies permission rules or folder trust on the
 	// owner's quoted words. Owner only, and the CTO through its
 	// process-checked operator path.

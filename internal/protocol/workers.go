@@ -710,12 +710,6 @@ var (
 )
 
 func workerPreamble(harness string, snap settings.Snapshot, repo string) string {
-	return workerPreambleBar(harness, snap, repo, nil)
-}
-
-// workerPreambleBar is workerPreamble with the project's bar. The bar follows
-// the shared rules, so a worker reads the project's own rules last.
-func workerPreambleBar(harness string, snap settings.Snapshot, repo string, bar []BarRule) string {
 	where := settings.Where{Repo: repo}
 	line := func(key string) string { return renderWorkerText(snap, key, where) }
 	b := "[agent-net worker brief] " + line("workers.brief_preamble")
@@ -742,9 +736,6 @@ func workerPreambleBar(harness string, snap settings.Snapshot, repo string, bar 
 		"Report friction: add friction entries to your hand-back or step report, each with an area and one line. Areas: tooling, permissions, brief, review, ci, environment, skill. Write none when nothing did.",
 	} {
 		b += "\n- " + rule
-	}
-	if section := BarBriefSection(bar); section != "" {
-		b += "\n" + section
 	}
 	b += "\nThe project's own AGENTS.md wins where it conflicts."
 	// The Claude line comes last, so the Claude brief starts with the default
@@ -994,11 +985,10 @@ func WorkerPermissionsLine(level, harness, osSandbox string) string {
 	return text
 }
 
-// WorkerTaskBodyBriefBar renders a structured brief with the project's bar in
-// the header and, when base is another worker's branch, the line that the
-// worker's own worktree already starts at its head.
-func WorkerTaskBodyBriefBar(harness string, brief WorkerBrief, worktree, branch, base, rules, charter, level, osSandbox string, snap settings.Snapshot, repo string, bar []BarRule) string {
-	b := workerPreambleBar(harness, snap, repo, bar)
+// WorkerTaskBodyBrief reminds workers that a dependent task starts at the
+// supplied base branch, so they do not reset away the work they depend on.
+func WorkerTaskBodyBrief(harness string, brief WorkerBrief, worktree, branch, base, rules, charter, level, osSandbox string, snap settings.Snapshot, repo string) string {
+	b := workerPreamble(harness, snap, repo)
 	if harness == "agy" {
 		b += "\n- " + snap.String("delivery.worker_agy_commit_instruction", settings.Where{})
 	}

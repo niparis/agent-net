@@ -133,7 +133,6 @@ func TestCTOOpResolvesToTheSamePathAsTheTypedTool(t *testing.T) {
 func TestCTOOpIncompleteIrreversibleRunsNothing(t *testing.T) {
 	for _, raw := range []string{
 		`{"method":"permission_apply","args":{"rules":["Bash(make:*)"],"targets":["demo"]}}`,
-		`{"method":"bar_edit","args":{"add":["Rule."]}}`,
 	} {
 		if _, _, _, err := ctoOpCall(json.RawMessage(raw)); err == nil {
 			t.Errorf("%s ran", raw)
@@ -145,9 +144,7 @@ func TestCTOOpIncompleteIrreversibleRunsNothing(t *testing.T) {
 }
 
 func TestCTOOpUnknownArgumentIsRefused(t *testing.T) {
-	for _, raw := range []string{
-		`{"method":"bar_edit","args":{"project":"demo","bogus":true}}`,
-	} {
+	for _, raw := range []string{`{"method":"notes_copy","args":{"from_agent":"a","to_agent":"b","bogus":true}}`} {
 		if _, _, _, err := ctoOpCall(json.RawMessage(raw)); err == nil || !strings.Contains(err.Error(), "bogus") {
 			t.Errorf("%s: %v", raw, err)
 		}

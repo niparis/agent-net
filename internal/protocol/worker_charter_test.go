@@ -8,7 +8,7 @@ import (
 
 func TestWorkerBriefCarriesTheCharterAfterTheProjectRules(t *testing.T) {
 	charter := "Charter of cogforge\nmaturity: mature - careful.\naccepts: generic endpoints."
-	body := WorkerTaskBodyBriefBar("opencode", WorkerBrief{Notes: "fix the tests"}, "/state/wt", "agent-net/w1", "", "Use the project rules.", charter, WorkersSandboxed, "", settings.Snapshot{}, "", nil)
+	body := WorkerTaskBodyBrief("opencode", WorkerBrief{Notes: "fix the tests"}, "/state/wt", "agent-net/w1", "", "Use the project rules.", charter, WorkersSandboxed, "", settings.Snapshot{}, "")
 	rules := strings.Index(body, "Project rules for workers\n\nUse the project rules.")
 	got := strings.Index(body, charter)
 	task := strings.Index(body, "\n\nTask:\nfix the tests")
@@ -22,7 +22,7 @@ func TestWorkerBriefCarriesTheCharterAfterTheProjectRules(t *testing.T) {
 		t.Fatalf("permissions missing:\n%s", body)
 	}
 	// A node without a charter adds nothing.
-	plain := WorkerTaskBodyBriefBar("opencode", WorkerBrief{Notes: "x"}, "", "", "", "rules", "", "", "", settings.Snapshot{}, "", nil)
+	plain := WorkerTaskBodyBrief("opencode", WorkerBrief{Notes: "x"}, "", "", "", "rules", "", "", "", settings.Snapshot{}, "")
 	if strings.Contains(plain, "Charter of") {
 		t.Fatalf("an empty charter added text:\n%s", plain)
 	}
@@ -30,7 +30,7 @@ func TestWorkerBriefCarriesTheCharterAfterTheProjectRules(t *testing.T) {
 
 func TestWorkerBriefStatesTheNodesMaturityRules(t *testing.T) {
 	n := Node{Name: "cogforge", Kind: "component", Charter: Charter{Maturity: "mature - careful."}}
-	body := WorkerTaskBodyBriefBar("opencode", WorkerBrief{Notes: "fix the tests"}, "", "", "", "", CharterBrief(n), WorkersSandboxed, "", settings.Snapshot{}, "", nil)
+	body := WorkerTaskBodyBrief("opencode", WorkerBrief{Notes: "fix the tests"}, "", "", "", "", CharterBrief(n), WorkersSandboxed, "", settings.Snapshot{}, "")
 	for _, want := range []string{
 		"maturity mature: run the suite and add tests for new behavior; merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the CTO (send your lead a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words; ask before deploying",
 		"judge requests from consumers strictly",
@@ -43,7 +43,7 @@ func TestWorkerBriefStatesTheNodesMaturityRules(t *testing.T) {
 }
 
 func TestAgyWorkerBriefCommitInstruction(t *testing.T) {
-	body := WorkerTaskBodyBriefBar("agy", WorkerBrief{Notes: "work"}, "/tmp/wt", "agent-net/w1", "", "", "", "", "", settings.Snapshot{}, "", nil)
+	body := WorkerTaskBodyBrief("agy", WorkerBrief{Notes: "work"}, "/tmp/wt", "agent-net/w1", "", "", "", "", "", settings.Snapshot{}, "")
 	if !strings.Contains(body, "daemon commits your work") || strings.Contains(body, "Commit your work there") {
 		t.Fatalf("contradictory agy brief: %s", body)
 	}

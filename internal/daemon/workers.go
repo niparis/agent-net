@@ -821,7 +821,7 @@ func (d *Daemon) runWorkerStart(ctx context.Context, l protocol.WorkerLaunch, se
 	if l.Isolation == protocol.IsolationWorktree {
 		worktree, branch = filepath.Join(d.cfg.StateDir, "worktrees", w.id), protocol.WorktreeBranchWithSettings(w.id, snap)
 	}
-	if len(protocol.WorkerTaskBodyBriefBar(l.Harness, protocol.WorkerBrief{Notes: l.Task}, worktree, branch, "", rules, "", "", "", snap, l.Project, nil)) > protocol.MaxBodyBytes {
+	if len(protocol.WorkerTaskBodyBrief(l.Harness, protocol.WorkerBrief{Notes: l.Task}, worktree, branch, "", rules, "", "", "", snap, l.Project)) > protocol.MaxBodyBytes {
 		return refuse("the task and project rules exceed the message limit")
 	}
 	w.lastActive = w.startedAt

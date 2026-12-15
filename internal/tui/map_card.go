@@ -209,21 +209,6 @@ func mapCharterBlock(c protocol.Charter, w int) []string {
 	return out
 }
 
-// mapBarLines lists the rules of a project's bar, one ID and text per rule.
-func mapBarLines(bar []protocol.BarRule, w int) []string {
-	var out []string
-	for _, r := range bar {
-		for i, l := range wrap(sanitize(r.Text), max(w-5, 8)) {
-			label := "    "
-			if i == 0 {
-				label = sDim.Render(cell(r.ID, 4))
-			}
-			out = append(out, label+" "+l)
-		}
-	}
-	return out
-}
-
 // mapRecentLine lists the newest graph changes of a node on one line.
 func (m Model) mapRecentLine(node string, w int) string {
 	head := sDim.Render("RECENT") + "  "
@@ -457,10 +442,6 @@ func (m Model) mapCardBody(node protocol.Node, w int) []string {
 		for _, line := range wrap(graphBotNote, w) {
 			out = append(out, sDim.Render(line))
 		}
-	}
-	if len(node.Bar) > 0 {
-		out = append(out, section(panelProjectRules, w))
-		out = append(out, mapBarLines(node.Bar, w)...)
 	}
 	if node.Loop != nil {
 		out = append(out, section(panelLoop, w))

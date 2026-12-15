@@ -48,7 +48,7 @@ func TestFeedGroupsAnEndedWorkerByItsTaskAndNotice(t *testing.T) {
 		{Event: protocol.Event{ID: 1, Kind: "msg.stored", MessageID: "task", Time: t0.Add(-2 * time.Minute)}, ConversationID: "c_task", From: owner, To: ended, Type: protocol.TypeRequest},
 		{Event: protocol.Event{ID: 2, Kind: "msg.stored", MessageID: "started", Time: t0.Add(-time.Minute)}, ConversationID: "c_started", From: ended, To: owner, Type: protocol.TypeNotification},
 	})
-	m.feed.byMsg["task"].Body = protocol.WorkerTaskBodyBriefBar("", protocol.WorkerBrief{Notes: "Polish the sessions panel\nRun the checks."}, "", "", "", "", "", "", "", settings.Snapshot{}, "", nil)
+	m.feed.byMsg["task"].Body = protocol.WorkerTaskBodyBrief("", protocol.WorkerBrief{Notes: "Polish the sessions panel\nRun the checks."}, "", "", "", "", "", "", "", settings.Snapshot{}, "")
 	m.feed.byMsg["started"].Body = protocol.WorkerStartedText(ended, "opencode", "m1", "shop", "mac", time.Minute, "")
 	rows := m.messageConversations()
 	if len(rows) != 1 || !rows[0].worker || rows[0].workerSession != ended {
@@ -79,7 +79,7 @@ func TestWorkerRowDoesNotMarkStartAsFailure(t *testing.T) {
 			{Event: protocol.Event{ID: 1, Kind: "msg.stored", MessageID: "task", Time: t0.Add(-2 * time.Minute)}, ConversationID: "c_task", From: owner, To: ended, Type: protocol.TypeRequest},
 			{Event: protocol.Event{ID: 2, Kind: "msg.stored", MessageID: "notice", Time: t0.Add(-time.Minute)}, ConversationID: "c_notice", From: ended, To: owner, Type: protocol.TypeNotification},
 		})
-		m.feed.byMsg["task"].Body = protocol.WorkerTaskBodyBriefBar("", protocol.WorkerBrief{Notes: "Polish the sessions panel"}, "", "", "", "", "", "", "", settings.Snapshot{}, "", nil)
+		m.feed.byMsg["task"].Body = protocol.WorkerTaskBodyBrief("", protocol.WorkerBrief{Notes: "Polish the sessions panel"}, "", "", "", "", "", "", "", settings.Snapshot{}, "")
 		m.feed.byMsg["notice"].Body = "[agent-net worker notice]\nstatus: " + status + "\n"
 		m.feed.byMsg["notice"].Snippet = "[agent-net worker notice]"
 		rows := m.messageConversations()
@@ -533,8 +533,8 @@ func TestMessageWorkerTaskFieldSeparatesQuotedBrief(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"worker_task":true}`), &task); err != nil {
 		t.Fatal(err)
 	}
-	quote.Body = protocol.WorkerTaskBodyBriefBar("", protocol.WorkerBrief{Notes: "quoted"}, "", "", "", "", "", "", "", settings.Snapshot{}, "", nil)
-	task.Body = protocol.WorkerTaskBodyBriefBar("", protocol.WorkerBrief{Notes: "real"}, "", "", "", "", "", "", "", settings.Snapshot{}, "", nil)
+	quote.Body = protocol.WorkerTaskBodyBrief("", protocol.WorkerBrief{Notes: "quoted"}, "", "", "", "", "", "", "", settings.Snapshot{}, "")
+	task.Body = protocol.WorkerTaskBodyBrief("", protocol.WorkerBrief{Notes: "real"}, "", "", "", "", "", "", "", settings.Snapshot{}, "")
 	m.applySnippet(snippetMsg{id: "quote", msg: quote})
 	m.applySnippet(snippetMsg{id: "task", msg: task})
 	workers := m.feedWorkers()

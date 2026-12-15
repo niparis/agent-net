@@ -99,9 +99,6 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 	if len(fields) > 0 {
 		lines = append(lines, "Charter: "+strings.Join(fields, " | "))
 	}
-	if bar := BarStepSection(node.Bar); bar != "" {
-		lines = append(lines, bar)
-	}
 	if line := WorkModeLine(node.Charter); line != "" {
 		lines = append(lines, line)
 	}
