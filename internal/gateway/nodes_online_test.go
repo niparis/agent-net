@@ -132,16 +132,16 @@ func TestQuietConnectedNodeStaysOnline(t *testing.T) {
 		t.Fatalf("last seen is %s old, want the frame at %d", c.t.Sub(time.Unix(n.LastSeen, 0)), c.t.Unix())
 	}
 
-	// agent_machine_get and agent_machines_find read the same state.
+	// agent_machines_find and agent_machines_find read the same state.
 	m, err := g.MachineGet(context.Background(), protocol.MachineGetRequest{Machine: node, Include: []string{"track_record"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !m.Machine.Online || m.Machine.State != "online" {
-		t.Fatalf("agent_machine_get: online=%v state=%q, want online", m.Machine.Online, m.Machine.State)
+		t.Fatalf("agent_machines_find: online=%v state=%q, want online", m.Machine.Online, m.Machine.State)
 	}
 	if got, want := m.Machine.LastSeen, rfc3339(n.LastSeen); got != want {
-		t.Fatalf("agent_machine_get last seen %q, nodes list %q", got, want)
+		t.Fatalf("agent_machines_find last seen %q, nodes list %q", got, want)
 	}
 	page, err := g.FindMachines(protocol.MachinesFindRequest{Online: "any"})
 	if err != nil {

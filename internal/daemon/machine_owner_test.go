@@ -124,7 +124,7 @@ func TestMachineUsageAttributesRosterProcesses(t *testing.T) {
 	}
 }
 
-// The CTO checks the roster before it cleans up, so agent_machine_get shows
+// The CTO checks the roster before it cleans up, so agent_machines_find shows
 // whether it is fresh and how old it is.
 func TestMachineUsageShowsClaudeRosterFreshness(t *testing.T) {
 	now := time.Now()

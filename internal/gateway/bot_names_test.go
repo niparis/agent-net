@@ -146,7 +146,7 @@ func TestBotNamesReplyAndInboxPerName(t *testing.T) {
 	if err != nil || !r.IsError {
 		t.Fatalf("Shopping replied to the CTO's mail: %+v %v", r, err)
 	}
-	r, err = bot.CallTool(t.Context(), &mcp.CallToolParams{Name: "agent_message_get", Arguments: map[string]any{"message": reply.ID, "as": "Shopping"}})
+	r, err = bot.CallTool(t.Context(), &mcp.CallToolParams{Name: "agent_messages_find", Arguments: map[string]any{"message": reply.ID, "as": "Shopping"}})
 	if err != nil || !r.IsError {
 		t.Fatalf("Shopping read the CTO's mail: %+v %v", r, err)
 	}

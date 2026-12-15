@@ -8,13 +8,13 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// dispatchCatalogRead serves the four read tools that filter, page or fetch:
-// messages_find, message_get, workers_find and servers_find. The input is
-// the tool input and the answer is the tool output, so the MCP server and the
-// native plugins get one answer (principle 18).
+// dispatchCatalogRead serves the three read tools that filter, page or fetch:
+// messages_find, workers_find and servers_find. The input is the tool input
+// and the answer is the tool output, so the MCP server and the native plugins
+// get one answer (principle 18).
 func (lc *localConn) dispatchCatalogRead(ctx context.Context, method string, raw json.RawMessage) (res any, handled bool, err error) {
 	switch method {
-	case protocol.MethodMessagesFind, protocol.MethodMessageGet, protocol.MethodWorkersFind, protocol.MethodMCPServersFind:
+	case protocol.MethodMessagesFind, protocol.MethodWorkersFind, protocol.MethodMCPServersFind:
 	default:
 		return nil, false, nil
 	}

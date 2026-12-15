@@ -297,7 +297,7 @@ func TestMessageGetSameForMCPAndPlugins(t *testing.T) {
 		t.Fatalf("the second chunk repeats the first: %v", second)
 	}
 	// A message of another conversation is not readable by either path.
-	if _, err := r.md.Call(context.Background(), "message_get", map[string]any{"message": "m_nope"}); err == nil {
+	if _, err := r.md.Call(context.Background(), "messages_find", map[string]any{"message": "m_nope"}); err == nil {
 		t.Fatal("an unknown message was read")
 	}
 }

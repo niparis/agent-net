@@ -15,7 +15,7 @@ import (
 // console reports a request that failed or timed out on its side: the gateway
 // never sees such a timeout, because the client gave up before an answer came.
 // The counters sit next to the request counters (request_stats.go) and are
-// read through agent_machine_get. They live in memory only, are counted per
+// read through agent_machines_find. They live in memory only, are counted per
 // (method, origin) pair, and a pair past the same limit as the request
 // counters is counted as method "other". A failure is rare next to a request,
 // so one mutex is enough.
@@ -97,7 +97,7 @@ func (c *clientErrorStats) record(origin string, e protocol.ClientError, at time
 }
 
 // snapshot reads both windows, worst first. It is nil when nothing was ever
-// reported, so agent_machine_get shows no empty block.
+// reported, so agent_machines_find shows no empty block.
 func (c *clientErrorStats) snapshot(now time.Time) *protocol.ClientErrorCounters {
 	if c == nil {
 		return nil

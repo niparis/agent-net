@@ -239,7 +239,6 @@ func TestFindSessionsFullDetail(t *testing.T) {
 	if one.Session.Folder != "/work/s01" || one.Session.TaskStarted == nil {
 		t.Fatalf("session get: %+v", one.Session)
 	}
-	checkOutput(t, "agent_session_get", one)
 
 	byName, err := s.GetSession(protocol.SessionGetRequest{Session: "s05"})
 	if err != nil || byName.Session.Name != "s05" || byName.Session.Kind != "worker" || byName.Session.Worker == nil {
@@ -276,7 +275,6 @@ func TestSessionReadCarriesLegacyCharter(t *testing.T) {
 	if one.Session.Charter == nil || strings.Join(one.Session.Charter.Accepts, "; ") != legacy.Charter.Accepts || strings.Join(one.Session.Charter.Refuses, "; ") != legacy.Charter.Refuses {
 		t.Fatalf("session charter %+v, legacy %+v", one.Session.Charter, legacy.Charter)
 	}
-	checkOutput(t, "agent_session_get", one)
 	full, err := s.FindSessions(protocol.SessionsFindRequest{Text: "s01", Online: "any", Detail: "full"})
 	if err != nil || len(full.Items) != 1 || full.Items[0].Charter == nil || strings.Join(full.Items[0].Charter.Accepts, "; ") != legacy.Charter.Accepts {
 		t.Fatalf("full session find charter: %+v %v", full, err)
@@ -389,15 +387,15 @@ func TestFindMachinesAndMachineGet(t *testing.T) {
 	nc.id = research.NodeID
 	setTestConn(t, g, research.NodeID, nc)
 
-	one, err := g.MachineGet(context.Background(), protocol.MachineGetRequest{Machine: "research", Include: []string{"models"}, Limit: 2})
+	one, err := g.FindMachines(protocol.MachinesFindRequest{Machine: "research", Include: []string{"models"}, Limit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if one.Models == nil || len(one.Models.Items) != 2 || one.Models.Total != 3 || one.Models.NextCursor == "" || one.Models.Note == "" {
 		t.Fatalf("models page: %+v", one.Models)
 	}
-	checkOutput(t, "agent_machine_get", one)
-	next, err := g.MachineGet(context.Background(), protocol.MachineGetRequest{Machine: "research", Include: []string{"models"}, Limit: 2, Cursor: one.Models.NextCursor})
+	checkOutput(t, "agent_machines_find", one)
+	next, err := g.FindMachines(protocol.MachinesFindRequest{Machine: "research", Include: []string{"models"}, Limit: 2, Cursor: one.Models.NextCursor})
 	if err != nil || next.Models == nil || len(next.Models.Items) != 1 || next.Models.NextCursor != "" {
 		t.Fatalf("models second page: %+v %v", next, err)
 	}

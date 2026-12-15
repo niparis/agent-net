@@ -361,7 +361,7 @@ type AgentCharter struct {
 	Refuses         string   `json:"refuses,omitempty"`
 	FeatureRequests string   `json:"feature_requests,omitempty"`
 	// Rules are the node's effective rules, the same read-only name/value
-	// pairs agent_graph_read returns. They are set on a single agent (agent_session_get),
+	// pairs agent_graph_read returns. They are set on a single agent (agent_sessions_find),
 	// not in a list.
 	Rules []PublicRule `json:"rules,omitempty"`
 }

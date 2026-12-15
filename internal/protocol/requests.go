@@ -59,7 +59,7 @@ type RequestWindow struct {
 }
 
 // GatewayRequests is the gateway's request counters, kept in memory only. It
-// is shown by agent_machine_get next to the usage reading. Counts start at the
+// is shown by agent_machines_find next to the usage reading. Counts start at the
 // gateway start and are gone when it restarts.
 type GatewayRequests struct {
 	StartedAt string        `json:"started_at"`
@@ -73,7 +73,7 @@ type GatewayRequests struct {
 // Client errors. The TUI and the web console report each request that failed
 // or timed out on their side. The daemon writes one log line for it and tells
 // the gateway, which counts it per method and origin and shows the counters
-// next to the request counters (agent_machine_get). The daemon cannot see a
+// next to the request counters (agent_machines_find). The daemon cannot see a
 // timeout that ends on the client's side, so without this report it was
 // invisible.
 const (

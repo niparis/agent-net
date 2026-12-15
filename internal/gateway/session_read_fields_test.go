@@ -7,9 +7,9 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// agent_sessions_find and agent_session_get carry the session's mode and the
-// owner's display name for its project, as the reference documents them. The
-// test reads the JSON an agent gets, not the Go struct.
+// agent_sessions_find carries the session's mode and the owner's display name
+// for its project, in a list and in its single-session read, as the reference
+// documents them. The test reads the JSON an agent gets, not the Go struct.
 func TestSessionReadsCarryModeAndProjectDisplayName(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
@@ -35,12 +35,12 @@ func TestSessionReadsCarryModeAndProjectDisplayName(t *testing.T) {
 	}
 	assertSessionJSONFields(t, "agent_sessions_find", page.Items[0])
 
-	got, err := s.GetSession(protocol.SessionGetRequest{Session: sid})
-	if err != nil {
-		t.Fatal(err)
+	one, err := s.FindSessions(protocol.SessionsFindRequest{Session: sid})
+	if err != nil || len(one.Items) != 1 {
+		t.Fatalf("single session read: %+v %v", one, err)
 	}
-	checkOutput(t, "agent_session_get", got)
-	assertSessionJSONFields(t, "agent_session_get", got.Session)
+	checkOutput(t, "agent_sessions_find", one)
+	assertSessionJSONFields(t, "agent_sessions_find", one.Items[0])
 }
 
 func assertSessionJSONFields(t *testing.T, tool string, row protocol.SessionRow) {

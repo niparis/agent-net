@@ -433,7 +433,7 @@ func matchesAny(a protocol.AgentView, alts []protocol.SessionMatch) bool {
 	return false
 }
 
-// GetSession answers agent_session_get by ID or exact name.
+// GetSession answers agent_sessions_find when session names one ID or exact name.
 func (s *Store) GetSession(p protocol.SessionGetRequest) (protocol.SessionGetResult, error) {
 	id := strings.TrimSpace(p.Session)
 	if id == "" {
@@ -547,7 +547,7 @@ func machineStateName(n protocol.NodeView, online bool) string {
 func (g *Gateway) FindMachines(p protocol.MachinesFindRequest) (protocol.MachinesPage, error) {
 	if p.Machine != "" {
 		if len(p.Include) > 1 {
-			return protocol.MachinesPage{}, fmt.Errorf("machine_get takes at most one include category, because the cursor pages that category. Example: {\"machine\":\"research\",\"include\":[\"models\"]}")
+			return protocol.MachinesPage{}, fmt.Errorf("agent_machines_find takes at most one include category, because the cursor pages that category. Example: {\"machine\":\"research\",\"include\":[\"models\"]}")
 		}
 		res, err := g.MachineGet(context.Background(), protocol.MachineGetRequest{
 			Machine:     p.Machine,
@@ -620,10 +620,10 @@ func (g *Gateway) FindMachines(p protocol.MachinesFindRequest) (protocol.Machine
 	return page, nil
 }
 
-// MachineGet answers agent_machine_get with one category.
+// MachineGet answers agent_machines_find with one category.
 func (g *Gateway) MachineGet(ctx context.Context, p protocol.MachineGetRequest) (protocol.MachineGetResult, error) {
 	if len(p.Include) > 1 {
-		return protocol.MachineGetResult{}, fmt.Errorf("agent_machine_get takes at most one include category, because the cursor pages that category. Example: {\"machine\":\"research\",\"include\":[\"models\"]}")
+		return protocol.MachineGetResult{}, fmt.Errorf("agent_machines_find takes at most one include category, because the cursor pages that category. Example: {\"machine\":\"research\",\"include\":[\"models\"]}")
 	}
 	category := ""
 	if len(p.Include) == 1 {
@@ -934,7 +934,7 @@ func (g *Gateway) handleToolRead(ctx context.Context, nc *nodeConn, typ string, 
 	return nil, false, nil
 }
 
-// machineUsageWait is how long agent_machine_get waits for a machine's daemon
+// machineUsageWait is how long agent_machines_find waits for a machine's daemon
 // to answer with its load and busiest processes.
 const machineUsageWait = 15 * time.Second
 

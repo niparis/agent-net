@@ -319,7 +319,7 @@ func (s *Store) GraphForRoot(ref *protocol.GraphRef, root string) (protocol.Grap
 	return out, nil
 }
 
-// sessionOrgLines are the two org lines of agent_session_get. The session
+// sessionOrgLines are the two org lines of agent_sessions_find. The session
 // reports to its parent in the Sessions tree (decision 0193), named by that
 // session's Agent; a root names its Agent's parent in the org tree.
 // Every scope another Agent holds over the session's Agent, Repo, or all, is someone it also answers to.

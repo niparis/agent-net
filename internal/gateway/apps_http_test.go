@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 	"github.com/google/jsonschema-go/jsonschema"
@@ -54,8 +55,10 @@ func TestBotToolReadsAndIsolation(t *testing.T) {
 		name string
 		args map[string]any
 	}{
-		{"agent_sessions_find", map[string]any{}}, {"agent_session_get", map[string]any{"session": local}},
-		{"agent_machines_find", map[string]any{}}, {"agent_machine_get", map[string]any{"machine": "h1"}},
+		{"agent_sessions_find", map[string]any{}}, {"agent_sessions_find", map[string]any{"session": local}},
+		{"agent_sessions_find", map[string]any{"id": local}},
+		{"agent_machines_find", map[string]any{}}, {"agent_machines_find", map[string]any{"machine": "h1"}},
+		{"agent_machines_find", map[string]any{"id": "h1"}},
 		{"agent_projects_find", map[string]any{}}, {"agent_graph_read", map[string]any{}},
 		{"agent_messages_find", map[string]any{}},
 	} {
@@ -83,7 +86,7 @@ func TestBotToolReadsAndIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := bot.CallTool(t.Context(), &mcp.CallToolParams{Name: "agent_message_get", Arguments: map[string]any{"message": message.ID}})
+	result, err := bot.CallTool(t.Context(), &mcp.CallToolParams{Name: "agent_messages_find", Arguments: map[string]any{"message": message.ID}})
 	if err == nil && !result.IsError {
 		t.Fatal("bot read another session's message")
 	}
@@ -96,7 +99,7 @@ func TestBotToolReadsAndIsolation(t *testing.T) {
 			t.Fatalf("handler accepted %s", field)
 		}
 	}
-	if _, err := g.botToolCall(t.Context(), "unused", "agent_message_get", map[string]any{"message": message.ID, "file": "notes.md"}); err == nil || !strings.Contains(err.Error(), "attachments") {
+	if _, err := g.botToolCall(t.Context(), "unused", "agent_messages_find", map[string]any{"message": message.ID, "file": "notes.md"}); err == nil || !strings.Contains(err.Error(), "attachments") {
 		t.Fatalf("a bot read an attachment: %v", err)
 	}
 }
@@ -483,7 +486,7 @@ func TestBotMessagesAndSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.dispatch(context.Background(), second)
-	got := botCall(t, s, "agent_message_get", map[string]any{"message": second.ID})
+	got := botCall(t, s, "agent_messages_find", map[string]any{"id": second.ID})
 	raw, _ = json.Marshal(got)
 	if !strings.Contains(string(raw), "new message") {
 		t.Fatalf("body missing: %s", raw)
@@ -514,9 +517,13 @@ func TestBotMessagesAndSessions(t *testing.T) {
 	if !strings.Contains(string(filteredBytes), bot) || !strings.Contains(string(filteredBytes), `"kind":"bot"`) {
 		t.Fatalf("bot tool listing: %s", filteredBytes)
 	}
-	profile := botCall(t, s, "agent_session_get", map[string]any{"session": bot})
+	profile := botCall(t, s, "agent_sessions_find", map[string]any{"session": bot})
 	profileBytes, _ := json.Marshal(profile)
-	profileSession, ok := profile["session"].(map[string]any)
+	profileItems, ok := profile["items"].([]any)
+	if !ok || len(profileItems) != 1 {
+		t.Fatalf("bot profile: %s", profileBytes)
+	}
+	profileSession, ok := profileItems[0].(map[string]any)
 	if !ok || profileSession["id"] != bot || profileSession["kind"] != "bot" {
 		t.Fatalf("bot profile: %s", profileBytes)
 	}
@@ -535,6 +542,58 @@ func TestBotMessagesAndSessions(t *testing.T) {
 	row, _, err = g.store.Agent(bot)
 	if err != nil || row.Online {
 		t.Fatalf("bot remains online %+v %v", row, err)
+	}
+}
+
+// A bot reads a long body through agent_messages_find in UTF-8-safe chunks
+// that join back to the original bytes, as every other role does.
+func TestBotMessagesFindBodyChunks(t *testing.T) {
+	t.Parallel()
+	g, _, token, _ := botFixture(t)
+	local, _ := twoSessions(t, g.store)
+	srv := httptest.NewServer(testAppsHandler(g))
+	defer srv.Close()
+	s := botClient(t, srv.URL, token)
+	result := botCall(t, s, "agent_message_send", map[string]any{"to": local, "body": "hello"})
+	sent := result["sent"].([]any)[0].(map[string]any)["message_id"].(string)
+	m, _, err := g.store.Message(sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Repeat("aé日🙂z", 400)
+	incoming, _, err := g.store.StoreMessage(protocol.MsgSend{Sender: local, Recipient: m.From, Body: body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var joined strings.Builder
+	cursor := ""
+	for chunks := 0; ; chunks++ {
+		args := map[string]any{"id": incoming.ID, "max_bytes": 256}
+		if cursor != "" {
+			args["body_cursor"] = cursor
+		}
+		out := botCall(t, s, "agent_messages_find", args)
+		checkOutput(t, "agent_messages_find", out)
+		message := out["message"].(map[string]any)
+		chunk := message["body"].(string)
+		if len(chunk) > 256 || !utf8.ValidString(chunk) {
+			t.Fatalf("chunk %d is %d bytes and valid UTF-8 is %v", chunks, len(chunk), utf8.ValidString(chunk))
+		}
+		joined.WriteString(chunk)
+		next, _ := out["next_body_cursor"].(string)
+		if truncated := out["body_truncated"].(bool); truncated != (next != "") {
+			t.Fatalf("chunk %d: body_truncated=%v with next cursor %q", chunks, truncated, next)
+		}
+		if next == "" {
+			break
+		}
+		cursor = next
+		if chunks > 200 {
+			t.Fatal("body chunking does not end")
+		}
+	}
+	if joined.String() != body {
+		t.Fatalf("the chunks join to %d bytes, want %d", joined.Len(), len(body))
 	}
 }
 

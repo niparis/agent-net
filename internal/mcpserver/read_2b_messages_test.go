@@ -86,7 +86,7 @@ func TestMessageCursorRefusedWithOtherFilters(t *testing.T) {
 	}
 }
 
-// agent_message_get returns a 20 KB body in UTF-8-safe chunks that join back to
+// agent_messages_find returns a 20 KB body in UTF-8-safe chunks that join back to
 // the original bytes.
 func TestMessageGetBodyChunksKeepUTF8(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "n_me")
@@ -161,7 +161,7 @@ func TestBodyCursorBoundToItsMessage(t *testing.T) {
 	}
 }
 
-// agent_message_get shows the gateway's cited message notes next to the body.
+// agent_messages_find shows the gateway's cited message notes next to the body.
 func TestMessageGetShowsCitedNotes(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "n_me")
 	f := roReadFixture()

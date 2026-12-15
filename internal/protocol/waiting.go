@@ -19,9 +19,9 @@ const (
 	WaitingInput      = "input"
 )
 
-// StatusWaitingForUser is the status agent_sessions_find and agent_session_get
-// show for an online session that waits for its user. It is a read status
-// only: a daemon never reports it, and the stored status stays as reported.
+// StatusWaitingForUser is the status agent_sessions_find shows for an online
+// session that waits for its user. It is a read status only: a daemon never
+// reports it, and the stored status stays as reported.
 const StatusWaitingForUser = "waiting for its user"
 
 // MaxWaitingTextLen is the longest waiting text the gateway keeps, in
@@ -154,12 +154,11 @@ func (w *Waiting) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// The daemon methods behind the four read tools that filter, page or fetch.
+// The daemon methods behind the three read tools that filter, page or fetch.
 // Their params are the tool input and their answer is the tool output, so
 // every harness gets the same answer.
 const (
 	MethodMessagesFind   = "messages_find"
-	MethodMessageGet     = "message_get"
 	MethodWorkersFind    = "workers_find"
 	MethodMCPServersFind = "servers_find"
 )

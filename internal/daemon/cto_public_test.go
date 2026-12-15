@@ -102,7 +102,7 @@ func TestCTOReadCanary(t *testing.T) {
 					t.Errorf("%s leaked %s", name, secret)
 				}
 			}
-			if err != nil && name != "agent_message_get" {
+			if err != nil {
 				t.Errorf("%s %v: %v", name, args, err)
 			}
 		}

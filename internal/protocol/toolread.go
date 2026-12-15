@@ -28,7 +28,8 @@ type SessionsFindRequest struct {
 	Caller   string         `json:"caller,omitempty"`
 }
 
-// SessionGetRequest is agent_session_get. Session is an ID or an exact name.
+// SessionGetRequest is the single-session read of agent_sessions_find.
+// Session is an ID or an exact name.
 type SessionGetRequest struct {
 	Session string `json:"session"`
 	Caller  string `json:"caller,omitempty"`
@@ -48,7 +49,8 @@ type MachinesFindRequest struct {
 	Caller      string   `json:"caller,omitempty"`
 }
 
-// MachineGetRequest is agent_machine_get. Include holds at most one category.
+// MachineGetRequest is the single-machine read of agent_machines_find.
+// Include holds at most one category.
 type MachineGetRequest struct {
 	Machine     string   `json:"machine"`
 	Sort        string   `json:"sort,omitempty"`
@@ -71,9 +73,9 @@ type ProjectsFindRequest struct {
 	Caller  string `json:"caller,omitempty"`
 }
 
-// SessionRow is one row of agent_sessions_find and the session of
-// agent_session_get. The required fields are always present; the optional
-// ones are added by detail "full".
+// SessionRow is one row of agent_sessions_find, including its single-session
+// read. The required fields are always present; the optional ones are added by
+// detail "full".
 type SessionRow struct {
 	AgentID        string `json:"agent_id,omitempty"`
 	AgentName      string `json:"agent_name,omitempty"`
@@ -137,7 +139,7 @@ type SessionRow struct {
 	Parent   string `json:"parent,omitempty"`
 	NoParent string `json:"no_parent,omitempty"`
 	// ReportsTo and AlsoAnswersTo come from the org tree and the scopes
-	// (decision 0160); only agent_session_get sets them.
+	// (decision 0160); only agent_sessions_find sets them.
 	ReportsTo     string `json:"reports_to,omitempty"`
 	AlsoAnswersTo string `json:"also_answers_to,omitempty"`
 }
@@ -189,7 +191,7 @@ type SessionsPage struct {
 	Note       string       `json:"note,omitempty"`
 }
 
-// SessionGetResult answers agent_session_get.
+// SessionGetResult is the single-session answer of agent_sessions_find.
 type SessionGetResult struct {
 	Session SessionRow `json:"session"`
 }
@@ -237,7 +239,7 @@ type MachinesPage struct {
 	TrackRecord *MachineTrackPage   `json:"track_record,omitempty"`
 }
 
-// MachineModelRow is one model in the models category of agent_machine_get.
+// MachineModelRow is one model in the models category of agent_machines_find.
 // Scores lists the capability score at each matching effort, when the score
 // table has one.
 type MachineModelRow struct {
@@ -362,7 +364,7 @@ type ClaudeRosterStatus struct {
 	Sessions int `json:"sessions"`
 }
 
-// MachineGetResult answers agent_machine_get with the requested category.
+// MachineGetResult answers agent_machines_find with the requested category.
 type MachineGetResult struct {
 	Processes *MachineProcessPage `json:"processes,omitempty"`
 	Machine   MachineRow          `json:"machine"`
@@ -475,5 +477,5 @@ type MachineProcRow struct {
 const MachineUsageTopN = 10
 
 // MachineUsageMaxAgeSeconds is how old a reading may be before the daemon takes a
-// new one for agent_machine_get.
+// new one for agent_machines_find.
 const MachineUsageMaxAgeSeconds = 10

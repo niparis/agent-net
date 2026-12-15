@@ -14,7 +14,7 @@ import (
 )
 
 // This file answers node.machine_usage: the load and the busiest processes of
-// this machine, for agent_machine_get. It uses the readings the sampler
+// this machine, for agent_machines_find. It uses the readings the sampler
 // already holds (usage.go). It starts no loop. When the newest reading is older
 // than protocol.MachineUsageMaxAgeSeconds, it takes one reading first.
 
