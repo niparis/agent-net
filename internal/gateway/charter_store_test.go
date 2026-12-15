@@ -7,11 +7,10 @@ import (
 )
 
 // BenchmarkEffectiveCharter reads the effective charter of one agent in a
-// repo, and of a list of agents, with values at all three levels.
+// repo, and of a list of agents, with values at both levels.
 func BenchmarkEffectiveCharter(b *testing.B) {
 	s := typedStore(b)
 	for _, q := range []protocol.CharterSetRequest{
-		{Level: "global", Attr: "rules", Value: "global taste"},
 		{Level: "repo", Node: "demo", Attr: "refuses", Value: "production"},
 		{Level: "repo", Node: "demo", Attr: "maturity", Value: "growing"},
 		{Level: "agent", Node: "demo", Attr: "refuses", Value: "secrets"},

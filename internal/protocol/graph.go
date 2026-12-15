@@ -343,7 +343,7 @@ type EdgeChange struct {
 // repo-local work fields so older clients can edit an existing charter.
 func CharterAttributeAtLevel(level, attr string) bool {
 	if attr == "rules" || attr == "refuses" {
-		return level == "global" || level == "repo" || level == "agent"
+		return level == "repo" || level == "agent"
 	}
 	switch level {
 	case "repo":

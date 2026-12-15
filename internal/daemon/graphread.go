@@ -126,7 +126,7 @@ func (d *Daemon) sessionContext(ctx context.Context, sid, project string) (chart
 func (d *Daemon) charterBrief(ctx context.Context, project string) string {
 	g, ok := d.graphOf(ctx, project)
 	if !ok {
-		return d.orGlobalCharter(ctx, "")
+		return ""
 	}
 	var charter string
 	for _, n := range g.Nodes {
@@ -135,8 +135,6 @@ func (d *Daemon) charterBrief(ctx context.Context, project string) string {
 			break
 		}
 	}
-	brief := strings.TrimSpace(charter + "\n" + protocol.DeliveryProjectOwners(g, project) + "\n" + protocol.WorkerDeployApprovalRulesWithSettings(g, project, d.SettingsSnapshot()) + "\n" + protocol.NeighborCharters(g, project))
-	// A node's charter holds the global rules; a project no node covers gets the
-	// global level alone.
-	return d.orGlobalCharter(ctx, brief)
+	brief := strings.TrimSpace(charter + "\n" + protocol.DeliveryProjectOwners(g, project) + "\n" + protocol.WorkerDeployApprovalRulesWithSettings(g, project, d.SettingsSnapshot()))
+	return brief
 }

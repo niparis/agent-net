@@ -583,7 +583,7 @@ The retained references include `projects`, `sessions`,
 and `repos.owner_agent_id`.
 No ownership, edge, delivery, charter or session is silently moved or deleted.
 
-`graph_change` with `action: charter_set` takes the charter attributes described below, plus an optional `level` (`global`, `repo`, `agent`). `node` identifies the scope; a global write has no scope. A typed `ref` may select a repo or agent instead. An empty value clears the local override.
+`graph_change` with `action: charter_set` takes the charter attributes described below, plus an optional `level` (`repo`, `agent`). `node` identifies the scope. A typed `ref` may select a repo or agent instead. An empty value clears the local override.
 Node settings use `action: settings_set` with `node` (a name), `setting` and `value`. A typed `ref` names a repo or agent exactly when a repo and an agent share a name; a `ref` wins over `node`.
 The tool schemas describe the other fields and fixed values.
 
@@ -613,7 +613,7 @@ The rows follow the org pyramid. The CTO is on top, then each repo lead with the
 Press `n` on a project node or its card to open the new session form filled from that project and machine, using its most-used harness and model. Harness and Model are switches: left and right change them to what the machine reports. Enter on a node opens its card: name, maturity, purpose and live sessions as
 dots. An agent card starts with `PLACE`: its
 repo lead and who it reports to. Each charter value ends with its level,
-for example `(repo)` or `(global)`. IN and OUT
+for example `(repo)` or `(agent)`. IN and OUT
 columns list edges with colored arrows and rules other than `normal`; `*`
 reads `all projects`. The two columns sit side by side and each is capped at 60
 columns, so a wide terminal does not push them to opposite edges; a narrow one
@@ -631,8 +631,7 @@ Agent card keys: it explains the edge kinds and their arrow colors, the
 `normal`, `auto`, `ask` and `never` request rules, that a specific edge beats
 the `all projects` wildcard, that an edge never grants deploy or merge
 permission by itself, and what each charter field feeds (the per-turn context,
-a neighbour's 40-character view, a worker's brief, or the agent
-lookup). RECENT on the last row lists the newest
+a worker's brief or the agent lookup). RECENT on the last row lists the newest
 changes. Leaving the card marks its current changes viewed. Esc returns to the
 Graph with the same node selected. Enter on the card's sessions line opens
 Sessions filtered to the agent's project. `c` opens the CTO; Esc returns to
@@ -712,8 +711,8 @@ The daemon shares concurrent identical owner reads for `workers`, `usage`, `usag
 
 ## Graph operator methods (foundation)
 
-Charters inherit through global defaults, Repo and Agent, in that order.
-The nearest set value wins, except `refuses` and `rules`: all levels contribute to their union. Each item shows once, split on semicolons and newlines, in level order (global, repo, agent), so a global rule still reaches a session whose repo has rules of its own ([decision 0100](decisions/0100-team-questions-go-to-the-lead.md)).
+Charters resolve Repo and Agent values, in that order.
+The nearest set value wins, except `refuses` and `rules`: all levels contribute to their union. Each item shows once, split on semicolons and newlines, in level order (repo, agent) ([decision 0100](decisions/0100-team-questions-go-to-the-lead.md)).
 An effective charter includes `sources`, keyed by field, with each source's
 `level`, `scope` and `value`. No charter is valid and adds no limit or approval prompt.
 
@@ -725,12 +724,11 @@ moves old `consumers`, `needs` and `notes` into `rules` under matching headings,
 and splits old maturity text into the enum and note. Unknown maturity words map
 to `early`. The removed attributes read empty and are refused on writes.
 
-On a Graph node or card, `e` opens the charter form at that node's level; `E`
-opens global defaults. The form names the level, shows field sources, and saves
+On a Graph node or card, `e` opens the charter form at that node's level. The form names the level, shows field sources, and saves
 one selected field with Enter. Empty text clears the local override. Inherited
 text is not copied into a local override when opening the form.
 
-The gateway stores repo charter attributes, edges and graph history in `charter_values`, `graph_edges` and `graph_history`. It has no table of nodes. A repo with a charter value is an explicit node, and a repo that has only an edge is a node too. An agent identity is its own record: a bare agent name is accepted for a charter, an edge or a setting, and the typed Graph shows it as a node of kind `agent`. A repo whose charter is cleared, with no edge, no session and no project folder, drops out of the graph. All three charter levels (global, repo, agent) use `charter_values`, keyed by level, scope and attribute. Repo and agent charter changes keep the history types `charter` and `agent_charter` in `graph_history`. Node settings, including the worker sandbox, use the settings layer and its history. Old node and project-policy worker values remain as a downgrade backup. Git working trees reported by sessions and registered projects also appear as implicit component nodes, except roots in temporary folders or the home folder itself. Registrations are checked for Git by the reporting daemon. The following local methods are behind the owner gate and relay to the gateway. Agents cannot call them.
+The gateway stores repo charter attributes, edges and graph history in `charter_values`, `graph_edges` and `graph_history`. It has no table of nodes. A repo with a charter value is an explicit node, and a repo that has only an edge is a node too. An agent identity is its own record: a bare agent name is accepted for a charter, an edge or a setting, and the typed Graph shows it as a node of kind `agent`. A repo whose charter is cleared, with no edge, no session and no project folder, drops out of the graph. Both charter levels (repo, agent) use `charter_values`, keyed by level, scope and attribute. Repo and agent charter changes keep the history types `charter` and `agent_charter` in `graph_history`. Node settings, including the worker sandbox, use the settings layer and its history. Old node and project-policy worker values remain as a downgrade backup. Git working trees reported by sessions and registered projects also appear as implicit component nodes, except roots in temporary folders or the home folder itself. Registrations are checked for Git by the reporting daemon. The following local methods are behind the owner gate and relay to the gateway. Agents cannot call them.
 
 The gateway stores one repo context and an agent identity for each lasting session. It defaults the agent to the repo owner. In Sessions, select a running session and press right until the AGENT cell appears; Space cycles through the available agents. The agent's charter and governance edges follow that selection, while the session keeps its repo and any merger assignment. The owner can change this field; sessions cannot. The gateway keeps no separate history table for these changes. The owner-only daemon methods `session_agent_list {}` and `session_agent_set {session_id, agent}` list choices and set the agent by its ID.
 
@@ -1978,7 +1976,7 @@ search contains text, the first Esc clears it and the second leaves the field.
 | Sessions | Left/right selects NAME, RULE or DELEGATE. Enter on NAME opens the session, Space on RULE cycles normal, ask and auto, and Enter on DELEGATE opens its form. Esc returns to NAME. `m` composes; `n` starts a session; `v` toggles active (the default) and all, which adds offline sessions; `z` collapses or expands the selected tree, and `Z` does the same for all trees; `h` hides or unhides the selected session; `H` shows the hidden sessions, and temp-folder sessions in the all view; `x` stops a worker; `d` shows details; `/` filters. |
 | Messages | Tab and Shift+Tab switch the sub-tabs: Agents, Workers and System. Up/down selects a thread; left/right selects a message (in a stored conversation they scroll it); ctrl+u and ctrl+d scroll the open conversation a page, and the mouse wheel scrolls the list or the conversation, whichever it is over; Enter opens the body; End goes to the latest message; `e` expands or collapses a worker run; `p` cycles the project filter; `/` searches; `o` names the thread's change and ask links; Esc clears the filters. The body closes with Enter or Esc. The legend under the title explains the marks. |
 | Quotas | `p` protects or unprotects; `s` shows other subscriptions; `R` refreshes. In Quality, up/down selects a model, left/right selects a bucket, and `R` reads the picker table again. Enter is unused. |
-| Graph | Up and down select a row, and `,` and `.` do the same; Enter opens the card; `/` finds a node; `d` shows or hides dormant nodes; `x` removes the selected dormant node and `X` removes every dormant node; `e` edits the charter and `E` the global charter; `n` starts a session in the selected repo; `R` refreshes. `f`, `m`, `+`, `-`, `0`, `o`, Space, left and right do nothing. |
+| Graph | Up and down select a row, and `,` and `.` do the same; Enter opens the card; `/` finds a node; `d` shows or hides dormant nodes; `x` removes the selected dormant node and `X` removes every dormant node; `e` edits the charter; `n` starts a session in the selected repo; `R` refreshes. `f`, `m`, `+`, `-`, `0`, `o`, Space, left and right do nothing. |
 | Agent card | Ctrl+U and Ctrl+D scroll. `!` does nothing; the legend is in the help overlay under Graph. `[` and `]` do not scroll. |
 | Settings | Up/down selects rows; Tab or `[`/`]` jumps between sections; Space toggles and Enter opens the selected row. Connected apps also accepts `p` for internet access, `u` for the tunnel URL, `a` to add and `x` to revoke. Enter on a machine renames it; an empty name resets it. Enter on Time zone asks for `auto` or an IANA name. |
 | Help | Esc closes. `?` switches between this screen and all screens. Enter, Backspace, `N`, `T` and `R` do not act there. `G` goes to the last help line. Help is built from the binding table: the screen you are on first, then Global keys; `?` again shows Global keys, the current tab, the other tabs in tab order, then In overlays. |
@@ -2308,8 +2306,7 @@ The graph separates Repos and lasting Agents. A session resolves its charter
 with its current Repo and Agent. Charters and graph edges are public to enrolled machines.
 
 **Writing a charter.** Budget about 1200 characters for the effective charter.
-Neighbors read the first 40 characters of accepts and refuses; put the main category
-first. Put detailed project instructions in AGENTS.md. Warnings about size and sensitive
+Put detailed project instructions in AGENTS.md. Warnings about size and sensitive
 details are advisory; the existing 2 KiB limit applies to each written value.
 
 | Attribute | Set at | Meaning |
@@ -2324,20 +2321,19 @@ details are advisory; the existing 2 KiB limit applies to each written value.
 | `rules` | Any level | Free text for taste and house rules. Code does not interpret it. Inherited items from all levels are joined, each once. |
 
 
-Inheritance is global -> Repo -> Agent. Each level stores only its overrides.
+Inheritance is Repo -> Agent. Each level stores only its overrides.
 Every field takes the nearest set value except refuses and rules, which are the union of all levels.
 The effective charter carries a sources map with level, scope and value per field;
 refuses and rules keep all contributors. A standalone Agent graph row uses its sole owned Repo
 when unique; a session view supplies its explicit Repo context.
 
 `graph_change` action `charter_set` takes level, node (the scope), attr and value.
-Global scope is empty. A typed ref can select a Repo or Agent. Empty text clears the local override. Legacy unscoped
+A typed ref can select a Repo or Agent. Empty text clears the local override. Legacy unscoped
 repo clients can still edit existing work boundaries; the removed consumers, needs
 and notes attributes are rejected. The upgrade preserves them under matching headings
 in rules. It splits maturity at " - ": the first word is the enum, unknown words become
 early, and the explanation becomes maturity_note. No charter is valid and adds no limit,
-deploy approval or charter prompt. The Graph's e key edits the selected level; E edits
-global defaults. The form shows sources and never copies inherited text into an override.
+deploy approval or charter prompt. The Graph's e key edits the selected level. The form shows sources and never copies inherited text into an override.
 
 **Reading it.** The daemon frame `graph.read` takes `{"project": "cogforge"}` and answers `{"graph": {"nodes": [...], "edges": [...]}}`. A project name returns that node, its charter, the nodes its edges name, and the edges that touch it; an empty name returns the whole graph. An eligible project with no stored charter is still an implicit node, with empty charter attributes. Owner-facing graph reads hide inactive empty implicit nodes after seven days; `graph_get {"all":true}` includes them. Nodes with a charter, an edge or stored owner history are retained. No session or peer identity is needed: this is a read, not a change.
 
@@ -2369,9 +2365,7 @@ The worker sandbox level from decision 0020 follows the node. The project policy
 
 **Deploys.** On a `deploys` edge the deployer applies the target's deploy rule, not its own. The deployer's per-turn context names each target and its rule, for example `You deploy shop; its maturity critical: ...; ask the owner before deploying`.
 
-**Every turn.** The daemon reads the node of the session's project and puts a short charter text into these places: the Claude Code `UserPromptSubmit` hook (`additionalContext`), the OpenCode `context` hook, and the Pi `before_agent_start` system prompt. Codex has no turn context: its app server takes text only when a thread starts or resumes (see [owner rules](#owner-rules-reach-every-session)). The text is short ([decision 0205](decisions/0205-org-pyramid.md)). It starts with the session's place line, then `[agent-net] Your charter for <node>, from agent-net:` and at most three lines: `Charter:` with the set fields on one line (the session's Agent chain: global, repo, agent), `Steps:` with the maturity rules, the delivery owners and each deploy target's rule, and `Neighbours:` with the names of what the node depends on and what depends on it. A neighbour's own charter is read with `agent_graph_read`. A worker's turns carry only its caller line: its brief holds the charter. The daemon caches the policy and its charter context for 2 seconds (a charter change clears the cache at once, see [owner rules](#owner-rules-reach-every-session)), and keeps the last answer for 10 minutes when the gateway is gone.
-
-**Connected charters.** A worker brief describes directly connected nodes with charters, in either edge direction and for any edge kind. Each line has the form `<project>: accepts <short accepts>; refuses <short refuses>; ask it for those`. A field with no text is left out, and a neighbor with neither field gets no line. The project name and each charter value are cut to 40 characters, so a line is at most about 160 characters. There are at most eight lines and the block is at most 1500 bytes. Edges with a non-default request rule come first, then `deploys` and `depends`; ties use the project name. The wildcard source `*`, the node itself and neighbors without a charter are skipped. A node without its own charter can still get these lines. They go into worker briefs, including Codex worker briefs.
+**Every turn.** The daemon reads the node of the session's project and puts a short charter text into these places: the Claude Code `UserPromptSubmit` hook (`additionalContext`), the OpenCode `context` hook, and the Pi `before_agent_start` system prompt. Codex has no turn context: its app server takes text only when a thread starts or resumes (see [owner rules](#owner-rules-reach-every-session)). The text is short ([decision 0205](decisions/0205-org-pyramid.md)). It starts with the session's place line, then `[agent-net] Your charter for <node>, from agent-net:` and at most three lines: `Charter:` with the set fields on one line (the session's Agent chain: repo, agent), `Steps:` with the maturity rules, the delivery owners and each deploy target's rule, and `Neighbours:` with the names of what the node depends on and what depends on it. A neighbour's own charter is read with `agent_graph_read`. A worker's turns carry only its caller line: its brief holds the charter. The daemon caches the policy and its charter context for 2 seconds (a charter change clears the cache at once, see [owner rules](#owner-rules-reach-every-session)), and keeps the last answer for 10 minutes when the gateway is gone.
 
 The [guidance block](#what-setup-changes-on-your-machine) says to judge a peer's request against the charter.
 
@@ -2379,15 +2373,13 @@ The [guidance block](#what-setup-changes-on-your-machine) says to judge a peer's
 
 **Cited message notes.** When a message body names a message ID (`m_` and 16 hex characters, as a whole word), the gateway adds one note per cited message to the delivered message, in `cited_notes`: `[agent-net] cited m_...: from <name> (session s_...) to <name> at 2026-11-09 07:31 UTC, request: "<body>"`. When the cited sender was the owner, the line says `from your user in person (<name>, session s_...)`. Only the first 3 distinct IDs of a body are looked at. A cited body is shown up to 1500 characters, then `(cut, N more characters)`. The note appears only when the sender of the new message was the sender or the recipient of the cited message; for any other ID nothing is added. The Claude Code adapter, the Codex adapter (threads and workers), the Pi extension and the OpenCode plugin write the notes after the body and after the other agent-net notes. `agent_message_get` returns them in `notes`, next to the body, never inside it. A sender cannot supply `cited_notes`: the gateway overwrites it on every delivery. Names and bodies in the note pass the marker rule, so a cited body cannot forge agent-net framing. See [decision 0121](decisions/0121-cited-message-notes.md).
 
-**Worker briefs.** A worker's task body carries the whole charter of its project's node after the project rules for workers and before the task: `purpose`, `maturity`, `maturity_note`, `accepts`, `refuses`, `feature_requests`, `escalate` and `rules` (only the attributes that are set), then the maturity rules, and the `permissions:` line of the level in force. A node with no charter can still get connected-charter lines or deploy approval rules. The owner's machine reads the graph when it sends the task, so a queued start and a continued worker get the same section.
+**Worker briefs.** A worker's task body carries the whole charter of its project's node after the project rules for workers and before the task: `purpose`, `maturity`, `maturity_note`, `accepts`, `refuses`, `feature_requests`, `escalate` and `rules` (only the attributes that are set), then the maturity rules, and the `permissions:` line of the level in force. A node with no charter can still get deploy approval rules. The owner's machine reads the graph when it sends the task, so a queued start and a continued worker get the same section.
 
 **Test scope in briefs.** When someone other than the caller owns the project's test step (the merger, a node or GitHub), every harness brief adds one line after the "do not gold-plate" and "do it yourself" lines. It tells the worker to run only the tests that cover its change, by name, and not whole packages, race runs, repeat or load runs, or full suites. The text is fixed in the code (it was the rule `workers.brief_tests` before the 2026-12-12 cut). The owner comes from the `tests` edge of the project, with the same pipeline the step tasks use. A caller-owned test step, or no assignment, adds no line. The test step is in the pipeline either way.
 
 ### Owner rules reach every session
 
-A rule the owner sets once at the global level (the Graph tab, key `E`, or the CTO's `charter_set` with level `global`) reaches every agent session in every harness, without editing `CLAUDE.md` or `AGENTS.md`. The charter joins `rules` and `refuses` across global, repo and agent by item ([decision 0100](decisions/0100-team-questions-go-to-the-lead.md)), so the effective charter line `rules: ...` of a session's node already holds the global rules, and a repo or agent with rules of its own does not hide them. Each text a model reads is that charter line, so there is no second block for rules.
-
-One case needs text apart from the node: a session whose folder has no node (for example a folder outside any repository). It has no effective charter, so it gets the global level alone, as `rules:`, `refuses:` and `escalate:` lines under `[agent-net] Your effective charter, from agent-net (global level only: ...)`. The gateway adds it to `context.get` when the node text is empty.
+Repo and agent rules reach sessions in those contexts. Rules and refusals from both levels are joined by item. Sessions without a matching charter receive no fallback charter.
 
 | Harness | Rules reach the model | When |
 |---|---|---|
@@ -2395,9 +2387,9 @@ One case needs text apart from the node: a session whose folder has no node (for
 | OpenCode | The `context` hook adds the text as a system part. | Every model request of a root session. |
 | Pi | `before_agent_start` adds it to the system prompt. | Every turn. |
 | Codex | The MCP server instructions, and for a thread that agent-net starts or resumes for the owner the `developerInstructions` of `thread/start` and `thread/resume` (checked against the Codex 0.167 app server schema: `turn/start` has no text field). Workers: the brief. | At start only. A change reaches a running thread when the owner resumes it. |
-| Antigravity (`agy`) | The MCP server instructions (the global level), and the PreInvocation hook, which sends the session's full charter on its first turn and again when it changes. Workers: the brief. | Start, then the first turn and every change. |
+| Antigravity (`agy`) | The MCP server instructions for a bound session, and the PreInvocation hook, which sends the session's full charter on its first turn and again when it changes. Workers: the brief. | Start, then the first turn and every change. |
 
-**MCP server instructions.** `agent-net mcp` (every harness that uses it) asks the daemon once at start with the local method `charter_text` and adds the answer to its fixed instructions, which stay first and whole. The answer is the charter text of the bound session (node and agent), or only the global level when the connection has no session yet (a Codex or `agy` MCP process has none when it starts). The daemon asks the gateway with `policy.get` and `context.get`, or with `charter.global` for the global level. The server waits at most 1.5 seconds. On any failure, the fixed instructions are used. Claude Code caps the length of MCP server text (the variable `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH` sets that cap), so the total stays under 2000 characters and a long charter is cut at a line end with a note. The instructions are read once per session. A worker brief and a new Codex owner thread of a project with no node get the global level the same way (`charter.global`).
+**MCP server instructions.** `agent-net mcp` asks the daemon for the bound session's charter with `charter_text` and adds it to its fixed instructions. A connection without a bound session gets no charter. On failure the fixed instructions are used. The total stays under 2000 characters and a long charter is cut at a line end. The instructions are read once per session.
 
 **A change shows on the next turn.** The daemon keeps the policy answer of each session and the graph of each node for 2 seconds. The gateway sends the frame `charter.changed` to every connected daemon after it commits a charter value at any level, or an undo. The daemon counts these frames (its charter epoch) and uses a cached answer only from the epoch it was read in, so the next turn of every session reads the change at once. A turn costs no extra call and no timer is shortened. The 10-minute stale answer for a gateway that is gone is unchanged.
 

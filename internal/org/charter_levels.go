@@ -1,12 +1,10 @@
 package org
 
 import (
-	"database/sql"
-
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// All four charter levels share charter_values. Repo and Agent history keeps
+// Repo and agent charter levels share charter_values. Repo and Agent history keeps
 // its own types (charter, agent_charter). Empty values mean inherit.
 func (s *Store) SetLevelCharter(q protocol.CharterSetRequest, actor string, validate bool) error {
 	err := s.setLevelCharter(q, actor, validate)
@@ -50,52 +48,10 @@ func (s *Store) setLevelCharter(q protocol.CharterSetRequest, actor string, vali
 	if level == "agent" {
 		return s.SetRefCharter(protocol.GraphRef{Kind: "agent", ID: scope}, q.Attr, q.Value, actor, validate)
 	}
-	if level != "global" {
-		return reject("invalid charter level")
-	}
-	if !ActorAllowed(actor, "rule") {
-		return reject("only the owner or CTO may change inherited charters")
-	}
-	value, err := protocol.CleanCharterValue(q.Attr, q.Value)
-	if err != nil {
-		return reject("%v", err)
-	}
-	if q.Attr != "purpose" && q.Attr != "refuses" && q.Attr != "rules" && q.Attr != "escalate" {
-		return reject("attribute is not allowed at %s level", level)
-	}
-	scope = ""
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var old string
-	err = tx.QueryRow(`SELECT value FROM charter_values WHERE level=? AND scope=? AND attr=?`, level, scope, q.Attr).Scan(&old)
-	if err != nil && err != sql.ErrNoRows {
-		return err
-	}
-	if old == value {
-		return nil
-	}
-	now := s.now().UnixNano()
-	if value == "" {
-		_, err = tx.Exec(`DELETE FROM charter_values WHERE level=? AND scope=? AND attr=?`, level, scope, q.Attr)
-	} else {
-		_, err = tx.Exec(`INSERT INTO charter_values VALUES(?,?,?,?,?,?) ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by`, level, scope, q.Attr, value, now, actor)
-	}
-	if err != nil {
-		return err
-	}
-	if err = GraphRecord(tx, "level_charter", scope, level+":"+q.Attr, old, value, actor, now); err != nil {
-		return err
-	}
-	if validate {
-		return nil
-	}
-	return tx.Commit()
+	return reject("invalid charter level")
 }
 
-// EffectiveCharter resolves global -> Repo -> Agent. An Agent may work in
+// EffectiveCharter resolves Repo -> Agent. An Agent may work in
 // multiple Repos; the caller supplies its current Repo explicitly.
 func (s *Store) EffectiveCharter(repo, agent string) (protocol.Charter, error) {
 	return s.newCharterResolver().resolve(repo, agent)

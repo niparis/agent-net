@@ -1,5 +1,6 @@
 Keys · Graph ───────────────────────────────────────────────────────────────────────────────────────────────────────────
   more above
+
   live state             needs you: highlighted; busy: bright; idle: normal; offline: dim
   dormant                no online session or activity in 30 days, archived, or a temporary name
 Legend ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -9,8 +10,7 @@ Legend ────────────────────────�
   ──▶ calls    bot uses a shared MCP server it is granted
   Charter fields
   maturity         sets the default rules; the only charter field with an enforced effect
-  accepts          your agent reads it every turn, and a worker's brief. A worker for a connected node gets only the
-                   first 40 characters.
+  accepts          your agent reads it every turn, and a worker's brief
   refuses          same as accepts
   escalate         your agent reads it every turn, and a worker's brief
   purpose          your agent reads it every turn, and a worker's brief

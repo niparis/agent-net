@@ -372,11 +372,6 @@ func (s *Store) MergeRuleForSession(session string) (string, string, error) {
 	return authority, text, wrapOrgErr(err)
 }
 
-func (s *Store) GlobalCharter() (protocol.GlobalCharter, error) {
-	g, err := s.org().GlobalCharter()
-	return g, wrapOrgErr(err)
-}
-
 func (s *Store) EffectiveCharter(repo, agent string) (protocol.Charter, error) {
 	c, err := s.org().EffectiveCharter(repo, agent)
 	return c, wrapOrgErr(err)

@@ -45,7 +45,7 @@ func runThreaded(ctx context.Context, socket string, opts Options, harness, meta
 	defer rt.Close()
 	sw := newSwitcher(opts, conn, logf)
 	rt.root.conn(ctx)
-	// This connection has no thread, so its instructions carry the global level.
+	// This connection has no thread, so it has no bound session charter.
 	srv := newServer(rt.Call, opts.Version, StartInstructions(ctx, rt.root.Call), rt.flag, rt.takeNote)
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()

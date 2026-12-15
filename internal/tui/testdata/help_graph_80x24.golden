@@ -9,7 +9,6 @@ Keys · Graph ──────────────────────
   n                      start a session in this project
   enter                  open the selected agent card
   e                      charter
-  E                      global charter
 
  Graph find
   enter                  select the first match
@@ -17,8 +16,9 @@ Keys · Graph ──────────────────────
 
  Agent card
   e                      charter
-  E                      global charter
   enter                  open Sessions filtered to this agent's project
+  n                      start a new session in this project (the same form,
+                         filled from here)
   more below
 
 up/down scroll  ? all screens  esc close

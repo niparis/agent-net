@@ -146,7 +146,7 @@ The answer from the scope check is allow or no decision, never block: a call out
 
 ## Charter
 
-Fields: `purpose`, `maturity`, `accepts`, `refuses`, `feature_requests`, `escalate`, `maturity_note`, `rules`. A value holds at most 2048 bytes. Budget about 1200 characters for the whole charter because the project's agent reads it every turn. Neighbours see only the first 40 characters of `accepts` and `refuses`, so put the main item first. `purpose` is one sentence up to 160 characters. `accepts`, `refuses` and `escalate` hold at most 6 items. A value that looks like an IP address, a token or an absolute path gets a warning; never put secrets in a charter. Put detail in the project's AGENTS.md.
+Fields: `purpose`, `maturity`, `accepts`, `refuses`, `feature_requests`, `escalate`, `maturity_note`, `rules`. A value holds at most 2048 bytes. Budget about 1200 characters for the whole charter because the project's agent reads it every turn. `purpose` is one sentence up to 160 characters. `accepts`, `refuses` and `escalate` hold at most 6 items. A value that looks like an IP address, a token or an absolute path gets a warning; never put secrets in a charter. Put detail in the project's AGENTS.md.
 
 ## Permissions, tools and the rest
 

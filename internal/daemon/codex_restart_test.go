@@ -184,7 +184,7 @@ func TestCodexSharedRestartOfflineLoadedThread(t *testing.T) {
 func TestCodexSharedRestartEmptyInstructions(t *testing.T) {
 	n, f, sid := sharedCodexRestartFixture(t, func(c *Config) {
 		c.testGatewayCall = func(_ context.Context, method string, _ any) (json.RawMessage, bool, error) {
-			if method == "context.get" || method == "charter.global" {
+			if method == "context.get" {
 				return json.RawMessage(`{}`), true, nil
 			}
 			return nil, false, nil

@@ -157,11 +157,6 @@ func (s *Store) ContextText(session string) (string, error) {
 	if c.Repo == "" {
 		text = c.AgentText
 	}
-	// A node's effective charter already joins the global rules and refuses. A
-	// session no node covers gets the global level alone.
-	if text, err = s.WithGlobalLevel(text); err != nil {
-		return "", err
-	}
 	if i.Merger {
 		text = strings.TrimSpace(text + "\n\n" + protocol.MergerBrief)
 	}
@@ -172,7 +167,7 @@ func (s *Store) ContextText(session string) (string, error) {
 }
 
 // WithAgentCharter gives the session's node the charter its Agent resolves
-// to. The Agent's charter is the whole chain (global, repo, agent), so it
+// to. The Agent's charter is the whole chain (repo, agent), so it
 // holds the node's own values and the Agent's on top: the session reads one
 // charter line, not the node's and then the Agent's again.
 func WithAgentCharter(g protocol.Graph, project string, agent protocol.Charter) protocol.Graph {

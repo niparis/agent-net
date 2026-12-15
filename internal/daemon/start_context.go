@@ -92,8 +92,8 @@ func messageWithText(raw json.RawMessage, text string) (json.RawMessage, bool) {
 // at the start. Either way the Agent level counts, not the repo's alone.
 func (d *Daemon) codexStartBlock(ctx context.Context, sid, project, agent string) string {
 	if sid == "" {
-		return d.orGlobalCharter(ctx, d.newSessionCharter(ctx, project, agent))
+		return d.newSessionCharter(ctx, project, agent)
 	}
 	charter, _ := d.sessionContext(ctx, sid, project)
-	return d.orGlobalCharter(ctx, charter)
+	return charter
 }

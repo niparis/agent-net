@@ -240,12 +240,9 @@ func (m Model) graphKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case actQuit:
 		m.quitting = true
 		return m, tea.Quit
-	case "edit charter", "global charter":
+	case "edit charter":
 		n, ok := m.mapNode(m.mp.selected)
-		if key == "global charter" {
-			n = protocol.Node{Ref: &protocol.GraphRef{Kind: "global"}}
-			ok = true
-		}
+
 		if ok {
 			m.startCharterForm(n)
 			return m, m.charterForm.input.Focus()
