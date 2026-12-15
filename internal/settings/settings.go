@@ -433,7 +433,8 @@ func (d Definition) codec(raw json.RawMessage, expected bool) (json.RawMessage, 
 			return nil, fmt.Errorf("unknown enum value %q", s)
 		}
 		if !expected && d.Type == "text" {
-			if strings.Contains(strings.ToLower(s), "<!-- agent-net:begin -->") || strings.Contains(strings.ToLower(s), "<!-- agent-net:end -->") || markers.Neutralize(s) != s {
+			lower := strings.ToLower(s)
+			if strings.Contains(lower, "<!-- agent-net:begin -->") || strings.Contains(lower, "<!-- agent-net:end -->") || markers.Neutralize(s) != s {
 				return nil, fmt.Errorf("text contains an agent-net marker")
 			}
 		}

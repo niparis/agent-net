@@ -99,8 +99,8 @@ func (d *Daemon) acceptSettingsSnapshot(raw []byte, first bool) error {
 
 // useSettingsSnapshot makes a snapshot the current one at once, unless it is
 // older than what the daemon has and not the first of a link. The caller must
-// then run store, which writes it and refreshes the agent files. That part is
-// slow, so the link's read loop runs it beside its reads (see writeOrder).
+// then run store, which writes it. That part is slow, so the link's read loop
+// runs it beside its reads (see writeOrder).
 func (d *Daemon) useSettingsSnapshot(raw []byte, first bool) (store func() error, err error) {
 	snap, err := d.cleanSettingsSnapshot(raw)
 	if err != nil {
