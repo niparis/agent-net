@@ -558,6 +558,8 @@ func codexFrame(m protocol.Message) string {
 			m.ID, who, m.From, conv, answering, m.ID)
 	case m.FromHarness == "bot" && m.Type != protocol.TypeReply:
 		foot = fmt.Sprintf("[agent-net] message %s from %s (bot, session %s)%s. Answer with agent_message_reply (message_id=%q) if you can help.", m.ID, who, m.From, conv, m.ID)
+	case !m.OwnerApproved:
+		foot = protocol.PeerFooter(m, "agent_message_reply")
 	case m.Type == protocol.TypeReply:
 		foot = fmt.Sprintf("[agent-net] reply %s from %s (session %s)%s%s.\nNo answer is needed. Use agent_message_send only if you have a new question or the work needs it.",
 			m.ID, who, m.From, conv, answering)
@@ -573,7 +575,7 @@ func codexFrame(m protocol.Message) string {
 	if m.Overruled {
 		foot += "\n[agent-net] " + protocol.OverruleNote
 	}
-	if m.Type == protocol.TypeReply && m.FromWorker && m.FromHarness != protocol.OwnerHarness {
+	if (m.OwnerApproved || len(m.Batch) > 0 || m.FromHarness == "cto") && m.Type == protocol.TypeReply && m.FromWorker && m.FromHarness != protocol.OwnerHarness {
 		foot += "\n" + protocol.NoAuthorityNote
 	}
 	if m.Type == protocol.TypeRequest && m.OwnerApproved {

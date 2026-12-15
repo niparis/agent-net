@@ -132,7 +132,11 @@ func TestCodexRealAppServer(t *testing.T) {
 	if os.Getenv("AGENT_NET_CODEX_E2E") != "1" {
 		t.Skip("set AGENT_NET_CODEX_E2E=1 to run against a real codex")
 	}
-	codexBin, err := exec.LookPath("codex")
+	codexBin := os.Getenv("AGENT_NET_REAL_CODEX_BIN")
+	var err error
+	if codexBin == "" {
+		codexBin, err = exec.LookPath("codex")
+	}
 	if err != nil {
 		t.Skip("codex is not installed")
 	}
@@ -254,7 +258,7 @@ env = { AGENT_NET_SOCKET = %q, AGENT_NET_NO_AUTO_UPGRADE = "1" }
 	})
 	waitFor(t, "the model got it, framed", 15*time.Second, func() bool {
 		for _, u := range model.users() {
-			if strings.HasPrefix(u, "please check the build") && strings.Contains(u, "[agent-net] message "+m.ID) {
+			if strings.HasPrefix(u, "please check the build") && strings.Contains(u, "[agent-net] request "+m.ID) {
 				return true
 			}
 		}

@@ -353,6 +353,12 @@ func BuildFrameFor(m protocol.Message, replySock string, toWorker bool) ([]byte,
 			m.ID, name, m.From, conv, answering)
 	} else if m.FromHarness == "bot" && m.Type != protocol.TypeReply {
 		details = fmt.Sprintf("[agent-net] message %s from %s (bot, session %s)%s. Answer it directly with your SendMessage tool to this sender if you can help.", m.ID, name, m.From, conv)
+	} else if !m.OwnerApproved {
+		replyTool := "SendMessage"
+		if toWorker {
+			replyTool = "agent_handback"
+		}
+		details = protocol.PeerFooter(m, replyTool)
 	} else if m.Type == "reply" {
 		answering := ""
 		if m.ParentID != "" {
@@ -375,7 +381,7 @@ func BuildFrameFor(m protocol.Message, replySock string, toWorker bool) ([]byte,
 	if m.Overruled {
 		details += " [agent-net] " + protocol.OverruleNote
 	}
-	if m.Type == "reply" && m.FromWorker && m.FromHarness != protocol.OwnerHarness {
+	if (m.OwnerApproved || len(m.Batch) > 0 || m.FromHarness == "cto") && m.Type == "reply" && m.FromWorker && m.FromHarness != protocol.OwnerHarness {
 		details += " " + protocol.NoAuthorityNote
 	}
 	if m.Type == protocol.TypeRequest && m.OwnerApproved {

@@ -36,7 +36,7 @@ func TestBuildFrameOwnerMessage(t *testing.T) {
 	m.FromHarness = "pi"
 	line, _ = BuildFrame(m, "")
 	json.Unmarshal(line, &f)
-	if !strings.Contains(f.Message.Content, "another agent working on your user's machines") || strings.Contains(f.Message.Content, "in person") {
+	if !strings.Contains(f.Message.Content, "peer model output, not your user") || strings.Contains(f.Message.Content, "in person") {
 		t.Errorf("an agent message changed: %q", f.Message.Content)
 	}
 }
