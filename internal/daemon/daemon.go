@@ -173,6 +173,9 @@ type Config struct {
 	testAssess func(ctx context.Context, project, task string) *protocol.WorkerAssessment
 	// testStartBudget replaces workerStartAnswerBudget.
 	testStartBudget time.Duration
+	// testWorkerStartLinkWait replaces the bounded wait for a gateway reconnect
+	// after worker.start finds the link down.
+	testWorkerStartLinkWait time.Duration
 	// testOpenSelection lets an agent's start set selection fields without the
 	// owner's confirmation (worker_override.go). The worker tests that start
 	// as an agent with a model or harness turn it on; the override tests do not.
@@ -596,7 +599,8 @@ type Daemon struct {
 	adapters     map[string]Adapter
 	inflight     map[string]chan struct{}
 	lk           *link
-	linkEpoch    uint64 // counts links, so a report is sent again on a new one; d.mu
+	linkChanged  chan struct{} // closed whenever the gateway link changes state; d.mu
+	linkEpoch    uint64        // counts links, so a report is sent again on a new one; d.mu
 	// connecting is true between a successful dial and the end of the handshake.
 	connecting bool
 	// upserting counts session.upsert calls in flight. The gateway may push a
@@ -830,7 +834,7 @@ func New(cfg Config) (*Daemon, error) {
 		st.close()
 		return nil, err
 	}
-	d := &Daemon{startedAt: time.Now(), cfg: cfg, log: cfg.Logger, st: st, sessions: map[string]*localSession{}, activity: activity, announcedSessions: announced, ownerStopped: ownerStops, adopted: make(chan struct{}),
+	d := &Daemon{startedAt: time.Now(), cfg: cfg, log: cfg.Logger, st: st, sessions: map[string]*localSession{}, activity: activity, announcedSessions: announced, ownerStopped: ownerStops, adopted: make(chan struct{}), linkChanged: make(chan struct{}),
 		autoCompact: map[string]*autoCompactState{}, autoCompactEvery: time.Minute,
 		intgWake: make(chan struct{}, 1), outboxWake: make(chan struct{}, 1),
 		mcpHello: map[string]time.Time{}, mcpRepair: repairs, workers: map[string]*worker{}, recent: map[string]recentWorker{}, launchers: map[string]launcher{"opencode": opencodeLauncher{}, "claude": claudeLauncher{},
@@ -2225,6 +2229,15 @@ func (d *Daemon) Connected() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.lk != nil
+}
+
+// signalLinkChangedLocked wakes waiters that need the next connection state.
+// The caller holds d.mu.
+func (d *Daemon) signalLinkChangedLocked() {
+	if d.linkChanged != nil {
+		close(d.linkChanged)
+	}
+	d.linkChanged = make(chan struct{})
 }
 
 // NodeID is the node identity from the credentials.
