@@ -150,7 +150,7 @@ func TestMergeRuleUsesResolvedRepo(t *testing.T) {
 	}
 }
 
-func TestSessionParentAndOrderAuthority(t *testing.T) {
+func TestSessionParentAndLeadInfo(t *testing.T) {
 	s := newTestStore(t, StoreDeps{})
 	execSQL(t, s, `INSERT INTO agents(id,display_name,role,created_at,updated_at) VALUES
 		('p','Project lead','',0,0),('m','Member','',0,0)`)
@@ -175,36 +175,6 @@ func TestSessionParentAndOrderAuthority(t *testing.T) {
 		t.Fatalf("worker info = %+v, ok=%v, want lead s_lead and caller s_m", i, ok)
 	}
 
-	now := time.Unix(1_700_000_000, 0)
-	if above, ok, err := OrderAbove(s.db, "s_lead", "s_w", now); err != nil || !ok {
-		t.Errorf("lead over its member's worker = %v %v, want an order", ok, err)
-	} else if above.Lead == "" {
-		t.Error("order note has no lead name")
-	}
-	if _, ok, err := OrderAbove(s.db, "s_m", "s_lead", now); err != nil || ok {
-		t.Errorf("member over its lead = %v %v, want no order", ok, err)
-	}
-
-	tx, err := s.db.Begin()
-	must(t, err)
-	defer tx.Rollback()
-	m := protocol.Message{From: "s_lead", To: "s_w", Type: protocol.TypeRequest, Body: "ship it"}
-	if note, err := s.CheckOrderFlag(tx, &m); err != nil || note != "" || !m.IsOrder {
-		t.Errorf("order flag = %q order=%v err=%v, want a checked order", note, m.IsOrder, err)
-	}
-	reply := protocol.Message{From: "s_m", To: "s_lead", Type: protocol.TypeReply, Body: "done"}
-	if note, err := s.CheckOrderFlag(tx, &reply); err != nil || !strings.Contains(note, "reply is advice") || reply.IsOrder {
-		t.Errorf("reply order flag = %q order=%v err=%v, want advice", note, reply.IsOrder, err)
-	}
-
-	order := protocol.Message{From: "s_lead", To: "s_w", Type: protocol.TypeRequest, IsOrder: true}
-	if note, err := AuthorityNoteFor(s.db, order, now); err != nil || note != protocol.OrderNote(protocol.OrderInfo{Lead: "s_lead", Above: "the owner", Name: "p"}) {
-		t.Errorf("order note = %q %v, want the order label", note, err)
-	}
-	advice := protocol.Message{From: "s_lead", To: "s_w", Type: protocol.TypeReply}
-	if note, err := AuthorityNoteFor(s.db, advice, now); err != nil || note != protocol.AdviceNote {
-		t.Errorf("reply note = %q %v, want the advice label", note, err)
-	}
 }
 
 func TestScopesLifecycleAndUndo(t *testing.T) {
@@ -399,7 +369,7 @@ func logLine(event string, kv ...any) string {
 	return line
 }
 
-func TestLeadRouteAndAddressResolution(t *testing.T) {
+func TestLeadAddressResolution(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	s := newTestStore(t, StoreDeps{
 		ResolveRoleAddress: func(q Querier, recipient string) (string, bool, error) {
@@ -418,42 +388,6 @@ func TestLeadRouteAndAddressResolution(t *testing.T) {
 	addSession(t, s, "s_m", "claude", "m", "demo", "", true, 12)
 	addSession(t, s, "s_out", "claude", "x", "other", "", true, 13)
 	pinLead(t, s, "demo", "s_demo")
-
-	routed := func(from, to, typ string) (protocol.Message, string, error) {
-		tx, err := s.db.Begin()
-		must(t, err)
-		defer tx.Rollback()
-		m := protocol.Message{From: from, To: to, Type: typ, Body: "hello"}
-		note, err := s.RouteLead(tx, &m, now)
-		return m, note, err
-	}
-
-	// A request from outside the Repo goes to the Repo's lead session.
-	m, note, err := routed("s_out", "s_m", protocol.TypeRequest)
-	must(t, err)
-	if m.To != "s_demo" || !strings.Contains(note, "Redirected to Demo") {
-		t.Fatalf("outside request routed to %q (%q), want the lead", m.To, note)
-	}
-	// A request from inside the Repo stays with its member.
-	m, note, err = routed("s_demo", "s_m", protocol.TypeRequest)
-	must(t, err)
-	if m.To != "s_m" || note != "" {
-		t.Fatalf("same-Repo request routed to %q (%q), want as addressed", m.To, note)
-	}
-	// A reply always reaches the session it answers.
-	m, _, err = routed("s_out", "s_m", protocol.TypeReply)
-	must(t, err)
-	if m.To != "s_m" {
-		t.Fatalf("reply routed to %q, want the addressed member", m.To)
-	}
-	// A waiting lead gives way to its other live session.
-	execSQL(t, s, `UPDATE sessions SET waiting='user' WHERE id='s_demo'`)
-	m, note, err = routed("s_out", "s_m", protocol.TypeRequest)
-	must(t, err)
-	if m.To != "s_demo2" || !strings.Contains(m.Body, "waiting for its user") {
-		t.Fatalf("waiting lead routed to %q (%q), want the fallback session", m.To, m.Body)
-	}
-	execSQL(t, s, `UPDATE sessions SET waiting='' WHERE id='s_demo'`)
 
 	// Addresses: a repo address picks the lead, a session name picks itself,
 	// and a role address is resolved before either.

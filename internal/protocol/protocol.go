@@ -62,7 +62,6 @@ const (
 )
 
 type Message struct {
-	Overruled      bool   `json:"overruled,omitempty"`
 	ID             string `json:"message_id"`
 	ConversationID string `json:"conversation_id"`
 	ParentID       string `json:"parent_message_id,omitempty"`
@@ -104,9 +103,6 @@ type Message struct {
 	// recipient's node (decision 0022). It is agent-net's own text, after the
 	// body, and a sender cannot set it.
 	RecipientRelation string `json:"recipient_relation,omitempty"`
-	// IsOrder is true when the sender flagged the message as an order and the
-	// gateway checked that the sender is above the recipient in the tree.
-	IsOrder bool `json:"is_order,omitempty"`
 	// Urgent is the sender's request to deliver this message ahead of older
 	// held messages.
 	Urgent bool `json:"urgent,omitempty"`
@@ -664,7 +660,6 @@ type (
 		On        bool   `json:"on"`
 	}
 	MsgSend struct {
-		ReplyOutcome
 		OwnerWords string `json:"owner_words,omitempty"`
 		// WorkerTask is set only by the daemon that builds a worker brief.
 		WorkerTask bool `json:"worker_task,omitempty"`
@@ -685,16 +680,12 @@ type (
 		// LeadAddress records an explicit repo: address. The gateway
 		// validates the recipient is still that lead before bypassing routing.
 		LeadAddress string `json:"lead_address,omitempty"`
-		// Order asks the gateway to label the message an order. The gateway
-		// checks that the sender is above the recipient in the tree. If not,
-		// the message goes as a request.
-		Order bool `json:"order,omitempty"`
 		// Urgent asks the gateway to deliver this message ahead of older
 		// messages held for the recipient. It still counts toward the inbox
 		// limit (decision 0130).
 		Urgent bool `json:"urgent,omitempty"`
 		// Ack closes the parent request without sending anything to its
-		// sender. The body may be empty and an outcome is refused. The request
+		// sender. The body may be empty. The request
 		// then counts as answered for reminders, the TUI's wait/owes view and
 		// idle checks.
 		Ack bool `json:"ack,omitempty"`

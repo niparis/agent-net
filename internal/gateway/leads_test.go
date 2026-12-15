@@ -137,8 +137,8 @@ func TestSessionLeadRoutingAndViews(t *testing.T) {
 		t.Fatalf("other view: %+v %v", a, err)
 	}
 	m, _, _, err := s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: second, Body: "hello"})
-	if err != nil || m.To != first {
-		t.Fatalf("redirect: %+v %v", m, err)
+	if err != nil || m.To != second {
+		t.Fatalf("delivery: %+v %v", m, err)
 	}
 	if _, err := s.db.Exec(`UPDATE sessions SET online=0 WHERE id=?`, first); err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestSessionLeadRoutingAndViews(t *testing.T) {
 		t.Fatalf("offline pinned repo:demo: %q %v", got, err)
 	}
 	m, _, _, err = s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: second, Body: "hello again"})
-	if err != nil || m.To != first {
-		t.Fatalf("offline pinned redirect: %+v %v", m, err)
+	if err != nil || m.To != second {
+		t.Fatalf("offline pinned delivery: %+v %v", m, err)
 	}
 }

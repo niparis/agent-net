@@ -180,7 +180,7 @@ func TestLanePoolReadSeesAWriteOnceItIsAnswered(t *testing.T) {
 // A node's write waits for the writer connection, and the write lane waits
 // with it. The reads the TUI makes every second must not stand behind it:
 // they only read, so they run on the read pool, whatever the lane is doing.
-// role.network and held.list must not wait in the lane behind one slow write.
+// role.network and query.agents must not wait in the lane behind one slow write.
 func TestTUIReadsDoNotWaitBehindAWriteInTheLane(t *testing.T) {
 	g, url, id, token := newLinkGateway(t, 70*time.Millisecond)
 	p := newServeTestPeer(t, url, token, id, g)
@@ -203,7 +203,7 @@ func TestTUIReadsDoNotWaitBehindAWriteInTheLane(t *testing.T) {
 	}
 	defer w.Close()
 	p.send(map[string]any{"type": "hidden.set", "id": "w1", "sessions": []string{"s_x"}})
-	for i, typ := range []string{protocol.OpRoleNetwork, "held.list"} {
+	for i, typ := range []string{protocol.OpRoleNetwork, "query.agents"} {
 		rid := fmt.Sprintf("r%d", i)
 		p.send(map[string]any{"type": typ, "id": rid})
 		if !p.waitResult(rid, time.Second) {

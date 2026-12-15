@@ -13,12 +13,12 @@ Selected session ─────────────────────
   branch   -                                                    │
   model    -                                                    │
   function none: add a `# Project: <one line>` line to AGENTS.… │
-  trust    -                                                    │
-  rule     normal                                               │
+  trust    off                                                  │
   allowed  you may review and accept changes everywhere; you    │
            may merge in forge                                   │
   remote   -                                                    │
   messages none seen yet                                        │
+                                                                │
                                                                 │
                                                                 │
                                                                 │

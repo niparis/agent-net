@@ -54,11 +54,11 @@ func TestLeadMessageDeliveryReceiptEndToEnd(t *testing.T) {
 			Note string `json:"note"`
 		} `json:"sent"`
 	}
-	if err = json.Unmarshal(raw, &got); err != nil || len(got.Sent) != 1 || got.Sent[0].To.ID != leadID || !strings.Contains(got.Sent[0].Note, "Redirected to") {
+	if err = json.Unmarshal(raw, &got); err != nil || len(got.Sent) != 1 || got.Sent[0].To.ID != targetID || got.Sent[0].Note != "" {
 		t.Fatalf("receipt: %s %v", raw, err)
 	}
-	eventually(t, "lead delivery", func() bool { return len(fa.delivered()) > 0 })
-	if m := fa.delivered()[0]; m.To != leadID || !strings.Contains(m.Body, "originally sent to") {
+	eventually(t, "target delivery", func() bool { return len(fa.delivered()) > 0 })
+	if m := fa.delivered()[0]; m.To != targetID || m.Body != "hello" {
 		t.Fatalf("delivery: %+v", m)
 	}
 	crew, _ := helloPi(t, n, "crew", "/work/demo", true)

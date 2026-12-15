@@ -205,7 +205,6 @@ func (m Model) detailLeft(a protocol.AgentView, w, n int) (string, []string) {
 		out = append(out, kv("expert", a.Profile.Expertise))
 	}
 	out = append(out, kv("trust", m.requestRuleBadge(a)))
-	out = append(out, kv("rule", m.wildcardRule(firstNonEmpty(a.Repo.Project, a.Profile.Project))))
 	// The authority is the text the session reads in its instructions, so the
 	// pane and the session cannot differ (decision 0166). It is a labelled row
 	// with the value wrapped in its own column.

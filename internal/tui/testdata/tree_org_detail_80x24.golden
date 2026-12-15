@@ -13,12 +13,12 @@ Selected session ─────────────────────
   branch   -                                         │
   model    -                                         │
   function none: add a `# Project: <one line>` line… │
-  trust    -                                         │
-  rule     normal                                    │
+  trust    off                                       │
   allowed  you may review and accept changes         │
            everywhere; you may merge in forge        │
   remote   -                                         │
   messages none seen yet                             │
+                                                     │
                                                      │
                                                      │
 up/down select  enter open  m msg  x stop or remove  G groups  p pin  q quit

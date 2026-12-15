@@ -13,15 +13,15 @@ Selected session ─────────────────────
   branch   main                                                 │    4410    2%  300M cargo watch -x test
   model    claude-opus-5-5 · terminal                           │    4500    0%    1M sleep 600
   function research                                             │     PID   CPU   RAM by RAM
-  trust    -                                                    │    4402   18%  1.2G python3 backtest.py --years 10
-  rule     normal                                               │    4301  180%  900M node /srv/app/dev-server.js --por…
-  remote   https://git.example.com/team/tenebrae.git            │    4300   40%  600M claude --resume
-  source   seen in a session and registered                     │    4410    2%  300M cargo watch -x test
-  messages 14:04  -> s_00000000  request  dispatched            │    4501    0%    4M bash -l
-           14:02  -> ci-runner (build-vm)  notification  failed │
+  trust    off                                                  │    4402   18%  1.2G python3 backtest.py --years 10
+  remote   https://git.example.com/team/tenebrae.git            │    4301  180%  900M node /srv/app/dev-server.js --por…
+  source   seen in a session and registered                     │    4300   40%  600M claude --resume
+  messages 14:04  -> s_00000000  request  dispatched            │    4410    2%  300M cargo watch -x test
+           14:02  -> ci-runner (build-vm)  notification  failed │    4501    0%    4M bash -l
            14:01  <- ci-runner (build-vm)  request  delivered   │
            13:57  <- strategies (Mac)  reply  delivered         │
            13:56  -> strategies (Mac)  request  replied         │
+                                                                │
                                                                 │
                                                                 │
                                                                 │

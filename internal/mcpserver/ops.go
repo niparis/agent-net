@@ -51,12 +51,11 @@ func mcpTestCall(ctx context.Context, run func(context.Context, string, any) (an
 
 // sendCall sends one message. receipt asks the daemon for a receipt, which is
 // what the new tool reports; the old tool keeps the sent-message answer.
-func sendCall(ctx context.Context, run func(context.Context, string, any) (any, error), to string, set map[string]any, body, kind string, asOwner, order, urgent bool, followUpAt, ownerWords string, receipt bool) (map[string]any, error) {
+func sendCall(ctx context.Context, run func(context.Context, string, any) (any, error), to string, set map[string]any, body, kind string, asOwner, urgent bool, followUpAt, ownerWords string, receipt bool) (map[string]any, error) {
 	params := map[string]any{
 		"body":            body,
 		"type":            kind,
 		"as_owner":        asOwner,
-		"order":           order,
 		"urgent":          urgent,
 		"follow_up_at":    followUpAt,
 		"owner_words":     ownerWords,
@@ -71,9 +70,8 @@ func sendCall(ctx context.Context, run func(context.Context, string, any) (any, 
 	return opResult(run(ctx, "send", params))
 }
 
-// replyCall replies to one message with the same outcome fields the new tool
-// uses.
-func replyCall(ctx context.Context, run func(context.Context, string, any) (any, error), in messageReplyIn, outcome protocol.ReplyOutcome, receipt bool) (map[string]any, error) {
+// replyCall replies to one message.
+func replyCall(ctx context.Context, run func(context.Context, string, any) (any, error), in messageReplyIn, receipt bool) (map[string]any, error) {
 	params := map[string]any{
 		toolcatalog.DaemonField("agent_message_reply", "message"): in.Message,
 		"body":            in.Body,
@@ -81,10 +79,6 @@ func replyCall(ctx context.Context, run func(context.Context, string, any) (any,
 		"ack":             in.Ack,
 		"progress":        in.Progress,
 		"follow_up_at":    in.FollowUpAt,
-		"outcome":         outcome.Outcome,
-		"reason":          outcome.Reason,
-		"redirect_to":     outcome.RedirectTo,
-		"recommendation":  outcome.Recommendation,
 		"receipt":         receipt,
 		"idempotency_key": protocol.NewID("k"),
 	}

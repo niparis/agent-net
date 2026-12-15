@@ -250,32 +250,3 @@ func TestBotNodeCannotBeChosenAsASessionAgent(t *testing.T) {
 		t.Fatal("a session was linked to a bot node")
 	}
 }
-
-// A bot session routes like an agent session: from outside the Repo its
-// request to a member goes to the Repo's lead.
-func TestBotSessionRoutesLikeAnAgent(t *testing.T) {
-	t.Parallel()
-	s := typedStore(t)
-	var target, lead string
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&target); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&lead); err != nil {
-		t.Fatal(err)
-	}
-	app, err := s.CreateApp("cursor", "bot", "c1", "Cursor", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	botSession, err := s.touchBot(app)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`UPDATE repos SET lead_agent_id='other' WHERE id='demo'`); err != nil {
-		t.Fatal(err)
-	}
-	m, _, route, err := s.StoreLeadMessage(protocol.MsgSend{Sender: botSession, Recipient: target, Body: "hello"})
-	if err != nil || m.To != lead || !strings.Contains(route, "Redirected") {
-		t.Fatalf("outside the Repo: %+v %q %v", m, route, err)
-	}
-}

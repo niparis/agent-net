@@ -1,12 +1,12 @@
 Keys · Graph ───────────────────────────────────────────────────────────────────────────────────────────────────────────
   more above
-  Request rule on an edge from A to B
-  normal  delivered; B judges it
-  auto    delivered with a trust note; B can act without asking you, still inside B's merge authority and refusals
-  ask     held in the Inbox
-  never   refused
-  a specific edge beats the all projects wildcard; an edge never grants deploy or merge permission by itself
-  (deploy_rule and merge_authority do)
+  live state             needs you: highlighted; busy: bright; idle: normal; offline: dim
+  dormant                no online session or activity in 30 days, archived, or a temporary name
+Legend ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Edges
+  ──▶ depends  consumer uses provider
+  ──▶ deploys  deployer runs the app's deploys
+  ──▶ calls    bot uses a shared MCP server it is granted
   Charter fields
   maturity         sets the default rules; the only charter field with an enforced effect
   accepts          your agent reads it every turn, and a worker's brief. A worker for a connected node gets only the

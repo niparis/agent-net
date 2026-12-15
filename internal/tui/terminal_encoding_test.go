@@ -158,17 +158,18 @@ func TestSpaceEncodings(t *testing.T) {
 
 	for _, enc := range encodings {
 		t.Run("session_cell_"+enc.name, func(t *testing.T) {
-			src := &ruleSource{fakeSource: fakeSource{snap: fakeSnapshot()}}
+			src := &fakeSource{snap: fakeSnapshot()}
 			m := New(src)
 			m.width, m.height = 80, 24
 			m.tab = sessionsTab
 			m.snap = src.snap
+			m.snap.Agents[0].PeerTrust = true
 			m.selected = "s_0000000000000001"
-			m.sessionCell = 1 // on Rule cell
+			m.sessionCell = 1
 
 			_, _ = runEncodingProgram(t, m, enc.raw)
-			if len(src.edges) != 1 {
-				t.Fatalf("%s: Space did not cycle session cell rule: edges = %+v", enc.name, src.edges)
+			if len(src.trusts) != 1 {
+				t.Fatalf("%s: Space did not change peer trust: %+v", enc.name, src.trusts)
 			}
 		})
 	}

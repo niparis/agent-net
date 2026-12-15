@@ -14,13 +14,13 @@ Selected session ─────────────────────
   branch   main                                                 │
   model    gemini-3.8-flash-low · background (worker)           │
   function none: add a `# Project: <one line>` line to AGENTS.… │
-  trust    -                                                    │
-  rule     normal                                               │
+  trust    off                                                  │
   sandbox  NOT sandboxed: OS sandbox off (node.json)            │
   remote   -                                                    │
   source   seen in a session and registered                     │
   messages 14:03  -> you (on Mac)  reply  delivered             │
            14:00  <- you (on Mac)  request  replied             │
+                                                                │
                                                                 │
                                                                 │
                                                                 │

@@ -709,17 +709,6 @@ func (s *Client) Close() {
 	}
 }
 
-// ResolveOutcome records an owner decision on a rejected or escalated request.
-func (s *Client) ResolveOutcome(ctx context.Context, replyID, action string) error {
-	_, err := s.action(ctx, "outcome_overrule", protocol.OutcomeResolution{ReplyID: replyID, Action: action})
-	return err
-}
-
-func (s *Client) SetRequestRule(ctx context.Context, e protocol.Edge) error {
-	_, err := s.action(ctx, protocol.OpEdgeSet, e)
-	return err
-}
-
 func (s *Client) ProjectDisplayName(ctx context.Context, project string) (protocol.ProjectDisplayResult, error) {
 	var out protocol.ProjectDisplayResult
 	raw, err := s.action(ctx, protocol.OpProjectDisplayGet, protocol.ProjectDisplayRequest{Project: project})

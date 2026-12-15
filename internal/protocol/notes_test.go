@@ -12,7 +12,6 @@ func TestDeliveredNotesDoNotNameTheOwner(t *testing.T) {
 	notes := []struct{ name, text string }{
 		{"CTONote", CTONote},
 		{"CTOPeerNote", CTOPeerNote},
-		{"OverruleNote", OverruleNote},
 	}
 	for _, n := range notes {
 		if strings.Contains(n.text, "Nicolas") {

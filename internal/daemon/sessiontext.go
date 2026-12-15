@@ -46,7 +46,7 @@ var operatorMethods = map[string]bool{
 	"notification_settings": true,
 	"gateway_backup":        true,
 	protocol.OpSessionStop:  true, protocol.OpSessionStart: true, protocol.OpSessionStartGet: true, protocol.OpSessionResume: true,
-	"outcome_inbox": true, "outcome_overrule": true, "usage": true, "usage_top": true, "session_text": true, "counts": true, "session_enter": true,
+	"usage": true, "usage_top": true, "session_text": true, "counts": true, "session_enter": true,
 	protocol.OpConversations:        true,
 	protocol.OpConversationMessages: true,
 	protocol.OpProjectDisplayGet:    true, protocol.OpProjectDisplaySet: true,
@@ -54,7 +54,6 @@ var operatorMethods = map[string]bool{
 	protocol.OpIntegrationsGet: true, protocol.OpIntegrationsSet: true,
 	protocol.OpHiddenGet: true, protocol.OpHiddenSet: true,
 	protocol.OpTimeZoneGet: true, protocol.OpTimeZoneSet: true, protocol.OpProtectedProvidersGet: true, protocol.OpProtectedProvidersSet: true, protocol.OpWorkerFloorsGet: true, protocol.OpWorkerFloorsSet: true, protocol.OpWorkerProvidersGet: true, protocol.OpWorkerProvidersSet: true, "difficulty_get": true, "difficulty_set": true, protocol.OpDifficultyJudgePick: true, protocol.OpScoresGet: true, protocol.OpScoresSet: true, protocol.OpScoresWeekly: true, protocol.OpWorkerRotationGet: true, protocol.OpPickerGet: true, protocol.OpCTOSettings: true, protocol.OpCTOEnter: true, protocol.OpCTOSend: true, protocol.OpCTONew: true, protocol.OpCTOGraphHistory: true,
-	protocol.OpHeldList: true, protocol.OpHeldAnswer: true,
 	protocol.OpLeadSet: true, protocol.OpGraphGet: true, protocol.OpCharterSet: true, protocol.OpCharterHistory: true, protocol.OpNodeAdd: true, protocol.OpNodeRemove: true, protocol.OpEdgeSet: true, protocol.OpEdgeRemove: true, protocol.OpEdgeHistory: true, protocol.OpDeliveryOwnerSet: true, protocol.OpMergerSet: true, protocol.OpGraphUndo: true, protocol.OpRepoCreate: true, protocol.OpRepoArchive: true, protocol.OpAgentCreate: true, protocol.OpAgentTombstone: true, protocol.OpScopeSet: true, protocol.OpScopeRemove: true,
 	protocol.OpNodeSettingsGet: true, protocol.OpNodeSettingsSet: true,
 	"settings_write": true, "settings_undo": true, "settings_owner_read": true, protocol.OpChangesOwnerFind: true, protocol.OpChangesOwnerReport: true,
@@ -337,32 +336,6 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			actor = "cto"
 		}
 		res, err = d.call(ctx, protocol.FrameFrictionMark, protocol.FrictionMarkCall{Actor: actor, FrictionMarkRequest: p})
-	case "outcome_overrule":
-		var p protocol.OutcomeResolution
-		if err := decodeCTOArgs(method, raw, &p); err != nil {
-			return nil, true, err
-		}
-		if p.ReplyID == "" {
-			return nil, true, errors.New("outcome_overrule needs reply_id")
-		}
-		p.Owner = d.ownerSessionID()
-		if p.Owner == "" {
-			return nil, true, errors.New("owner session not registered")
-		}
-		res, err = d.call(ctx, "outcome.resolve", p)
-	case "outcome_inbox":
-		res, err = d.call(ctx, "query.outcome_inbox", struct{}{})
-	case protocol.OpHeldList:
-		res, err = d.call(ctx, "held.list", struct{}{})
-	case protocol.OpHeldAnswer:
-		var p protocol.HeldAnswer
-		if err := decodeCTOArgs(method, raw, &p); err != nil {
-			return nil, true, err
-		}
-		if p.MessageID == "" {
-			return nil, true, errors.New("held_answer needs message_id")
-		}
-		res, err = d.call(ctx, "held.answer", p)
 	case "usage":
 		res, err = d.localUsage(ctx)
 	case protocol.OpWorkerLog:

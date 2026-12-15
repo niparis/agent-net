@@ -12,7 +12,7 @@ import (
 
 // The operator interface: the one set of methods a person uses to look at the
 // network and act on it. The terminal screen (`agent-net tui`) calls these
-// through the local daemon (decision 0008), so every request and answer is
+// through the local daemon (decision 0008), so every request and is
 // plain JSON with no shape that belongs to one front end.
 //
 // A method name is the "method" of a local socket request, and would be the
@@ -157,8 +157,6 @@ const (
 
 // Graph operator methods are available only to the owner.
 const (
-	OpHeldList         = "held_list"
-	OpHeldAnswer       = "held_answer"
 	OpGraphGet         = "graph_get"
 	OpLeadSet          = "lead_set"
 	OpCharterSet       = "charter_set"
@@ -189,7 +187,7 @@ const (
 // OperatorMethods lists every operator method, for tests and docs.
 var OperatorMethods = []string{OpWorkerFloorsReset, OpMergerGet, OpMergerRestore, OpAppsPublicRestore, OpWorkerLog, OpInfo, OpNodes, OpAgents, OpProjects, OpEvents, OpConversations, OpConversationMessages, OpMessage, OpWorkers,
 	OpUsage, OpUsageTop, OpGraphView, OpSessionText, OpCounts, OpSessionEnter, OpSessionTrust, OpFolderTrust, OpFolderMCP, OpProcessStop, OpSessionAgentSet, OpSessionAgentList, OpSessionRename, OpNodeRename, OpMachineRemove, OpMachineRotate, OpProjectDisplayGet, OpProjectDisplaySet, OpFrictionFind, OpFrictionMark,
-	OpHeldList, OpHeldAnswer, OpLeadSet, OpGraphGet, OpCharterSet, OpCharterHistory, OpNodeAdd, OpNodeRemove, OpEdgeSet, OpEdgeRemove, OpEdgeHistory, OpDeliveryOwnerSet, OpMergerSet, OpGraphUndo, OpRepoCreate, OpRepoArchive, OpAgentCreate, OpAgentTombstone, OpScopeSet, OpScopeRemove,
+	OpLeadSet, OpGraphGet, OpCharterSet, OpCharterHistory, OpNodeAdd, OpNodeRemove, OpEdgeSet, OpEdgeRemove, OpEdgeHistory, OpDeliveryOwnerSet, OpMergerSet, OpGraphUndo, OpRepoCreate, OpRepoArchive, OpAgentCreate, OpAgentTombstone, OpScopeSet, OpScopeRemove,
 	OpNodeSettingsGet, OpNodeSettingsSet, OpTimeZoneGet, OpTimeZoneSet,
 	OpIntegrationsGet, OpIntegrationsSet, OpHiddenGet, OpHiddenSet, OpSend, OpWorkerStart, OpWorkerStop, OpWorkerProfiles, OpWorkerProfileAdd, OpWorkerProfileRemove, OpWorkerDefect, OpDifficultyJudgePick, OpPermissionApply}
 
@@ -807,12 +805,6 @@ func CleanNodeName(s string) (string, error) {
 		}
 	}
 	return s, nil
-}
-
-// HeldAnswer is an owner decision for a request awaiting approval.
-type HeldAnswer struct {
-	MessageID string `json:"message_id"`
-	Action    string `json:"action"`
 }
 
 // ProjectDisplayRequest identifies a project and an optional display name.

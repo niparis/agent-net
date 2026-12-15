@@ -407,21 +407,6 @@ func testLeadResolverParity(t *testing.T, gone string) {
 				t.Errorf("%s: tree parent = %q, want %q", name, tree[id], lead)
 			}
 
-			tx, err := s.db.Begin()
-			if err != nil {
-				t.Fatal(err)
-			}
-			m := protocol.Message{From: stranger, To: id, Type: protocol.TypeRequest, Body: "hi"}
-			_, err = routeLead(tx, &m, s.now())
-			tx.Rollback()
-			to := id
-			if underRepoLead && pin == lead && !isWorker && id != merger {
-				to = lead
-			}
-			if err != nil || m.To != to {
-				t.Errorf("%s: routed to %q %v, want %q", name, m.To, err, to)
-			}
-
 			member, _, err := s.memberLead(id)
 			wantMember := ""
 			if underRepoLead && !isWorker && id != merger {

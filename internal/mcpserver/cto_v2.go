@@ -15,8 +15,8 @@ import (
 var ctoV2Tools = map[string]bool{
 	"sessions_archive": true,
 	"graph_change":     true, "session_change": true, "worker_change": true,
-	"cto_ui_show": true, "cto_owner_items_find": true,
-	"answer": true, "mcp_change": true,
+	"cto_ui_show":     true,
+	"mcp_change":      true,
 	"settings_change": true, "project_change": true, "mcp_call": true, "cto_new": true,
 }
 
@@ -53,8 +53,6 @@ func actionExample(tool string) string {
 		return `{"action":"session_start","project":"example"}`
 	case "worker_change":
 		return `{"action":"start","project":"example","task":"Describe the work"}`
-	case "answer":
-		return `{"kind":"held","message_id":"message-id","action":"a"}`
 	case "mcp_change":
 		return `{"action":"add","server":{"name":"example","transport":"stdio","command":"/path/to/server"}}`
 	case "settings_change":
@@ -74,10 +72,6 @@ func actionExampleFor(tool, action string) string {
 			return `{"action":"scope_set","node":"agent-id","kind":"merge","to":"repo:repo-name","value":"note"}`
 		case "scope_remove":
 			return `{"action":"scope_remove","node":"agent-id","kind":"merge","to":"repo:repo-name"}`
-		}
-	case "answer":
-		if action == "outcome" {
-			return `{"kind":"outcome","reply_id":"message-id","action":"let_stand"}`
 		}
 	case "session_change":
 		if action == "trust" {
@@ -111,7 +105,7 @@ func addCTOV2Tools(s *mcp.Server, call Caller, addTool ctoToolAdder) {
 		name := entry.Name
 		addTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.Params.Arguments
-			if name == "graph_change" || name == "session_change" || name == "worker_change" || name == "answer" || name == "mcp_change" || name == "settings_change" || name == "project_change" {
+			if name == "graph_change" || name == "session_change" || name == "worker_change" || name == "mcp_change" || name == "settings_change" || name == "project_change" {
 				if err := ValidateCTOActionSchema(name, args); err != nil {
 					return v2Error(err), nil
 				}
@@ -123,24 +117,7 @@ func addCTOV2Tools(s *mcp.Server, call Caller, addTool ctoToolAdder) {
 				if err := validateCTOCatalogInput(entry.InputSchema, args); err != nil {
 					return v2Error(err), nil
 				}
-			} else if name == "cto_owner_items_find" {
-				if err := validateCTOCatalogInput(entry.InputSchema, args); err != nil {
-					return v2Error(err), nil
-				}
-				var q map[string]any
-				if json.Unmarshal(args, &q) != nil {
-					return v2Error(fmt.Errorf("arguments must be an object")), nil
-				}
-				// The daemon pages owner items by offset; the cursor is that offset.
-				legacy := map[string]any{"id": q["id"], "kind": q["kind"], "limit": q["limit"]}
-				if cursor := stringValue(q["cursor"]); cursor != "" {
-					off, err := strconv.Atoi(cursor)
-					if err != nil || off < 0 {
-						return v2Error(fmt.Errorf("cursor must be a nonnegative offset; example: {\"cursor\":\"25\"}")), nil
-					}
-					legacy["offset"] = off
-				}
-				args, _ = json.Marshal(legacy)
+
 			}
 			raw, err := call(ctx, name, args)
 			if err != nil {
@@ -150,7 +127,7 @@ func addCTOV2Tools(s *mcp.Server, call Caller, addTool ctoToolAdder) {
 			if json.Unmarshal(raw, &value) != nil {
 				value = string(raw)
 			}
-			if name == "sessions_archive" || name == "answer" || name == "mcp_change" || name == "settings_change" || name == "project_change" || name == "mcp_call" || name == "cto_new" || name == "graph_change" || name == "session_change" || name == "worker_change" {
+			if name == "sessions_archive" || name == "mcp_change" || name == "settings_change" || name == "project_change" || name == "mcp_call" || name == "cto_new" || name == "graph_change" || name == "session_change" || name == "worker_change" {
 				value = normalizeCTOResult(value)
 			}
 			if name == "cto_ui_show" {
@@ -159,9 +136,6 @@ func addCTOV2Tools(s *mcp.Server, call Caller, addTool ctoToolAdder) {
 					shown = false
 				}
 				value = map[string]any{"shown": shown}
-			}
-			if name == "cto_owner_items_find" {
-				value = normalizeOwnerItemsOutput(value)
 			}
 			return catalogResult(name, value)
 		})
@@ -227,7 +201,7 @@ func normalizeOwnerItemsOutput(value any) any {
 	if id, ok := m["id"].(string); ok {
 		item := map[string]any{"id": id, "tool": ownerItemText(m["tool"]), "action": ownerItemText(m["action"]),
 			"status": ownerItemText(m["status"]), "reason": ownerItemText(m["reason"]), "created": ownerItemText(m["created_at"])}
-		// A permission proposal row names its own kind and answer call.
+		// A permission proposal row names its own kind and call.
 		for _, key := range []string{"kind", "from", "summary", "options", "answer"} {
 			if v, ok := m[key]; ok {
 				item[key] = v

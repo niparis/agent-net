@@ -15,8 +15,7 @@
  Sessions
   pgup/pgdn              page
   home/g, end            first, last row
-  enter                  open the selected session; details show trust and
-                         request rule
+  enter                  open the selected session; details show peer trust
   m                      send a message to the session as yourself
   n                      start a session in herdr: project, harness, model,
                          folder and first message (a form)
@@ -24,7 +23,7 @@
   X                      remove all offline sessions shown
   h                      hide or unhide the selected session
   left, right            move between session actions
-  space                  cycle the request rule: normal, ask, auto
+  space                  toggle peer trust for the selected session
   z                      collapse or expand the selected tree; on a child, act
                          on its lead
   Z                      collapse or expand all session trees
@@ -86,14 +85,6 @@ Legend ────────────────────────�
   ──▶ depends  consumer uses provider
   ──▶ deploys  deployer runs the app's deploys
   ──▶ calls    bot uses a shared MCP server it is granted
-  Request rule on an edge from A to B
-  normal  delivered; B judges it
-  auto    delivered with a trust note; B can act without asking you, still
-          inside B's merge authority and refusals
-  ask     held in the Inbox
-  never   refused
-  a specific edge beats the all projects wildcard; an edge never grants deploy
-  or merge permission by itself (deploy_rule and merge_authority do)
   Charter fields
   maturity         sets the default rules; the only charter field with an
                    enforced effect

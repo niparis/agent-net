@@ -519,34 +519,12 @@ func (m Model) startTrust() (Model, tea.Cmd) {
 		m.fail("Pick an agent session.")
 		return m, nil
 	}
-	project := firstNonEmpty(a.Repo.Project, a.Profile.Project)
-	if project == "" {
-		m.fail("This session has no project node.")
-		return m, nil
+	name := sanitize(dashIfEmpty(a.Profile.Name))
+	if a.PeerTrust {
+		return m, m.trustCmd(a.SessionID, name, false)
 	}
-	rule := m.wildcardRule(project)
-	next := "ask"
-	if rule == "ask" {
-		next = "auto"
-	} else if rule == "auto" {
-		next = "normal"
-	}
-	setter, ok := m.src.(interface {
-		SetRequestRule(context.Context, protocol.Edge) error
-	})
-	if !ok {
-		m.fail("Request rules are unavailable.")
-		return m, nil
-	}
-	e := protocol.Edge{From: "*", To: project, Kind: "depends", Rule: next}
-	return m, func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if err := setter.SetRequestRule(ctx, e); err != nil {
-			return actionMsg{err: actionErr(err, "Request rule not changed: %s", explain(err))}
-		}
-		return actionMsg{text: "Request rule for " + project + " is " + next + "."}
-	}
+	m.confirmID, m.confirmName, m.mode = a.SessionID, name, modeTrust
+	return m, nil
 }
 
 func (m Model) trustKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {

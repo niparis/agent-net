@@ -89,7 +89,6 @@ func TestAgentNetRefusesWhatItCannotRead(t *testing.T) {
 		p          protocol.MsgSend
 	}{
 		{"no parent", "agent-net takes only replies", protocol.MsgSend{Sender: a, Recipient: agentNetSender, Body: "hello"}},
-		{"outcome", "is a notification, not a request", protocol.MsgSend{Sender: a, Recipient: agentNetSender, ParentID: notice.ID, Body: "no", ReplyOutcome: protocol.ReplyOutcome{Outcome: "reject", Reason: "not needed"}}},
 	}
 	for _, c := range cases {
 		_, created, _, err := s.StoreLeadMessage(c.p)

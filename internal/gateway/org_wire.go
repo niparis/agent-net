@@ -366,11 +366,6 @@ func (s *Store) RelationFor(fromSession, toSession string) (string, error) {
 	return rel, wrapOrgErr(err)
 }
 
-func (s *Store) RequestRule(fromSession, toSession string) (string, error) {
-	rule, err := s.org().RequestRule(fromSession, toSession)
-	return rule, wrapOrgErr(err)
-}
-
 func (s *Store) MergeAuthorityForSession(session string) (string, error) {
 	authority, err := s.org().MergeAuthorityForSession(session)
 	return authority, wrapOrgErr(err)
@@ -520,10 +515,6 @@ func graphIdentityQuery(q identityQuerier, session string) (graphIdentity, bool,
 	return org.GraphIdentityQuery(q, session)
 }
 
-func requestRuleTx(q identityQuerier, fromSession, toSession string) (string, error) {
-	return org.RequestRuleTx(q, fromSession, toSession)
-}
-
 // Types the gateway files and tests still name.
 
 type leadDB = org.Querier
@@ -631,14 +622,6 @@ func (s *Store) withNewSessionCharter(g protocol.Graph, project, agent string) (
 	return s.org().WithNewSessionCharter(g, project, agent)
 }
 
-func (s *Store) checkOrderFlag(tx *sql.Tx, m *protocol.Message) (string, error) {
-	return s.org().CheckOrderFlag(tx, m)
-}
-
-func (s *Store) authorityNote(m protocol.Message) (string, error) {
-	return s.org().AuthorityNote(m)
-}
-
 func (s *Store) keepLeadTx(q askDB, agent string) error {
 	return wrapOrgErr(s.org().KeepLeadTx(q, agent))
 }
@@ -657,11 +640,6 @@ func (s *Store) assignDefaultSessionAgentsQ(q askDB, where string, args ...any) 
 
 func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (*org.PlaceIndex, error) {
 	return s.org().BuildPlaceIndex(repos, agents)
-}
-
-// routeLead is the store's path: it reads the store's busy callback.
-func (s *Store) routeLead(tx *sql.Tx, m *protocol.Message, now time.Time) (string, error) {
-	return s.org().RouteLead(tx, m, now)
 }
 
 // Package functions.
@@ -736,12 +714,6 @@ func agentLeadsAnythingQ(q leadDB, agent string) (bool, error) {
 
 func repoLeadQ(q leadDB, repoID, excludeSession string) (lead string, held bool, err error) {
 	return org.RepoLeadQ(q, repoID, excludeSession)
-}
-
-// routeLead is the package path the tests call: the busy reader is the
-// gateway's own, so no store is needed.
-func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time) (string, error) {
-	return org.RouteLeadWith(tx, m, now, busyForText)
 }
 
 // firstNonEmpty returns the first value that is not empty. The body lives in

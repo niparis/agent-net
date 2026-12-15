@@ -1630,9 +1630,7 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				// The cells are the name, the request rule (a session with a
 				// project) and the agent (a session whose agent can change).
 				cells := []int{0}
-				if firstNonEmpty(a.Repo.Project, a.Profile.Project) != "" {
-					cells = append(cells, 1)
-				}
+				cells = append(cells, 1)
 				if canChangeSessionAgent(a) {
 					cells = append(cells, 2)
 				}
