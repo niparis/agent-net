@@ -31,7 +31,7 @@ func copyRig(t *testing.T) (s *Store, node, owner, demo, other string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddArchitect("lead", "owner"); err != nil {
+	if err := s.AddNode("lead", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	return s, node, owner, ids["demo"], ids["other"]

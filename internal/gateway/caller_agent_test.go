@@ -40,7 +40,7 @@ func (r *deliveryRig) sessionOfAgent(harness, native, agent string) string {
 // caller's steps.
 func (r *deliveryRig) moveToAgent(session, agent string) {
 	r.t.Helper()
-	if err := r.s.AddArchitect(agent, "owner"); err != nil {
+	if err := r.s.AddNode(agent, "owner"); err != nil {
 		r.t.Fatal(err)
 	}
 	if _, err := r.s.db.Exec(`UPDATE sessions SET agent_id=? WHERE id=?`, agent, session); err != nil {
@@ -65,7 +65,7 @@ func newCallerAgentRig(t *testing.T) *callerAgentRig {
 		}
 		return nil
 	})
-	if err := r.s.AddArchitect("alpha", "owner"); err != nil {
+	if err := r.s.AddNode("alpha", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.s.db.Exec(`UPDATE sessions SET agent_id='alpha' WHERE id=?`, r.caller); err != nil {
@@ -223,7 +223,7 @@ func TestCallerResolutionUsesOpenTransactionWithReadPool(t *testing.T) {
 func TestOtherAgentCannotReportOrClaimCallerStep(t *testing.T) {
 	r := newCallerAgentRig(t)
 	id := r.submitAs(r.caller, "feature/other", commitA)
-	if err := r.s.AddArchitect("beta", "owner"); err != nil {
+	if err := r.s.AddNode("beta", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	other := r.sessionOfAgent("claude", "other", "beta")
@@ -486,7 +486,7 @@ func TestCallerWakeNotSentWhileASessionOfTheAgentIsOnline(t *testing.T) {
 // leaves no task behind: one session does not review and then accept.
 func TestSessionThatFinishedNodeStepStaysBarredFromCallerSteps(t *testing.T) {
 	r := newCallerAgentRig(t)
-	if err := r.s.AddArchitect("nodeown", "owner"); err != nil {
+	if err := r.s.AddNode("nodeown", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "nodeown", To: "demo", Kind: "reviews"}, "owner"); err != nil {

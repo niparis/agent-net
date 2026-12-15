@@ -19,7 +19,7 @@ type agentCellSource struct {
 func (s *agentCellSource) Call(_ context.Context, method string, p any) (json.RawMessage, error) {
 	switch method {
 	case protocol.OpSessionAgentList:
-		return json.Marshal(protocol.SessionAgentOptions{Agents: []protocol.SessionAgentOption{{ID: "agent-opaque-home", Name: "Home"}, {ID: "agent-opaque-advisor", Name: "Advisor", Role: "architect"}}})
+		return json.Marshal(protocol.SessionAgentOptions{Agents: []protocol.SessionAgentOption{{ID: "agent-opaque-home", Name: "Home"}, {ID: "agent-opaque-advisor", Name: "Advisor", Role: "lead"}}})
 	case protocol.OpSessionAgentSet:
 		s.set = append(s.set, p.(protocol.SessionAgentSetRequest))
 		return json.RawMessage(`{"ok":true}`), nil

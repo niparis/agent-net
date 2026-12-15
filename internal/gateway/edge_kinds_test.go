@@ -14,7 +14,7 @@ func TestEdgeKindsMetadata(t *testing.T) {
 	}
 	defer s.Close()
 	for _, n := range []string{"a", "b"} {
-		if err := s.AddArchitect(n, "owner"); err != nil {
+		if err := s.AddNode(n, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}

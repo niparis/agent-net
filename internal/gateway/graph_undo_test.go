@@ -13,10 +13,10 @@ func TestGraphUndoEdgeAndNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.AddArchitect("arch", "owner"); err != nil {
+	if err := s.AddNode("arch", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddArchitect("other", "owner"); err != nil {
+	if err := s.AddNode("other", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	e := protocol.Edge{From: "arch", To: "other", Kind: "depends"}
@@ -46,7 +46,7 @@ func TestGraphUndoRollsBackWhenHistoryFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.AddArchitect("arch", "owner"); err != nil {
+	if err := s.AddNode("arch", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetCharter("arch", "purpose", "original", "owner"); err != nil {

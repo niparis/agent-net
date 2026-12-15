@@ -19,7 +19,7 @@ func TestSessionAgentOwnerGate(t *testing.T) {
 	if _, err := agent.call("session_agent_list", map[string]string{}); err == nil || !strings.Contains(err.Error(), "only available to the owner") {
 		t.Fatalf("agent list: %v", err)
 	}
-	if err := g.gw.Store().AddArchitect("advisor", "owner"); err != nil {
+	if err := g.gw.Store().AddNode("advisor", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	cli := cliClient(t, n)

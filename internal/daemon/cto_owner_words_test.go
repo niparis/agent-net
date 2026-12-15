@@ -11,8 +11,25 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/claudetrust"
+	"github.com/niparis/agent-net/internal/gateway"
 	"github.com/niparis/agent-net/internal/protocol"
 )
+
+// agentTombstoned reports whether the named agent identity is tombstoned.
+func agentTombstoned(t *testing.T, s *gateway.Store, name string) bool {
+	t.Helper()
+	_, agents, err := s.RepoAgents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range agents {
+		if a.ID == name {
+			return a.Tombstone
+		}
+	}
+	t.Fatalf("agent %q not found", name)
+	return false
+}
 
 // ownerWordsMatch tells whether the quote is in what the owner typed in the
 // session in the last ownerPromptWindow, ignoring case and white space.
@@ -80,15 +97,15 @@ func TestCTOOwnerOnlyActionRunsOnVerifiedWords(t *testing.T) {
 		t.Fatalf("daemon log lacks owner words %q:\n%s", words, n.logs.String())
 	}
 	graph := string(cli.mustCall("graph_get", map[string]any{}))
-	if strings.Contains(graph, "old-node") {
-		t.Fatalf("node still in the graph: %s", graph)
+	if !agentTombstoned(t, g.gw.Store(), "old-node") {
+		t.Fatalf("node not removed: %s", graph)
 	}
 	history, err := g.gw.Store().CTOGraphHistory(0)
 	if err != nil || len(history) == 0 {
 		t.Fatalf("graph history: %+v %v", history, err)
 	}
 	cli.mustCall("graph_undo", protocol.GraphUndoRequest{ID: history[len(history)-1].ID})
-	if graph := string(cli.mustCall("graph_get", map[string]any{})); !strings.Contains(graph, "old-node") {
+	if agentTombstoned(t, g.gw.Store(), "old-node") {
 		t.Fatalf("undo did not bring the node back: %s", graph)
 	}
 }
@@ -104,8 +121,8 @@ func TestCTOUnverifiedWordsAreRefused(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "was not found in what the owner typed") || strings.Contains(err.Error(), "\n") {
 		t.Fatalf("want a one-line refusal, got %v", err)
 	}
-	if graph := string(cli.mustCall("graph_get", map[string]any{})); !strings.Contains(graph, "old-node") {
-		t.Fatalf("node removed on unverified words: %s", graph)
+	if agentTombstoned(t, g.gw.Store(), "old-node") {
+		t.Fatal("node removed on unverified words")
 	}
 }
 

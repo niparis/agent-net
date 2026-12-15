@@ -142,8 +142,8 @@ const (
 	StepResultWaiting    = "waiting"
 )
 
-// Kinds of step owner. A step owner is a graph node (OwnerNode, a component or
-// an architect): one of its sessions does the work, never a worker.
+// Kinds of step owner. A step owner is a graph node (OwnerNode, a repo or an
+// agent): one of its sessions does the work, never a worker.
 // OwnerPerson is the owner of the network: the step becomes an Inbox item.
 // OwnerDelegate and OwnerNone are only for approve: delegate is anyone above
 // the node in the tree who holds merge (its repo lead), or the

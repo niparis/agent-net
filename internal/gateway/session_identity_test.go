@@ -31,7 +31,7 @@ func TestSessionIdentityNewAndWorkerRun(t *testing.T) {
 func TestSessionIdentityUsesSelectedAgentAndRepoSeparately(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("advisor", "owner"); err != nil {
+	if err := r.s.AddNode("advisor", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.s.db.Exec(`UPDATE sessions SET agent_id='advisor' WHERE id=?`, r.caller); err != nil {
@@ -49,7 +49,7 @@ func TestSessionIdentityUsesSelectedAgentAndRepoSeparately(t *testing.T) {
 func TestWorkerRunKeepsCallerAgentAtStart(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("advisor", "owner"); err != nil {
+	if err := r.s.AddNode("advisor", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.s.db.Exec(`UPDATE sessions SET agent_id='advisor' WHERE id=?`, r.caller); err != nil {
@@ -162,7 +162,7 @@ func TestSessionIdentityRepoDrivesAgentCharter(t *testing.T) {
 func TestWorkerRunUsesLatestStartWithSameTimestamp(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("advisor", "owner"); err != nil {
+	if err := r.s.AddNode("advisor", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.s.db.Exec(`UPDATE sessions SET agent_id='advisor' WHERE id=?`, r.caller); err != nil {

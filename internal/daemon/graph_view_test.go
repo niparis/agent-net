@@ -21,7 +21,7 @@ func TestGraphViewReadsTheGatewayGraph(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddArchitect("trading-architect", "owner"); err != nil {
+	if err := st.AddNode("trading-architect", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SetCharter("cogforge", "maturity", "early", "owner"); err != nil {

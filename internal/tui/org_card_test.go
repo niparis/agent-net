@@ -15,7 +15,7 @@ import (
 // whole network and one for a repo.
 func orgCardGraph(lead *protocol.GraphSession) protocol.GraphView {
 	return protocol.GraphView{Nodes: []protocol.Node{
-		{Ref: nodeRef("agent", "org-research"), Name: "research", Kind: "architect",
+		{Ref: nodeRef("agent", "org-research"), Name: "research", Kind: "agent",
 			LeadSession: lead,
 			Scopes: []protocol.Scope{
 				{Node: "org-research", Kind: protocol.ScopeReview, Over: protocol.ScopeOverAll},

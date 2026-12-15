@@ -7,17 +7,45 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func nodeKinds(t testing.TB, s *Store) map[string]string {
-	t.Helper()
+// A bare agent name is not an architect node: after the legacy kind was
+// removed, its charter makes a plain component row.
+func TestBareAgentNameIsNotAnArchitectNode(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestStore(t)
+	if err := s.AddNode("designer", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetCharter("designer", "purpose", "Own the design", "owner"); err != nil {
+		t.Fatal(err)
+	}
 	nodes, err := s.graphNodes()
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]string{}
+	found := false
 	for _, n := range nodes {
-		out[n.Name] = n.Kind
+		if n.Kind == "architect" {
+			t.Fatalf("an architect node remains: %+v", n)
+		}
+		if n.Name == "designer" {
+			found = true
+			if n.Kind != "component" {
+				t.Fatalf("designer node: %+v", n)
+			}
+		}
 	}
-	return out
+	if !found {
+		t.Fatal("designer node missing")
+	}
+}
+
+// projectNode makes a component node named name, with the implicit agent and
+// repo the project triggers give every project.
+func projectNode(t testing.TB, s *Store, name string) {
+	t.Helper()
+	if _, err := s.AddProjects("n_test", protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: name, Path: "/w/" + name}}}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // A repo with a charter value or an edge still shows, and a repo with neither
@@ -67,25 +95,5 @@ func TestRegisteringASessionInANewRepoWritesNoCharterValue(t *testing.T) {
 	}
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM charter_values WHERE level='repo'`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("a node setting wrote %d repo charter values, %v", n, err)
-	}
-}
-
-// An agent made with the role architect after the cutover is a legacy
-// architect: it is a node, and its name guards a project of the same name.
-func TestAnAgentWithTheRoleArchitectIsAnArchitectNode(t *testing.T) {
-	t.Parallel()
-	s := typedStore(t)
-	if err := s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "planner", Role: "architect"}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	if got := nodeKinds(t, s)["planner"]; got != "architect" {
-		t.Fatalf("kind %q", got)
-	}
-	if err := s.GraphLifecycle("repo.create", protocol.GraphLifecycleRequest{Name: "planner"}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	var id string
-	if err := s.db.QueryRow(`SELECT id FROM repos WHERE id LIKE 'planner%'`).Scan(&id); err != nil || id != "planner~repo" {
-		t.Fatalf("a new repo named like an architect keeps its own id: %q %v", id, err)
 	}
 }

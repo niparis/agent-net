@@ -119,7 +119,7 @@ func TestGraphListGoldens(t *testing.T) {
 	}
 }
 
-// graphFixture is a flat network of projects with one architect and a few
+// graphFixture is a flat network of projects with one agent and a few
 // edges. graphModel opens the Graph tab on it.
 func graphFixture() protocol.GraphView {
 	var v protocol.GraphView
@@ -127,7 +127,7 @@ func graphFixture() protocol.GraphView {
 		n := protocol.Node{Name: fmt.Sprintf("project-%02d", i), Kind: "component"}
 		if i == 0 {
 			n.Name = "architect"
-			n.Kind = "architect"
+			n.Kind = "agent"
 		}
 		if i < 6 {
 			n.SessionCount = 1

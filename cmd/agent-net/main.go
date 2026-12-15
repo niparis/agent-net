@@ -70,7 +70,7 @@ const usage = `usage: agent-net <command>
   cto        show or change CTO harness and model settings
   charter    show, set or list the history of a node's charter
   graph      show the graph or undo a change
-  node       add or remove an architect
+  node       remove a node or change its settings
   merger     set or clear a project merger registration
   edge       set or remove an edge
   send       send a message as yourself: agent-net send <session or name> <message...>

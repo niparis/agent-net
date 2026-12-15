@@ -15,7 +15,7 @@ import (
 // its own steps is not sent them until they have waited.
 func (r *deliveryRig) reviewByNode() {
 	r.t.Helper()
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		r.t.Fatal(err)
 	}
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "review", Node: "reviewer"}, "owner"); err != nil {

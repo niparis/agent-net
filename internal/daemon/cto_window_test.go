@@ -69,8 +69,9 @@ func TestCTOGraphMovedNodeRule(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
 	ctx := context.Background()
-	cli := cliClient(t, n)
-	cli.mustCall("node_add", map[string]string{"name": "alpha"})
+	if _, err := g.gw.Store().UpsertSession(n.d.cfg.NodeID, protocol.SessionInfo{Harness: "pi", NativeID: "alpha", Repo: protocol.RepoInfo{Project: "alpha", Root: "/work/alpha"}}); err != nil {
+		t.Fatal(err)
+	}
 	if err := n.d.registerCTOSession(ctx); err != nil {
 		t.Fatal(err)
 	}

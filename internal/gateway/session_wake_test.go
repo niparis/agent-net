@@ -102,7 +102,7 @@ func TestWakeOfflineCallerTaskBatched(t *testing.T) {
 	// Another live session of the caller's agent would take the task; this
 	// test is about waking a caller that has none.
 	r.moveToAgent(r.caller, "caller-agent")
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "review", Node: "reviewer"}, "owner"); err != nil {
@@ -181,7 +181,7 @@ func TestWakeNodeOwnedTaskLeavesOfflineSessionsAsleep(t *testing.T) {
 	r.g.logger = log.New(io.Discard, "", 0)
 	resetTestConns(r.g)
 	fakeOwnerNode(t, r.g, r.b, func(h protocol.Header, raw []byte) error { return nil })
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "accepts"}, "owner"); err != nil {

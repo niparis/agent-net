@@ -9,9 +9,7 @@ import (
 func TestWorkerSandboxLegacyBackupDoesNotOverrideSettings(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if err := s.AddArchitect("shop", "owner"); err != nil {
-		t.Fatal(err)
-	}
+	projectNode(t, s, "shop")
 	legacyNodeSetting(t, s, "shop", "worker_sandbox", "read-only")
 	if err := s.SetNodeSetting("shop", protocol.SettingWorkerSandbox, protocol.WorkersSandboxed, "owner"); err != nil {
 		t.Fatal(err)
@@ -25,7 +23,7 @@ func TestWorkerSandboxLegacyBackupDoesNotOverrideSettings(t *testing.T) {
 			t.Fatalf("stale graph: %+v", n.Settings)
 		}
 	}
-	if err := s.RemoveArchitect("shop", "owner"); err != nil {
+	if err := s.RemoveNode("shop", "owner"); err != nil {
 		t.Fatal(err)
 	}
 }

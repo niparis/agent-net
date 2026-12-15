@@ -24,36 +24,41 @@ func ValidGraphName(name string) bool {
 	return name != "." && name != ".."
 }
 
-func GraphKind(tx *sql.Tx, name string) (string, error) {
+// GraphKind reports how a bare name resolves in the untyped graph: the CTO, a
+// component, or an agent. A component wins over an agent of the same name. An
+// agent with no other record is still addressable, but only appears in the
+// untyped node list once it has a repo charter, edge, project or session.
+func GraphKind(q RowQuerier, name string) (string, error) {
 	if name == protocol.CTONodeName {
 		return "cto", nil
-	}
-	architect, err := isArchitect(tx, name)
-	if err != nil {
-		return "", err
-	}
-	if architect {
-		return "architect", nil
 	}
 	// A repo with a charter value or an edge is a node even with no folder or
 	// session (it was an explicit row of graph_nodes).
 	var exists int
-	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM projects WHERE name=? UNION ALL SELECT 1 FROM sessions WHERE repo_project=?
+	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM projects WHERE name=? UNION ALL SELECT 1 FROM sessions WHERE repo_project=?
  UNION ALL SELECT 1 FROM charter_values WHERE level='repo' AND scope=?
  UNION ALL SELECT 1 FROM graph_edges WHERE (source=? OR target=?) AND kind<>'reports_to')`, name, name, name, name, name).Scan(&exists)
 	if err != nil {
 		return "", err
 	}
-	if exists == 0 {
-		var repo bool
-		if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE id=? AND `+graphRefGateSQL+`='1' AND archived=0)`, name).Scan(&repo); err != nil {
-			return "", err
-		}
-		if !repo {
-			return "", reject("unknown node %q", name)
-		}
+	if exists != 0 {
+		return "component", nil
 	}
-	return "component", nil
+	var repo bool
+	if err = q.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE id=? AND `+graphRefGateSQL+`='1' AND archived=0)`, name).Scan(&repo); err != nil {
+		return "", err
+	}
+	if repo {
+		return "component", nil
+	}
+	var agent bool
+	if err = q.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, name).Scan(&agent); err != nil {
+		return "", err
+	}
+	if agent {
+		return "agent", nil
+	}
+	return "", reject("unknown node %q", name)
 }
 func GraphRecord(tx *sql.Tx, typ, node, attr, old, value, actor string, at int64) error {
 	switch actor {
@@ -72,24 +77,13 @@ func graphRecordAuthorized(tx *sql.Tx, typ, node, attr, old, value, actor string
 		targetKind = "agent"
 	} else if typ == "charter" {
 		targetKind = "repo"
-		architect, err := isArchitect(tx, node)
-		if err != nil {
-			return err
-		}
-		typed, err := GraphRefGateOn(tx)
-		if err != nil {
-			return err
-		}
-		if architect && !typed {
-			targetKind = "agent"
-		}
 	}
 	_, err := tx.Exec(`INSERT INTO graph_history(type,node,attr,old_value,new_value,at,actor,target_kind) VALUES(?,?,?,?,?,?,?,?)`, typ, node, attr, old, value, at, actor, targetKind)
 	return err
 }
 
-// AddArchitect creates a named architect without a project of the same name.
-func (s *Store) AddArchitect(name, actor string, validate ...bool) error {
+// AddNode adds a named agent identity to the graph. The name is its own id.
+func (s *Store) AddNode(name, actor string, validate ...bool) error {
 	if s.graphRefsOn.Load() {
 		return s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: name}, actor, len(validate) > 0 && validate[0])
 	}
@@ -107,10 +101,11 @@ func (s *Store) AddArchitect(name, actor string, validate ...bool) error {
 		return err
 	}
 	now := s.now().UnixNano()
-	if err = putArchitectTx(tx, name, now); err != nil {
+	if _, err = tx.Exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES(?,?,'',?,?,0)
+ ON CONFLICT(id) DO UPDATE SET tombstone=0, updated_at=excluded.updated_at`, name, name, now, now); err != nil {
 		return err
 	}
-	if err = GraphRecord(tx, "node", name, "", "", "architect", actor, now); err != nil {
+	if err = GraphRecord(tx, "node", name, "", "", "agent", actor, now); err != nil {
 		return err
 	}
 	if len(validate) > 0 && validate[0] {
@@ -119,8 +114,8 @@ func (s *Store) AddArchitect(name, actor string, validate ...bool) error {
 	return tx.Commit()
 }
 
-// RemoveArchitect removes an architect with no edges, recording cleared attributes.
-func (s *Store) RemoveArchitect(name, actor string, validate ...bool) error {
+// RemoveNode tombstones a named agent and clears its charters and settings.
+func (s *Store) RemoveNode(name, actor string, validate ...bool) error {
 	if actor == "cto" {
 		return reject("owner approval required")
 	}
@@ -132,12 +127,12 @@ func (s *Store) RemoveArchitect(name, actor string, validate ...bool) error {
 		return err
 	}
 	defer tx.Rollback()
-	kind, err := GraphKind(tx, name)
-	if err != nil {
+	var live bool
+	if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, name).Scan(&live); err != nil {
 		return err
 	}
-	if kind != "architect" {
-		return reject("not an architect")
+	if !live {
+		return reject("unknown agent %q", name)
 	}
 	var n int
 	if err = tx.QueryRow(`SELECT COUNT(*) FROM graph_edges WHERE (source=? OR target=?) AND kind<>'reports_to'`, name, name).Scan(&n); err != nil {
@@ -178,10 +173,14 @@ func (s *Store) RemoveArchitect(name, actor string, validate ...bool) error {
 	if err != nil {
 		return err
 	}
-	if err = dropArchitectTx(tx, name, s.now().UnixNano()); err != nil {
+	if _, err = tx.Exec(`UPDATE repos SET lead_agent_id=NULL WHERE lead_agent_id=?`, name); err != nil {
 		return err
 	}
-	if err = GraphRecord(tx, "node", name, "", "architect", "", actor, s.now().UnixNano()); err != nil {
+	now := s.now().UnixNano()
+	if _, err = tx.Exec(`UPDATE agents SET tombstone=1, updated_at=? WHERE id=?`, now, name); err != nil {
+		return err
+	}
+	if err = GraphRecord(tx, "node", name, "", "agent", "", actor, now); err != nil {
 		return err
 	}
 	maturityChanged := false
@@ -217,11 +216,12 @@ func (s *Store) setCharter(node, attr, value, actor string) error {
 	if on, err := s.GraphRefsEnabled(); err != nil {
 		return err
 	} else if on {
-		architect, err := isArchitect(s.db, node)
+		kind, err := GraphKind(s.db, node)
 		if err != nil {
-			return err
-		}
-		if architect {
+			if _, ok := err.(Rejection); !ok {
+				return err
+			}
+		} else if kind == "agent" {
 			return s.SetAgentCharter(node, attr, value, actor)
 		}
 	}
@@ -387,7 +387,10 @@ func settingLevel(tx *sql.Tx, node, level string) (string, error) {
 		}
 		return "agent", nil
 	}
-	if _, err := GraphKind(tx, node); err == nil {
+	if kind, err := GraphKind(tx, node); err == nil {
+		if kind == "agent" {
+			return "agent", nil
+		}
 		return "repo", nil
 	} else if !agentExists {
 		return "", err
@@ -474,18 +477,41 @@ func (s *Store) CharterHistory(node string, limit int) ([]protocol.CharterChange
 	if on, err := s.GraphRefsEnabled(); err != nil {
 		return nil, err
 	} else if on {
-		architect, err := isArchitect(s.db, node)
+		kind, err := GraphKind(s.db, node)
 		if err != nil {
-			return nil, err
-		}
-		if architect {
-			return s.RefCharterHistory(protocol.GraphRef{Kind: "agent", ID: node}, limit)
+			if _, ok := err.(Rejection); !ok {
+				return nil, err
+			}
+		} else if kind == "agent" {
+			return s.agentCharterHistory(node, limit)
 		}
 	}
 	if limit <= 0 || limit > 1000 {
 		limit = 1000
 	}
 	rows, err := s.db.Query(`SELECT id,node,attr,old_value,new_value,at,actor FROM graph_history WHERE type='charter' AND node=? ORDER BY id DESC LIMIT ?`, node, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []protocol.CharterChange{}
+	for rows.Next() {
+		var h protocol.CharterChange
+		if err := rows.Scan(&h.ID, &h.Node, &h.Attr, &h.OldValue, &h.NewValue, &h.At, &h.By); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// agentCharterHistory lists a bare agent name's charter changes. A typed ref
+// also carries the lifecycle row; a bare name shows the charter only.
+func (s *Store) agentCharterHistory(node string, limit int) ([]protocol.CharterChange, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 1000
+	}
+	rows, err := s.db.Query(`SELECT id,node,attr,old_value,new_value,at,actor FROM graph_history WHERE node=? AND type IN ('charter','agent_charter') AND target_kind='agent' ORDER BY id DESC LIMIT ?`, node, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -810,13 +836,13 @@ func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 			_, err = tx.Exec(`INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES(?,?,?,?,?) ON CONFLICT(source,target,kind) DO UPDATE SET mode=excluded.mode,rule=excluded.rule`, e.From, e.To, e.Kind, e.Mode, e.Rule)
 		}
 	case "node":
-		architect, e := isArchitect(tx, node)
-		if e != nil {
-			return e
+		var live bool
+		if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, node).Scan(&live); err != nil {
+			return err
 		}
 		kind := ""
-		if architect {
-			kind = "architect"
+		if live {
+			kind = "agent"
 		}
 		if kind != value {
 			return reject("node changed since that history entry")
@@ -829,17 +855,27 @@ func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 			if n != 0 {
 				return reject("node has edges or charter")
 			}
-			err = dropArchitectTx(tx, node, now)
+			if _, err = tx.Exec(`UPDATE repos SET lead_agent_id=NULL WHERE lead_agent_id=?`, node); err != nil {
+				return err
+			}
+			_, err = tx.Exec(`UPDATE agents SET tombstone=1, updated_at=? WHERE id=?`, now, node)
 		} else {
 			if _, e := GraphKind(tx, node); e == nil {
 				return reject("node already exists")
 			} else if _, ok := e.(Rejection); !ok {
 				return e
 			}
-			if old != "architect" {
+			if old != "agent" {
 				return reject("unknown node kind %q", old)
 			}
-			err = putArchitectTx(tx, node, now)
+			var exists bool
+			if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=?)`, node).Scan(&exists); err != nil {
+				return err
+			}
+			if !exists {
+				return reject("unknown node %q", node)
+			}
+			_, err = tx.Exec(`UPDATE agents SET tombstone=0, updated_at=? WHERE id=?`, now, node)
 		}
 	default:
 		return reject("unknown history type %s", typ)
@@ -1093,8 +1129,8 @@ func SetEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 		return err
 	}
 	if deliveryEdge {
-		if to != "component" || (from != "component" && from != "architect") {
-			return reject("delivery owner requires a component or architect to a component")
+		if to != "component" || (from != "component" && from != "agent") {
+			return reject("delivery owner requires a component or agent to a component")
 		}
 		var count int
 		if err := tx.QueryRow(`SELECT COUNT(*) FROM graph_edges WHERE target=? AND kind=? AND source<>?`, e.To, e.Kind, e.From).Scan(&count); err != nil {
@@ -1225,6 +1261,17 @@ func (s *Store) Graph() (protocol.Graph, error) {
 	return CopyOf(v.(protocol.Graph)), nil
 }
 
+// explicitNodesSQL lists the repos that have a charter value. A repo kept
+// visible by an edge is not here, because the edge branches of the node read
+// already list it. The columns are name, kind, created_at (the time of the repo,
+// 0 when it has no repos row) and a rank.
+const explicitNodesSQL = `SELECT c.scope AS name,'component' AS kind,COALESCE(r.created_at,0) AS created_at,1 AS rank FROM (SELECT DISTINCT scope FROM charter_values WHERE level='repo') c LEFT JOIN repos r ON r.id=c.scope`
+
+// chartedSQL lists the repos that have a charter value. The other branches of
+// the node read leave them out with NOT IN, which is cheaper than one lookup of
+// charter_values for each session row.
+const chartedSQL = `SELECT scope FROM charter_values WHERE level='repo'`
+
 // GraphNodes lists the explicit and implicit nodes, ordered by name, without
 // their charters and edges.
 func (s *Store) GraphNodes() ([]protocol.Node, error) {
@@ -1277,11 +1324,6 @@ func (s *Store) GraphWith(snapshot *settings.Snapshot) (protocol.Graph, error) {
 	}
 	g.Nodes = nodes
 	charterQuery := `SELECT scope,attr,value FROM charter_values WHERE level='repo'`
-	if on, err := s.GraphRefsEnabled(); err != nil {
-		return g, err
-	} else if on {
-		charterQuery = `SELECT scope,attr,value FROM charter_values WHERE level='repo' AND scope NOT IN (SELECT id FROM agents WHERE role='architect' AND tombstone=0) UNION ALL SELECT a.scope,a.attr,a.value FROM charter_values a JOIN agents n ON n.id=a.scope AND n.role='architect' AND n.tombstone=0 WHERE a.level='agent'`
-	}
 	rows, err := s.db.Query(charterQuery)
 	if err != nil {
 		return g, err

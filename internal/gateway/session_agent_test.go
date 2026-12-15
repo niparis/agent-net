@@ -9,7 +9,7 @@ import (
 func TestSessionAgentOwnerAssignment(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("advisor", "owner"); err != nil {
+	if err := r.s.AddNode("advisor", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.s.db.Exec(`INSERT INTO charter_values VALUES('agent','advisor','purpose','Advisor goal',1,'owner')`); err != nil {
@@ -92,7 +92,7 @@ func TestSessionAgentOwnerAssignment(t *testing.T) {
 func TestSessionAgentAssignmentSurvivesOldDaemonSyncForEveryHarness(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("advisor", "owner"); err != nil {
+	if err := r.s.AddNode("advisor", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	owner, err := r.s.UpsertSession(r.a, protocol.SessionInfo{Harness: protocol.OwnerHarness, NativeID: protocol.OwnerNativeID})
@@ -134,7 +134,7 @@ func TestSessionAgentAssignmentSurvivesOldDaemonSyncForEveryHarness(t *testing.T
 func TestSessionAgentOwnerCanAssignRemoteSession(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("advisor", "owner"); err != nil {
+	if err := r.s.AddNode("advisor", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	owner, err := r.s.UpsertSession(r.b, protocol.SessionInfo{Harness: protocol.OwnerHarness, NativeID: protocol.OwnerNativeID})

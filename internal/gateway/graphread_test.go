@@ -30,7 +30,7 @@ func TestGraphForAProjectHasItsCharterAndTheEdgesThatTouchIt(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	graphSessions(t, s, "cogforge", "tenebrae", "other")
-	if err := s.AddArchitect("wbg-architect", "owner"); err != nil {
+	if err := s.AddNode("wbg-architect", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetCharter("cogforge", "maturity", "mature", "owner"); err != nil {
@@ -80,7 +80,7 @@ func TestRelationIsComputedFromTheGraph(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	ids, _ := graphSessions(t, s, "cogforge", "tenebrae", "unrelated")
-	if err := s.AddArchitect("wb-architect", "owner"); err != nil {
+	if err := s.AddNode("wb-architect", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range []protocol.Edge{

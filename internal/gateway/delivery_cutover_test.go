@@ -13,9 +13,7 @@ import (
 func TestDeliveryAdapterUndoAndRemoval(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if err := s.AddArchitect("alpha", "owner"); err != nil {
-		t.Fatal(err)
-	}
+	projectNode(t, s, "alpha")
 	if _, err := s.db.Exec(`INSERT INTO graph_history(type,node,attr,old_value,new_value,at,actor) VALUES('setting','alpha','merge_authority','','ask',1,'owner')`); err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +31,7 @@ func TestDeliveryAdapterUndoAndRemoval(t *testing.T) {
 	if err != nil || got.Effective.MergeAuthority != "delegated" || got.Overrides[protocol.SettingMergeAuthority] != "delegated" {
 		t.Fatalf("adapter: %+v %v", got, err)
 	}
-	if err = s.RemoveArchitect("alpha", "owner"); err != nil {
+	if err = s.RemoveNode("alpha", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	var count int
@@ -112,9 +110,7 @@ func TestDeliveryUnchartedSessionUsesNetwork(t *testing.T) {
 func TestDeliveryExplicitNetworkDefaultKeepsOverrides(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if err := s.AddArchitect("alpha", "owner"); err != nil {
-		t.Fatal(err)
-	}
+	projectNode(t, s, "alpha")
 	if err := s.SetNodeSetting("alpha", protocol.SettingAutonomy, "wake", "owner"); err != nil {
 		t.Fatal(err)
 	}
@@ -132,9 +128,7 @@ func TestDeliveryExplicitNetworkDefaultKeepsOverrides(t *testing.T) {
 func TestDeliveryAdapterRepairsInvalidMigratedValue(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if err := s.AddArchitect("alpha", "owner"); err != nil {
-		t.Fatal(err)
-	}
+	projectNode(t, s, "alpha")
 	if _, err := s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('delivery.merge_authority','repo','alpha','',?,0)`, `"broken"`); err != nil {
 		t.Fatal(err)
 	}
@@ -158,9 +152,7 @@ func TestDeliveryAdaptersMatchMaturityFixtures(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := newTestStore(t)
-	if err = s.AddArchitect("repo", "owner"); err != nil {
-		t.Fatal(err)
-	}
+	projectNode(t, s, "repo")
 	choices := map[string][]string{
 		protocol.SettingTestsBeforeMerge: {"optional", "suite", "suite-new-tests", "suite-new-tests-review"},
 		protocol.SettingMergeAuthority:   {"full", "delegated", "ask"},
@@ -235,9 +227,7 @@ func TestDeliveryCutoverActorCannotWriteOrUndo(t *testing.T) {
 
 func TestDeliveryNodeSettingsFrameActorCompatibility(t *testing.T) {
 	s, _ := newTestStore(t)
-	if err := s.AddArchitect("alpha", "owner"); err != nil {
-		t.Fatal(err)
-	}
+	projectNode(t, s, "alpha")
 	g := &Gateway{store: s}
 	ctx := context.Background()
 	for _, actor := range []string{"", "agent", "agent-net cutover", "owner (CTO proposal p_bad)"} {

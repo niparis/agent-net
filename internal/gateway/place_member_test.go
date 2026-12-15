@@ -22,7 +22,7 @@ func newMemberRig(t *testing.T) memberRig {
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&r.lead, &node); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddArchitect("helper", "owner"); err != nil {
+	if err := s.AddNode("helper", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	var err error

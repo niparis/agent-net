@@ -14,7 +14,7 @@ func TestCharterStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.AddArchitect("architect", "owner"); err != nil {
+	if err := s.AddNode("architect", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetCharter("architect", "purpose", "hello\x00\nworld", "owner"); err != nil {
@@ -56,7 +56,7 @@ func TestDeployEdgeIsStoredWithoutAMode(t *testing.T) {
 	}
 	defer s.Close()
 	for _, n := range []string{"homelab", "shop"} {
-		if err := s.AddArchitect(n, "owner"); err != nil {
+		if err := s.AddNode(n, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -81,7 +81,7 @@ func TestGraphEdges(t *testing.T) {
 	}
 	defer s.Close()
 	for _, n := range []string{"a", "b"} {
-		if err := s.AddArchitect(n, "owner"); err != nil {
+		if err := s.AddNode(n, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -89,7 +89,7 @@ func TestGraphEdges(t *testing.T) {
 	if err := s.SetEdge(e, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RemoveArchitect("a", "owner"); err == nil {
+	if err := s.RemoveNode("a", "owner"); err == nil {
 		t.Fatal("removed node with edge")
 	}
 	g, err := s.Graph()
@@ -99,7 +99,7 @@ func TestGraphEdges(t *testing.T) {
 	if err := s.RemoveEdge(e, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RemoveArchitect("a", "owner"); err != nil {
+	if err := s.RemoveNode("a", "owner"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -107,7 +107,7 @@ func TestGraphEdges(t *testing.T) {
 func TestCTOGraphHistoryAllKinds(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if err := s.AddArchitect("architect", "cto"); err != nil {
+	if err := s.AddNode("architect", "cto"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetCharter("architect", "purpose", "design", "cto"); err != nil {

@@ -84,7 +84,7 @@ type NodeBot struct {
 	Parent string `json:"parent,omitempty"`
 }
 
-// Node is a component or an architect. Components can be implicit projects.
+// Node is a component, an agent or the CTO. Components can be implicit projects.
 type Node struct {
 	Active     *bool     `json:"active,omitempty"`
 	Ref        *GraphRef `json:"ref,omitempty"`
@@ -314,7 +314,7 @@ type GraphLifecycleRequest struct {
 	Owner string    `json:"owner,omitempty"`
 }
 
-// GraphNodeRequest identifies an architect.
+// GraphNodeRequest identifies a node by name.
 type GraphNodeRequest struct {
 	Name string `json:"name"`
 }

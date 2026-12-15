@@ -121,13 +121,13 @@ func TestCTORepoLeadUndoRestoresThePreviousLead(t *testing.T) {
 
 func TestCTONodeRemoveStillRequiresApproval(t *testing.T) {
 	s, _ := newTestStore(t)
-	if err := s.AddArchitect("alpha", "owner"); err != nil {
+	if err := s.AddNode("alpha", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RemoveArchitect("alpha", "cto"); err == nil {
+	if err := s.RemoveNode("alpha", "cto"); err == nil {
 		t.Fatal("CTO removed a node without approval")
 	}
-	if err := s.RemoveArchitect("alpha", protocol.CTOOwnerWordsActor); err != nil {
+	if err := s.RemoveNode("alpha", protocol.CTOOwnerWordsActor); err != nil {
 		t.Fatal(err)
 	}
 }

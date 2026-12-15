@@ -361,7 +361,7 @@ func (m Model) startSessionForm() (Model, tea.Cmd) {
 // startSessionFormFromNode opens the same form filled from the Graph card.
 func (m Model) startSessionFormFromNode() (Model, tea.Cmd) {
 	node, ok := m.mapNode(m.mp.selected)
-	if !ok || node.Kind == "architect" {
+	if !ok || node.Kind == "agent" {
 		m.fail("Pick a project to start a session in.")
 		return m, nil
 	}

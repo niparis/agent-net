@@ -32,10 +32,7 @@ func (s *Store) EnableGraphRefs() error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec(`INSERT OR IGNORE INTO charter_values(level,scope,attr,value,updated_at,updated_by) SELECT 'agent',c.scope,c.attr,c.value,c.updated_at,c.updated_by FROM charter_values c JOIN agents n ON n.id=c.scope AND n.role='architect' AND n.tombstone=0 WHERE c.level='repo'`); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`UPDATE graph_history SET target_kind=CASE WHEN node IN (SELECT id FROM agents WHERE role='architect' AND tombstone=0) THEN 'agent' ELSE 'repo' END WHERE type='charter' AND target_kind=''`); err != nil {
+	if _, err = tx.Exec(`UPDATE graph_history SET target_kind='repo' WHERE type='charter' AND target_kind=''`); err != nil {
 		return err
 	}
 	if err = StateSet(tx, graphRefGateKey, "1", s.now().UnixNano()); err != nil {

@@ -64,7 +64,7 @@ func leadGraphFixture() protocol.GraphView {
 			{Ref: nodeRef("repo", "cogforge"), Name: "cogforge", Kind: "component"},
 			{Ref: nodeRef("repo", "shop"), Name: "shop", Kind: "component"},
 			{Ref: nodeRef("repo", "homelab"), Name: "homelab", Kind: "component"},
-			{Ref: nodeRef("agent", "api-architect"), Name: "api-architect", Kind: "architect"},
+			{Ref: nodeRef("agent", "api-architect"), Name: "api-architect", Kind: "agent"},
 		},
 		Edges: []protocol.Edge{
 			{From: "api-architect", To: "cogforge", Kind: "deploys", FromRef: nodeRef("agent", "api-architect"), ToRef: nodeRef("repo", "cogforge")},

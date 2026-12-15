@@ -58,7 +58,7 @@ var ctoOwnerOpTypes = map[string]reflect.Type{
 }
 
 var ctoOwnerOpExamples = map[string]string{
-	"charter_history":       `{"node":"architect"}`,
+	"charter_history":       `{"node":"shop"}`,
 	"gateway_backup":        `{"path":"/tmp/agent-net-backup"}`,
 	"session_agent_set":     `{"session_id":"s_1234","agent":"agent-net-lead"}`,
 	"permission_apply":      `{"rules":["Bash(gh pr merge:*)"],"targets":["demo"],"owner_words":"let demo merge its PRs"}`,

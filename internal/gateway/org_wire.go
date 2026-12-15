@@ -421,12 +421,12 @@ func (s *Store) GraphUndo(id int64, actor string, validate ...bool) error {
 	return wrapOrgErr(s.org().GraphUndo(id, actor, validate...))
 }
 
-func (s *Store) AddArchitect(name, actor string, validate ...bool) error {
-	return wrapOrgErr(s.org().AddArchitect(name, actor, validate...))
+func (s *Store) AddNode(name, actor string, validate ...bool) error {
+	return wrapOrgErr(s.org().AddNode(name, actor, validate...))
 }
 
-func (s *Store) RemoveArchitect(name, actor string, validate ...bool) error {
-	return wrapOrgErr(s.org().RemoveArchitect(name, actor, validate...))
+func (s *Store) RemoveNode(name, actor string, validate ...bool) error {
+	return wrapOrgErr(s.org().RemoveNode(name, actor, validate...))
 }
 
 func (s *Store) SetEdge(e protocol.Edge, actor string, validate ...bool) error {

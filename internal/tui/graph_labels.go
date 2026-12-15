@@ -32,7 +32,7 @@ func (m *Model) prepareGraph(v protocol.GraphView) protocol.GraphView {
 		if n.Ref.Kind == "repo" {
 			n.Kind = "component"
 		} else {
-			n.Kind = "architect"
+			n.Kind = "agent"
 		}
 	}
 	for i := range v.Edges {

@@ -25,7 +25,7 @@ func TestDeliveryUnclaimedTaskMovesToNewOwner(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
 	for _, node := range []string{"first", "second"} {
-		if err := r.s.AddArchitect(node, "owner"); err != nil {
+		if err := r.s.AddNode(node, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -83,7 +83,7 @@ func TestDeliveryRemoteCallerRequiresPush(t *testing.T) {
 func TestDeliveryNeedsOwnerStepAcceptsOwnerFollowUp(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("merger", "owner"); err != nil {
+	if err := r.s.AddNode("merger", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "merger", To: "demo", Kind: "accepts"}, "owner"); err != nil {
@@ -114,7 +114,7 @@ func TestDeliveryReassignmentPreservesClaim(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
 	for _, node := range []string{"first", "second"} {
-		if err := r.s.AddArchitect(node, "owner"); err != nil {
+		if err := r.s.AddNode(node, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -140,7 +140,7 @@ func TestDeliveryReassignmentPreservesClaim(t *testing.T) {
 func TestDeliveryReassignmentBackToNode(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("first", "owner"); err != nil {
+	if err := r.s.AddNode("first", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	q := protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "accept", Node: "first"}

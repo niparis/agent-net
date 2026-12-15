@@ -7,7 +7,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// graphTestStore creates a store with three projects, one architect and two
+// graphTestStore creates a store with three projects, one agent and two
 // edges, and returns it.
 func graphTestStore(t *testing.T) *Store {
 	t.Helper()
@@ -25,7 +25,7 @@ func graphTestStore(t *testing.T) *Store {
 		t.Fatal(err)
 	}
 	graphSessions(t, s, "shop")
-	if err := s.AddArchitect("trading-architect", "owner"); err != nil {
+	if err := s.AddNode("trading-architect", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ node, attr, value string }{

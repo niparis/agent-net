@@ -132,9 +132,9 @@ func TestCTOGroupSendRefusesUnverifiedOwnerWords(t *testing.T) {
 	}
 }
 
-// An architect node has no group right: only the CTO may send to a group
+// An agent node has no group right: only the CTO may send to a group
 // (decision 0089).
-func TestArchitectGroupSendIsRefused(t *testing.T) {
+func TestAgentNodeGroupSendIsRefused(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	fa := &fakeAdapter{harness: "fake"}
@@ -147,7 +147,7 @@ func TestArchitectGroupSendIsRefused(t *testing.T) {
 	if _, err := st.AddProjects(n.d.cfg.NodeID, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: "shop", Path: "/w/shop"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddArchitect("architect", "owner"); err != nil {
+	if err := st.AddNode("architect", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	advisor, _ := helloPi(t, n, "advisor", "/w/architect", true)

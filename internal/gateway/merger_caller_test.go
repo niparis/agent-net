@@ -21,7 +21,7 @@ func newMergerCallerRig(t *testing.T) *mergerCallerRig {
 	t.Helper()
 	r := &mergerCallerRig{reviewerRig: &reviewerRig{callerAgentRig: newCallerAgentRig(t)}}
 	for _, agent := range []string{"demo-lead", "peer"} {
-		if err := r.s.AddArchitect(agent, "owner"); err != nil {
+		if err := r.s.AddNode(agent, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}

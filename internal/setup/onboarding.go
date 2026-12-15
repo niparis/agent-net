@@ -315,7 +315,7 @@ func (r *runner) mapPoint(summary setupSummary) setupPoint {
 	chartered := map[string]bool{}
 	if summary.graphKnown {
 		for _, node := range summary.graph.Nodes {
-			if node.Name == "" || node.Name == "*" || node.Kind == "architect" {
+			if node.Name == "" || node.Name == "*" || node.Kind == "agent" {
 				continue
 			}
 			projects[node.Name] = true

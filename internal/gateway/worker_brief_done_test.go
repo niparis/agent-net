@@ -14,7 +14,7 @@ import (
 func TestWorkerBriefDoneReachesTheChangeAndStepTasks(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("acc", "owner"); err != nil {
+	if err := r.s.AddNode("acc", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "acc", To: "demo", Kind: "accepts"}, "owner"); err != nil {
@@ -78,7 +78,7 @@ func TestWorkerBriefDoneReachesTheChangeAndStepTasks(t *testing.T) {
 func TestContinueDoneListReplacesTheFirstOnTheChange(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("acc", "owner"); err != nil {
+	if err := r.s.AddNode("acc", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "acc", To: "demo", Kind: "accepts"}, "owner"); err != nil {
