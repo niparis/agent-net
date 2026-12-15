@@ -19,8 +19,8 @@ type callerInput struct {
 	After    bool   `json:"after"`
 }
 
-func (s *Store) changeListCallers(changes []protocol.Change, owners map[string][]taskOwner) (map[waitingKey]callerAvailability, error) {
-	out := make(map[waitingKey]callerAvailability)
+func (s *Store) changeListCallers(changes []protocol.Change, owners map[string][]taskOwner) (map[stepKey]callerAvailability, error) {
+	out := make(map[stepKey]callerAvailability)
 	var callers []string
 	for _, c := range changes {
 		for _, task := range owners[c.ID] {
@@ -51,7 +51,7 @@ func (s *Store) changeListCallers(changes []protocol.Change, owners map[string][
 			} else {
 				byParent = false
 			}
-			key := waitingKey{c.ID, c.Revision, task.ref}
+			key := stepKey{c.ID, c.Revision, task.ref}
 			out[key] = callerAvailability{byParent: byParent, noLead: holder == ""}
 			inputs = append(inputs, callerInput{c.ID, holder, c.Revision, task.ref.Step, task.ref.For, task.ref.AfterMerge})
 		}
@@ -72,7 +72,7 @@ func (s *Store) changeListCallers(changes []protocol.Change, owners map[string][
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var key waitingKey
+		var key stepKey
 		var after, online int
 		if err := rows.Scan(&key.id, &key.revision, &key.ref.Step, &key.ref.For, &after, &online); err != nil {
 			return nil, err

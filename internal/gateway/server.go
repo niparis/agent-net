@@ -2152,7 +2152,7 @@ func (g *Gateway) sendDeliver(ctx context.Context, nodeID string, m protocol.Mes
 func (g *Gateway) prepareDelivery(ctx context.Context, nodeID string, m protocol.Message, released, inline bool) (protocol.Message, *nodeConn, bool) {
 	var current bool
 	var err error
-	m, current, err = g.store.currentNudge(m)
+	m, current, err = g.store.currentHandback(m)
 	if err != nil || !current {
 		return m, nil, false
 	}

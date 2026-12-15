@@ -108,58 +108,6 @@ func (r *callerAgentRig) waitWake() string {
 
 // The waiting-work read runs on every step dispatch, so the same line must be
 // logged once, not on every read, and again only when its text changes.
-func TestWaitingWorkLogsOneProjectOnce(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	var out logBuffer
-	r.g.logger = log.New(&out, "", 0)
-	addWaiting := func(change string, at time.Time) {
-		t.Helper()
-		var revision int64
-		if err := r.s.db.QueryRow(`SELECT revision FROM delivery_changes WHERE id=?`, change).Scan(&revision); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := r.s.db.Exec(`INSERT OR REPLACE INTO delivery_step_tasks
-			(change_id,revision,step,for_step,after_merge,owner_node,claimed_by,created_at)
-			VALUES(?,?,'test','',0,'/caller','',?)`, change, revision, at.Unix()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	count := func() int { return strings.Count(out.String(), "event=delivery.waiting_work") }
-	first := r.submit(r.a, r.workerSubmit("feature/wait-one", commitA)).Change.Change.ID
-	addWaiting(first, r.clk.t.Add(-25*time.Hour))
-	// The caller and every session of its Agent are offline, as in the report.
-	if _, err := r.s.db.Exec(`UPDATE sessions SET online=0 WHERE id=? OR agent_id='demo'`, r.caller); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 3; i++ {
-		r.g.syncWaitingWorkAsks()
-	}
-	if got := count(); got != 1 {
-		t.Fatalf("three reads logged the project %d times, want once:\n%s", got, out.String())
-	}
-	// One more waiting change changes the text, so it is logged again.
-	second := r.submit(r.a, r.workerSubmit("feature/wait-two", commitA)).Change.Change.ID
-	addWaiting(second, r.clk.t.Add(-25*time.Hour))
-	r.g.syncWaitingWorkAsks()
-	if got := count(); got != 2 {
-		t.Fatalf("the changed text was not logged: %d lines\n%s", got, out.String())
-	}
-	// Nothing waits any more: the next appearance is a new condition.
-	for _, id := range []string{first, second} {
-		addWaiting(id, r.clk.t)
-	}
-	r.g.syncWaitingWorkAsks()
-	if got := count(); got != 2 {
-		t.Fatalf("a cleared project logged again: %d lines\n%s", got, out.String())
-	}
-	addWaiting(first, r.clk.t.Add(-25*time.Hour))
-	r.g.syncWaitingWorkAsks()
-	if got := count(); got != 3 {
-		t.Fatalf("the returned project was not logged: %d lines\n%s", got, out.String())
-	}
-}
-
 func TestCallerStepOfferedToLiveSessionOfCallerAgent(t *testing.T) {
 	r := newCallerAgentRig(t)
 	if err := r.s.SetSessionOffline(r.a, r.caller); err != nil {
@@ -271,97 +219,19 @@ func TestOfflineStepWakeDoesNotLoadAgentPlacement(t *testing.T) {
 			reads++
 		}
 	})
-	r.g.wakeOfflineStepOwners(context.Background(), 0, snap)
+	r.g.wakeOfflineStepOwners(context.Background(), snap)
 	r.s.connector.SetObserver(nil)
 	if agents != 1 || reads != 0 {
 		t.Fatalf("offline step wake loaded %d agents and placement %d times", agents, reads)
 	}
 }
 
-func TestOfflineCallerAgentWokenOnceWithItsWaitingSteps(t *testing.T) {
-	r := newCallerAgentRig(t)
-	caller := r.onlyOfflineSession("codex")
-	first := r.submitAs(caller, "feature/wake-1", commitA)
-	second := r.submitAs(caller, "feature/wake-2", commitB)
-	r.g.dispatchStepTasks(context.Background())
-	var n int
-	if err := r.s.db.QueryRow(`SELECT count(*) FROM messages WHERE recipient=? AND idem_key LIKE 'delivery:agentwake:%'`, caller).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("agent was woken before the stuck limit: %d, %v", n, err)
-	}
-	r.clk.advance(13 * time.Hour)
-	r.g.dispatchStepTasks(context.Background())
-	if id := r.waitWake(); id != caller {
-		t.Fatalf("woke %s, want %s", id, caller)
-	}
-	var body string
-	if err := r.s.db.QueryRow(`SELECT body FROM messages WHERE recipient=? AND idem_key LIKE 'delivery:agentwake:%'`, caller).Scan(&body); err != nil {
-		t.Fatalf("no wake message with the list: %v", err)
-	}
-	for _, id := range []string{first, second} {
-		if !strings.Contains(body, id) {
-			t.Fatalf("wake message misses %s: %s", id, body)
-		}
-	}
-	r.g.dispatchStepTasks(context.Background())
-	if err := r.s.db.QueryRow(`SELECT count(*) FROM messages WHERE idem_key LIKE 'delivery:agentwake:%'`).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("wake messages after a second pass = %d, want 1 (%v)", n, err)
-	}
-}
-
-// leadOf makes agent "lead" the lead of demo and starts one live session of it.
 func (r *callerAgentRig) leadOf() string {
 	r.t.Helper()
 	leadDemoWith(r.t, r.deliveryRig, "lead")
 	return agentSessionOn(r.t, r.deliveryRig, r.a, "lead")
 }
 
-func TestNonWakeableCallerAgentStepsGoToRepoLead(t *testing.T) {
-	r := newCallerAgentRig(t)
-	caller := r.onlyOfflineSession("pi")
-	// The machine refused to resume the agent's other sessions.
-	for _, id := range []string{r.caller, r.second} {
-		if _, err := r.s.db.Exec(`UPDATE sessions SET wake_failed_at=?,wake_failed_reason='test' WHERE id=?`, r.clk.t.UnixNano(), id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	lead := r.leadOf()
-	id := r.submitAs(caller, "feature/lead", commitA)
-	if _, err := r.accept(lead, id, commitA); err == nil {
-		t.Fatal("the repo lead acted on a caller step before the offer")
-	}
-	r.clk.advance(13 * time.Hour)
-	r.g.dispatchStepTasks(context.Background())
-	var body string
-	if err := r.s.db.QueryRow(`SELECT m.body FROM `+stepNoticesSQL+` d JOIN messages m ON m.id=d.message_id WHERE d.session_id=?`, lead).Scan(&body); err != nil || !strings.Contains(body, id) {
-		t.Fatalf("lead was not offered %s: %q, %v", id, body, err)
-	}
-	if res, err := r.accept(lead, id, commitA); err != nil || res.Evidence.By != lead {
-		t.Fatalf("lead accept = %+v, %v", res, err)
-	}
-}
-
-func TestUnansweredWakeFallsBackToRepoLead(t *testing.T) {
-	r := newCallerAgentRig(t)
-	caller := r.onlyOfflineSession("codex")
-	lead := r.leadOf()
-	id := r.submitAs(caller, "feature/unanswered", commitA)
-	r.clk.advance(13 * time.Hour)
-	r.g.dispatchStepTasks(context.Background())
-	if got := r.waitWake(); got != caller {
-		t.Fatalf("woke %s, want %s", got, caller)
-	}
-	if _, err := r.accept(lead, id, commitA); err == nil {
-		t.Fatal("lead was offered the step while the wake was still under way")
-	}
-	// The wake window passes and nobody of the agent is online.
-	r.clk.advance(wakeTimeout + time.Minute)
-	r.g.dispatchStepTasks(context.Background())
-	if _, err := r.accept(lead, id, commitA); err != nil {
-		t.Fatalf("lead refused after the wake window: %v", err)
-	}
-}
-
-// callerTaskOwner of a step, or "" when the step has no task.
 func (r *callerAgentRig) taskOwner(change string, ref protocol.StepRef) string {
 	r.t.Helper()
 	var owner string
@@ -411,7 +281,6 @@ func TestMergerSessionOfCallerAgentNeverGetsCallerSteps(t *testing.T) {
 	if _, err := r.s.db.Exec(`UPDATE sessions SET agent_id='alpha' WHERE id=?`, merger); err != nil {
 		t.Fatal(err)
 	}
-	lead := r.leadOf()
 	if err := r.s.SetSessionOffline(r.a, r.caller); err != nil {
 		t.Fatal(err)
 	}
@@ -425,59 +294,6 @@ func TestMergerSessionOfCallerAgentNeverGetsCallerSteps(t *testing.T) {
 	}
 	if _, err := r.s.ClaimStep(r.a, protocol.StepClaimRequest{SessionID: merger, ChangeID: id, StepRef: stepAccept, Commit: commitA}); err == nil {
 		t.Fatal("the merger claimed the caller's accept")
-	}
-	// The agent has an online session (the merger), so nobody is woken: the
-	// task goes to the lead once it waited past the stuck limit.
-	r.clk.advance(13 * time.Hour)
-	r.g.dispatchStepTasks(context.Background())
-	var wakes int
-	if err := r.s.db.QueryRow(`SELECT count(*) FROM messages WHERE idem_key LIKE 'delivery:agentwake:%'`).Scan(&wakes); err != nil || wakes != 0 {
-		t.Fatalf("woke the agent while its merger session is online: %d, %v", wakes, err)
-	}
-	r.g.dispatchStepTasks(context.Background())
-	if n := r.stepMessageCount(merger); n != 0 {
-		t.Fatalf("the merger got %d caller step messages after the offer", n)
-	}
-	if _, err := r.accept(lead, id, commitA); err != nil {
-		t.Fatalf("lead refused after the wake window: %v", err)
-	}
-}
-
-// A caller that does its own steps reports each at once, so a project whose
-// steps all belong to the caller sends no notice for a young step. The notice
-// comes once the step has waited one reminder interval.
-func TestCallerOnlyStepNoticeWaitsForTheReminderInterval(t *testing.T) {
-	r := newCallerAgentRig(t)
-	r.submitAs(r.caller, "feature/quiet", commitA)
-	r.g.dispatchStepTasks(context.Background())
-	if n := r.stepMessageCount(r.caller); n != 0 {
-		t.Fatalf("a young caller step sent %d messages", n)
-	}
-	r.clk.advance(2*time.Hour + time.Minute)
-	r.g.dispatchStepTasks(context.Background())
-	r.g.flushStepTaskBatches()
-	var n int
-	if err := r.s.db.QueryRow(`SELECT count(DISTINCT message_id) FROM `+stepNoticesSQL+` WHERE session_id=?`, r.caller).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("a caller step that waited past the reminder interval sent %d messages, want 1 (%v)", n, err)
-	}
-}
-
-// A session of the caller's agent that is online but owns another step of the
-// change (here it is the project's merger) may not act on the caller's steps,
-// yet the agent is not offline. The "no session of yours was online" wake must
-// not be sent to it.
-func TestCallerWakeNotSentWhileASessionOfTheAgentIsOnline(t *testing.T) {
-	r := newCallerAgentRig(t)
-	if err := r.s.SetSessionOffline(r.a, r.caller); err != nil {
-		t.Fatal(err)
-	}
-	registerMerger(t, r.s.db, "demo", r.a, r.second)
-	r.submitAs(r.caller, "feature/online-merger", commitA)
-	r.clk.advance(13 * time.Hour)
-	r.g.dispatchStepTasks(context.Background())
-	var n int
-	if err := r.s.db.QueryRow(`SELECT count(*) FROM messages WHERE idem_key LIKE 'delivery:agentwake:%'`).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("woke the agent while its session %s is online: %d wake messages, %v", r.second, n, err)
 	}
 }
 

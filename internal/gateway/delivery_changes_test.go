@@ -38,6 +38,40 @@ func newDeliveryRig(t *testing.T) *deliveryRig {
 	return r
 }
 
+// setupMergerRig is a delivery rig whose project has a merger that owns the
+// test and merge steps.
+func setupMergerRig(t *testing.T) *deliveryRig {
+	t.Helper()
+	r := newDeliveryRig(t)
+	q := protocol.MergerSetRequest{Project: "demo", NodeID: r.a, SessionID: r.sonnet}
+	if err := r.s.SetMerger(q, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []string{"test", "merge"} {
+		if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: step, Node: "@merger"}, "owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r
+}
+
+// recentStepMessage records a delivered step notice for the caller. It makes
+// the session look recently active, so the next ready tasks are batched behind
+// the quiet window instead of being sent immediately.
+func recentStepMessage(t *testing.T, r *deliveryRig, change string, ref protocol.StepRef) {
+	t.Helper()
+	now := r.s.now().UTC()
+	m := protocol.Message{ID: protocol.NewID("m"), ConversationID: protocol.NewID("c"),
+		From: "agent-net", FromName: "agent-net", FromHarness: "agent-net", To: r.caller,
+		Type: protocol.TypeNotification, Body: "recent step activity", IdempotencyKey: protocol.NewID("step"),
+		CreatedAt: now, ExpiresAt: now.Add(protocol.DefaultTTL), State: protocol.StateStored}
+	if _, err := r.s.db.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
+		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body,
+		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func deliveryRigOn(t *testing.T, s *Store) *deliveryRig {
 	t.Helper()
 	r := &deliveryRig{t: t, s: s, g: &Gateway{store: s}}

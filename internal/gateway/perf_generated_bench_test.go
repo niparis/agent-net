@@ -35,8 +35,8 @@ func BenchmarkSessionUpsertWhileNodeIsSlow(b *testing.B) {
 	var releaseOnce sync.Once
 	gw.deliveryOnce.Do(func() {
 		gw.deliveryCoord.Store(delivery.NewCoordinator(g.s.delivery(), delivery.CoordDeps{
-			BeginNudgeBatch: func(ctx context.Context, _ protocol.Message) (context.Context, func()) {
-				return ctx, func() {
+			StartLoop: func(string) func() {
+				return func() {
 					select {
 					case <-entered:
 					default:

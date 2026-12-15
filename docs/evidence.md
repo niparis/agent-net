@@ -85,18 +85,13 @@ A step can require `session` or `family`. A pass that is not independent enough 
 
 **Where:** `IndependenceOf` and `ModelFamily` in `internal/protocol/delivery_pipeline.go`; `latest()` in the same file; [0083](decisions/0083-review-independence-default-none.md).
 
-## Reminders, stuck work and waiting
+## Step tasks
 
-Each ready step creates a task for its owner. Tasks for one session can batch into one message.
+Each ready step creates a task for its owner. Tasks for one session can batch into one message. A task notice is sent once, and an expired undelivered notice lets a fresh one go. Nothing repeats a notice, and no stuck notice is sent.
 
-- A ready step is reminded every 2 hours by default (`delivery.step_reminder`).
-- A verify step is reminded at 30 minutes, 2 hours, 8 hours, then daily, counted from the time it became ready.
-- A ready step that no one claims for 12 hours (`delivery.step_stuck`) sends a notice to the caller. A caller step that waits past that limit with no live session of the caller's agent wakes the agent once. If that fails, or the agent does not come online, the repo lead may act on it.
-- An owner can report `waiting` with a reason. A waiting step sends no reminders. Any new evidence on the change ends the wait. Otherwise the wait expires after 24 hours.
+A `waiting` report is accepted and changes nothing: it records no evidence, the step keeps its task, and the step stays ready. The reporter sees the reply.
 
-Nothing here counts as a pass. A step with no report stays ready, waiting or stuck until someone reports it.
-
-**Where:** `stepReminderCutoff` and `verifyReminderAges` in `internal/gateway/delivery_tasks.go`; `checkStuckStepTasks` in the same file; `escalateCallerSteps` in `internal/gateway/caller_agent.go`; `reportStepWaiting` in `internal/gateway/delivery_waiting.go`; [0057](decisions/0057-delivery-pipeline.md), the 2026-11-11 section.
+**Where:** `dispatchPass` in `internal/delivery/coordinator.go`; `StepMessageRecorded` and `StoreStepTaskMessagesInternal` in `internal/delivery/delivery_tasks.go`; `reportStepWaiting` in `internal/delivery/delivery_changes.go`; [0057](decisions/0057-delivery-pipeline.md), the 2026-11-11 section.
 
 ## Close and supersede
 

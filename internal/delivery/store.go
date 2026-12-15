@@ -54,8 +54,6 @@ type StoreDeps struct {
 	MachineFacts func(c protocol.Change, session string) string
 	LiteView     func(*protocol.ChangeView)
 	ETagOf       func(any) string
-	// NudgeLookahead is how far before its due time a reminder may be sent.
-	NudgeLookahead time.Duration
 
 	// MergerLeads resolves the parent session of each merger in the tree.
 	MergerLeads           func(q Querier, caller string) (map[string]string, error)
@@ -120,11 +118,6 @@ type TaskTarget struct {
 	revision           int
 	ref                protocol.StepRef
 	urgent             bool
-	createdAt          int64
-	isReminder         bool
-	wasNotified        bool // Includes expired notices; a pause must not reclassify these as first notices.
-	pullForward        bool
-	noticeDue          int64
 	// reviewerNotice says this is the word a reviewer naming sends, whose
 	// task is claimed by the reviewer from the start. Every other notice is
 	// only for an unclaimed task.
@@ -132,8 +125,8 @@ type TaskTarget struct {
 }
 
 // NewTaskTarget makes a target from the fields the gateway's dispatch holds.
-func NewTaskTarget(id, owner, session string, revision int, ref protocol.StepRef, urgent bool, createdAt int64, isReminder, wasNotified, pullForward bool, noticeDue int64) TaskTarget {
-	return TaskTarget{id: id, owner: owner, session: session, revision: revision, ref: ref, urgent: urgent, createdAt: createdAt, isReminder: isReminder, wasNotified: wasNotified, pullForward: pullForward, noticeDue: noticeDue}
+func NewTaskTarget(id, owner, session string, revision int, ref protocol.StepRef, urgent bool) TaskTarget {
+	return TaskTarget{id: id, owner: owner, session: session, revision: revision, ref: ref, urgent: urgent}
 }
 
 func boolInt(b bool) int {

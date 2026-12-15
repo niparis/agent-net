@@ -92,8 +92,8 @@ func TestCallerCloseRefusedForNonCaller(t *testing.T) {
 	}
 }
 
-// After a close, the reminder and stuck passes send nothing for the change.
-func TestCallerCloseStopsStepReminders(t *testing.T) {
+// After a close, a dispatch pass sends nothing more for the change.
+func TestCallerCloseStopsStepTasks(t *testing.T) {
 	t.Parallel()
 	r := setupMergerRig(t)
 	id := r.submit(r.a, r.workerSubmit("feature/no-reminder", commitA)).Change.Change.ID
@@ -113,13 +113,7 @@ func TestCallerCloseStopsStepReminders(t *testing.T) {
 	r.clk.advance(13 * time.Hour)
 	r.g.dispatchStepTasks(context.Background())
 	if got := count(); got != afterClose {
-		t.Fatalf("messages for the closed change grew from %d to %d after the reminder pass", afterClose, got)
-	}
-	for _, pattern := range []string{"%step task reminder%", "%has waited%nobody claimed it%"} {
-		var n int
-		if err := r.s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE body LIKE ?`, pattern).Scan(&n); err != nil || n != 0 {
-			t.Fatalf("%s messages = %d, %v", pattern, n, err)
-		}
+		t.Fatalf("messages for the closed change grew from %d to %d after a dispatch", afterClose, got)
 	}
 }
 

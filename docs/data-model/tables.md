@@ -22,7 +22,7 @@ A key-value table of what the gateway remembers about itself: graph cutover vers
 - **Read by:** `gateway/gateway_state.go`, `gateway/runs_snapshot.go`, `gateway/store.go`
 - **Shown in:** Not shown on a screen or in a tool. The gateway uses it itself
 - **Kept:** Until overwritten; keys are not deleted. The `worker_runs_version` key is raised by triggers on `worker_runs`.
-- **Note:** Also holds the runtime ids that were in owner_settings, caller_escalation:<owner> keys, the network settings token and worker_runs_version.
+- **Note:** Also holds the runtime ids that were in owner_settings, the network settings token and worker_runs_version. Older files also hold `caller_escalation:<owner>` keys, which nothing reads or writes now.
 
 ### `nodes` (core)
 

@@ -561,7 +561,9 @@ func TestRemoteHandbackFallbackUsesDeliveredBranch(t *testing.T) {
 	if err != nil || out.Sent == nil {
 		t.Fatalf("hand-back: %+v, %v", out, err)
 	}
-	if !strings.Contains(out.Sent.Body, "read the diff on origin branch delivered-branch") || !strings.Contains(out.Sent.Body, "see origin branch delivered-branch") {
+	// The notice folds in the accept step task, so its contract now stands
+	// where the checklist line used to point at the branch.
+	if !strings.Contains(out.Sent.Body, "see origin branch delivered-branch") || !strings.Contains(out.Sent.Body, "step: accept\ncontract:") {
 		t.Fatalf("notice: %s", out.Sent.Body)
 	}
 }

@@ -30,7 +30,6 @@ func deliveryValue(snap settings.Snapshot, key, repo string) (string, error) {
 // The delivery SQL and key prefixes are shared with gateway statements.
 const (
 	unlinkedStepWhere = delivery.UnlinkedStepWhere
-	emptyNudgeWhere   = delivery.EmptyNudgeWhere
 	callerTaskOwner   = "/caller"
 	delegateTaskOwner = "/delegate"
 	mergerTaskOwner   = "/merger"
@@ -38,13 +37,6 @@ const (
 
 // deliveryQuerier is a *sql.DB or a *sql.Tx.
 type deliveryQuerier = delivery.Querier
-
-// waitingCallerTask is one unclaimed caller step with no live owner.
-type waitingCallerTask struct {
-	changeID, title, project, caller, ownerKey string
-	ref                                        protocol.StepRef
-	createdAt                                  int64
-}
 
 // sqlExecer is anything that runs one statement.
 type sqlExecer interface {
@@ -76,16 +68,11 @@ type nodeTaskTarget struct {
 	revision           int
 	ref                protocol.StepRef
 	urgent             bool
-	createdAt          int64
-	isReminder         bool
-	wasNotified        bool // Includes expired notices; a pause must not reclassify these as first notices.
-	pullForward        bool
-	noticeDue          int64
 }
 
 // toDeliveryTarget converts the dispatch target to the store's target.
 func toDeliveryTarget(t nodeTaskTarget) delivery.TaskTarget {
-	return delivery.NewTaskTarget(t.id, t.owner, t.session, t.revision, t.ref, t.urgent, t.createdAt, t.isReminder, t.wasNotified, t.pullForward, t.noticeDue)
+	return delivery.NewTaskTarget(t.id, t.owner, t.session, t.revision, t.ref, t.urgent)
 }
 
 // delivery returns the store, made once with callbacks that read the gateway's
@@ -102,9 +89,8 @@ func (s *Store) delivery() *delivery.Store {
 				}
 				return s.machineFacts(c, session)
 			},
-			LiteView:       liteChangeView,
-			ETagOf:         etagOf,
-			NudgeLookahead: nudgeLookahead,
+			LiteView: liteChangeView,
+			ETagOf:   etagOf,
 			RepoContext: func(project string) (string, settings.Snapshot, error) {
 				c, err := s.resolveRepoContext(project)
 				return c.Repo, c.Settings, err
@@ -185,18 +171,13 @@ func (g *Gateway) delivery() *delivery.Coordinator {
 					g.onStepBatchFlushed(session)
 				}
 			},
-			WakeTimeout:      wakeTimeout,
-			LogLine:          g.logLine,
-			StartLoop:        func(name string) func() { return g.startLoop(name) },
-			SessionNode:      g.store.SessionNode,
-			AgentStored:      g.store.agentStored,
-			DispatchPending:  g.dispatchPending,
-			Dispatch:         g.dispatch,
-			WakeSession:      g.wakeSession,
-			WakeInFlight:     g.wakeInFlight,
-			DueNudgeSessions: g.store.dueNudgeSessions,
-			BeginNudgeBatch:  g.beginNudgeBatch,
-			DispatchNudge:    g.dispatchNudge,
+			LogLine:         g.logLine,
+			StartLoop:       func(name string) func() { return g.startLoop(name) },
+			SessionNode:     g.store.SessionNode,
+			AgentStored:     g.store.agentStored,
+			DispatchPending: g.dispatchPending,
+			Dispatch:        g.dispatch,
+			WakeSession:     g.wakeSession,
 		}))
 	})
 	return g.deliveryCoord.Load()
@@ -245,20 +226,8 @@ func (g *Gateway) requestStepTasks(context.Context) {
 	g.delivery().RequestStepTasks()
 }
 
-func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Duration) {
-	g.delivery().CheckStuckStepTasks(ctx, stuckLimit)
-}
-
-func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, reminderCutoff int64, snapshot ...string) {
-	g.delivery().WakeOfflineStepOwners(ctx, reminderCutoff, snapshot...)
-}
-
-func (g *Gateway) escalateCallerSteps(ctx context.Context, stuckLimit time.Duration) {
-	g.delivery().EscalateCallerSteps(ctx, stuckLimit)
-}
-
-func (g *Gateway) syncWaitingWorkAsks(snapshot ...string) {
-	g.delivery().SyncWaitingWorkAsks(snapshot...)
+func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, snapshot ...string) {
+	g.delivery().WakeOfflineStepOwners(ctx, snapshot...)
 }
 
 func (g *Gateway) flushStepTasks(session string) {
@@ -329,10 +298,8 @@ func (s *Store) stepMessageCurrent(id string) (bool, error) {
 	return out, wrapDeliveryErr(err)
 }
 
-func (s *Store) stepReminderCutoff() int64 { return s.delivery().StepReminderCutoff() }
-
-func (s *Store) stepMessageRecorded(t nodeTaskTarget, cutoff int64) (bool, error) {
-	out, err := s.delivery().StepMessageRecorded(toDeliveryTarget(t), cutoff)
+func (s *Store) stepMessageRecorded(t nodeTaskTarget) (bool, error) {
+	out, err := s.delivery().StepMessageRecorded(toDeliveryTarget(t))
 	return out, wrapDeliveryErr(err)
 }
 
@@ -355,25 +322,8 @@ func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBat
 	return out, wrapDeliveryErr(err)
 }
 
-func (s *Store) stepWaiting(t nodeTaskTarget) (bool, string, error) {
-	active, note, err := s.delivery().StepWaiting(toDeliveryTarget(t))
-	return active, note, wrapDeliveryErr(err)
-}
-
 func (s *Store) stepContract(project, step string) string {
 	return s.delivery().StepContract(project, step)
-}
-
-func (s *Store) unownedCallerTasks(cutoff int64, snapshot ...string) ([]waitingCallerTask, error) {
-	tasks, err := s.delivery().UnownedCallerTasks(cutoff, snapshot...)
-	if err != nil {
-		return nil, wrapDeliveryErr(err)
-	}
-	out := make([]waitingCallerTask, len(tasks))
-	for i, t := range tasks {
-		out[i] = waitingCallerTask{changeID: t.ChangeID, title: t.Title, project: t.Project, caller: t.Caller, ownerKey: t.OwnerKey, ref: t.Ref, createdAt: t.CreatedAt}
-	}
-	return out, nil
 }
 
 func (s *Store) trainRunNoticeTx(tx *sql.Tx, project string, e protocol.Evidence, now time.Time) error {
@@ -431,10 +381,6 @@ func endStepTasks(tx *sql.Tx, where string, args ...any) error {
 
 func retireUnlinkedStepMessages(ex sqlExecer) (int64, error) {
 	return delivery.RetireUnlinkedStepMessages(ex)
-}
-
-func retireEmptyNudgeBatches(ex sqlExecer) (int64, error) {
-	return delivery.RetireEmptyNudgeBatches(ex)
 }
 
 func resolveCallerHolder(q deliveryQuerier, caller, step string) (callerHolder, error) {

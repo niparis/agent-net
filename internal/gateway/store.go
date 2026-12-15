@@ -2712,7 +2712,7 @@ func (s *Store) Pending(nodeID string, includeDispatched bool) ([]protocol.Messa
 	rows.Close()
 	filtered := out[:0]
 	for _, m := range out {
-		m, current, err := s.currentNudge(m)
+		m, current, err := s.currentHandback(m)
 		if err != nil {
 			return nil, err
 		}

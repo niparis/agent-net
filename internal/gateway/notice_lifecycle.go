@@ -24,7 +24,6 @@ func (s *Store) retireObsoleteNotices() error {
 	}{
 		{obsoleteCheckWhere, retireObsoleteCheckMessages},
 		{unlinkedStepWhere, retireUnlinkedStepMessages},
-		{emptyNudgeWhere, retireEmptyNudgeBatches},
 	} {
 		var found bool
 		if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM messages WHERE ` + kind.where + `)`).Scan(&found); err != nil {

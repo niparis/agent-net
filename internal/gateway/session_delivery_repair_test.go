@@ -97,10 +97,10 @@ func TestReplaceMergedDeliveryRetry(t *testing.T) {
 }
 
 // A change that is done or stopped has no steps left to do, and a merged
-// change has no before-merge steps left. Dispatching reminders must end those
-// tasks and expire the notices they held, even when an earlier state change
-// missed them.
-func TestDeliveryReminderRetiresObsoleteTasks(t *testing.T) {
+// change has no before-merge steps left. A dispatch pass must end those tasks
+// and expire the notices they held, even when an earlier state change missed
+// them.
+func TestDeliveryRetiresObsoleteTasks(t *testing.T) {
 	t.Parallel()
 	for _, state := range []string{"done", "stopped", "merged"} {
 		t.Run(state, func(t *testing.T) {
@@ -117,25 +117,6 @@ func TestDeliveryReminderRetiresObsoleteTasks(t *testing.T) {
 			if err := r.s.db.QueryRow(`SELECT COUNT(*) FROM `+stepNoticesSQL+` d JOIN messages m ON m.id=d.message_id
 				WHERE d.change_id=? AND m.state IN ('stored','dispatched')`, c.ID).Scan(&notices); err != nil || notices == 0 {
 				t.Fatalf("the change has no stored notice to expire: %d %v", notices, err)
-			}
-			// Past the reminder interval the same task becomes a reminder. It
-			// must not outlive the change either.
-			r.clk.advance(2*time.Hour + time.Minute)
-			r.g.dispatchStepTasks(context.Background())
-			r.g.flushStepTasks(r.caller)
-			var sent int
-			if err := r.s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE body LIKE '[agent-net step task reminder%'
-				AND body LIKE '%'||?||'%'`, c.ID).Scan(&sent); err != nil || sent == 0 {
-				t.Fatalf("no reminder was produced for the open change: %d %v", sent, err)
-			}
-			// A stuck notice is a plain message with its own key, so the
-			// change's retirement must reach it too.
-			r.clk.advance(13 * time.Hour)
-			r.g.dispatchStepTasks(context.Background())
-			var stuck int
-			if err := r.s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE sender='agent-net'
-				AND state IN ('stored','dispatched') AND idem_key LIKE 'delivery:stuck:'||?||':%'`, c.ID).Scan(&stuck); err != nil || stuck == 0 {
-				t.Fatalf("no stuck notice was produced for the open change: %d %v", stuck, err)
 			}
 			if _, err := r.s.db.Exec("UPDATE delivery_changes SET state=? WHERE id=?", state, c.ID); err != nil {
 				t.Fatal(err)
@@ -154,21 +135,6 @@ func TestDeliveryReminderRetiresObsoleteTasks(t *testing.T) {
 			}
 			if notices != 0 {
 				t.Fatalf("obsolete deliverable notices: %d", notices)
-			}
-			var reminders int
-			if err := r.s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE body LIKE '[agent-net step task reminder%'
-				AND state IN ('stored','dispatched') AND body LIKE '%'||?||'%'`, c.ID).Scan(&reminders); err != nil {
-				t.Fatal(err)
-			}
-			if reminders != 0 {
-				t.Fatalf("obsolete reminders: %d", reminders)
-			}
-			if err := r.s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE sender='agent-net'
-				AND state IN ('stored','dispatched') AND idem_key LIKE 'delivery:stuck:'||?||':%'`, c.ID).Scan(&stuck); err != nil {
-				t.Fatal(err)
-			}
-			if stuck != 0 {
-				t.Fatalf("obsolete stuck notices: %d", stuck)
 			}
 		})
 	}
