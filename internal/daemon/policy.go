@@ -92,7 +92,14 @@ func (d *Daemon) policyOf(ctx context.Context, sid string) (protocol.PolicyGot, 
 	if err == nil {
 		// The node's charter travels with the policy answer, so a harness hook
 		// asks once per turn (decision 0022).
-		charter, notes := d.sessionContext(ctx, sid, got.Project)
+		charter, notes, ok := d.sessionContext(ctx, sid, got.Project)
+		if !ok {
+			got.Charter, got.Notes = "", ""
+			if have {
+				got.Charter, got.Notes = e.got.Charter, e.got.Notes
+			}
+			return got, true
+		}
 		got.Charter = joinCharter(charter, got.Charter)
 		got.Notes = notes
 	}

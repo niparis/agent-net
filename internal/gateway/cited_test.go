@@ -233,3 +233,34 @@ func TestCitedNotesSkipMessagesAlreadyInBatch(t *testing.T) {
 	}
 	t.Logf("Open held messages: %s\nErrors: none", carrier.Body)
 }
+
+func TestDeliveryCitationToParticipantUsesHeader(t *testing.T) {
+	f := newCitedFixture(t)
+	approval := f.store(t, f.owner, f.alice, strings.Repeat("a", 1500), "long-approval")
+	for _, pair := range [][2]string{{f.alice, f.owner}, {f.owner, f.alice}} {
+		delivered := deliverThroughGateway(t, f, f.store(t, pair[0], pair[1], "see "+approval.ID, pair[0]))
+		if len(delivered.CitedNotes) != 1 {
+			t.Fatalf("notes: %q", delivered.CitedNotes)
+		}
+		note := delivered.CitedNotes[0]
+		if !strings.Contains(note, "from your user in person") || !strings.Contains(note, "already in your messages") || strings.Contains(note, strings.Repeat("a", 100)) {
+			t.Errorf("participant note: %q", note)
+		}
+		if dir := os.Getenv("AGENT_NET_PROOF_DIR"); dir != "" && pair[0] == f.alice {
+			raw, err := json.Marshal(delivered)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw = []byte(strings.NewReplacer(approval.ID, "m_0000000000000001", delivered.ID, "m_0000000000000002", delivered.ConversationID, "c_fixture", f.owner, "s_owner", f.alice, "s_alice").Replace(string(raw)))
+			if err := os.WriteFile(filepath.Join(dir, "delivery.json"), raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Logf("step: cite approval to participant; frame: %s", strings.NewReplacer(approval.ID, "m_0000000000000001", f.owner, "s_owner").Replace(note))
+		t.Logf("participant note bytes: %d; expanded bytes: %d", len(note), len(protocol.CitedNote(approval, "Nicolas", "alice")))
+	}
+	delivered := deliverThroughGateway(t, f, f.store(t, f.alice, f.bob, "see "+approval.ID, "third"))
+	if len(delivered.CitedNotes) != 1 || !strings.Contains(delivered.CitedNotes[0], strings.Repeat("a", 1500)) || !strings.Contains(delivered.CitedNotes[0], "from your user in person") {
+		t.Fatalf("third-party note: %q", delivered.CitedNotes)
+	}
+}

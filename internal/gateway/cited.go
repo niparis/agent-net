@@ -39,7 +39,11 @@ func (s *Store) citedNotes(m protocol.Message) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		notes = append(notes, protocol.CitedNote(cited, cited.FromName, toName))
+		if m.To == cited.From || m.To == cited.To {
+			notes = append(notes, protocol.CitedHeader(cited, cited.FromName, toName))
+		} else {
+			notes = append(notes, protocol.CitedNote(cited, cited.FromName, toName))
+		}
 	}
 	return notes, nil
 }

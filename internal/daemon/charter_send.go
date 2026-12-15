@@ -34,9 +34,21 @@ type charterSent struct {
 	notes   string
 }
 
-// charterHash is the hash of the charter text without the change line.
+// charterHash ignores neighbour updates, which do not change the charter.
 func charterHash(charter string) string {
-	sum := sha256.Sum256([]byte(charter))
+	lines := strings.Split(charter, "\n")
+	filtered := lines[:0]
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "Neighbours: ") {
+			filtered = append(filtered, line)
+		}
+	}
+	sum := sha256.Sum256([]byte(strings.Join(filtered, "\n")))
+	return hex.EncodeToString(sum[:])
+}
+
+func textHash(text string) string {
+	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -176,7 +188,7 @@ func (c *charterSendState) seed(sid, charter, notes string) bool {
 	}
 	sent := charterSent{charter: charterHash(charter)}
 	if notes != "" {
-		sent.notes = charterHash(notes)
+		sent.notes = textHash(notes)
 	}
 	if c.sent == nil {
 		c.sent = map[string]charterSent{}
@@ -219,7 +231,7 @@ func (d *Daemon) notesBlockForTurn(sid, index string) string {
 		return ""
 	}
 	c := &d.charterSends
-	hash := charterHash(index)
+	hash := textHash(index)
 	c.mu.Lock()
 	prev, have := c.sent[sid]
 	if have && prev.notes == hash {
@@ -267,7 +279,7 @@ func (c *charterSendState) planSend(sid, charter, notes string) charterPlan {
 		}
 	}
 	if notes != "" {
-		hash := charterHash(notes)
+		hash := textHash(notes)
 		if prev.notes != hash {
 			parts = append(parts, notes)
 			next.notes = hash

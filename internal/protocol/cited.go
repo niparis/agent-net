@@ -43,6 +43,15 @@ func CitedIDs(body string) []string {
 // display names of its sender and recipient. All text that a session wrote is
 // neutralized, so it cannot pose as agent-net's own framing.
 func CitedNote(cited Message, fromName, toName string) string {
+	return citedNote(cited, fromName, toName, false)
+}
+
+// CitedHeader identifies a message the recipient already has.
+func CitedHeader(cited Message, fromName, toName string) string {
+	return citedNote(cited, fromName, toName, true)
+}
+
+func citedNote(cited Message, fromName, toName string, headerOnly bool) string {
 	clean := func(s, fallback string) string {
 		s = NeutralizeMarkers(oneLine(s, 80))
 		if s == "" {
@@ -58,6 +67,9 @@ func CitedNote(cited Message, fromName, toName string) string {
 	kind := cited.Type
 	if kind == "" {
 		kind = TypeRequest
+	}
+	if headerOnly {
+		return fmt.Sprintf("cited %s: %s to %s at %s, %s (already in your messages; use agent_messages_find if compacted)", cited.ID, from, to, cited.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"), kind)
 	}
 	body := strings.TrimRight(cited.Body, "\n")
 	cut := ""
