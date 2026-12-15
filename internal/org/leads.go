@@ -68,8 +68,6 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 			return err
 		}
 	}
-	now := s.now().UnixNano()
-	historyAttr := "lead"
 	switch q.Ref.Kind {
 	case "repo":
 		err = tx.QueryRow(`SELECT `+repoTopAgentExpr+` FROM repos WHERE id=? AND archived=0`, q.Ref.ID).Scan(&old)
@@ -91,7 +89,6 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 		}
 		_, err = tx.Exec(`UPDATE repos SET lead_agent_id=? WHERE id=?`, StoredLead(lead), q.Ref.ID)
 	case "agent":
-		historyAttr = "lead_session"
 		err = tx.QueryRow(`SELECT lead_session FROM agents WHERE id=? AND tombstone=0`, q.Ref.ID).Scan(&old)
 		if err == sql.ErrNoRows {
 			return reject("unknown or inactive Agent")
@@ -144,13 +141,6 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 				return err
 			}
 		}
-	}
-	next := ""
-	if q.Lead != nil {
-		next = q.Lead.ID
-	}
-	if _, err = tx.Exec(`INSERT INTO graph_history(type,node,attr,old_value,new_value,at,actor,target_kind) VALUES('lead',?,?,?,?,?,?,?)`, q.Ref.ID, historyAttr, old.String, next, now, actor, q.Ref.Kind); err != nil {
-		return err
 	}
 	if validate {
 		return nil

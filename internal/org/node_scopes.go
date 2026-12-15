@@ -2,7 +2,6 @@ package org
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 
@@ -102,25 +101,13 @@ func scopeRowTx(tx *sql.Tx, node, kind, over string) (*protocol.Scope, error) {
 	return &row, nil
 }
 
-// scopeValue is the history form of a scope: its JSON without the audit
-// fields, or "" when there is none.
-func scopeValue(row *protocol.Scope) string {
-	if row == nil {
-		return ""
-	}
-	b, _ := json.Marshal(protocol.Scope{Node: row.Node, Kind: row.Kind, Over: row.Over, Note: row.Note})
-	return string(b)
-}
-
-// writeScopeTx moves a scope from old to want (nil removes it) and records the
-// change in graph_history, so graph_undo reverses it. It returns the stored row,
-// or the removed one.
+// writeScopeTx moves a scope from old to want (nil removes it). It returns
+// the stored row, or the removed one.
 func writeScopeTx(tx *sql.Tx, old, want *protocol.Scope, actor string, now int64) (protocol.Scope, error) {
 	ref := want
 	if ref == nil {
 		ref = old
 	}
-	oldValue := scopeValue(old)
 	if want == nil {
 		if _, err := tx.Exec(`DELETE FROM node_scopes WHERE node=? AND kind=? AND over_ref=?`, ref.Node, ref.Kind, ref.Over); err != nil {
 			return protocol.Scope{}, err
@@ -136,42 +123,7 @@ func writeScopeTx(tx *sql.Tx, old, want *protocol.Scope, actor string, now int64
 			return protocol.Scope{}, err
 		}
 	}
-	newValue := scopeValue(want)
-	if err := GraphRecord(tx, "scope", ref.Node, ref.Kind+" "+ref.Over, oldValue, newValue, actor, now); err != nil {
-		return protocol.Scope{}, err
-	}
 	return *ref, nil
-}
-
-// undoScopeTx restores the scope a graph_history row changed. It refuses when
-// the scope changed since that row.
-func undoScopeTx(tx *sql.Tx, node, attr, old, value, actor string, now int64) error {
-	if !ActorAllowed(actor, "rule") {
-		return reject("only the owner may change scopes")
-	}
-	kind, over, ok := strings.Cut(attr, " ")
-	if !ok {
-		return reject("invalid scope history")
-	}
-	current, err := scopeRowTx(tx, node, kind, over)
-	if err != nil {
-		return err
-	}
-	if scopeValue(current) != value {
-		return reject("scope changed since that history entry")
-	}
-	var want *protocol.Scope
-	if old != "" {
-		want = new(protocol.Scope)
-		if err := json.Unmarshal([]byte(old), want); err != nil {
-			return err
-		}
-		if err := validateScopeTx(tx, node, kind, over); err != nil {
-			return err
-		}
-	}
-	_, err = writeScopeTx(tx, current, want, actor, now)
-	return err
 }
 
 // NodeScopes returns the scopes of one node.

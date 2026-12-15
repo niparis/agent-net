@@ -38,7 +38,7 @@ func TestEffectiveCharterLevelsAndSources(t *testing.T) {
 	}
 }
 
-func TestCharterLevelUndoAndValidation(t *testing.T) {
+func TestCharterLevelWriteAndValidation(t *testing.T) {
 	t.Parallel()
 	s := typedStore(t)
 	q := protocol.CharterSetRequest{Level: "repo", Node: "demo", Attr: "rules", Value: "plain text"}
@@ -52,12 +52,9 @@ func TestCharterLevelUndoAndValidation(t *testing.T) {
 	if err = s.SetLevelCharter(q, "owner", false); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.GraphUndo(0, "owner"); err != nil {
-		t.Fatal(err)
-	}
 	c, err = s.EffectiveCharter("demo", "")
-	if err != nil || c.Rules != "" {
-		t.Fatalf("undo %+v %v", c, err)
+	if err != nil || c.Rules != "plain text" {
+		t.Fatalf("write %+v %v", c, err)
 	}
 }
 

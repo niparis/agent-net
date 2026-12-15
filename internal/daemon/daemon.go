@@ -476,7 +476,6 @@ type Daemon struct {
 	agyEvents           map[string]antigravityEvent      // guarded by mu
 	agyHolders          map[string]map[agyProc]time.Time // conversation to the processes holding it, by last hook; guarded by mu
 	agyStarts           map[string]*agyStartWait         // start ID -> the pane waiting for its conversation, guarded by mu
-	ctoGraphMu          sync.Mutex
 	ctoSettingsMigrated atomic.Bool
 	ctoID               atomic.Pointer[string] // nil until read; see ctoSessionID
 	ctoOnNode           ctoNodeCache

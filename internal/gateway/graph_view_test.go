@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -49,10 +48,10 @@ func graphTestStore(t *testing.T) *Store {
 	return s
 }
 
-func TestGraphViewReturnsNodesChartersEdgesAndHistory(t *testing.T) {
+func TestGraphViewReturnsNodesChartersAndEdges(t *testing.T) {
 	t.Parallel()
 	s := graphTestStore(t)
-	view, err := s.GraphView("", protocol.GraphHistoryPerNode)
+	view, err := s.GraphView("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,41 +71,13 @@ func TestGraphViewReturnsNodesChartersEdgesAndHistory(t *testing.T) {
 	if got := byName["cogforge"].Charter.Maturity; got != "early" {
 		t.Fatalf("cogforge maturity %q", got)
 	}
-	if len(view.Changes) != 4 {
-		t.Fatalf("%d changes, want 4: %#v", len(view.Changes), view.Changes)
-	}
-	if view.Changes[0].Attr != "maturity" || view.Changes[0].Node != "tenebrae" {
-		t.Fatalf("changes are not newest first: %#v", view.Changes)
-	}
-}
 
-func TestGraphViewKeepsTheLastChangesPerNode(t *testing.T) {
-	t.Parallel()
-	s := graphTestStore(t)
-	for i := 0; i < 7; i++ {
-		if err := s.SetCharter("cogforge", "rules", fmt.Sprintf("note %d", i), "owner"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	view, err := s.GraphView("", protocol.GraphHistoryPerNode)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := 0
-	for _, c := range view.Changes {
-		if c.Node == "cogforge" && c.Attr == "rules" {
-			got++
-		}
-	}
-	if want := protocol.GraphHistoryPerNode; got != want {
-		t.Fatalf("%d notes changes for cogforge, want %d (the newest)", got, want)
-	}
 }
 
 func TestGraphViewOfOneProjectIsItsNeighbourhood(t *testing.T) {
 	t.Parallel()
 	s := graphTestStore(t)
-	view, err := s.GraphView("cogforge", protocol.GraphHistoryPerNode)
+	view, err := s.GraphView("cogforge")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,9 +96,5 @@ func TestGraphViewOfOneProjectIsItsNeighbourhood(t *testing.T) {
 	if len(view.Edges) != 2 {
 		t.Fatalf("%d edges, want the 2 that touch cogforge: %#v", len(view.Edges), view.Edges)
 	}
-	for _, c := range view.Changes {
-		if c.Node == "shop" {
-			t.Fatalf("a change of an unrelated node: %#v", c)
-		}
-	}
+
 }

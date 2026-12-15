@@ -33,7 +33,7 @@ func TestGraphCommands(t *testing.T) {
 		args   []string
 		method string
 	}{
-		{"charter", []string{"show", "p"}, "graph_get"}, {"charter", []string{"set", "p", "purpose", "hello", "world"}, "charter_set"}, {"charter", []string{"set", "p", "purpose"}, "charter_set"}, {"charter", []string{"history", "p"}, "charter_history"}, {"graph", nil, "graph_get"}, {"graph", []string{"undo"}, "graph_undo"}, {"graph", []string{"undo", "12"}, "graph_undo"}, {"node", []string{"remove", "a"}, "node_remove"}, {"node", []string{"settings", "p"}, "node_settings_get"}, {"node", []string{"settings", "p", "merge_authority", "ask"}, "node_settings_set"}, {"edge", []string{"set", "a", "depends", "p"}, "edge_set"}, {"edge", []string{"remove", "a", "depends", "p"}, "edge_remove"},
+		{"charter", []string{"show", "p"}, "graph_get"}, {"charter", []string{"set", "p", "purpose", "hello", "world"}, "charter_set"}, {"charter", []string{"set", "p", "purpose"}, "charter_set"}, {"graph", nil, "graph_get"}, {"node", []string{"remove", "a"}, "node_remove"}, {"node", []string{"settings", "p"}, "node_settings_get"}, {"node", []string{"settings", "p", "merge_authority", "ask"}, "node_settings_set"}, {"edge", []string{"set", "a", "depends", "p"}, "edge_set"}, {"edge", []string{"remove", "a", "depends", "p"}, "edge_remove"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.cmd+"/"+tc.method, func(t *testing.T) {
@@ -89,5 +89,17 @@ func TestMergerHelp(t *testing.T) {
 	err := runGraphCommand(context.Background(), &graphFake{}, &bytes.Buffer{}, "graph", []string{"invalid"})
 	if err == nil || !strings.Contains(err.Error(), "merger") {
 		t.Fatalf("graph usage lacks merger: %v", err)
+	}
+}
+
+func TestGraphCommandsRejectRetiredHistory(t *testing.T) {
+	for _, tc := range []struct {
+		cmd  string
+		args []string
+	}{{"charter", []string{"history", "p"}}, {"graph", []string{"undo"}}} {
+		f := &graphFake{}
+		if err := runGraphCommand(context.Background(), f, &bytes.Buffer{}, tc.cmd, tc.args); err == nil || f.method != "" {
+			t.Errorf("%s %v: method=%q err=%v", tc.cmd, tc.args, f.method, err)
+		}
 	}
 }

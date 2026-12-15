@@ -77,7 +77,7 @@ func TestCTOOwnerPromptsAreKeptFromTheClaudeHook(t *testing.T) {
 }
 
 // Words the owner typed let the CTO remove a node at once: no Desk ask, an
-// Inbox line with his words and a graph undo, which the result names too.
+// Inbox line with his words and no graph undo.
 func TestCTOOwnerOnlyActionRunsOnVerifiedWords(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
@@ -90,8 +90,8 @@ func TestCTOOwnerOnlyActionRunsOnVerifiedWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	applied, ok := got.(map[string]any)
-	if !ok || !strings.Contains(fmt.Sprint(applied["applied"]), "node remove old-node") || applied["undo"] == nil {
-		t.Fatalf("result does not name the change and its undo: %#v", got)
+	if !ok || !strings.Contains(fmt.Sprint(applied["applied"]), "node remove old-node") || applied["undo"] != nil {
+		t.Fatalf("result does not name the change or includes an undo: %#v", got)
 	}
 	if !strings.Contains(n.logs.String(), words) {
 		t.Fatalf("daemon log lacks owner words %q:\n%s", words, n.logs.String())
@@ -100,14 +100,7 @@ func TestCTOOwnerOnlyActionRunsOnVerifiedWords(t *testing.T) {
 	if !agentTombstoned(t, g.gw.Store(), "old-node") {
 		t.Fatalf("node not removed: %s", graph)
 	}
-	history, err := g.gw.Store().CTOGraphHistory(0)
-	if err != nil || len(history) == 0 {
-		t.Fatalf("graph history: %+v %v", history, err)
-	}
-	cli.mustCall("graph_undo", protocol.GraphUndoRequest{ID: history[len(history)-1].ID})
-	if agentTombstoned(t, g.gw.Store(), "old-node") {
-		t.Fatalf("undo did not bring the node back: %s", graph)
-	}
+
 }
 
 // A quote the owner never typed is refused with one line. Nothing runs.

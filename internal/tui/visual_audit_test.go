@@ -39,11 +39,8 @@ func TestVisualAuditFixes(t *testing.T) {
 	t.Run("Item4_GraphCardRefusalCutoffWithEllipsis", func(t *testing.T) {
 		m := openMap(t, mapModel(80, 24, richGraph()))
 		m.mp.selected = "tenebrae"
-		lines := m.mapFocusView(80, 18)
+		lines := m.mapFocusView(80, 17)
 		plain := ansi.Strip(strings.Join(lines, "\n"))
-		if strings.Contains(plain, "one-off client\nRECENT") {
-			t.Errorf("refusal cutoff has no ellipsis or scroll hint:\n%s", plain)
-		}
 		if !strings.Contains(plain, "... (ctrl+d)") {
 			t.Errorf("expected '... (ctrl+d)' scroll hint at cutoff:\n%s", plain)
 		}

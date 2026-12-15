@@ -214,17 +214,6 @@ func (c *Coordinator) serve(ctx context.Context, nodeID, typ string, raw []byte)
 			return nil, reject("owner authority required")
 		}
 		return c.OwnerApplyPermission(ctx, p)
-	case "cto.graph_latest":
-		id, err := st.CTOLastGraphID()
-		return map[string]int64{"id": id}, err
-	case "cto.graph_history":
-		var p struct {
-			After int64 `json:"after"`
-		}
-		if json.Unmarshal(raw, &p) != nil || p.After < 0 {
-			return nil, reject("bad CTO history")
-		}
-		return st.CTOGraphHistory(p.After)
 	case "graph.get":
 		p, err := DecodeOperator[protocol.QueryGraph](raw)
 		if err != nil {
@@ -269,18 +258,6 @@ func (c *Coordinator) serve(ctx context.Context, nodeID, typ string, raw []byte)
 			}
 		}
 		return result, nil
-	case "charter.history":
-		p, err := DecodeOperator[protocol.GraphHistoryRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.Node == "" && p.Ref == nil {
-			return nil, reject("bad charter.history")
-		}
-		if p.Ref != nil {
-			return st.RefCharterHistory(*p.Ref, p.Limit)
-		}
-		return st.CharterHistory(p.Node, p.Limit)
 	case "lead.set":
 		p, err := DecodeOperator[protocol.LeadSetRequest](raw)
 		if err != nil {
@@ -387,28 +364,6 @@ func (c *Coordinator) serve(ctx context.Context, nodeID, typ string, raw []byte)
 			return nil, err
 		}
 		err = st.SetDeliveryOwner(p, GraphActor(raw))
-		if err == nil {
-			c.dispatchStepTasks(ctx)
-		}
-		return map[string]bool{"ok": true}, err
-	case "edge.history":
-		p, err := DecodeOperator[protocol.GraphHistoryRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.Ref != nil {
-			return st.RefEdgeHistory(*p.Ref, p.Limit)
-		}
-		return st.EdgeHistory(p.Node, p.Limit)
-	case "graph.undo":
-		p, err := DecodeOperator[protocol.GraphUndoFrame](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.HistoryID < 0 {
-			return nil, reject("bad graph.undo")
-		}
-		err = st.GraphUndo(p.HistoryID, GraphActor(raw))
 		if err == nil {
 			c.dispatchStepTasks(ctx)
 		}

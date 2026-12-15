@@ -156,7 +156,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_charter_set",
-    "description": "Set an agent charter attribute for your direct report. Changes apply at once and appear in charter history.",
+    "description": "Set an agent charter attribute for your direct report. Changes apply at once.",
     "inputSchema": {
       "type": "object",
       "properties": {

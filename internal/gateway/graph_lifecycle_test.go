@@ -10,7 +10,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func TestGraphLifecycleGateAuthorityAndUndo(t *testing.T) {
+func TestGraphLifecycleGateAuthority(t *testing.T) {
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("fixture", "linux")
 	if err != nil {
@@ -59,10 +59,6 @@ func TestGraphLifecycleGateAuthorityAndUndo(t *testing.T) {
 		if err = call(kind+".create", map[string]any{"name": name, "owner": owner}); err == nil {
 			t.Fatalf("%s duplicate", kind)
 		}
-		var createID int64
-		if err = s.db.QueryRow(`SELECT MAX(id) FROM graph_history`).Scan(&createID); err != nil {
-			t.Fatal(err)
-		}
 		action := "archive"
 		if kind == "agent" {
 			action = "tombstone"
@@ -77,21 +73,7 @@ func TestGraphLifecycleGateAuthorityAndUndo(t *testing.T) {
 		if err = call(kind+"."+action, map[string]any{"ref": ref, "owner": owner}); err != nil {
 			t.Fatalf("%s: %v", action, err)
 		}
-		var archiveID int64
-		if err = s.db.QueryRow(`SELECT MAX(id) FROM graph_history`).Scan(&archiveID); err != nil {
-			t.Fatal(err)
-		}
-		if err = s.GraphUndo(archiveID, "owner"); err != nil {
-			t.Fatalf("undo %s: %v", action, err)
-		}
-		if err = s.GraphUndo(createID, "owner"); err != nil {
-			t.Fatalf("undo create %s: %v", kind, err)
-		}
-		var undoID int64
-		s.db.QueryRow(`SELECT MAX(id) FROM graph_history`).Scan(&undoID)
-		if err = s.GraphUndo(undoID, "owner"); err != nil {
-			t.Fatalf("undo undo create %s: %v", kind, err)
-		}
+
 	}
 }
 
@@ -179,24 +161,14 @@ func TestGraphLifecycleOnOwnerWordsKeepsData(t *testing.T) {
 		if err != nil || len(graph.Nodes) != 0 {
 			t.Fatalf("inactive graph: %+v %v", graph, err)
 		}
-		h, err := s.RefCharterHistory(ref, 20)
-		if err != nil || len(h) < 3 {
-			t.Fatalf("history %+v %v", h, err)
-		}
-		if err = s.GraphUndo(h[0].ID, "CTO (owner window)"); err == nil {
-			t.Fatal("CTO window undid lifecycle")
-		}
-		if err = s.GraphUndo(h[0].ID, protocol.CTOOwnerWordsActor); err != nil {
-			t.Fatal(err)
-		}
-		graph, err = s.GraphForRef(&ref)
-		if err != nil || len(graph.Nodes) != 1 || graph.Nodes[0].Charter.Purpose != "keep this" {
-			t.Fatalf("restored graph: %+v %v", graph, err)
+		var purpose string
+		if err := s.db.QueryRow(`SELECT value FROM charter_values WHERE level=? AND scope=? AND attr='purpose'`, kind, name).Scan(&purpose); err != nil || purpose != "keep this" {
+			t.Fatalf("stored charter %q: %v", purpose, err)
 		}
 	}
 }
 
-func TestGraphLifecycleEdgeUndoCannotAttachInactiveIdentity(t *testing.T) {
+func TestGraphLifecycleEdgeCannotAttachInactiveIdentity(t *testing.T) {
 	s, _ := newTestStore(t)
 	if _, err := s.db.Exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('graph_ref_gate','1',0)`); err != nil {
 		t.Fatal(err)
@@ -216,15 +188,8 @@ func TestGraphLifecycleEdgeUndoCannotAttachInactiveIdentity(t *testing.T) {
 	if err := s.RemoveEdge(edge, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	var removed int64
-	if err := s.db.QueryRow(`SELECT MAX(id) FROM graph_history`).Scan(&removed); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.GraphLifecycle("repo.archive", protocol.GraphLifecycleRequest{Ref: &protocol.GraphRef{Kind: "repo", ID: "second"}}, "owner", false); err != nil {
 		t.Fatal(err)
-	}
-	if err := s.GraphUndo(removed, "owner"); err == nil || !strings.Contains(err.Error(), "inactive") {
-		t.Fatalf("undo restored edge to archived repo: %v", err)
 	}
 	edge.FromRef = nil
 	edge.ToRef = nil
@@ -247,10 +212,6 @@ func TestBareAgentNameChartersTheAgent(t *testing.T) {
 	g, err := s.GraphForRef(&ref)
 	if err != nil || len(g.Nodes) != 1 || g.Nodes[0].Charter.Purpose != "Own the design" {
 		t.Fatalf("agent charter: %+v %v", g, err)
-	}
-	history, err := s.CharterHistory("designer", 10)
-	if err != nil || len(history) != 1 || history[0].NewValue != "Own the design" {
-		t.Fatalf("agent history: %+v %v", history, err)
 	}
 	if err := s.RemoveNode("designer", "owner"); err != nil {
 		t.Fatal(err)

@@ -32,9 +32,6 @@ func (s *Store) EnableGraphRefs() error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec(`UPDATE graph_history SET target_kind='repo' WHERE type='charter' AND target_kind=''`); err != nil {
-		return err
-	}
 	if err = StateSet(tx, graphRefGateKey, "1", s.now().UnixNano()); err != nil {
 		return err
 	}
@@ -417,37 +414,6 @@ func (s *Store) setRefCharter(ref protocol.GraphRef, attr, value, actor string, 
 	return s.SetAgentCharter(ref.ID, attr, value, actor)
 }
 
-// RefCharterHistory keeps history IDs in the shared graph history namespace.
-func (s *Store) RefCharterHistory(ref protocol.GraphRef, limit int) ([]protocol.CharterChange, error) {
-	if err := s.RequireGraphRefs(); err != nil {
-		return nil, err
-	}
-	if err := ref.Validate(); err != nil {
-		return nil, err
-	}
-	if ref.Kind != "agent" && ref.Kind != "repo" {
-		return nil, reject("invalid charter target")
-	}
-	if limit <= 0 || limit > 1000 {
-		limit = 1000
-	}
-	rows, err := s.db.Query(`SELECT id,node,attr,old_value,new_value,at,actor FROM graph_history WHERE node=? AND type IN ('charter','agent_charter','lifecycle') AND target_kind=? ORDER BY id DESC LIMIT ?`, ref.ID, ref.Kind, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []protocol.CharterChange{}
-	for rows.Next() {
-		var h protocol.CharterChange
-		h.Ref = &ref
-		if err = rows.Scan(&h.ID, &h.Node, &h.Attr, &h.OldValue, &h.NewValue, &h.At, &h.By); err != nil {
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
-}
-
 func LegacyRefEdge(e protocol.Edge) protocol.Edge {
 	// The org tree is new, so it keys the CTO by its Agent ID, not by the
 	// legacy graph node name.
@@ -470,17 +436,7 @@ func LegacyRefEdge(e protocol.Edge) protocol.Edge {
 	return e
 }
 
-func (s *Store) RefEdgeHistory(ref protocol.GraphRef, limit int) ([]protocol.EdgeChange, error) {
-	if err := s.RequireGraphRefs(); err != nil {
-		return nil, err
-	}
-	if err := ref.Validate(); err != nil {
-		return nil, err
-	}
-	return s.edgeHistory("", &ref, limit)
-}
-
-func TypedHistoryEdge(e *protocol.Edge) {
+func typedEdge(e *protocol.Edge) {
 	f, t := e.EndpointKinds()
 	if e.From == "*" {
 		f = "special"
@@ -519,7 +475,7 @@ func (s *Store) GraphFrameAllowed(supported bool, typ string) error {
 		// Legacy and development daemons still need normal traffic, including
 		// upgrades. Do not let them use Graph operations whose identities may
 		// be ambiguous after the typed cutover.
-		for _, prefix := range []string{"graph.", "charter.", "edge.", "cto.graph_"} {
+		for _, prefix := range []string{"graph.", "charter.", "edge."} {
 			if strings.HasPrefix(typ, prefix) {
 				return reject("upgrade required: daemon must report typed Graph support in hello")
 			}

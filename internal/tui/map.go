@@ -32,7 +32,6 @@ type mapState struct {
 	labels      map[string]string
 	nodes       []protocol.Node
 	edges       []protocol.Edge
-	changes     []protocol.CharterChange
 	// full retains the typed read. nodes and edges retain the merged card data.
 	full             protocol.GraphView
 	at               time.Time
@@ -74,7 +73,6 @@ func (m *Model) applyMap(r mapMsg) {
 		return
 	}
 	m.mp.full = m.prepareGraph(r.view)
-	m.mp.changes = m.mp.full.Changes
 	m.mp.at, m.mp.loaded, m.mp.err, m.mp.topicVersions = r.at, true, "", r.topicVersions
 	m.applyGraphView()
 	if m.mp.pendingSelection != "" {
@@ -259,20 +257,7 @@ func (m *Model) mapEnsureSelection() {
 			allowed[name] = true
 		}
 	}
-	var newest int64
 	choice := ""
-	found := false
-	for _, c := range m.mp.changes {
-		if allowed[c.Node] && (!found || c.At > newest) {
-			newest = c.At
-			choice = c.Node
-			found = true
-		}
-	}
-	if found {
-		m.mp.selected = choice
-		return
-	}
 	best := -1
 	for _, name := range list {
 		if allowed[name] && degree[name] > best {

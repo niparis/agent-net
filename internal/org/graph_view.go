@@ -9,20 +9,19 @@ import (
 
 // GraphView reads the component graph for the map. With an empty project it
 // returns every node; with a project it returns that node, the nodes on an
-// edge with it and those edges. Changes are the newest per node, so a node's
-// history is always there, however busy the rest of the graph is.
-func (s *Store) GraphView(project string, historyPerNode int) (protocol.GraphView, error) {
-	return s.graphView(project, historyPerNode, false)
+// edge with it and those edges.
+func (s *Store) GraphView(project string) (protocol.GraphView, error) {
+	return s.graphView(project, false)
 }
 
 // GraphViewAll is GraphView for the owner's map: all also shows the inactive
 // nodes and the sessions behind them.
-func (s *Store) GraphViewAll(project string, historyPerNode int, all bool) (protocol.GraphView, error) {
-	return s.graphView(project, historyPerNode, all)
+func (s *Store) GraphViewAll(project string, all bool) (protocol.GraphView, error) {
+	return s.graphView(project, all)
 }
 
-func (s *Store) graphView(project string, historyPerNode int, all bool) (protocol.GraphView, error) {
-	out := protocol.GraphView{Nodes: []protocol.Node{}, Edges: []protocol.Edge{}, Changes: []protocol.CharterChange{}}
+func (s *Store) graphView(project string, all bool) (protocol.GraphView, error) {
+	out := protocol.GraphView{Nodes: []protocol.Node{}, Edges: []protocol.Edge{}}
 	g, err := s.VisibleGraph(all)
 	if err != nil {
 		return out, err
@@ -51,35 +50,7 @@ func (s *Store) graphView(project string, historyPerNode int, all bool) (protoco
 			}
 		}
 	}
-	if historyPerNode <= 0 {
-		historyPerNode = protocol.GraphHistoryPerNode
-	}
-	if historyPerNode > 100 {
-		historyPerNode = 100
-	}
-	want := map[string]bool{}
-	for _, n := range out.Nodes {
-		want[n.Name] = true
-	}
-	rows, err := s.db.Query(`SELECT id,node,attr,old_value,new_value,at,actor FROM (
-		SELECT id,node,attr,old_value,new_value,at,actor,
-		       ROW_NUMBER() OVER (PARTITION BY node ORDER BY id DESC) AS rn
-		FROM graph_history WHERE type='charter'
-	) WHERE rn<=? ORDER BY id DESC`, historyPerNode)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var h protocol.CharterChange
-		if err := rows.Scan(&h.ID, &h.Node, &h.Attr, &h.OldValue, &h.NewValue, &h.At, &h.By); err != nil {
-			return out, err
-		}
-		if want[h.Node] {
-			out.Changes = append(out.Changes, h)
-		}
-	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // VisibleTables are the tables VisibleGraph reads: the graph, the nodes it
@@ -213,18 +184,8 @@ func (c *Coordinator) HandleGraphView(raw []byte) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		out := protocol.GraphView{Nodes: graph.Nodes, Edges: graph.Edges, Warnings: graph.Warnings, Changes: []protocol.CharterChange{}}
-		for _, n := range graph.Nodes {
-			if n.Ref == nil || (n.Ref.Kind != "repo" && n.Ref.Kind != "agent") {
-				continue
-			}
-			history, err := c.store.RefCharterHistory(*n.Ref, protocol.GraphHistoryPerNode)
-			if err != nil {
-				return nil, err
-			}
-			out.Changes = append(out.Changes, history...)
-		}
+		out := protocol.GraphView{Nodes: graph.Nodes, Edges: graph.Edges, Warnings: graph.Warnings}
 		return out, nil
 	}
-	return c.store.GraphViewAll(p.Project, protocol.GraphHistoryPerNode, p.All)
+	return c.store.GraphViewAll(p.Project, p.All)
 }
