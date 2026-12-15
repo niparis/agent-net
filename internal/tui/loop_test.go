@@ -159,3 +159,22 @@ func TestSessionsMarkOnlyTheAgentLoopTarget(t *testing.T) {
 		t.Fatalf("agent loop mark count = %d:\n%s", got, view)
 	}
 }
+
+func TestLoopSessionProofScenario(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {120, 34}} {
+		m := quietFixtures(newModel(size[0], size[1]))
+		lead := agent("s_0000000000000111", "n_mac", "Mac", "codex", "project-lead", nil)
+		lead.AgentID, lead.AgentName, lead.RepoLead = "project-lead", "project-lead", true
+		lead.Repo.Project = "project"
+		lead.Loop, lead.LoopTarget = sampleLoop(), true
+		member := agent("s_0000000000000112", "n_mac", "Mac", "codex", "project-member", nil)
+		member.AgentID, member.AgentName = "project-member", "project-member"
+		member.Repo.Project = "project"
+		m.snap.Agents = []protocol.AgentView{lead, member}
+		frame := ansi.Strip(m.testView())
+		if !strings.Contains(frame, "project-lead ↻") || !strings.Contains(frame, "project-member") || strings.Contains(frame, "project-member ↻") {
+			t.Fatalf("%dx%d: unexpected session list:\n%s", size[0], size[1], frame)
+		}
+		writeProofFrame(t, "loop-session", size[0], size[1], "open", "open the session list", "the lead has a loop mark and the member does not", frame)
+	}
+}

@@ -650,3 +650,55 @@ func TestAgentNodeLoopWakesOnlyLeadSession(t *testing.T) {
 		t.Fatalf("message body = %q", msgs[0].Body)
 	}
 }
+
+func TestLoopViewStaysWithRepoLeadSession(t *testing.T) {
+	s := typedStore(t)
+	lead := sessionID(t, s, "n-demo")
+	leadSession(t, s, protocol.GraphRef{Kind: "repo", ID: "demo"}, lead)
+	member := agentSession(t, s, "demo", "member")
+	if err := s.SetNodeSettingRef(protocol.GraphRef{Kind: "repo", ID: "demo"}, protocol.SettingLoopEvery, "1h", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO agent_loops(node,started_at,session_id) VALUES('demo',?,?)`, s.now().Unix(), lead); err != nil {
+		t.Fatal(err)
+	}
+	agents, err := s.Agents(protocol.QueryAgents{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.FindSessions(protocol.SessionsFindRequest{Online: "any", Detail: "full"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, a := range agents {
+		if a.SessionID != lead && a.SessionID != member {
+			continue
+		}
+		seen[a.SessionID] = true
+		if (a.Loop != nil) != (a.SessionID == lead) {
+			t.Errorf("agent view %s loop = %+v", a.SessionID, a.Loop)
+		}
+	}
+	for _, row := range page.Items {
+		if row.ID != lead && row.ID != member {
+			continue
+		}
+		seen["find:"+row.ID] = true
+		t.Logf("agent_sessions_find: lead=%t loop=%+v", row.ID == lead, row.Loop)
+		if (row.Loop != nil) != (row.ID == lead) {
+			t.Errorf("find row %s loop = %+v", row.ID, row.Loop)
+		}
+	}
+	for _, id := range []string{lead, member, "find:" + lead, "find:" + member} {
+		if !seen[id] {
+			t.Errorf("missing %s", id)
+		}
+	}
+	for _, id := range []string{lead, member} {
+		a, ok, err := s.Agent(id)
+		if err != nil || !ok || (a.Loop != nil) != (id == lead) {
+			t.Errorf("single agent %s loop = %+v, ok=%v err=%v", id, a.Loop, ok, err)
+		}
+	}
+}

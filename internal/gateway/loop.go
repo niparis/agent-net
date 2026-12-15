@@ -162,11 +162,16 @@ func (s *Store) applyLoops(agents []protocol.AgentView) error {
 	}
 	today := s.now().UTC().Format(idleCheckDay)
 	views := make(map[string]*protocol.LoopView, len(rows))
+	sessions := make(map[string]*protocol.LoopView, len(rows))
 	for _, r := range rows {
 		if r.every <= 0 {
 			continue
 		}
-		views[r.node] = r.view(today)
+		v := r.view(today)
+		views[r.node] = v
+		if r.sessionID != "" {
+			sessions[r.sessionID] = v
+		}
 	}
 	targets := loopTargetSessions(agents, rows)
 	for i := range agents {
@@ -174,8 +179,10 @@ func (s *Store) applyLoops(agents []protocol.AgentView) error {
 		if agents[i].Worker == nil {
 			if v, ok := views[agents[i].AgentID]; ok {
 				agents[i].Loop = v
-			} else if v, ok := views[nodeName(agents[i])]; ok {
+			} else if v, ok := sessions[agents[i].SessionID]; ok {
 				agents[i].Loop = v
+			} else if agents[i].RepoLead {
+				agents[i].Loop = views[nodeName(agents[i])]
 			}
 		}
 	}
