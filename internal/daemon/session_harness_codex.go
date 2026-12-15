@@ -82,13 +82,11 @@ func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSess
 		return r, err
 	}
 	params := map[string]any{"cwd": r.Path}
-	// The app server takes no text per turn. A thread that agent-net starts or
-	// resumes gets the charter, with the owner's global rules, as developer
-	// instructions, so the rules reach it even when it does not read the MCP
-	// server instructions.
-	sid := firstNonEmpty(r.Resumes, d.SessionID("codex", r.NativeID))
-	instructions := d.codexStartBlock(ctx, sid, r.Project, r.AgentID)
-	instructions = joinBlocks(instructions, roleInstructionsBlock(r.InitialPrompt, r.RoleSkills))
+	// Developer instructions outrank every later user turn and stay fixed for
+	// the life of the thread, so they hold no charter: a charter edit would
+	// never win over the old text. The charter reaches the thread with its
+	// next delivered turn (codexAdapter.Deliver), as it does for every harness.
+	instructions := roleInstructionsBlock(r.InitialPrompt, r.RoleSkills)
 	if instructions != "" {
 		params["developerInstructions"] = instructions
 	}

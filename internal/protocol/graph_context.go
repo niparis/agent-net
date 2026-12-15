@@ -73,8 +73,8 @@ func NodeContextWithSettings(g Graph, name string, snap settings.Snapshot) strin
 // reads "hand your branch to your lead" instead of the repo's merge line.
 //
 // The text is short on purpose (decision 0205): the charter on one line, the
-// work mode, the steps and the neighbours by name. A neighbour's own charter
-// is read with agent_graph_read when it is needed.
+// work mode and the steps. Neighbours, feature_requests and escalate stay out
+// of every turn; agent_graph_read gives them when they are needed.
 func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf string) string {
 	node := nodeNamed(g, name)
 	if node == nil {
@@ -86,10 +86,8 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 		{"maturity", node.Charter.Maturity},
 		{"maturity_note", node.Charter.MaturityNote},
 		{"rules", node.Charter.Rules},
-		{"feature_requests", node.Charter.FeatureRequests},
 		{"accepts", node.Charter.Accepts},
 		{"refuses", node.Charter.Refuses},
-		{"escalate", node.Charter.Escalate},
 	} {
 		if a.value != "" {
 			fields = append(fields, a.name+": "+a.value)
@@ -106,8 +104,6 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 		lines = append(lines, line)
 	}
 	d := NodeDefaultsWithSettings(node.Charter.Maturity, node.Settings, snap, node.Name)
-	// Whether there are rules does not depend on memberOf, so one read serves
-	// both the rules step and the consumer line below.
 	rules := d.RulesTextFor(memberOf)
 	var steps []string
 	if rules != "" {
@@ -129,35 +125,6 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 	}
 	if len(steps) > 0 {
 		lines = append(lines, "Steps: "+strings.Join(steps, " "))
-	}
-	var uses, usedBy []string
-	for _, e := range g.Edges {
-		if e.Kind != "depends" || e.From == e.To {
-			continue
-		}
-		switch name {
-		case e.From:
-			uses = append(uses, e.To)
-		case e.To:
-			usedBy = append(usedBy, e.From)
-		}
-	}
-	var neighbours []string
-	if len(uses) > 0 {
-		neighbours = append(neighbours, "you depend on "+strings.Join(uses, ", "))
-	}
-	if len(usedBy) > 0 {
-		line := strings.Join(usedBy, ", ") + " depend on you"
-		if len(usedBy) == 1 {
-			line = usedBy[0] + " depends on you"
-		}
-		if rules != "" {
-			line += "; " + d.ConsumerText()
-		}
-		neighbours = append(neighbours, line)
-	}
-	if len(neighbours) > 0 {
-		lines = append(lines, "Neighbours: "+strings.Join(neighbours, "; ")+".")
 	}
 	if len(lines) == 0 {
 		return ""
