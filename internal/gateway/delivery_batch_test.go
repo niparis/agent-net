@@ -21,7 +21,6 @@ func TestBatchTipMergeRecordsThePostMergeTest(t *testing.T) {
 		return r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: ref, Result: protocol.StepResultPass, Commit: commit, Fields: fields, MergeContainsHead: &yes}).Change.Change
 	}
 	pass(stepAccept, commitA, nil)
-	pass(protocol.StepRef{Step: protocol.StepReview}, commitA, nil)
 	pass(protocol.StepRef{Step: protocol.StepTest}, commitA, map[string]string{
 		protocol.FieldSuite:        protocol.SuiteFull,
 		protocol.FieldRun:          "https://ci.example/run/42",
@@ -61,7 +60,6 @@ func TestMergeOtherThanTheTestedTipRecordsNoPostMergeTest(t *testing.T) {
 		return r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: ref, Result: protocol.StepResultPass, Commit: commit, Fields: fields, MergeContainsHead: &yes}).Change.Change
 	}
 	pass(stepAccept, commitA, nil)
-	pass(protocol.StepRef{Step: protocol.StepReview}, commitA, nil)
 	pass(protocol.StepRef{Step: protocol.StepTest}, commitA, map[string]string{
 		protocol.FieldSuite:        protocol.SuiteFull,
 		protocol.FieldRun:          "https://ci.example/run/42",
@@ -183,7 +181,6 @@ func submitBatchTestedAtTip(r *deliveryRig) []batchChange {
 	}
 	for _, b := range batch {
 		r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: b.id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: b.head})
-		r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: b.id, StepRef: protocol.StepRef{Step: protocol.StepReview}, Result: protocol.StepResultPass, Commit: b.head})
 		r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: b.id, StepRef: protocol.StepRef{Step: protocol.StepTest}, Result: protocol.StepResultPass, Commit: b.head,
 			Fields: map[string]string{protocol.FieldSuite: protocol.SuiteFull, protocol.FieldRun: batchRun, protocol.FieldTestedCommit: batchTip}})
 	}

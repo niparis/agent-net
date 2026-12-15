@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -16,6 +17,15 @@ type reviewerRig struct {
 	cto, peer, change string
 }
 
+// optInReview makes the demo project ask for a clean review before merge.
+// Review is off by default, so a test that names or reports one opts in.
+func optInReview(t *testing.T, s *Store) {
+	t.Helper()
+	if _, err := s.WriteSettings([]SettingsChange{{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review:findings_open=0","test:suite"]`)}}, "owner", "test"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newReviewerRig(t *testing.T) *reviewerRig {
 	t.Helper()
 	r := &reviewerRig{callerAgentRig: newCallerAgentRig(t)}
@@ -27,7 +37,7 @@ func newReviewerRig(t *testing.T) *reviewerRig {
 		t.Fatal(err)
 	}
 	r.peer = r.sessionOfAgent("claude", "peer", "peer")
-	// A hard change requires a review.
+	optInReview(t, r.s)
 	q := r.workerSubmit("feature/reviewer", commitA)
 	q.Difficulty = "hard"
 	r.change = r.submit(r.a, q).Change.Change.ID

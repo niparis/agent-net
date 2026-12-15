@@ -47,7 +47,8 @@ func newMergerCallerRig(t *testing.T) *mergerCallerRig {
 			t.Fatal(err)
 		}
 	}
-	// A hard change requires a review.
+	// A change whose caller is the merger: review is opt-in, so ask for one.
+	optInReview(t, r.s)
 	q := r.workerSubmit("feature/faster-tests", commitA)
 	q.SessionID, q.Difficulty = r.merger, "hard"
 	r.change = r.submit(r.a, q).Change.Change.ID

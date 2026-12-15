@@ -1730,7 +1730,12 @@ Four tools, for agent sessions, go through the daemon to the gateway:
 Review is not required by difficulty, by the judge's risk score, or by the files
 a diff touches: Wave 4A-2a removed the risk/path heuristics and the
 `delivery.pipeline.review.required_risk` setting, and Wave 4A-2b removed
-review independence and `delivery.pipeline.review.*` settings. The `risk` and
+review independence and `delivery.pipeline.review.*` settings. Review is off by
+default: merge needs accept and the test suite. A repo that wants a clean
+review asks for it with `tests_before_merge: suite-new-tests-review`, or names
+`review:findings_open=0` in `delivery.pipeline.merge.requires`; a stored row
+that still names the old bare `review` reads as if it did not, so a change
+never waits for one by default. The `risk` and
 `sensitive_path` columns stay in the gateway's `delivery_changes` table for
 older rows, and nothing reads or writes them.
 

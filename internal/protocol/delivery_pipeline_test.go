@@ -106,7 +106,6 @@ func TestPipelineValidate(t *testing.T) {
 		{"unknown owner", []PipelineStep{step(refReview, StepOwner{Kind: "robot"})}, `unknown owner kind "robot"`},
 		{"github review", []PipelineStep{step(refReview, StepOwner{Kind: OwnerGitHub})}, "github is only for test and merge"},
 		{"delegate merge", []PipelineStep{step(refMerge, StepOwner{Kind: OwnerDelegate})}, "delegate is only for approve"},
-		{"none test", []PipelineStep{step(refTest, StepOwner{Kind: OwnerNone})}, "none is only for approve"},
 		{"requires unknown", []PipelineStep{step(refMerge, caller, req(refTest))}, "merge requires test, which is not earlier in the pipeline"},
 		{"requires later", []PipelineStep{step(refMerge, caller, req(refTest)), step(refTest, caller)}, "merge requires test, which is not earlier in the pipeline"},
 		{"requires the other test", []PipelineStep{step(refTest, caller), step(refMerge, caller), step(refRelease, caller, req(refTestAfter))}, "release after merge requires test after merge, which is not earlier"},
@@ -135,6 +134,10 @@ func TestPipelineValidate(t *testing.T) {
 	twice := Pipeline{Steps: []PipelineStep{step(refTest, caller), step(refMerge, caller, req(refTest)), step(refTestAfter, caller), step(refRelease, caller, req(refTestAfter))}}
 	if err := twice.Validate(); err != nil {
 		t.Fatalf("test before and after merge: %v", err)
+	}
+	// Any step may be left out with owner none.
+	if err := (Pipeline{Steps: []PipelineStep{step(refReview, StepOwner{Kind: OwnerNone})}}).Validate(); err != nil {
+		t.Fatalf("a review owned by none: %v", err)
 	}
 	if err := PipelineToday().Validate(); err != nil {
 		t.Fatalf("today's pipeline: %v", err)
@@ -199,12 +202,11 @@ func TestAnySuite(t *testing.T) {
 	p, _ := PipelineFromShorthand(TestsSuite, MergeFull, DeployBrief)
 	c := testChange()
 	acc := pass(c, refAccept, 1, nil)
-	rev := pass(c, refReview, 1, nil)
-	if ok, missing := p.Ready(refMerge, c, []Evidence{acc, rev, pass(c, refTest, 2, nil)}); ok || !strings.Contains(strings.Join(missing, "; "), "suite is not set, needs any value") {
+	if ok, missing := p.Ready(refMerge, c, []Evidence{acc, pass(c, refTest, 2, nil)}); ok || !strings.Contains(strings.Join(missing, "; "), "suite is not set, needs any value") {
 		t.Fatalf("a test without a suite counted: %v %v", ok, missing)
 	}
 	for _, suite := range []string{SuiteChanged, SuiteFull} {
-		if ok, missing := p.Ready(refMerge, c, []Evidence{acc, rev, pass(c, refTest, 2, map[string]string{FieldSuite: suite})}); !ok {
+		if ok, missing := p.Ready(refMerge, c, []Evidence{acc, pass(c, refTest, 2, map[string]string{FieldSuite: suite})}); !ok {
 			t.Fatalf("suite %s did not count: %v", suite, missing)
 		}
 	}
@@ -217,7 +219,7 @@ func TestAnySuite(t *testing.T) {
 func TestNewHeadBumpsRevisionAndDropsOldEvidence(t *testing.T) {
 	p := PipelineToday()
 	c := testChange()
-	ev := []Evidence{pass(c, refAccept, 1, nil), pass(c, refReview, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged})}
+	ev := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged})}
 	if ok, missing := p.Ready(refMerge, c, ev); !ok {
 		t.Fatalf("merge not ready on revision 1: %v", missing)
 	}
@@ -259,16 +261,16 @@ func TestNewHeadBumpsRevisionAndDropsOldEvidence(t *testing.T) {
 	}
 }
 
-// Today's pipeline: test follows accept; review runs alongside accept;
-// approve is none; merge waits for accept, review and test; after merge CI
-// tests the merged commit, then release, then verify.
+// Today's pipeline: test follows accept; review is left out; approve is none;
+// merge waits for accept and test; after merge CI tests the merged commit,
+// then release, then verify.
 func TestTodayRunsInOrder(t *testing.T) {
 	p := PipelineToday()
 	c := testChange()
-	if got := p.NextSteps(c, nil); !reflect.DeepEqual(got, []StepRef{refAccept, refReview}) {
+	if got := p.NextSteps(c, nil); !reflect.DeepEqual(got, []StepRef{refAccept}) {
 		t.Fatalf("first steps = %v", got)
 	}
-	ev := []Evidence{pass(c, refAccept, 1, nil), pass(c, refReview, 1, nil)}
+	ev := []Evidence{pass(c, refAccept, 1, nil)}
 	if got := p.NextSteps(c, ev); !reflect.DeepEqual(got, []StepRef{refTest}) {
 		t.Fatalf("after accept = %v", got)
 	}
@@ -305,7 +307,7 @@ func TestTodayRunsInOrder(t *testing.T) {
 	}
 	for _, s := range p.Status(c, ev) {
 		want := StepStatePassed
-		if s.Step == StepApprove {
+		if s.Step == StepReview || s.Step == StepApprove {
 			want = StepStateSkipped
 		}
 		if s.State != want {
@@ -315,6 +317,42 @@ func TestTodayRunsInOrder(t *testing.T) {
 	c.State = ChangeStopped
 	if got := p.NextSteps(c, nil); len(got) != 0 {
 		t.Fatalf("a stopped change has next steps: %v", got)
+	}
+}
+
+// Wave 4A-2b follow-up: review is opt-in. Today's pipeline leaves it out and
+// merges on accept and test alone; suite-new-tests-review asks for a clean one.
+func TestReviewIsOffByDefaultAndOptIn(t *testing.T) {
+	p := PipelineToday()
+	if step, ok := p.Find(refReview); !ok || step.Owner.Kind != OwnerNone {
+		t.Fatalf("today's review step = %+v, found %v", step, ok)
+	}
+	c := testChange()
+	c.Difficulty = "hard"
+	ev := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged})}
+	if ok, missing := p.Ready(refMerge, c, ev); !ok {
+		t.Fatalf("merge without review: %v", missing)
+	}
+	for _, st := range p.Status(c, ev) {
+		if st.Step == StepReview && st.State != StepStateSkipped {
+			t.Fatalf("review state = %s", st.State)
+		}
+	}
+
+	p, err := PipelineFromShorthand(TestsSuiteNewTestsReview, MergeFull, DeployBrief)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if step, _ := p.Find(refReview); step.Owner.Kind != OwnerCaller {
+		t.Fatalf("opt-in review owner = %s", step.Owner.Kind)
+	}
+	added := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged, FieldTestsAdded: FieldYes})}
+	if ok, _ := p.Ready(refMerge, c, added); ok {
+		t.Fatal("suite-new-tests-review merged without review")
+	}
+	added = append(added, pass(c, refReview, 3, map[string]string{FieldFindingsOpen: "0"}))
+	if ok, missing := p.Ready(refMerge, c, added); !ok {
+		t.Fatalf("a clean review did not unblock merge: %v", missing)
 	}
 }
 
@@ -368,7 +406,7 @@ func TestApproveBeforeMerge(t *testing.T) {
 		t.Fatalf("delegated approve owner = %+v", approve.Owner)
 	}
 	c := testChange()
-	ev := []Evidence{pass(c, refAccept, 1, nil), pass(c, refReview, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged, FieldTestsAdded: FieldYes})}
+	ev := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged, FieldTestsAdded: FieldYes})}
 	if got := p.NextSteps(c, ev); !reflect.DeepEqual(got, []StepRef{refApproveMerge}) {
 		t.Fatalf("next = %v", got)
 	}
@@ -417,7 +455,7 @@ func TestShorthandPipelinesReadBack(t *testing.T) {
 	for _, s := range today.Steps {
 		refs = append(refs, s.StepRef)
 		want := OwnerCaller
-		if s.Step == StepApprove {
+		if s.Step == StepApprove || s.Step == StepReview {
 			want = OwnerNone
 		}
 		if s.Owner.Kind != want {
@@ -430,7 +468,7 @@ func TestShorthandPipelinesReadBack(t *testing.T) {
 	// A fresh copy each time: changing one must not change the next.
 	p := PipelineToday()
 	p.Steps[0].Owner.Kind = OwnerPerson
-	p.Steps[4].Requires[2].Fields[FieldSuite] = SuiteFull
+	p.Steps[4].Requires[1].Fields[FieldSuite] = SuiteFull
 	if !reflect.DeepEqual(PipelineToday(), today) {
 		t.Fatal("PipelineToday shares memory between calls")
 	}
@@ -452,9 +490,9 @@ func TestShorthandTable(t *testing.T) {
 		approveMerge         string
 		approveDeploy        string
 	}{
-		{TestsOptional, MergeFull, DeployBrief, "accept, review, approve for merge", OwnerNone, ""},
-		{TestsSuite, MergeDelegated, DeployAsk, "accept, review, test(suite=*), approve for merge", OwnerDelegate, OwnerDelegate},
-		{TestsSuiteNewTests, MergeAsk, DeployOwner, "accept, review, test(suite=*, tests_added=yes), approve for merge", OwnerPerson, OwnerPerson},
+		{TestsOptional, MergeFull, DeployBrief, "accept, approve for merge", OwnerNone, ""},
+		{TestsSuite, MergeDelegated, DeployAsk, "accept, test(suite=*), approve for merge", OwnerDelegate, OwnerDelegate},
+		{TestsSuiteNewTests, MergeAsk, DeployOwner, "accept, test(suite=*, tests_added=yes), approve for merge", OwnerPerson, OwnerPerson},
 		{TestsSuiteNewTestsReview, MergeFull, DeployBrief, "accept, review(findings_open=0), test(suite=*, tests_added=yes), approve for merge", OwnerNone, ""},
 	}
 	for _, tc := range cases {
@@ -464,6 +502,13 @@ func TestShorthandTable(t *testing.T) {
 		}
 		if got := reqs(p); got != tc.requires {
 			t.Errorf("%s: merge requires %s, want %s", tc.tests, got, tc.requires)
+		}
+		wantReview := OwnerNone
+		if tc.tests == TestsSuiteNewTestsReview {
+			wantReview = OwnerCaller
+		}
+		if got := owner(p, refReview); got != wantReview {
+			t.Errorf("%s: review owner %s, want %s", tc.tests, got, wantReview)
 		}
 		if got := owner(p, refApproveMerge); got != tc.approveMerge {
 			t.Errorf("%s: approve for merge owner %s, want %s", tc.merge, got, tc.approveMerge)
@@ -501,7 +546,7 @@ func TestShorthandTable(t *testing.T) {
 
 	// What a shorthand cannot say reads as custom.
 	p := PipelineToday()
-	p.Steps[4].Requires[2].Fields[FieldSuite] = SuiteFull
+	p.Steps[4].Requires[1].Fields[FieldSuite] = SuiteFull
 	if tests, merge, deploy := p.Shorthand(); tests != ShorthandCustom || merge != MergeFull || deploy != DeployBrief {
 		t.Errorf("suite=full reads %s/%s/%s", tests, merge, deploy)
 	}

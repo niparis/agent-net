@@ -35,7 +35,7 @@ Order of the answer: tier 1 table, then tier 2 lines that apply, then one line "
    - merge queue: merger_start (Sonnet is enough; it runs test + merge + release-after-merge) - best when several workers land in parallel
    - lead merges members' work: members hand their branch to the repo lead (the default for a repo with a lead)
    - approval gate: merge_authority delegated (someone above holds merge) or ask (owner per merge)
-   Tests: tests_before_merge optional | suite | suite-new-tests | suite-new-tests-review. Evidence: delivery.pipeline.merge.requires (accept, review, test:suite by default). Approvers: see (2).
+   Tests: tests_before_merge optional | suite | suite-new-tests | suite-new-tests-review. Evidence: delivery.pipeline.merge.requires (accept, test:suite by default; review is opt-in). Approvers: see (2).
 7. **Review** - optional/manual step. The caller can name a reviewer session.
 8. **Release** - with a merger: merger releases after merge (delivery_owner_set step release, after_merge true, node @merger). Without: caller. Test-only trains do not release.
 9. **Deploy** - deploys edge from deployer (e.g. homelab-agent) to app; deploy_rule brief (deploy as briefed) | ask | owner. Deploy scope follows the edge.

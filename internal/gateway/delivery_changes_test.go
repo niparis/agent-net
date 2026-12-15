@@ -222,8 +222,8 @@ func TestChangeSubmitCreatesChange(t *testing.T) {
 	if string(got) != string(want) {
 		t.Fatalf("pipeline\n got %s\nwant %s", got, want)
 	}
-	// The change is hard, so review is required (decision 2) and may start too.
-	if len(v.Next) != 2 || v.Next[0] != stepAccept || v.Next[1] != (protocol.StepRef{Step: protocol.StepReview}) {
+	// Review is opt-in now, so only accept starts, even on a hard change.
+	if len(v.Next) != 1 || v.Next[0] != stepAccept {
 		t.Fatalf("next %+v", v.Next)
 	}
 	if _, err := deliveryCall[protocol.ChangeView](r, r.a, protocol.FrameChangeGet, protocol.ChangeGetRequest{ChangeID: "ch_missing"}); err == nil {
@@ -509,6 +509,9 @@ func TestStepReportOnAnotherCommitRefused(t *testing.T) {
 func TestStepReportDoneByMaker(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
+	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review:findings_open=0","test:suite"]`)}}, "owner", "test"); err != nil {
+		t.Fatal(err)
+	}
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	report := func(node, session, doneBy string) protocol.Evidence {
 		t.Helper()
@@ -745,7 +748,8 @@ func TestDeliveryChangesSurviveRestart(t *testing.T) {
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultFail, Commit: commitA, Note: "missing test"})
 	r.submit(r.a, r.workerSubmit("agent-net/w_1", commitB))
-	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepReview}, Result: protocol.StepResultPass, Commit: commitB, Fields: map[string]string{protocol.FieldFindingsOpen: "0"}})
+	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitB})
+	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepTest}, Result: protocol.StepResultPass, Commit: commitB, Fields: map[string]string{protocol.FieldSuite: protocol.SuiteChanged}})
 	before, _ := json.Marshal(r.get(id))
 	if err := s.Close(); err != nil {
 		t.Fatal(err)

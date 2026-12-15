@@ -38,7 +38,7 @@ func TestDeliveryOwnerGraphEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 	step, _ = p.Find(protocol.StepRef{Step: protocol.StepReview})
-	if step.Owner.Kind != protocol.OwnerCaller {
+	if step.Owner.Kind != protocol.OwnerNone {
 		t.Fatalf("default review owner: %+v", step.Owner)
 	}
 }

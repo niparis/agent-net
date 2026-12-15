@@ -2,10 +2,9 @@ package protocol
 
 import "testing"
 
-// Wave 4A-2b: difficulty no longer skips or triggers review. When merge
-// requires review, it is required regardless of difficulty, with no
-// independence requirement.
-func TestReviewNotGatedByDifficulty(t *testing.T) {
+// Wave 4A-2b: review is opt-in, and difficulty no longer triggers it. No
+// label, including hard and very complex, makes merge wait for a review.
+func TestReviewIsNotGatedByDifficulty(t *testing.T) {
 	for _, tc := range []struct {
 		name, difficulty string
 	}{
@@ -18,12 +17,13 @@ func TestReviewNotGatedByDifficulty(t *testing.T) {
 			p, c := PipelineToday(), testChange()
 			c.Difficulty = tc.difficulty
 			ev := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged})}
-			if ready, _ := p.Ready(refMerge, c, ev); ready {
-				t.Fatalf("merge ready without review for difficulty %q", tc.difficulty)
-			}
-			ev = append(ev, pass(c, refReview, 3, nil))
 			if ok, missing := p.Ready(refMerge, c, ev); !ok {
-				t.Fatalf("review pass did not unblock merge: %v", missing)
+				t.Fatalf("merge waited for review at difficulty %q: %v", tc.difficulty, missing)
+			}
+			for _, st := range p.Status(c, ev) {
+				if st.Step == StepReview && st.State != StepStateSkipped {
+					t.Fatalf("review state at difficulty %q = %s", tc.difficulty, st.State)
+				}
 			}
 		})
 	}

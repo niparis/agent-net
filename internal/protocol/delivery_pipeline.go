@@ -145,9 +145,10 @@ const (
 // Kinds of step owner. A step owner is a graph node (OwnerNode, a repo or an
 // agent): one of its sessions does the work, never a worker.
 // OwnerPerson is the owner of the network: the step becomes an Inbox item.
-// OwnerDelegate and OwnerNone are only for approve: delegate is anyone above
-// the node in the tree who holds merge (its repo lead), or the
-// owner, resolved when the step starts; none leaves the approval out.
+// OwnerDelegate is only for approve: anyone above the node in the tree who
+// holds merge (its repo lead), or the owner, resolved when the step starts.
+// OwnerNone leaves the step out, whatever its kind; a step owner "none" is
+// skipped.
 const (
 	OwnerMerger   = "merger"
 	OwnerCaller   = "caller"
@@ -350,10 +351,11 @@ func (o StepOwner) validateFor(step string) error {
 			}
 			return fmt.Errorf("owner %s is only for test, merge and release, not %s", o.Kind, step)
 		}
-	case OwnerDelegate, OwnerNone:
+	case OwnerDelegate:
 		if step != StepApprove {
 			return fmt.Errorf("owner %s is only for approve, not %s", o.Kind, step)
 		}
+	case OwnerNone:
 	default:
 		return fmt.Errorf("unknown owner kind %q; kinds are caller, node, merger, github, owner, delegate, none", o.Kind)
 	}
@@ -1251,9 +1253,10 @@ func (p Pipeline) ReportFields(ref StepRef) []string {
 
 // PipelineFromShorthand builds the pipeline the three step 6 delivery settings
 // describe (the mapping table in the design), every step owned by the caller:
-// accept, test, review (from difficulty hard), approve for merge, merge.
-// Deploy rule ask or owner adds approve for deploy and deploy after merge;
-// brief adds no deploy step, because a deploy step
+// accept, test, review, approve for merge, merge. Review is left out (owner
+// none) unless the tests choice is suite-new-tests-review, which asks for a
+// clean review. Deploy rule ask or owner adds approve for deploy and deploy
+// after merge; brief adds no deploy step, because a deploy step
 // exists only when the repo's recipe has one. The settings say only what merge
 // and deploy require and who approves; the steps after merge (CI, release,
 // verify) come from a repo's recipe, as in PipelineToday.
@@ -1267,8 +1270,8 @@ func PipelineFromShorthand(tests, merge, deploy string) (Pipeline, error) {
 		return Pipeline{}, fmt.Errorf("deploy_rule must be brief, ask or owner, not %q", deploy)
 	}
 	caller := StepOwner{Kind: OwnerCaller}
-	review := PipelineStep{StepRef: StepRef{Step: StepReview}, Owner: caller}
-	reviewReq := Requirement{StepRef: review.StepRef}
+	review := PipelineStep{StepRef: StepRef{Step: StepReview}, Owner: StepOwner{Kind: OwnerNone}}
+	var reviewReq *Requirement
 	var testReq *Requirement
 	switch tests {
 	case TestsOptional:
@@ -1277,13 +1280,17 @@ func PipelineFromShorthand(tests, merge, deploy string) (Pipeline, error) {
 	case TestsSuiteNewTests, TestsSuiteNewTestsReview:
 		testReq = &Requirement{StepRef: StepRef{Step: StepTest}, Fields: map[string]string{FieldSuite: FieldAny, FieldTestsAdded: FieldYes}}
 		if tests == TestsSuiteNewTestsReview {
-			reviewReq.Fields = map[string]string{FieldFindingsOpen: "0"}
+			review.Owner = caller
+			reviewReq = &Requirement{StepRef: review.StepRef, Fields: map[string]string{FieldFindingsOpen: "0"}}
 		}
 	default:
 		return Pipeline{}, fmt.Errorf("tests_before_merge must be optional, suite, suite-new-tests or suite-new-tests-review, not %q", tests)
 	}
 	approveMerge := StepRef{Step: StepApprove, For: StepMerge}
-	requires := []Requirement{{StepRef: StepRef{Step: StepAccept}}, reviewReq}
+	requires := []Requirement{{StepRef: StepRef{Step: StepAccept}}}
+	if reviewReq != nil {
+		requires = append(requires, *reviewReq)
+	}
 	if testReq != nil {
 		requires = append(requires, *testReq)
 	}
@@ -1305,10 +1312,11 @@ func PipelineFromShorthand(tests, merge, deploy string) (Pipeline, error) {
 }
 
 // PipelineToday is the owner's way today, with every step owned by the caller
-// and no approvals: accept; the caller's test (suite is what it ran) and
-// review; merge into the release branch; then on the merged commit the CI test
-// of the full suite; release, which needs that test on that exact commit
-// (fast-forward main, tag, release workflow, install); verify. Its shorthand
+// and no approvals: accept; the caller's test (suite is what it ran); merge
+// into the release branch; then on the merged commit the CI test of the full
+// suite; release, which needs that test on that exact commit (fast-forward
+// main, tag, release workflow, install); verify. Review stays in the pipeline
+// as a skipped step, so a repo or a claim can still ask for one. Its shorthand
 // reads suite, full, brief: the network defaults. Each call returns a fresh
 // copy.
 func PipelineToday() Pipeline {
