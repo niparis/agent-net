@@ -95,14 +95,6 @@ func TestHandleFrameAndTestRunRefuseWhatTheyCannotRead(t *testing.T) {
 	if _, ok, err := c.HandleTestRun("n1", protocol.FrameNodeTestRun, []byte("{")); !ok || !errors.As(err, &rejection) {
 		t.Fatalf("malformed test run = ok %v, err %v; want a Rejection", ok, err)
 	}
-
-	answer := []byte(`{"owner":"o1","session":"s1","words_verified":false,"request":{"change":"ch_1","step_ref":{"step":"accept"},"result":"pass","commit":"0000000000000000000000000000000000000000"}}`)
-	if _, ok, err := c.HandleFrame(ctx, "n1", protocol.FrameDeliveryOwnerAnswer, answer, func(string) bool { return false }); !ok || !errors.As(err, &rejection) {
-		t.Fatalf("an owner answer from another node = ok %v, err %v; want a Rejection", ok, err)
-	}
-	if _, ok, err := c.HandleFrame(ctx, "n1", protocol.FrameDeliveryOwnerAnswer, answer, func(string) bool { return true }); !ok || !errors.As(err, &rejection) {
-		t.Fatalf("an owner answer without the owner's words = ok %v, err %v; want a Rejection", ok, err)
-	}
 }
 
 func TestTopSessionIsEmptyWithoutAHook(t *testing.T) {

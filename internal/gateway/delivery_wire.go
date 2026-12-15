@@ -31,7 +31,6 @@ func deliveryValue(snap settings.Snapshot, key, repo string) (string, error) {
 const (
 	unlinkedStepWhere = delivery.UnlinkedStepWhere
 	callerTaskOwner   = "/caller"
-	delegateTaskOwner = "/delegate"
 	mergerTaskOwner   = "/merger"
 )
 

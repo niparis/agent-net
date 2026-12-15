@@ -554,9 +554,6 @@ func (s Snapshot) Resolve(key string, w Where) (Effective, error) {
 				return Effective{}, err
 			}
 			e.Value, err = DeliveryShorthandValue(key, e.Value)
-			if err == nil && w.Repo != "" && (key == "delivery.merge_authority" || key == "delivery.deploy_rule") {
-				e.Value = deliveryApproverShorthand(key, e.Value, w.Repo, s.DeliveryAssignments)
-			}
 			return e, err
 		}
 	}

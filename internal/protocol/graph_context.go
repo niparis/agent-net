@@ -131,10 +131,9 @@ func DeliveryProjectOwners(g Graph, project string) string {
 }
 
 // deliveryProjectLines is one sentence per owner of a project's steps, in edge
-// order, then one sentence per approval: "merger owns merge, release after
-// merge and test for your project."
+// order: "merger owns merge, release after merge and test for your project."
 func deliveryProjectLines(g Graph, project string) []string {
-	groups, approvals := groupDeliverySteps(g, func(e Edge) (string, bool) {
+	groups := groupDeliverySteps(g, func(e Edge) (string, bool) {
 		if e.To != project {
 			return "", false
 		}
@@ -151,9 +150,6 @@ func deliveryProjectLines(g Graph, project string) []string {
 	for _, owner := range groups {
 		lines = append(lines, fmt.Sprintf("%s owns %s for your project.", owner.key, joinAnd(owner.labels)))
 	}
-	for _, a := range approvals {
-		lines = append(lines, fmt.Sprintf("%s is assigned %s for your project, subject to the approval rule.", a.key, a.label))
-	}
 	return lines
 }
 
@@ -164,16 +160,11 @@ type deliveryGroup struct {
 	labels []string
 }
 
-// deliveryApproval is one approval step, kept apart because it reads as a
-// sentence of its own.
-type deliveryApproval struct{ key, label string }
-
 // groupDeliverySteps reads the delivery edges of a graph. keyOf says whether an
 // edge counts and who holds its step. Steps come back grouped by key, in the
 // order each key first appears.
-func groupDeliverySteps(g Graph, keyOf func(Edge) (string, bool)) ([]deliveryGroup, []deliveryApproval) {
+func groupDeliverySteps(g Graph, keyOf func(Edge) (string, bool)) []deliveryGroup {
 	var groups []deliveryGroup
-	var approvals []deliveryApproval
 	index := map[string]int{}
 	for _, edge := range g.Edges {
 		step := DeliveryEdgeStep(edge.Kind)
@@ -185,10 +176,6 @@ func groupDeliverySteps(g Graph, keyOf func(Edge) (string, bool)) ([]deliveryGro
 			continue
 		}
 		label := DeliveryEdgeRef(edge.Kind).String()
-		if step == StepApprove {
-			approvals = append(approvals, deliveryApproval{key, label})
-			continue
-		}
 		i, seen := index[key]
 		if !seen {
 			i = len(groups)
@@ -197,7 +184,7 @@ func groupDeliverySteps(g Graph, keyOf func(Edge) (string, bool)) ([]deliveryGro
 		}
 		groups[i].labels = append(groups[i].labels, label)
 	}
-	return groups, approvals
+	return groups
 }
 
 // joinAnd joins words as "a, b and c".
@@ -210,17 +197,14 @@ func joinAnd(words []string) string {
 
 // DeliveryAssignmentRules describes the delivery steps that concern a node, one
 // sentence each: the steps of its own project, then the steps it holds for each
-// target, then its approvals.
+// target.
 func DeliveryAssignmentRules(g Graph, name string) []string {
 	lines := deliveryProjectLines(g, name)
-	targets, approvals := groupDeliverySteps(g, func(e Edge) (string, bool) {
+	targets := groupDeliverySteps(g, func(e Edge) (string, bool) {
 		return e.To, e.From == name
 	})
 	for _, target := range targets {
 		lines = append(lines, fmt.Sprintf("You own %s for %s.", joinAnd(target.labels), target.key))
-	}
-	for _, a := range approvals {
-		lines = append(lines, fmt.Sprintf("You are assigned %s for %s, subject to its approval rule.", a.label, a.key))
 	}
 	return lines
 }

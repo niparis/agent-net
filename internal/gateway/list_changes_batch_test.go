@@ -70,29 +70,6 @@ func TestListChangesBatchesMergerAvailability(t *testing.T) {
 	checkListAvailability(t, s, protocol.OwnerMerger)
 }
 
-func TestListChangesBatchesDelegateAvailability(t *testing.T) {
-	s, _ := newTestStore(t)
-	fillListChangesBench(t, s, 100)
-	node, _, err := s.CreateNode("fixture", "linux")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "delegate", Repo: protocol.RepoInfo{Project: "approver"}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: settingValue(`"delegated"`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`INSERT OR IGNORE INTO delivery_step_tasks (change_id,revision,step,for_step,after_merge,owner_node,created_at)
-		SELECT id,revision,'approve','merge',0,'/delegate',created_at FROM delivery_changes`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`UPDATE delivery_step_tasks SET delegates='["approver"]' WHERE step='approve' AND for_step='merge' AND change_id IN (SELECT id FROM delivery_changes WHERE project='proj00')`); err != nil {
-		t.Fatal(err)
-	}
-	checkListAvailability(t, s, protocol.OwnerDelegate)
-}
-
 func TestListChangesMatchesMergerCallerLead(t *testing.T) {
 	r := newMergerCallerRig(t)
 	page, err := r.s.ListChanges(protocol.ChangeListRequest{State: protocol.ChangeListAny})

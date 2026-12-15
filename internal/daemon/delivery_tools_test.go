@@ -145,23 +145,16 @@ func TestDeliverySubmitUsesTheNewerDefaultBranch(t *testing.T) {
 func TestDeliveryDirectOwnerReportRoutes(t *testing.T) {
 	n, f := startDeliveryNode(t)
 	_, wt := deliveryWorktree(t)
-	lc, sid := helloDelivery(t, n, "owner-reporter", wt, "claude-opus-5-5")
+	lc, _ := helloDelivery(t, n, "owner-reporter", wt, "claude-opus-5-5")
 	f.answer(protocol.FrameStepReport, func(raw json.RawMessage) (any, error) {
 		return protocol.StepReportResult{Change: deliveryTestView(protocol.Change{ID: "ch_1"})}, nil
 	})
-	q := protocol.StepReportArgs{Change: "ch_1", StepRef: protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge}, Result: protocol.StepResultPass, Commit: strings.Repeat("a", 40), DoneBy: protocol.EvidenceByOwner}
-	lc.mustCall(protocol.OpStepReport, q)
-	frames := f.frames(protocol.FrameStepReport)
-	if len(frames) != 1 {
-		t.Fatalf("report frames: %d", len(frames))
+	_, err := lc.call(protocol.OpStepReport, protocol.StepReportArgs{Change: "ch_1", StepRef: protocol.StepRef{Step: protocol.StepTest}, Result: protocol.StepResultPass, Commit: strings.Repeat("a", 40), DoneBy: protocol.EvidenceByOwner})
+	if err == nil {
+		t.Fatal("owner attribution accepted from a session")
 	}
-	var sent protocol.StepReportRequest
-	if err := json.Unmarshal(frames[0], &sent); err != nil || sent.SessionID != sid || sent.DoneBy != protocol.EvidenceByOwner {
-		t.Fatalf("owner report: %+v, %v", sent, err)
-	}
-	q.Step, q.For = protocol.StepTest, ""
-	if _, err := lc.call(protocol.OpStepReport, q); err == nil {
-		t.Fatal("owner attribution accepted for a non-approval step")
+	if len(f.frames(protocol.FrameStepReport)) != 0 {
+		t.Fatal("refused owner report reached the gateway")
 	}
 }
 
@@ -570,10 +563,9 @@ func TestDeliveryGatewayErrorsReachTheAgent(t *testing.T) {
 		t.Fatalf("gateway refusal: %v", err)
 	}
 	// A report the contract refuses never reaches the gateway.
-	_, err = lc.call(protocol.OpStepReport, protocol.StepReportArgs{Change: "ch_1", StepRef: protocol.StepRef{Step: protocol.StepTest}, Result: protocol.StepResultPass, Commit: commit,
-		Fields: map[string]string{protocol.FieldOwnerWordsSession: "s_1"}})
-	if err == nil || !strings.Contains(err.Error(), "owner_words_session is set by agent-net") {
-		t.Fatalf("report with owner_words_session: %v", err)
+	_, err = lc.call(protocol.OpStepReport, protocol.StepReportArgs{Change: "ch_1", StepRef: protocol.StepRef{Step: protocol.StepTest}, Result: protocol.StepResultPass, Commit: "short"})
+	if err == nil || !strings.Contains(err.Error(), "full hash") {
+		t.Fatalf("report with short commit: %v", err)
 	}
 	if got := f.frames(protocol.FrameStepReport); len(got) != 1 {
 		t.Fatalf("step.report sent %d times, want 1", len(got))

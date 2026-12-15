@@ -9,11 +9,10 @@ import (
 
 func TestDeliveryPipelineShorthandReadsCanonicalRules(t *testing.T) {
 	s := Snapshot{DeliveryPipelineCutover: true, Values: []Value{
-		{Key: "delivery.pipeline.merge.approver", Level: "repo", Scope: "demo", Value: json.RawMessage(`"owner"`)},
 		{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["review:findings_open=0"]`)},
 	}}
 	for _, tc := range []struct{ key, want string }{
-		{"delivery.merge_authority", `"ask"`},
+		{"delivery.merge_authority", `"full"`},
 		{"delivery.tests_before_merge", `"custom"`},
 		{"delivery.deploy_rule", `"brief"`},
 	} {

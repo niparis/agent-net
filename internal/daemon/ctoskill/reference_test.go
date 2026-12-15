@@ -86,8 +86,6 @@ func TestSkillNamesRealSettings(t *testing.T) {
 		"15. **Auto compaction**",
 		"sessions.compaction_threshold_percent",
 		"delivery.pipeline.merge.requires",
-		"delivery.pipeline.merge.approver",
-		"delivery.pipeline.deploy.approver",
 		"workers.max_per_machine",
 		"picker.ceiling_rule",
 	} {
@@ -98,8 +96,6 @@ func TestSkillNamesRealSettings(t *testing.T) {
 	for _, key := range []string{
 		"sessions.compaction_threshold_percent",
 		"delivery.pipeline.merge.requires",
-		"delivery.pipeline.merge.approver",
-		"delivery.pipeline.deploy.approver",
 		"workers.max_per_machine",
 		"picker.ceiling_rule",
 	} {

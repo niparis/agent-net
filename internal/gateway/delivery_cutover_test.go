@@ -215,17 +215,17 @@ func TestDeliveryNodeSettingsFrameActorCompatibility(t *testing.T) {
 	g := &Gateway{store: s}
 	ctx := context.Background()
 	for _, actor := range []string{"", "agent", "agent-net cutover", "owner (CTO proposal p_bad)"} {
-		raw, _ := json.Marshal(map[string]any{"node": "alpha", "setting": "merge_authority", "value": "ask", "by": actor})
+		raw, _ := json.Marshal(map[string]any{"node": "alpha", "setting": "tests_before_merge", "value": "suite-new-tests", "by": actor})
 		if _, err := g.handle(ctx, &nodeConn{}, "node.settings.set", raw); err == nil {
 			t.Errorf("accepted actor %q", actor)
 		}
 	}
-	for _, raw := range []string{`{"node":"alpha","setting":"merge_authority","value":"ask","by":null}`, `{"node":"alpha","setting":"merge_authority","value":"ask","by":7}`} {
+	for _, raw := range []string{`{"node":"alpha","setting":"tests_before_merge","value":"suite-new-tests","by":null}`, `{"node":"alpha","setting":"tests_before_merge","value":"suite-new-tests","by":7}`} {
 		if _, err := g.handle(ctx, &nodeConn{}, "node.settings.set", []byte(raw)); err == nil {
 			t.Errorf("accepted invalid actor in %s", raw)
 		}
 	}
-	for _, raw := range []string{`{"node":"alpha","setting":"merge_authority","value":"ask"}`, `{"node":"alpha","setting":"merge_authority","value":"full","by":"owner"}`} {
+	for _, raw := range []string{`{"node":"alpha","setting":"tests_before_merge","value":"suite-new-tests"}`, `{"node":"alpha","setting":"tests_before_merge","value":"suite","by":"owner"}`} {
 		if _, err := g.handle(ctx, &nodeConn{}, "node.settings.set", []byte(raw)); err != nil {
 			t.Fatalf("legacy/owner frame %s: %v", raw, err)
 		}
@@ -239,23 +239,23 @@ func TestDeliveryProfileProjectMatchesChartedMergeRule(t *testing.T) {
 	if _, err := s.db.Exec(`INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by) VALUES('repo','repo','purpose','a node kept by its charter',1,'owner'); UPDATE sessions SET repo_project='',repo_root='',announced_project='repo' WHERE id=?`, ids["repo"]); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetNodeSetting("repo", protocol.SettingMergeAuthority, protocol.MergeAsk, "owner"); err != nil {
+	if err := s.SetNodeSetting("repo", protocol.SettingTestsBeforeMerge, protocol.TestsSuiteNewTests, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	a, ok, err := s.Agent(ids["repo"])
 	if err != nil || !ok {
 		t.Fatal(err)
 	}
-	if got, err := s.MergeAuthorityForSession(ids["repo"]); err != nil || got != protocol.MergeAsk {
+	if got, err := s.MergeAuthorityForSession(ids["repo"]); err != nil || got != protocol.MergeFull {
 		t.Fatalf("merge authority: %q %v", got, err)
 	}
 	for _, rule := range a.Charter.Rules {
-		if rule.Name == protocol.SettingMergeAuthority {
-			if rule.Value != protocol.MergeAsk {
+		if rule.Name == protocol.SettingTestsBeforeMerge {
+			if rule.Value != protocol.TestsSuiteNewTests {
 				t.Fatalf("charter: %+v", rule)
 			}
 			return
 		}
 	}
-	t.Fatal("missing merge rule")
+	t.Fatal("missing tests_before_merge rule")
 }

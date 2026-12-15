@@ -451,14 +451,12 @@ func (d *Daemon) stepReport(ctx context.Context, sid string, info protocol.Sessi
 		doneBy = ""
 	}
 	q := protocol.StepReportRequest{SessionID: sid, ChangeID: a.Change, StepRef: a.StepRef, Result: a.Result, Commit: a.Commit,
-		Fields: a.Fields, DoneBy: doneBy, Note: a.Note, Until: a.Until, OwnerWords: strings.TrimSpace(a.OwnerWords), Friction: a.Friction}
+		Fields: a.Fields, DoneBy: doneBy, Note: a.Note, Until: a.Until, Friction: a.Friction}
 	if err := q.Validate(); err != nil {
 		return out, err
 	}
 	if doneBy == protocol.EvidenceByOwner {
-		if a.Step != protocol.StepApprove {
-			return out, errors.New("done_by owner is only for a delegated approval step")
-		}
+		return out, errors.New("done_by owner is not allowed from a session")
 	} else if doneBy != "" {
 		if err := d.checkStartedWorker(ctx, sid, doneBy); err != nil {
 			return out, err
@@ -511,31 +509,11 @@ func (d *Daemon) stepReport(ctx context.Context, sid string, info protocol.Sessi
 			}
 		}
 	}
-	if q.OwnerWords != "" {
-		d.shareOwnerWords(ctx, sid, q.OwnerWords)
-	}
 	if err := d.deliveryCall(ctx, protocol.FrameStepReport, q, &out); err != nil {
 		return out, err
 	}
 	out.Change = fillChangeView(out.Change)
 	return out, nil
-}
-
-// shareOwnerWords sends the gateway this machine's prompt that holds the quote,
-// before the report that quotes it. Text typed while a turn ran is read only
-// now, and the usual send does not wait, so the gateway may not have it yet. A
-// failure is logged: the gateway then answers from what it has.
-func (d *Daemon) shareOwnerWords(ctx context.Context, caller, words string) {
-	src, ok := d.localOwnerWords(words, caller)
-	if !ok {
-		src, ok = d.localOwnerWords(words, "")
-	}
-	if !ok {
-		return
-	}
-	if _, err := d.call(ctx, protocol.FrameOwnerWordsKeep, src.prompt.frame(src.session)); err != nil {
-		d.Logf("owner words: not sent ahead of the step report: %v", err)
-	}
 }
 
 // checkStartedWorker checks with the gateway that session is a worker that

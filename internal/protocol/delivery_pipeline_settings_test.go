@@ -35,57 +35,27 @@ func TestPipelineSettingsCustomRequirements(t *testing.T) {
 }
 
 func TestPipelineSettingsPreserveDeliveryBaseline(t *testing.T) {
-	choices := map[string][]string{
-		SettingTestsBeforeMerge: {TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview},
-		SettingMergeAuthority:   {MergeFull, MergeDelegated, MergeAsk},
-		SettingDeployRule:       {DeployBrief, DeployAsk, DeployOwner},
-	}
-	aliases := map[string]string{SettingTestsBeforeMerge: "delivery.tests_before_merge", SettingMergeAuthority: "delivery.merge_authority", SettingDeployRule: "delivery.deploy_rule"}
-	for name, values := range choices {
-		for _, value := range values {
-			alias := aliases[name]
-			raw, _ := json.Marshal(value)
-			canonical, err := settings.DeliveryCanonicalValue(alias, raw)
-			if err != nil {
-				t.Fatal(err)
-			}
-			snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{{Key: settings.DeliveryCanonicalKey(alias), Level: "repo", Scope: "demo", Value: canonical}}}
-			legacy := NodeRulesFor(map[string]string{name: value})
-			current := NodeRulesWithSettings(nil, snap, "demo")
-			if current != legacy || MergeRuleText(current.MergeAuthority, snap, "demo") != MergeRuleText(legacy.MergeAuthority, settings.Snapshot{}, "") || DeployRuleText(current.DeployRule, snap, "demo") != DeployRuleText(legacy.DeployRule, settings.Snapshot{}, "") {
-				t.Fatalf("%s=%s: current %+v, legacy %+v", name, value, current, legacy)
-			}
-			p, err := PipelineFromSettings(snap, "demo")
-			if err != nil {
-				t.Fatal(err)
-			}
-			tests, merge, deploy := p.Shorthand()
-			if tests != current.TestsBeforeMerge || merge != current.MergeAuthority || deploy != current.DeployRule {
-				t.Fatalf("%s=%s: pipeline %s %s %s, rules %+v", name, value, tests, merge, deploy, current)
-			}
+	for _, value := range []string{TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview} {
+		alias := "delivery.tests_before_merge"
+		raw, _ := json.Marshal(value)
+		canonical, err := settings.DeliveryCanonicalValue(alias, raw)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-}
-
-func TestPipelineSettingsRenderGraphApprovalOwner(t *testing.T) {
-	snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true,
-		DeliveryAssignments: []settings.DeliveryAssignment{{Project: "demo", Step: StepApprove, Node: "reviewer", Kind: "approves"}}}
-	p, err := PipelineFromSettings(snap, "demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, merge, _ := p.Shorthand(); merge != ShorthandCustom {
-		t.Fatalf("graph approver shorthand = %q", merge)
-	}
-	if got := snap.String("delivery.merge_authority", settings.Where{Repo: "demo"}); got != ShorthandCustom {
-		t.Fatalf("settings shorthand = %q", got)
-	}
-	text := MergeRuleText(ShorthandCustom, snap, "demo")
-	if !strings.Contains(text, "reviewer") || !strings.Contains(text, "approval") {
-		t.Fatalf("approval rule text = %q", text)
-	}
-	if note := AuthorityNote(true, false, ShorthandCustom); !strings.Contains(note, MergeAskText) {
-		t.Fatalf("custom authority fallback = %q", note)
+		snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{{Key: settings.DeliveryCanonicalKey(alias), Level: "repo", Scope: "demo", Value: canonical}}}
+		legacy := NodeRulesFor(map[string]string{SettingTestsBeforeMerge: value})
+		current := NodeRulesWithSettings(nil, snap, "demo")
+		if current != legacy || MergeRuleText(current.MergeAuthority, snap, "demo") != MergeRuleText(legacy.MergeAuthority, settings.Snapshot{}, "") || DeployRuleText(current.DeployRule, snap, "demo") != DeployRuleText(legacy.DeployRule, settings.Snapshot{}, "") {
+			t.Fatalf("%s=%s: current %+v, legacy %+v", SettingTestsBeforeMerge, value, current, legacy)
+		}
+		p, err := PipelineFromSettings(snap, "demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tests, merge, deploy := p.Shorthand()
+		if tests != current.TestsBeforeMerge || merge != current.MergeAuthority || deploy != current.DeployRule {
+			t.Fatalf("%s=%s: pipeline %s %s %s, rules %+v", SettingTestsBeforeMerge, value, tests, merge, deploy, current)
+		}
 	}
 }
 
@@ -127,18 +97,6 @@ func TestWorkerNoticeTellsCallerToReportAccept(t *testing.T) {
 	}
 	if notice := FormatWorkerNoticeWithSettings(WorkerNotice{Project: "demo", Worktree: "/w"}, "done", caller); strings.Contains(notice, "Report the accept step") {
 		t.Fatalf("notice names a change that was not recorded: %s", notice)
-	}
-}
-
-func TestPipelineSettingsRenderCustomDeployApprover(t *testing.T) {
-	snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true,
-		DeliveryAssignments: []settings.DeliveryAssignment{{Project: "demo", Step: StepApprove, For: StepDeploy, AfterMerge: true, Node: "release-lead", Kind: "approves_deploy"}}}
-	if got := snap.String("delivery.deploy_rule", settings.Where{Repo: "demo"}); got != ShorthandCustom {
-		t.Fatalf("deploy shorthand = %q", got)
-	}
-	text := DeployRuleText(ShorthandCustom, snap, "demo")
-	if !strings.Contains(text, "release-lead") || !strings.Contains(text, "deploy") {
-		t.Fatalf("custom deploy rule text = %q", text)
 	}
 }
 

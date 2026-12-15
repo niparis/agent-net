@@ -9,9 +9,9 @@ import (
 )
 
 func TestViewsEffectiveValue(t *testing.T) {
-	snap := settings.Snapshot{Revision: 7, Values: []settings.Value{{Key: "delivery.pipeline.merge.approver", Level: "repo", Scope: "repo", Value: json.RawMessage(`"owner"`)}}}
-	rows, err := Views(snap, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver", Repo: "repo"}, true)
-	if err != nil || len(rows) != 1 || string(rows[0].Value) != `"owner"` {
+	snap := settings.Snapshot{Revision: 7, Values: []settings.Value{{Key: "charter.autonomy_mode", Level: "repo", Scope: "repo", Value: json.RawMessage(`"wake"`)}}}
+	rows, err := Views(snap, protocol.SettingsReadRequest{Key: "charter.autonomy_mode", Repo: "repo"}, true)
+	if err != nil || len(rows) != 1 || string(rows[0].Value) != `"wake"` {
 		t.Fatalf("views: %+v %v", rows, err)
 	}
 	if _, err = Views(snap, protocol.SettingsReadRequest{Key: "unknown"}, true); err == nil {
@@ -40,41 +40,41 @@ func TestDeliveryPipelineViewShowsGraphOwners(t *testing.T) {
 
 func TestViewsNamedTargetStructuredFields(t *testing.T) {
 	snap := settings.Snapshot{Revision: 9, Values: []settings.Value{
-		{Key: "delivery.pipeline.merge.approver", Level: "network", Scope: "network", Value: json.RawMessage(`"none"`)},
-		{Key: "delivery.pipeline.merge.approver", Level: "repo", Scope: "shop", Value: json.RawMessage(`"delegate"`)},
+		{Key: "charter.autonomy_mode", Level: "network", Scope: "network", Value: json.RawMessage(`"off"`)},
+		{Key: "charter.autonomy_mode", Level: "repo", Scope: "shop", Value: json.RawMessage(`"wake"`)},
 	}}
 	target := &protocol.SettingsRef{Kind: "repo", ID: "shop", Name: "shop"}
-	rows, err := ViewsWithTarget(snap, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver"}, true, settings.Where{}, target)
+	rows, err := ViewsWithTarget(snap, protocol.SettingsReadRequest{Key: "charter.autonomy_mode"}, true, settings.Where{}, target)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("views: %+v %v", rows, err)
 	}
 	row := rows[0]
-	if string(row.Value) != `"delegate"` {
+	if string(row.Value) != `"wake"` {
 		t.Fatalf("repo fields: %+v", row)
 	}
 	if row.Source != "repo shop" || row.SourceLevel != "repo" || row.SourceRef == nil || row.SourceRef.ID != "shop" || row.SourceLabel != "repo shop" {
 		t.Fatalf("source fields: %+v", row)
 	}
-	if string(row.Explicit) != `"delegate"` || row.ExplicitNote != "" {
+	if string(row.Explicit) != `"wake"` || row.ExplicitNote != "" {
 		t.Fatalf("explicit here: %+v", row)
 	}
 	if row.Target == nil || row.Target.ID != "shop" || row.RecipeDigest != settings.RecipeHash() || row.ContextRevision != 9 {
 		t.Fatalf("target and context: %+v", row)
 	}
 
-	snap.Values[0].Value = json.RawMessage(`"delegate"`)
-	snap.Values[1].Value = json.RawMessage(`"owner"`)
-	rows, err = ViewsWithTarget(snap, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver"}, true, settings.Where{}, target)
+	snap.Values[0].Value = json.RawMessage(`"wake"`)
+	snap.Values[1].Value = json.RawMessage(`"off"`)
+	rows, err = ViewsWithTarget(snap, protocol.SettingsReadRequest{Key: "charter.autonomy_mode"}, true, settings.Where{}, target)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("override view: %+v %v", rows, err)
 	}
 	row = rows[0]
-	if string(row.Value) != `"owner"` || row.SourceLevel != "repo" || row.SourceRef == nil || row.SourceRef.ID != "shop" || row.SourceLabel != "repo shop" {
+	if string(row.Value) != `"off"` || row.SourceLevel != "repo" || row.SourceRef == nil || row.SourceRef.ID != "shop" || row.SourceLabel != "repo shop" {
 		t.Fatalf("override fields: %+v", row)
 	}
 
 	agent := &protocol.SettingsRef{Kind: "agent", ID: "reviewer", Name: "reviewer"}
-	rows, err = ViewsWithTarget(settings.Snapshot{Revision: 3}, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver"}, true, settings.Where{}, agent)
+	rows, err = ViewsWithTarget(settings.Snapshot{Revision: 3}, protocol.SettingsReadRequest{Key: "charter.autonomy_mode"}, true, settings.Where{}, agent)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("not-set fields: %+v %v", rows, err)
 	}

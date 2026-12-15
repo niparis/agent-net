@@ -86,7 +86,7 @@ func TestCTORegisteredReadSizes(t *testing.T) {
 		"agent_machines_find": {}, "agent_machine_log": {"machine": w.cfg.Hostname, "log": "daemon"},
 		"agent_projects_find": {}, "agent_workers_find": {},
 		"agent_messages_find": {"message": ctoMessage.ID},
-		"agent_graph_read":    {}, "agent_settings_read": {"key": "delivery.pipeline.merge.approver"}, "agent_mcp_servers_find": {},
+		"agent_graph_read":    {}, "agent_settings_read": {"key": "charter.autonomy_mode"}, "agent_mcp_servers_find": {},
 		"agent_worker_profiles_find": {}, "projects_layout": {}, "agent_protected_providers_get": {},
 		"agent_owner_words_find": {"quote": "fix the login page first"},
 	}

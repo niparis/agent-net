@@ -1725,7 +1725,7 @@ A daemon that starts adds `ProcessType` to older macOS daemon and gateway plists
 
 ### Delivery changes
 
-The delivery pipeline (decision [0057](decisions/0057-delivery-pipeline.md)) records changes and the evidence of each step in the gateway. Node-owned ready steps have an initial queue; pipeline settings and owner controls are available, and a merge pass is refused until its required steps pass. Git itself is not blocked. A **change** is one unit of delivery: a project, the machine that holds the branch, the branch, its head commit, where it came from (`worker`, `session` or `person`), its caller, and its state (`open`, `merged`, `done` or `stopped`). A **revision** is the head at one complete hand-back or one submit. **Evidence** is one step report on one revision and one exact commit. Evidence of an older revision no longer counts: after a fix, the steps run again on the new head. By default the pre-merge test starts after accept passes on that head. A test task already ready or claimed before this rule remains available. The pipeline uses `delivery.pipeline.merge.requires`, `delivery.pipeline.merge.approver` and `delivery.pipeline.deploy.approver`. Legacy delivery settings are shorthand for these rules. Settings also offers owner rows for delivery steps. When the next step waits only for the step that just became ready and has the same owner (such as `release` then `verify`, or `test` then `merge`), one task message names both and says to claim and report each step in order. Each step still needs its own report on the exact commit. A session eligible to claim a step, or its claimant, can report `waiting` with a required `note` naming the event, such as "owner opens the web console". The report is accepted and records nothing: no evidence, no claim, no snooze and no wait. The step keeps its task and stays as it was, and the reply names the step and the result. An optional `until` is still accepted on a waiting report and has no effect.
+The delivery pipeline (decision [0057](decisions/0057-delivery-pipeline.md)) records changes and the evidence of each step in the gateway. Node-owned ready steps have an initial queue; pipeline settings and owner controls are available, and a merge pass is refused until its required steps pass. Git itself is not blocked. A **change** is one unit of delivery: a project, the machine that holds the branch, the branch, its head commit, where it came from (`worker`, `session` or `person`), its caller, and its state (`open`, `merged`, `done` or `stopped`). A **revision** is the head at one complete hand-back or one submit. **Evidence** is one step report on one revision and one exact commit. Evidence of an older revision no longer counts: after a fix, the steps run again on the new head. By default the pre-merge test starts after accept passes on that head. A test task already ready or claimed before this rule remains available. The pipeline uses `delivery.pipeline.merge.requires` and graph-backed owner rows for delivery steps. Legacy `delivery.tests_before_merge` is shorthand for `delivery.pipeline.merge.requires`. When the next step waits only for the step that just became ready and has the same owner (such as `release` then `verify`, or `test` then `merge`), one task message names both and says to claim and report each step in order. Each step still needs its own report on the exact commit. A session eligible to claim a step, or its claimant, can report `waiting` with a required `note` naming the event, such as "owner opens the web console". The report is accepted and records nothing: no evidence, no claim, no snooze and no wait. The step keeps its task and stays as it was, and the reply names the step and the result. An optional `until` is still accepted on a waiting report and has no effect.
 
 Four tools, for agent sessions, go through the daemon to the gateway:
 
@@ -1772,22 +1772,9 @@ Changing a node assignment needs the owner, or the CTO. The
 `delivery_deploys` assignment is separate from a `deploys` request edge; when
 there is no explicit assignment, the `deploys` node is the default deployer.
 
-An approval that needs the owner reaches the CTO as one request for the
-change's exact revision and commit, and the request ends with the CTO call that
-completes it. With the owner's quoted words, the CTO runs `cto_op` method
-`delivery_owner_answer` (change, step, `for` when it is an approve step, commit,
-result, and `owner_words`); the daemon checks the quote, and no stored ask is
-needed. Approve or refuse records the owner's evidence; an answer for an older
-revision is refused. A delegated approval also goes to sessions of the repo
-lead, unless the lead is the caller's own
-agent. The owner may approve directly, including after a delegate has claimed
-the task. An answered approval and its evidence are saved together.
-
-An approval step needs no CTO. Any session that is not a worker reports it with
-`agent_step_report` and `owner_words`, a quote of what the owner typed in any
-session, with result `pass` or `fail` and no `done_by`. The gateway looks the
-quote up in its own record. The evidence says `by` owner, `reported_by` the
-session, and `fields.owner_words_session` where the words were typed. A review,
+A review, test, accept, merge, release or verify step is reported with
+`agent_step_report`. The owner reports an after-merge `verify` check from the
+TUI through `changes_owner_report`.
 test or merge step refuses `owner_words`.
 
 The gateway rebuilds missing ready tasks for existing changes at startup. A
@@ -2095,10 +2082,6 @@ session registered as CTO:
 - **Held messages.** A message held by an `ask` graph rule stays in `messages`
   with state `held` and sends one idempotent request to the CTO naming
   `held_answer` (`action` `a` to deliver or `r` to refuse).
-- **Delivery `@owner` steps and merge approvals.** A change waiting on an
-  `@owner` step or owner merge approval stays visible in `delivery_evidence`
-  and change status, and sends one idempotent request to the CTO. The request
-  ends with the `cto_op delivery_owner_answer` call that completes it.
 - **Connected apps consents.** Device OAuth approvals stay stored in
   `app_consents`. The owner approves or refuses them in TUI Settings
   (`apps.pending`, `apps.approve`, `apps.refuse`).
@@ -2301,7 +2284,7 @@ The owner made charters and edges public to every agent. `agent_graph_read` retu
 
 **The `calls` edge.** Each shared MCP server granted to a bot (`g` in Connected apps) shows in the typed Graph as a read-only `calls` edge from the bot node to the Repo that hosts the server. The gateway derives it on every read, with one query for all grants and the registry, and stores nothing. The Repo is the single project of the server's assignment (scope `projects` with one project), or else the Repo named like the server. A server with neither draws no edge, because the Graph has no machine nodes; the bot card still lists it under `can call`. A disabled or removed server draws no edge. The edge has no rule and no mode. `edge_set`, `edge_remove` and undo refuse the kind `calls`: only the grant changes it. In the TUI it is drawn like a `depends` edge, and its label is `calls`.
 
-**Node rules.** A node's rules are the network settings: tests before merge (`tests_before_merge`, default `suite`), merge authority (`merge_authority`, default `full`), worker sandbox (`worker_sandbox`, decision 0020, always `sandboxed`) and deploy rule (`deploy_rule`, default `brief`). A node may override any one of them in a node setting; the owner sets it with `node_settings_set`, and the override is stored beside the charter. The merge and deploy approvers (`delivery.pipeline.merge.approver` and `delivery.pipeline.deploy.approver`) and the merge checks (`delivery.pipeline.merge.requires`) are plain repo settings. There is no maturity level: the old one picked these defaults and is gone.
+**Node rules.** A node's rules are the network settings: tests before merge (`tests_before_merge`, default `suite`), merge authority (`merge_authority`, default `full`), worker sandbox (`worker_sandbox`, decision 0020, always `sandboxed`) and deploy rule (`deploy_rule`, default `brief`). The merge checks (`delivery.pipeline.merge.requires`) are plain repo settings. There is no maturity level: the old one picked these defaults and is gone.
 
 The session's per-turn text names a rule only when it needs an approval, as a sentence in the `Steps:` line, for example `Merge always needs the owner's written approval ...` or `Ask the owner before deploying ...`. The default rules add no text.
 
@@ -2394,8 +2377,7 @@ their report when they need approval.
 
 An approval covers only the exact action named in the request. The owner's
 quoted words are checked by the daemon. The CTO applies one with
-`delivery_owner_answer` for a delivery step or merge, and `permission_apply`
-for a permission.
+`permission_apply` for a permission.
 
 Rejections and escalations of agent requests are recorded in `graph_outcomes`
 with the request, reason, recommendation and conversation, read via
@@ -3334,8 +3316,8 @@ Each ended tree writes one line to the daemon log:
 
 ### Delivery step contracts
 
-The eight step contracts are fixed text values in the code now: `accept`,
-`review`, `test`, `approve`, `merge`, `release`, `deploy` and `verify`. They
+The seven step contracts are fixed text values in the code now: `accept`,
+`review`, `test`, `merge`, `release`, `deploy` and `verify`. They
 apply to every project and a write under `delivery.contract.*` is refused as an
 unknown key. A change to one is a code change.
 

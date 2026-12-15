@@ -240,8 +240,8 @@ func TestChangePipelineFollowsDeliverySettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := r.s.WriteSettings([]SettingsChange{
-		{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: settingValue(`"delegated"`)},
-		{Key: "delivery.deploy_rule", Level: "repo", Scope: "demo", Value: settingValue(`"owner"`)},
+		{Key: "delivery.tests_before_merge", Level: "network", Scope: "network", Value: settingValue(`"suite-new-tests"`)},
+		{Key: "delivery.tests_before_merge", Level: "repo", Scope: "demo", Value: settingValue(`"suite-new-tests-review"`)},
 	}, "owner", "test"); err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestChangePipelineFollowsDeliverySettings(t *testing.T) {
 	web.Project = "web"
 	webID := r.submit(r.a, web).Change.Change.ID
 
-	want, err := protocol.PipelineFromShorthand(protocol.TestsSuite, protocol.MergeDelegated, protocol.DeployOwner)
+	want, err := protocol.PipelineFromShorthand(protocol.TestsSuiteNewTestsReview, protocol.MergeFull, protocol.DeployBrief)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,16 +263,11 @@ func TestChangePipelineFollowsDeliverySettings(t *testing.T) {
 	if a, b := string(mustJSON(t, got)), string(mustJSON(t, want)); a != b {
 		t.Fatalf("demo pipeline\n got %s\nwant %s", a, b)
 	}
-	if tests, merge, deploy := got.Shorthand(); tests != protocol.TestsSuite || merge != protocol.MergeDelegated || deploy != protocol.DeployOwner {
+	if tests, merge, deploy := got.Shorthand(); tests != protocol.TestsSuiteNewTestsReview || merge != protocol.MergeFull || deploy != protocol.DeployBrief {
 		t.Fatalf("shorthand %s %s %s", tests, merge, deploy)
 	}
-	if _, has := r.get(webID).Pipeline.Find(protocol.StepRef{Step: protocol.StepDeploy, AfterMerge: true}); has {
-		t.Fatal("a project with no graph node got the repo's deploy step")
-	}
-	// The owner can approve directly in the caller's session under delegated.
-	approve := protocol.StepReportRequest{SessionID: r.caller, ChangeID: demo, StepRef: protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge}, Result: protocol.StepResultPass, Commit: commitA, DoneBy: protocol.EvidenceByOwner}
-	if res := r.mustReport(r.a, approve); res.Evidence.Step != protocol.StepApprove || res.Evidence.For != protocol.StepMerge {
-		t.Fatalf("approve %+v", res.Evidence)
+	if tests, _, _ := r.get(webID).Pipeline.Shorthand(); tests != protocol.TestsSuiteNewTests {
+		t.Fatalf("web tests shorthand = %s, want suite-new-tests", tests)
 	}
 }
 
@@ -485,13 +480,12 @@ func TestStepReportOnAnotherCommitRefused(t *testing.T) {
 	r := newDeliveryRig(t)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	for name, q := range map[string]protocol.StepReportRequest{
-		"another commit":              {SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitC},
-		"a short commit":              {SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: "aaaa"},
-		"a step left out":             {SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge}, Result: protocol.StepResultPass, Commit: commitA},
-		"an after-merge step":         {SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepRelease, AfterMerge: true}, Result: protocol.StepResultPass, Commit: commitA},
-		"an unknown change":           {SessionID: r.caller, ChangeID: "ch_missing", StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitA},
-		"owner_words_session claimed": {SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitA, Fields: map[string]string{protocol.FieldOwnerWordsSession: "s_1"}},
-		"a merge pass no hash":        {SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepMerge}, Result: protocol.StepResultPass, Commit: commitA},
+		"another commit":       {SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitC},
+		"a short commit":       {SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: "aaaa"},
+		"a step left out":      {SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepReview}, Result: protocol.StepResultPass, Commit: commitA},
+		"an after-merge step":  {SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepRelease, AfterMerge: true}, Result: protocol.StepResultPass, Commit: commitA},
+		"an unknown change":    {SessionID: r.caller, ChangeID: "ch_missing", StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitA},
+		"a merge pass no hash": {SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepMerge}, Result: protocol.StepResultPass, Commit: commitA},
 	} {
 		if _, err := r.report(r.a, q); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -840,24 +834,5 @@ func TestChangeSubmitCrossProjectCaller(t *testing.T) {
 	q.SessionID, q.Origin.SessionID = r.sonnet, r.sonnet
 	if _, err := deliveryCall[protocol.ChangeSubmitResult](r, r.a, protocol.FrameChangeSubmit, q); err == nil {
 		t.Fatal("non-caller accepted")
-	}
-}
-
-// A project with no graph node reads the network approval rule. The unknown
-// node from the graph check must not become the answer.
-func TestApprovalPolicyFallsBackToNetworkRule(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "network", Scope: "network",
-		Value: json.RawMessage(`"ask"`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
-	q := r.workerSubmit("agent-net/w_1", commitA)
-	q.Project = "web"
-	id := r.submit(r.a, q).Change.Change.ID
-	_, err := r.s.ClaimStep(r.a, protocol.StepClaimRequest{SessionID: r.caller, ChangeID: id,
-		StepRef: protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge}, Commit: commitA})
-	if err == nil || !strings.Contains(err.Error(), "requires the owner's written approval") {
-		t.Fatalf("claim merge approval under the network ask rule: %v", err)
 	}
 }

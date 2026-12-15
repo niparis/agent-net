@@ -603,32 +603,6 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			frame.WordsVerified = words != ""
 		}
 		res, err = d.call(ctx, protocol.FramePermissionOwnerApply, frame)
-	case protocol.OpDeliveryOwnerAnswer:
-		var q protocol.DeliveryOwnerAnswerRequest
-		if err := decodeCTOArgs(method, raw, &q, "change", "step", "result", "commit", "owner_words"); err != nil {
-			return nil, true, err
-		}
-		if err := q.Validate(); err != nil {
-			return nil, true, err
-		}
-		frame := protocol.DeliveryOwnerAnswerFrame{Request: q, Owner: d.ownerSessionID(), Session: d.ownerSessionID(), By: "owner", WordsVerified: true}
-		if ctoActor(ctx) == "cto" {
-			cto := d.ctoSessionID()
-			if cto == "" {
-				return nil, true, errors.New("the CTO session is not registered yet")
-			}
-			frame.By, frame.Session, frame.WordsVerified = "cto", cto, false
-			words, verr := d.claimedOwnerWords(ctx, q.OwnerWords)
-			if verr != nil {
-				return nil, true, verr
-			}
-			frame.WordsVerified = words != ""
-		}
-		var out protocol.StepReportResult
-		if err := d.deliveryCall(ctx, protocol.FrameDeliveryOwnerAnswer, frame, &out); err != nil {
-			return nil, true, err
-		}
-		res = out
 	case protocol.OpLoopResume:
 		var q protocol.LoopResumeRequest
 		if err := decodeCTOArgs(method, raw, &q, "node", "owner_words"); err != nil {

@@ -612,12 +612,11 @@ func (c *Coordinator) stepTaskTargets(leads, change, session string) ([]TaskTarg
 		FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
 		JOIN sessions s ON s.online=1 AND s.worker=''
 		WHERE t.claimed_by='' AND c.state IN ('open','merged')
-		AND ((t.owner_node='/merger' AND ` + mergerSessionSQL("s") + `) OR (t.owner_node=? AND s.id=(SELECT f.session FROM offered f WHERE f.task=t.rowid)) OR ` + sessionRepoSQL + `=t.owner_node OR
-		 (t.owner_node=? AND EXISTS(SELECT 1 FROM json_each(t.delegates) a WHERE a.value=` + sessionRepoSQL + ` OR a.value='agent:'||COALESCE(s.agent_id,''))))
+		AND ((t.owner_node='/merger' AND ` + mergerSessionSQL("s") + `) OR (t.owner_node=? AND s.id=(SELECT f.session FROM offered f WHERE f.task=t.rowid)) OR ` + sessionRepoSQL + `=t.owner_node)
 		AND s.harness NOT IN ('owner','bot','cto')
         AND NOT EXISTS (SELECT 1 FROM messages m
         WHERE m.id=` + SessionNoticeSQL + ` AND m.state<>'expired')`
-	args = append(args, callerTaskOwner, callerTaskOwner, delegateTaskOwner)
+	args = append(args, callerTaskOwner, callerTaskOwner)
 	if change != "" {
 		query += ` AND t.change_id=? AND s.id=?`
 		args = append(args, change, session)

@@ -13,10 +13,6 @@ func PipelineFromSettings(snap settings.Snapshot, repo string) (Pipeline, error)
 	tests := snap.String("delivery.tests_before_merge", where)
 	merge := snap.String("delivery.merge_authority", where)
 	deploy := snap.String("delivery.deploy_rule", where)
-	if snap.DeliveryPipelineCutover {
-		merge = map[string]string{OwnerNone: MergeFull, OwnerDelegate: MergeDelegated, OwnerPerson: MergeAsk}[snap.String("delivery.pipeline.merge.approver", where)]
-		deploy = map[string]string{OwnerNone: DeployBrief, OwnerDelegate: DeployAsk, OwnerPerson: DeployOwner}[snap.String("delivery.pipeline.deploy.approver", where)]
-	}
 	customTests := tests == ShorthandCustom
 	if customTests {
 		tests = TestsSuite
@@ -54,7 +50,6 @@ func PipelineFromSettings(snap settings.Snapshot, repo string) (Pipeline, error)
 			}
 			requires = append(requires, req)
 		}
-		requires = append(requires, Requirement{StepRef: StepRef{Step: StepApprove, For: StepMerge}})
 		for i := range p.Steps {
 			if p.Steps[i].Step == StepMerge {
 				p.Steps[i].Requires = requires
@@ -68,22 +63,10 @@ func PipelineFromSettings(snap settings.Snapshot, repo string) (Pipeline, error)
 			}
 		}
 	}
-	if _, have := p.Find(StepRef{Step: StepApprove, For: StepDeploy, AfterMerge: true}); !have {
-		for _, a := range snap.DeliveryAssignments {
-			if a.Project == repo && a.Kind == "approves_deploy" && a.Node != "/delivery/none" {
-				approve := StepRef{Step: StepApprove, For: StepDeploy, AfterMerge: true}
-				p.Steps = append(p.Steps,
-					PipelineStep{StepRef: approve, Owner: StepOwner{Kind: OwnerNone}},
-					PipelineStep{StepRef: StepRef{Step: StepDeploy, AfterMerge: true}, Owner: StepOwner{Kind: OwnerCaller}, Requires: []Requirement{{StepRef: approve}}})
-				break
-			}
-		}
-	}
 	for i := range p.Steps {
 		var chosen, fallback string
 		for _, a := range snap.DeliveryAssignments {
-			if a.Project != repo || a.Step != p.Steps[i].Step || a.AfterMerge != p.Steps[i].AfterMerge ||
-				(a.Step == StepApprove && a.For != p.Steps[i].For && !(a.For == "" && p.Steps[i].For == StepMerge)) {
+			if a.Project != repo || a.Step != p.Steps[i].Step || a.AfterMerge != p.Steps[i].AfterMerge {
 				continue
 			}
 			if a.Kind == "deploys" {
@@ -107,12 +90,7 @@ func PipelineFromSettings(snap settings.Snapshot, repo string) (Pipeline, error)
 			}
 		}
 		if chosen != "" {
-			candidate := DeliveryOwnerFromSource(chosen)
-			if p.Steps[i].Step == StepApprove && p.Steps[i].Owner.Kind != OwnerNone &&
-				!(p.Steps[i].Owner.Kind == OwnerDelegate && candidate.Kind == OwnerPerson) {
-				continue
-			}
-			p.Steps[i].Owner = candidate
+			p.Steps[i].Owner = DeliveryOwnerFromSource(chosen)
 		}
 	}
 	if err := p.Validate(); err != nil {

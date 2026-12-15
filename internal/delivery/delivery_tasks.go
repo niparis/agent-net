@@ -13,9 +13,6 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-// A slash cannot occur in a graph node name, so it cannot be confused with a
-// node assignment. The actual delegate nodes are stored separately.
-const delegateTaskOwner = "/delegate"
 const callerTaskOwner = "/caller"
 const mergerTaskOwner = "/merger"
 
@@ -36,8 +33,6 @@ func taskDisplayOwner(owner string) string {
 		return "caller"
 	case mergerTaskOwner:
 		return "merger"
-	case delegateTaskOwner:
-		return "delegate"
 	default:
 		return owner
 	}
@@ -262,10 +257,6 @@ func (s *Store) stepClosedNoticeTx(tx *sql.Tx, c protocol.Change, session string
 	return m, err
 }
 
-func dismissStepInbox(_ *sql.Tx, _ protocol.Change, _ protocol.StepRef, _ int64) error {
-	return nil
-}
-
 // StepMessageCurrent prevents a task selected for delivery before a claim or
 // revision change from being sent afterwards.
 func (s *Store) StepMessageCurrent(id string) (bool, error) {
@@ -338,11 +329,9 @@ func taskOwners(q Querier, c protocol.Change, p protocol.Pipeline) (protocol.Pip
 }
 
 type taskOwner struct {
-	ref             protocol.StepRef
-	owner           string
-	claimed         string
-	delegateOnline  bool
-	delegateInvalid bool
+	ref     protocol.StepRef
+	owner   string
+	claimed string
 }
 
 func applyTaskOwners(p protocol.Pipeline, owners []taskOwner) protocol.Pipeline {
@@ -351,18 +340,10 @@ func applyTaskOwners(p protocol.Pipeline, owners []taskOwner) protocol.Pipeline 
 		ref, owner := task.ref, task.owner
 		for i := range p.Steps {
 			if p.Steps[i].StepRef == ref {
-				if ref.Step == protocol.StepApprove && (p.Steps[i].Owner.Kind == protocol.OwnerPerson ||
-					(p.Steps[i].Owner.Kind == protocol.OwnerDelegate && owner != delegateTaskOwner)) {
-					// A stricter approval rule cannot be bypassed by a task
-					// that was queued under the previous rule.
-					break
-				}
 				if owner == callerTaskOwner {
 					p.Steps[i].Owner = protocol.StepOwner{Kind: protocol.OwnerCaller}
 				} else if owner == mergerTaskOwner {
 					p.Steps[i].Owner = protocol.StepOwner{Kind: protocol.OwnerMerger}
-				} else if owner == delegateTaskOwner {
-					p.Steps[i].Owner = protocol.StepOwner{Kind: protocol.OwnerDelegate}
 				} else {
 					p.Steps[i].Owner = protocol.StepOwner{Kind: protocol.OwnerNode, Node: owner}
 				}
@@ -382,9 +363,8 @@ func (s *Store) changeListTaskOwners(changes []protocol.Change) (map[string][]ta
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT t.change_id,t.step,t.for_step,t.after_merge,t.owner_node,t.claimed_by,
-		CASE WHEN t.step<>'approve' THEN 0 WHEN NOT json_valid(t.delegates) THEN -1 ELSE EXISTS(SELECT 1 FROM json_each(t.delegates) d JOIN sessions s ON s.online=1 AND s.worker=''
-		AND (d.value=`+sessionRepoSQL+` OR d.value='agent:'||COALESCE(s.agent_id,'')) AND s.harness NOT IN ('owner','bot','cto')) END FROM json_each(?) j
+	rows, err := s.db.Query(`SELECT t.change_id,t.step,t.for_step,t.after_merge,t.owner_node,t.claimed_by
+		FROM json_each(?) j
 		JOIN delivery_step_tasks t ON t.change_id=json_extract(j.value,'$.id') AND t.revision=json_extract(j.value,'$.revision')`, string(raw))
 	if err != nil {
 		return nil, err
@@ -394,13 +374,10 @@ func (s *Store) changeListTaskOwners(changes []protocol.Change) (map[string][]ta
 		var id string
 		var owner taskOwner
 		var after int
-		var online int
-		if err := rows.Scan(&id, &owner.ref.Step, &owner.ref.For, &after, &owner.owner, &owner.claimed, &online); err != nil {
+		if err := rows.Scan(&id, &owner.ref.Step, &owner.ref.For, &after, &owner.owner, &owner.claimed); err != nil {
 			return nil, err
 		}
 		owner.ref.AfterMerge = after != 0
-		owner.delegateOnline = online > 0
-		owner.delegateInvalid = online < 0
 		out[id] = append(out[id], owner)
 	}
 	return out, rows.Err()
@@ -418,55 +395,6 @@ func findTaskOwner(owners []taskOwner, ref protocol.StepRef) (taskOwner, bool) {
 func findClaimedTask(owners []taskOwner, ref protocol.StepRef) string {
 	task, _ := findTaskOwner(owners, ref)
 	return task.claimed
-}
-
-func (s *Store) checkApprovalTaskPolicy(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, ref protocol.StepRef) error {
-	if ref.Step != protocol.StepApprove {
-		return nil
-	}
-	step, ok := p.Find(ref)
-	if !ok {
-		return reject("approval step is not in the pipeline")
-	}
-	// Re-read the rule inside the report transaction: settings may have
-	// tightened after the pipeline was resolved outside the transaction.
-	snap, err := s.deps.SettingsTx(tx)
-	if err != nil {
-		return err
-	}
-	repo := c.Project
-	if _, err := s.deps.GraphKind(tx, repo); err != nil {
-		var rejection Rejection
-		if !errors.As(err, &rejection) {
-			return err
-		}
-		repo = ""
-	}
-	key := "delivery.merge_authority"
-	if ref.For == protocol.StepDeploy {
-		key = "delivery.deploy_rule"
-	}
-	rule, err := DeliveryValue(snap, key, repo)
-	if err != nil {
-		return err
-	}
-	written := (ref.For == protocol.StepMerge && rule == protocol.MergeAsk) || (ref.For == protocol.StepDeploy && rule == protocol.DeployOwner)
-	delegated := (ref.For == protocol.StepMerge && rule == protocol.MergeDelegated) || (ref.For == protocol.StepDeploy && rule == protocol.DeployAsk)
-	if written || step.Owner.Kind == protocol.OwnerPerson {
-		return reject("%s requires the owner's written approval", ref)
-	}
-	if delegated || step.Owner.Kind == protocol.OwnerDelegate {
-		var owner string
-		err := tx.QueryRow(`SELECT owner_node FROM delivery_step_tasks WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`,
-			c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge)).Scan(&owner)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if owner != delegateTaskOwner {
-			return reject("%s requires a delegate or the owner", ref)
-		}
-	}
-	return nil
 }
 
 // SessionHasRecentStepMessage checks if the session has a step-task message created within recentWindow.
@@ -991,13 +919,6 @@ func (s *Store) QueueSteps(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, n
 			return err
 		}
 	}
-	for _, step := range p.Steps {
-		if step.Step == protocol.StepApprove && step.Owner.Kind == protocol.OwnerNone {
-			if err := dismissStepInbox(tx, c, step.StepRef, s.now().UnixNano()); err != nil {
-				return err
-			}
-		}
-	}
 	// Retire unclaimed work outside the ready steps and their paired partners. Claims stay
 	// with their current owner; retired tasks can be queued again when ready.
 	ready := p.NextSteps(c, evidence)
@@ -1019,31 +940,16 @@ func (s *Store) QueueSteps(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, n
 		if !ok {
 			continue
 		}
-		if step.Owner.Kind == protocol.OwnerPerson || (step.Owner.Kind == protocol.OwnerDelegate && ref.Step == protocol.StepApprove) {
-			if step.Owner.Kind == protocol.OwnerPerson {
-				if err := EndStepTasks(tx, `t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?`,
-					c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge)); err != nil {
-					return err
-				}
-			}
-			if err := s.queueOwnerApproval(tx, c, ref); err != nil {
+		if step.Owner.Kind == protocol.OwnerPerson {
+			if err := EndStepTasks(tx, `t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?`,
+				c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge)); err != nil {
 				return err
-			}
-			if step.Owner.Kind == protocol.OwnerDelegate {
-				if err := s.queueDelegateTask(tx, c, ref, now); err != nil {
-					return err
-				}
 			}
 			continue
 		}
 		ownerNode, ok := stepTaskOwner(step)
 		if !ok {
 			continue
-		}
-		if ref.Step == protocol.StepApprove {
-			if err := dismissStepInbox(tx, c, ref, s.now().UnixNano()); err != nil {
-				return err
-			}
 		}
 		result, err := tx.Exec(`INSERT OR IGNORE INTO delivery_step_tasks
 			(change_id,revision,step,for_step,after_merge,owner_node,created_at) VALUES(?,?,?,?,?,?,?)`,
@@ -1117,92 +1023,6 @@ func missingTaskError(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, other
 		return err
 	}
 	return reject(otherwise, ref)
-}
-
-func (s *Store) queueDelegateTask(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, now int64) error {
-	// A previously queued node approval is no longer sufficient for a
-	// delegated rule. Retire its notices before replacing it with delegates.
-	var previous string
-	err := tx.QueryRow(`SELECT owner_node FROM delivery_step_tasks WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`,
-		c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge)).Scan(&previous)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	if previous != "" && previous != delegateTaskOwner {
-		if err := EndStepTasks(tx, `t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?`,
-			c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge)); err != nil {
-			return err
-		}
-	}
-	delegates, err := DelegateAgents(tx, c)
-	if err != nil {
-		return err
-	}
-	encoded, _ := json.Marshal(delegates)
-	_, err = tx.Exec(`INSERT OR IGNORE INTO delivery_step_tasks(change_id,revision,step,for_step,after_merge,owner_node,created_at,delegates)
-		VALUES(?,?,?,?,?,?,?,?)`, c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge), delegateTaskOwner, now, string(encoded))
-	return err
-}
-
-// DelegateAgents lists the agents above the change's repo in the tree: the
-// repo lead, written as "agent:<id>". The caller is never its own approver
-// (decision 0089).
-func DelegateAgents(tx *sql.Tx, c protocol.Change) ([]string, error) {
-	var caller string
-	if err := tx.QueryRow(`SELECT COALESCE(agent_id,'') FROM sessions WHERE id=?`, c.Caller).Scan(&caller); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-	var out []string
-	add := func(agent string) {
-		if agent == "" || agent == caller {
-			return
-		}
-		for _, have := range out {
-			if have == "agent:"+agent {
-				return
-			}
-		}
-		out = append(out, "agent:"+agent)
-	}
-	lead, err := repoTopAgentQ(tx, c.Project)
-	if err != nil {
-		return nil, err
-	}
-	add(lead)
-	return out, nil
-}
-
-func (s *Store) queueOwnerApproval(tx *sql.Tx, c protocol.Change, ref protocol.StepRef) error {
-	commit := c.HeadCommit
-	if ref.AfterMerge {
-		commit = c.MergedCommit
-	}
-	about := "step:" + StepAboutID(c.ID, c.Revision, ref, commit)
-	// Every gateway start queues the open steps again. The about ID names the
-	// step, revision and commit, so an ask stored for it stands, whichever
-	// caller session sent it and however that release worded it.
-	var asked bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM messages WHERE idem_key GLOB 'owner_item:step:*' AND idem_key>=? AND idem_key<?)`,
-		ownerItemKeyPrefix+about+":", ownerItemKeyPrefix+about+";").Scan(&asked); err != nil || asked {
-		return err
-	}
-	args := map[string]any{
-		"change": c.ID, "step": ref.Step, "commit": commit,
-		"result": protocol.StepResultPass, "owner_words": "<quote the owner's words>",
-	}
-	if ref.For != "" {
-		args["for"] = ref.For
-	}
-	if ref.AfterMerge {
-		args["after_merge"] = true
-	}
-	// The CTO reads this and has no agent_step_report, so approvals and other
-	// owner steps both name its own operation.
-	how := "Complete it on the owner's words with " + ctoOpCallText(protocol.OpDeliveryOwnerAnswer, args)
-	body := fmt.Sprintf("Approve %s for change %s, project %s, branch %s, commit %s\n%s",
-		strings.TrimPrefix(ref.String(), "approve for "), c.ID, c.Project, c.Branch, commit, how)
-	_, _, err := s.deps.SendToCTO(tx, c.Caller, about, body)
-	return err
 }
 
 // changeDoneText is the done list the accept and review step tasks repeat, so
@@ -1319,12 +1139,6 @@ func CheckNodeTask(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, session,
 			return true, err
 		}
 	}
-	if owner == delegateTaskOwner {
-		allowedOwner, err = delegateMayAct(tx, c, ref, project, agent)
-		if err != nil {
-			return true, err
-		}
-	}
 	// The CTO is never a step owner, except for the one caller step the caller
 	// named it for: that step is claimed for its session.
 	namedCTO := harness == "cto" && owner == callerTaskOwner && claimed == session
@@ -1349,53 +1163,6 @@ func CheckNodeTask(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, session,
 		WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`,
 		session, c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge))
 	return true, err
-}
-
-// delegateMayAct says whether a session of repo project, or of agent, is one of
-// the delegates of the approval step ref.
-func delegateMayAct(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, project, agent string) (bool, error) {
-	var allowed bool
-	err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t, json_each(t.delegates) d
-		WHERE t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=? AND d.value IN (?,?))`,
-		c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge), project, "agent:"+agent).Scan(&allowed)
-	return allowed, err
-}
-
-// claimDirectOwnerApproval records an owner approval reported in the caller's
-// own session, or in a session of an allowed delegate. It is never used for
-// an owner-only written approval.
-func claimDirectOwnerApproval(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, session, machine string) (bool, error) {
-	var owner string
-	err := tx.QueryRow(`SELECT owner_node FROM delivery_step_tasks
-		WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`,
-		c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge)).Scan(&owner)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if owner != delegateTaskOwner {
-		return true, reject("%s is not an open delegated approval", ref)
-	}
-	var project, worker, harness, node, agent string
-	var online int
-	err = tx.QueryRow(`SELECT `+sessionRepoSQL+`,s.worker,s.online,s.harness,s.node_id,COALESCE(s.agent_id,'')
-		FROM sessions s WHERE s.id=?`, session).Scan(&project, &worker, &online, &harness, &node, &agent)
-	if err != nil {
-		return true, err
-	}
-	allowed := session == c.Caller
-	if !allowed {
-		if allowed, err = delegateMayAct(tx, c, ref, project, agent); err != nil {
-			return true, err
-		}
-	}
-	if !allowed || node != machine || worker != "" || online == 0 || harness == "owner" || harness == "bot" || harness == "cto" {
-		return true, reject("session %s cannot report this delegated owner approval", session)
-	}
-	return true, EndStepTasks(tx, `t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?`,
-		c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge))
 }
 
 // ClaimStep reserves a ready node task without recording evidence. The
@@ -1433,9 +1200,6 @@ func (s *Store) ClaimStep(machine string, q protocol.StepClaimRequest) (protocol
 	}
 	if (q.AfterMerge && c.State != protocol.ChangeMerged) || (!q.AfterMerge && c.State != protocol.ChangeOpen) || q.Commit != want {
 		return protocol.StepClaimResult{}, reject("%s is not open on the requested commit", q.StepRef)
-	}
-	if err := s.checkApprovalTaskPolicy(tx, c, p, q.StepRef); err != nil {
-		return protocol.StepClaimResult{}, err
 	}
 	queued, err := stepTaskQueued(tx, c, q.StepRef)
 	if err != nil {

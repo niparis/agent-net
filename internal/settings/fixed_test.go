@@ -117,12 +117,12 @@ func TestFixedValuesAreTheCutDefaults(t *testing.T) {
 func TestFixedValuesIgnoreStoredRows(t *testing.T) {
 	snap := Snapshot{Values: []Value{
 		{Key: "delivery.cleanup_interval", Level: "network", Scope: "network", Value: json.RawMessage(`"1h"`)},
-		{Key: "delivery.pipeline.merge.approver", Level: "network", Scope: "network", Value: json.RawMessage(`"delegate"`)},
+		{Key: "charter.autonomy_mode", Level: "network", Scope: "network", Value: json.RawMessage(`"wake"`)},
 	}}
 	if got := snap.Duration("delivery.cleanup_interval", Where{}); got.String() != "30m0s" {
 		t.Fatalf("cut value read a stored row: %s", got)
 	}
-	if got := snap.String("delivery.pipeline.merge.approver", Where{}); got != "delegate" {
+	if got := snap.String("charter.autonomy_mode", Where{}); got != "wake" {
 		t.Fatalf("kept value did not read its row: %q", got)
 	}
 }
