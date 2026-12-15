@@ -30,11 +30,11 @@ func (m *Model) startCharterForm(n protocol.Node) {
 	f.input.Prompt = ""
 	f.input.CharLimit = protocol.CharterValueMaxBytes
 	f.input.SetVirtualCursor(false)
-	for _, a := range protocol.CharterGuide() {
-		if !protocol.CharterAttributeAtLevel(f.level, a.Name) {
+	for _, a := range protocol.CharterAttributes {
+		if !protocol.CharterAttributeAtLevel(f.level, a) {
 			continue
 		}
-		f.attrs = append(f.attrs, a.Name)
+		f.attrs = append(f.attrs, a)
 	}
 	m.charterForm = f
 	m.charterForm.load()
@@ -118,9 +118,6 @@ func (m Model) charterFormView(w, rows int) []string {
 		out = append(out, clip(prefix+label, w))
 	}
 	out = append(out, "", clip(f.input.View(), w))
-	if guide, ok := protocol.CharterGuideFor(f.attrs[f.cur]); ok {
-		out = append(out, wrap(guide.Meaning, w)...)
-	}
 	if f.err != "" {
 		out = append(out, sBad.Render(clip(f.err, w)))
 	}

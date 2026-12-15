@@ -33,7 +33,6 @@ func TestWorkerBriefStatesTheNodesMaturityRules(t *testing.T) {
 	body := WorkerTaskBodyBrief("opencode", WorkerBrief{Notes: "fix the tests"}, "", "", "", "", CharterBrief(n), WorkersSandboxed, "", settings.Snapshot{}, "")
 	for _, want := range []string{
 		"maturity mature: run the suite and add tests for new behavior; merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the CTO (send your lead a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words; ask before deploying",
-		"judge requests from consumers strictly",
 		"permissions: NOT sandboxed",
 	} {
 		if !strings.Contains(body, want) {

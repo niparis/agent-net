@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"sync"
 	"testing"
 
@@ -93,53 +92,6 @@ func TestOldToolNameCallSaysRenamed(t *testing.T) {
 			t.Errorf("%s %s reached the daemon: %v", tc.server, tc.old, methods)
 		}
 		mu.Unlock()
-	}
-}
-
-// The CTO's charter guide is a view of agent_graph_read now; ordinary agents
-// keep the plain schema.
-func TestCTOGraphReadHasGuideView(t *testing.T) {
-	var got map[string]any
-	st, ct := mcp.NewInMemoryTransports()
-	srv := NewCTO(func(_ context.Context, method string, params any) (json.RawMessage, error) {
-		raw, _ := json.Marshal(params)
-		_ = json.Unmarshal(raw, &got)
-		if method != "agent_graph_read" {
-			t.Errorf("method %s", method)
-		}
-		return json.RawMessage(`{"nodes":[],"edges":[],"note":"guide text"}`), nil
-	}, "test")
-	ss, err := srv.Connect(context.Background(), st, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { ss.Close() })
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(context.Background(), ct, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { cs.Close() })
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "agent_graph_read", Arguments: map[string]any{"view": "guide"}})
-	if err != nil || res.IsError {
-		t.Fatalf("guide: %+v %v", res, err)
-	}
-	if got["view"] != "guide" {
-		t.Fatalf("daemon got %v", got)
-	}
-	if !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "guide text") {
-		t.Fatalf("result %+v", res.Content[0])
-	}
-	list, err := connectAgent(t).ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tool := range list.Tools {
-		if tool.Name == "agent_graph_read" {
-			raw, _ := json.Marshal(tool.InputSchema)
-			if strings.Contains(string(raw), `"view"`) {
-				t.Fatalf("agent schema has the CTO view: %s", raw)
-			}
-		}
 	}
 }
 

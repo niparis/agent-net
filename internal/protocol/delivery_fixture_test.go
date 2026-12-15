@@ -15,7 +15,7 @@ func deliveryFixture() []byte {
 	choices := map[string][]string{
 		"none": {""}, SettingTestsBeforeMerge: {"optional", "suite", "suite-new-tests", "suite-new-tests-review"},
 		SettingMergeAuthority: {"full", "delegated", "ask"}, SettingWorkerSandbox: {"sandboxed"},
-		SettingJudgeConsumers: {"free", "charter", "strict", "escalate"}, SettingDeployRule: {"brief", "ask", "owner"}, SettingAutonomy: {"off", "wake"},
+		SettingDeployRule: {"brief", "ask", "owner"}, SettingAutonomy: {"off", "wake"},
 	}
 	for _, maturity := range []string{"", "early", "growing", "mature", "critical"} {
 		for key, values := range choices {
@@ -26,7 +26,7 @@ func deliveryFixture() []byte {
 				}
 				d := NodeDefaults(maturity, overrides)
 				g := Graph{Nodes: []Node{{Name: "repo", Lead: &GraphRef{Kind: "agent", ID: "lead"}, Charter: Charter{Maturity: maturity}, Settings: overrides}}}
-				out[maturity+"/"+key+"/"+value] = map[string]any{"rules": d.RulesText(), "consumer": d.ConsumerText(), "trust": AuthorityNote(true, false, d.MergeAuthority), "brief": WorkerTaskBodyBrief("codex", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, ""), "autonomy": NodeAutonomy(overrides), "brief-claude": WorkerTaskBodyBrief("claude", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, ""), "brief-agy": WorkerTaskBodyBrief("agy", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, ""), "brief-opencode": WorkerTaskBodyBrief("opencode", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, ""), "worker-deploy": WorkerDeployApprovalRulesWithSettings(Graph{Nodes: g.Nodes, Edges: []Edge{{From: "deployer", To: "repo", Kind: "deploys"}}}, "deployer", settings.Snapshot{})}
+				out[maturity+"/"+key+"/"+value] = map[string]any{"rules": d.RulesText(), "trust": AuthorityNote(true, false, d.MergeAuthority), "brief": WorkerTaskBodyBrief("codex", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, ""), "autonomy": NodeAutonomy(overrides), "brief-claude": WorkerTaskBodyBrief("claude", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, ""), "brief-agy": WorkerTaskBodyBrief("agy", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, ""), "brief-opencode": WorkerTaskBodyBrief("opencode", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, ""), "worker-deploy": WorkerDeployApprovalRulesWithSettings(Graph{Nodes: g.Nodes, Edges: []Edge{{From: "deployer", To: "repo", Kind: "deploys"}}}, "deployer", settings.Snapshot{})}
 			}
 		}
 	}

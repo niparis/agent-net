@@ -56,7 +56,6 @@ func TestAgentGraphReadsEveryCharterAndEdge(t *testing.T) {
 
 	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingDeployRule, "value": protocol.DeployOwner})
 	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingWorkerSandbox, "value": protocol.WorkersSandboxed})
-	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingJudgeConsumers, "value": protocol.JudgeStrict})
 
 	agent, _ := helloPi(t, n, "graph-reader", "/w/reader", true)
 	var page protocol.PublicGraphPage
@@ -82,7 +81,6 @@ func TestAgentGraphReadsEveryCharterAndEdge(t *testing.T) {
 	for name, want := range map[string]string{
 		protocol.SettingDeployRule:     protocol.DeployOwner,
 		protocol.SettingWorkerSandbox:  protocol.WorkersSandboxed,
-		protocol.SettingJudgeConsumers: protocol.JudgeStrict,
 		protocol.SettingMergeAuthority: protocol.MergeDelegated,
 		protocol.SettingAutonomy:       protocol.AutonomyOff,
 	} {
@@ -254,7 +252,6 @@ func TestAgentGetShowsSessionNodeRules(t *testing.T) {
 	cli.mustCall("charter_set", map[string]any{"node": "shop", "attr": "maturity", "value": "mature"})
 	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingDeployRule, "value": protocol.DeployOwner})
 	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingWorkerSandbox, "value": protocol.WorkersSandboxed})
-	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingJudgeConsumers, "value": protocol.JudgeStrict})
 	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingAutonomy, "value": protocol.AutonomyWake})
 
 	sid, err := g.gw.Store().UpsertSession(n.cfg.NodeID, protocol.SessionInfo{Harness: "pi", NativeID: "rules-session",
@@ -276,7 +273,6 @@ func TestAgentGetShowsSessionNodeRules(t *testing.T) {
 	for name, want := range map[string]string{
 		protocol.SettingDeployRule:       protocol.DeployOwner,
 		protocol.SettingWorkerSandbox:    protocol.WorkersSandboxed,
-		protocol.SettingJudgeConsumers:   protocol.JudgeStrict,
 		protocol.SettingMergeAuthority:   protocol.MergeDelegated,
 		protocol.SettingTestsBeforeMerge: protocol.TestsSuiteNewTests,
 		protocol.SettingAutonomy:         protocol.AutonomyWake,

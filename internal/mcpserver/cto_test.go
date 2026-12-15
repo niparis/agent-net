@@ -19,7 +19,7 @@ func ctoTestSession(t *testing.T) *mcp.ClientSession {
 	st, ct := mcp.NewInMemoryTransports()
 	srv := NewCTO(func(_ context.Context, method string, params any) (json.RawMessage, error) {
 		if method == "agent_graph_read" {
-			return json.Marshal(map[string]any{"nodes": []any{}, "edges": []any{}, "note": protocol.CharterGuideText()})
+			return json.Marshal(map[string]any{"nodes": []any{}, "edges": []any{}})
 		}
 		if method == "graph_change" {
 			return json.RawMessage(`{"ok":true,"warnings":["needs: too long/too detailed for a charter: keep it to names and pointers; put detail in AGENTS.md"]}`), nil
@@ -356,7 +356,7 @@ func TestCTOProjectDisplayTool(t *testing.T) {
 	t.Fatal("project_change missing")
 }
 
-func TestCTOSchemaBudgetAndCharterGuide(t *testing.T) {
+func TestCTOSchemaBudget(t *testing.T) {
 	list, err := ctoTestSession(t).ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -388,37 +388,6 @@ func TestCTOSchemaBudgetAndCharterGuide(t *testing.T) {
 	}
 	if left := schemaBudget - len(schema); left < headroom {
 		t.Errorf("CTO schema headroom is %d bytes, want at least %d", left, headroom)
-	}
-	for _, tool := range list.Tools {
-		data, err := json.Marshal(tool)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(string(data), "1200") {
-			t.Errorf("%s schema carries the charter guide", tool.Name)
-		}
-	}
-}
-
-func TestCTOCharterGuideView(t *testing.T) {
-	cs := ctoTestSession(t)
-	result, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "agent_graph_read", Arguments: map[string]any{"view": "guide"}})
-	if err != nil || result.IsError {
-		t.Fatalf("guide: %v %v", result, err)
-	}
-	var out struct {
-		Note string `json:"note"`
-	}
-	text := result.Content[0].(*mcp.TextContent).Text
-	if json.Unmarshal([]byte(text), &out) != nil || out.Note != protocol.CharterGuideText() {
-		t.Fatalf("guide missing: %s", text)
-	}
-	list, _ := cs.ListTools(context.Background(), nil)
-	for _, tool := range list.Tools {
-		raw, _ := json.Marshal(tool)
-		if strings.Contains(string(raw), "1200") {
-			t.Errorf("guide text in %s schema", tool.Name)
-		}
 	}
 }
 

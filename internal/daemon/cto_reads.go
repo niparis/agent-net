@@ -9,10 +9,9 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// Each view is derived from ordinary dispatch with the CTO session, from the
-// shared reads of mcpserver.ServeRead run for that session, or from static
-// guidance. A read whose sources depend on its
-// detail names the extra source after a semicolon.
+// Each view is derived from ordinary dispatch with the CTO session, or from the
+// shared reads of mcpserver.ServeRead run for that session. A read whose
+// sources depend on its detail names the extra source after a semicolon.
 var ctoReadSources = map[string]string{
 	"cto_owner_items_find": "held.list",
 	"agent_sessions_find":  "sessions_find",
@@ -47,10 +46,6 @@ func (d *Daemon) readCTOCatalogTool(ctx context.Context, name string, raw json.R
 			return nil, err
 		}
 		return map[string]any{"settings": rows}, nil
-	case "agent_graph_read":
-		if guide, ok, err := ctoGraphGuide(raw); ok || err != nil {
-			return guide, err
-		}
 	case "agent_workers_find":
 		// The CTO's default is every worker, not the ones it started.
 		raw = ctoDefaultArg(raw, "started_by", "anyone")
@@ -63,26 +58,6 @@ func (d *Daemon) readCTOCatalogTool(ctx context.Context, name string, raw json.R
 		return d.ctoReadConn().serveRead(ctx, method, raw)
 	}
 	return d.ctoReadConn().dispatch(ctx, method, raw)
-}
-
-// ctoGraphGuide answers agent_graph_read view guide: the CTO's guide to
-// writing charters and edges, kept out of the schemas. ok is false for an
-// ordinary graph read.
-func ctoGraphGuide(raw json.RawMessage) (any, bool, error) {
-	var q struct {
-		View string `json:"view"`
-	}
-	if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &q) != nil {
-		return nil, false, errors.New("bad agent_graph_read arguments")
-	}
-	switch q.View {
-	case "":
-		return nil, false, nil
-	case "guide":
-		note := protocol.CharterGuideText() + "\n\nEdges: depends goes from consumer to provider; deploys from deployer to app. Delivery owner edges accepts, reviews, tests, tests_after_merge, approves, approves_deploy, merges, releases, delivery_deploys and verifies go from the owner node to the repo. Request rules: " + protocol.EdgeRulesText() + "."
-		return map[string]any{"nodes": []any{}, "edges": []any{}, "note": note}, true, nil
-	}
-	return nil, false, errors.New(`unknown agent_graph_read view; the only view is guide, for example {"view":"guide"}`)
 }
 
 // ctoDefaultArg sets one argument the CTO leaves out. Bad JSON is passed on

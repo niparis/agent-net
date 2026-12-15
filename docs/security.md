@@ -282,9 +282,9 @@ uses the owner-only body relay. The CTO uses those same checks on ordinary agent
 **Charters and rules are public.** The owner decided, twice, that every agent
 may read the whole graph, read-only. `agent_graph_read` returns every node's charter
 fields and maturity, every node's rules with name and value, and every edge's
-kind, mode and request rule. The rules are the six node settings resolved
+kind, mode and request rule. The rules are the five node settings resolved
 against the node's maturity (`tests_before_merge`, `merge_authority`,
-`worker_sandbox`, `judge_consumers`, `deploy_rule`, `autonomy`). `agent_sessions_find` with `session` set puts the same rules on the
+`worker_sandbox`, `deploy_rule`, `autonomy`). `agent_sessions_find` with `session` set puts the same rules on the
 session's node, so a session can check its own rules directly. Delivery rules,
 including merge authority and its displayed text, are settings-layer rules.
 The owner and CTO can change them.
@@ -300,13 +300,13 @@ owner's hidden-items preferences. What stays hidden, and why:
 | Hidden field | Reason |
 |---|---|
 | `locations` (machine and path) and `sessions` | A machine path and a session list are not a rule. They name your folders and the processes that happen to be open, so they stay owner-only. |
-| Any setting name that is not one of the six above | An old or broken writer may have stored anything under an unknown name, including a path or a secret. The public read never reads it. |
+| Any setting name that is not one of the five above | An old or broken writer may have stored anything under an unknown name, including a path or a secret. The public read never reads it. |
 | A secret or token in a known setting | `ValidateNodeSetting` allows only the listed values, so a secret fails validation and `NodeDefaults` falls back to the maturity default. A hand-written invalid value is never returned. |
 | Hidden items | The owner's per-machine display preferences. They say what you do not want to see, not what an agent must do. |
 
 The public read projects the graph onto those fields: it never copies
-`locations` or `sessions`, it reads only the six known setting names, and
-`NodeDefaults` and `NodeAutonomy` drop an invalid value. The charter guide forbids secrets, IP
+`locations` or `sessions`, it reads only the five known setting names, and
+`NodeDefaults` and `NodeAutonomy` drop an invalid value. The charter warnings advise against secrets, IP
 addresses, tokens and paths in a charter. The CTO's `graph` view calls the same
 read with the CTO caller.
 

@@ -346,7 +346,7 @@ func TestWorkerModelFieldsBelongOnlyToTheOverrideTool(t *testing.T) {
 
 // The delivery tools: any agent submits and reports steps; workers only read
 // changes. The CTO gets agent_changes_find once its tool list has room under
-// its schema budget (TestCTOSchemaBudgetAndCharterGuide).
+// its schema budget (TestCTOSchemaBudget).
 func TestDeliveryToolRoles(t *testing.T) {
 	want := map[string][]Role{
 		"agent_change_submit": {RoleAgent},

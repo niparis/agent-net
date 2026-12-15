@@ -6,7 +6,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// agent_get returns the session's node rules: the six settings resolved
+// agent_get returns the session's node rules: the five settings resolved
 // against the node's maturity. The list view stays compact and does not carry
 // them.
 func TestAgentGetShowsItsNodeRules(t *testing.T) {
@@ -22,9 +22,6 @@ func TestAgentGetShowsItsNodeRules(t *testing.T) {
 	if err := s.SetNodeSetting("p", protocol.SettingWorkerSandbox, protocol.WorkersSandboxed, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetNodeSetting("p", protocol.SettingJudgeConsumers, protocol.JudgeStrict, "owner"); err != nil {
-		t.Fatal(err)
-	}
 	a := agentOf(t, s, id)
 	got := map[string]string{}
 	for _, r := range a.Charter.Rules {
@@ -33,7 +30,6 @@ func TestAgentGetShowsItsNodeRules(t *testing.T) {
 	for name, want := range map[string]string{
 		protocol.SettingDeployRule:       protocol.DeployOwner,
 		protocol.SettingWorkerSandbox:    protocol.WorkersSandboxed,
-		protocol.SettingJudgeConsumers:   protocol.JudgeStrict,
 		protocol.SettingMergeAuthority:   protocol.MergeDelegated,
 		protocol.SettingTestsBeforeMerge: protocol.TestsSuiteNewTests,
 		protocol.SettingAutonomy:         protocol.AutonomyOff,

@@ -206,7 +206,6 @@ func printNodeSettings(out io.Writer, res protocol.NodeSettingsResult) {
 		{protocol.SettingTestsBeforeMerge, res.Effective.TestsBeforeMerge},
 		{protocol.SettingMergeAuthority, res.Effective.MergeAuthority},
 		{protocol.SettingWorkerSandbox, res.Effective.WorkerSandbox},
-		{protocol.SettingJudgeConsumers, res.Effective.JudgeConsumers},
 		{protocol.SettingDeployRule, res.Effective.DeployRule},
 		{protocol.SettingAutonomy, res.Autonomy},
 	} {

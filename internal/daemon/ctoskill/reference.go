@@ -36,7 +36,6 @@ func Reference() string {
 		{protocol.SettingTestsBeforeMerge, codeList([]string{protocol.TestsOptional, protocol.TestsSuite, protocol.TestsSuiteNewTests, protocol.TestsSuiteNewTestsReview}), growing.TestsBeforeMerge},
 		{protocol.SettingMergeAuthority, codeList([]string{protocol.MergeFull, protocol.MergeDelegated, protocol.MergeAsk}), growing.MergeAuthority},
 		{protocol.SettingWorkerSandbox, strings.Join(protocol.WorkersLevels, ", "), growing.WorkerSandbox},
-		{protocol.SettingJudgeConsumers, settingValues("charter.judge_consumers"), growing.JudgeConsumers},
 		{protocol.SettingDeployRule, codeList([]string{protocol.DeployBrief, protocol.DeployAsk, protocol.DeployOwner}), growing.DeployRule},
 		{protocol.SettingAutonomy, strings.Join([]string{protocol.AutonomyOff, protocol.AutonomyWake}, ", "), protocol.NodeAutonomy(nil)},
 		{protocol.SettingWakeOnMessage, strings.Join([]string{protocol.WakeOnMessageOn, protocol.WakeOnMessageOff}, ", "), protocol.NodeWakeOnMessage(nil)},
@@ -151,18 +150,7 @@ func Reference() string {
 	w("The answer from the scope check is allow or no decision, never block: a call outside every scope falls back to the harness's own permission prompt. The Claude hook, Codex command approvals and OpenCode permission prompts answer through `tool_decide`. Pi has no permission prompt; it only reads the Delegated authority line.\n\n")
 
 	w("## Charter\n\n")
-	w("| field | levels | size and meaning |\n|---|---|---|\n")
-	for _, guide := range protocol.CharterGuide() {
-		var levels []string
-		for _, level := range []string{"global", "repo", "agent"} {
-			if protocol.CharterAttributeAtLevel(level, guide.Name) {
-				levels = append(levels, level)
-			}
-		}
-		w("| %s | %s | %s. %s |\n", guide.Name, strings.Join(levels, ", "), guide.Size, guide.Meaning)
-	}
-	w("\n")
-	w("A value holds at most %d bytes. Budget about 1200 characters for the whole charter because the project's agent reads it every turn. Neighbours see only the first %d characters of `accepts` and `refuses`, so put the main item first. `purpose` is one sentence up to 160 characters. `accepts`, `refuses` and `escalate` hold at most 6 items. A value that looks like an IP address, a token or an absolute path gets a warning; never put secrets in a charter. Put detail in the project's AGENTS.md.\n\n", protocol.CharterValueMaxBytes, protocol.NeighborFieldChars)
+	w("Fields: %s. A value holds at most %d bytes. Budget about 1200 characters for the whole charter because the project's agent reads it every turn. Neighbours see only the first %d characters of `accepts` and `refuses`, so put the main item first. `purpose` is one sentence up to 160 characters. `accepts`, `refuses` and `escalate` hold at most 6 items. A value that looks like an IP address, a token or an absolute path gets a warning; never put secrets in a charter. Put detail in the project's AGENTS.md.\n\n", codeList(protocol.CharterAttributes), protocol.CharterValueMaxBytes, protocol.NeighborFieldChars)
 
 	w("## Permissions, tools and the rest\n\n")
 	w("- `cto_op` method `permission_apply` grants Claude Code permission rules or folder trust with the owner's words in `owner_words`. An agent that needs a permission asks its lead, or the CTO if it is its lead, with a message; nothing is stored for later.\n")
@@ -363,8 +351,6 @@ func maturityValue(d protocol.MaturityDefaults, name string) string {
 		return d.MergeAuthority
 	case protocol.SettingWorkerSandbox:
 		return d.WorkerSandbox
-	case protocol.SettingJudgeConsumers:
-		return d.JudgeConsumers
 	case protocol.SettingDeployRule:
 		return d.DeployRule
 	}

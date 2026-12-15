@@ -201,7 +201,6 @@ func TestMapCardRulesShowEffectiveValuesAndOverrides(t *testing.T) {
 		{"tests_before_merge", protocol.TestsSuiteNewTests, "maturity default"},
 		{"merge_authority", protocol.MergeDelegated, "maturity default"},
 		{"worker_sandbox", protocol.WorkersSandboxed, "maturity default"},
-		{"judge_consumers", protocol.JudgeStrict, "maturity default"},
 		{"deploy_rule", protocol.DeployOwner, "owner override"},
 		{"autonomy", protocol.AutonomyWake, "owner override"},
 	} {

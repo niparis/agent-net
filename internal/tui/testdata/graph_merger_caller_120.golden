@@ -14,9 +14,9 @@
   project-12 repo    offline                       tests_before_merge suite                  default
   project-13 repo    offline                       merge_authority    full                   default
   project-14 repo    offline                       worker_sandbox     sandboxed              default
-                                                   judge_consumers    charter                default
                                                    deploy_rule        brief                  default
                                                    autonomy           off                    default
+
 
 
 

@@ -44,7 +44,6 @@ func CharterBriefWithSettings(n Node, snap settings.Snapshot) string {
 	}
 	if rules != "" {
 		b.WriteString(rules + "\n")
-		b.WriteString(d.ConsumerText() + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

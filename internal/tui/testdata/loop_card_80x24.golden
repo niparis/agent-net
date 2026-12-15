@@ -16,9 +16,9 @@ Rules ────────────────────────�
 tests_before_merge suite-new-tests        maturity default
 merge_authority    delegated              maturity default
 worker_sandbox     sandboxed              maturity default
-judge_consumers    strict                 maturity default
 deploy_rule        ask                    maturity default
 autonomy           off                    default
+
 
 RECENT  3h ago maturity by trading-architect
 enter sessions  esc Graph  ctrl+u/ctrl+d scroll  n new  ? help  q quit

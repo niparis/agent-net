@@ -203,7 +203,7 @@ func (r *charterResolver) resolve(repo, agent string) (protocol.Charter, error) 
 		if value == "" {
 			return nil
 		}
-		if _, ok := protocol.CharterGuideFor(attr); !ok {
+		if !protocol.ValidCharterAttribute(attr) {
 			return nil
 		}
 		src := protocol.CharterSource{Level: level, Scope: scope, Value: value}

@@ -5,10 +5,6 @@
 package settings
 
 const (
-	FixedCharterConsumerTextCharter          = "\"judge requests from consumers by the charter\""
-	FixedCharterConsumerTextEscalate         = "\"escalate changes requested by consumers to the owner\""
-	FixedCharterConsumerTextFree             = "\"accept requests from consumers freely\""
-	FixedCharterConsumerTextStrict           = "\"judge requests from consumers strictly\""
 	FixedDeliveryCallerReviewAndMerge        = "\"Before you tell your user it is done: read {{where}}, follow the accept contract, then report what you checked. The test step owns test suites. Merge only if your user asked.\""
 	FixedDeliveryCleanupFirstDelay           = "\"1m\""
 	FixedDeliveryCleanupInterval             = "\"30m\""
@@ -101,10 +97,6 @@ const (
 
 // fixedValues maps an old setting key to the constant that replaced it.
 var fixedValues = map[string]string{
-	"charter.consumer_text_charter":             FixedCharterConsumerTextCharter,
-	"charter.consumer_text_escalate":            FixedCharterConsumerTextEscalate,
-	"charter.consumer_text_free":                FixedCharterConsumerTextFree,
-	"charter.consumer_text_strict":              FixedCharterConsumerTextStrict,
 	"delivery.caller_review_and_merge":          FixedDeliveryCallerReviewAndMerge,
 	"delivery.cleanup_first_delay":              FixedDeliveryCleanupFirstDelay,
 	"delivery.cleanup_interval":                 FixedDeliveryCleanupInterval,
