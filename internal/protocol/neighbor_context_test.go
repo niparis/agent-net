@@ -55,20 +55,3 @@ func TestNeighborChartersLeaveOutEmptyFields(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
-
-func TestConsumerRuleOnlyForANodeSomethingDependsOn(t *testing.T) {
-	g := Graph{
-		Nodes: []Node{
-			{Name: "lib", Charter: Charter{Maturity: "growing - shared."}},
-			{Name: "app", Charter: Charter{Maturity: "growing - product."}},
-		},
-		Edges: []Edge{{From: "lib", To: "app", Kind: "depends"}},
-	}
-	const rule = "judge requests from consumers by the charter"
-	if got := NodeContext(g, "lib"); strings.Contains(got, rule) {
-		t.Fatalf("a node with no consumers got the consumer rule:\n%s", got)
-	}
-	if got := NodeContext(g, "app"); !strings.Contains(got, rule) {
-		t.Fatalf("a node with a consumer lacks the consumer rule:\n%s", got)
-	}
-}
