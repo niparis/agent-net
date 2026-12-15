@@ -70,21 +70,6 @@ Step reports can also carry friction lines, which the gateway stores with the ch
 
 **Where:** `ReportStep` (the session node check, `by` and `reported_by`); `insertEvidence`; `reopenOwnReport`; `Evidence` in `internal/protocol/delivery_pipeline.go`.
 
-## How independence is set
-
-The reporter does not set the `independent` field. The gateway does, from who did the work:
-
-- an owner's answer or a GitHub result is `family`;
-- the same session that wrote the change is `none`;
-- another session of the same model maker is `session`;
-- a session of another model maker is `family`.
-
-Model makers are families such as anthropic, openai and google. Sonnet and Opus are one family.
-
-A step can require `session` or `family`. A pass that is not independent enough is ignored, and the step note says why. By default, review needs no independence ([0083](decisions/0083-review-independence-default-none.md)). The owner can turn it back on.
-
-**Where:** `IndependenceOf` and `ModelFamily` in `internal/protocol/delivery_pipeline.go`; `latest()` in the same file; [0083](decisions/0083-review-independence-default-none.md).
-
 ## Step tasks
 
 Each ready step creates a task for its owner. Tasks for one session can batch into one message. A task notice is sent once, and an expired undelivered notice lets a fresh one go. Nothing repeats a notice, and no stuck notice is sent.

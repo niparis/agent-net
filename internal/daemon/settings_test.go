@@ -31,11 +31,11 @@ func TestSettingsSnapshotOfflineAndOrder(t *testing.T) {
 	if err = d.loadSettingsSnapshot(); err != nil {
 		t.Fatal(err)
 	}
-	e, err := d.SettingsSnapshot().Resolve("delivery.pipeline.review.independent", settings.Where{})
+	e, err := d.SettingsSnapshot().Resolve("delivery.pipeline.merge.approver", settings.Where{})
 	if err != nil || string(e.Value) != `"none"` {
 		t.Fatalf("default %+v %v", e, err)
 	}
-	frame := []byte(`{"revision":5,"recipe":"x","values":[{"key":"delivery.pipeline.review.independent","level":"network","scope":"network","item":"","value":"family"},{"key":"future","level":"network","scope":"network","value":1}]}`)
+	frame := []byte(`{"revision":5,"recipe":"x","values":[{"key":"delivery.pipeline.merge.approver","level":"network","scope":"network","item":"","value":"delegate"},{"key":"future","level":"network","scope":"network","value":1}]}`)
 	if err = d.acceptSettingsSnapshot(frame, true); err != nil {
 		t.Fatal(err)
 	}
@@ -44,8 +44,8 @@ func TestSettingsSnapshotOfflineAndOrder(t *testing.T) {
 		t.Fatalf("unknown key not dropped: %+v", snap)
 	}
 	snap.Values[0].Value = json.RawMessage(`"none"`)
-	e, _ = d.SettingsSnapshot().Resolve("delivery.pipeline.review.independent", settings.Where{})
-	if string(e.Value) != `"family"` {
+	e, _ = d.SettingsSnapshot().Resolve("delivery.pipeline.merge.approver", settings.Where{})
+	if string(e.Value) != `"delegate"` {
 		t.Fatal("accessor was mutable")
 	}
 	if err = d.acceptSettingsSnapshot([]byte(`{"revision":4,"values":[]}`), false); err != nil {
@@ -115,7 +115,7 @@ func TestSettingsSnapshotLinkIgnoresUnknownFrames(t *testing.T) {
 		defer ws.CloseNow()
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		for _, frame := range []string{`{"type":"settings.sync","revision":9,"values":[{"key":"delivery.pipeline.review.independent","level":"network","scope":"network","value":"family"}]}`, `{"type":"future.unknown"}`, `{"type":"node.name","hostname":"fixture"}`} {
+		for _, frame := range []string{`{"type":"settings.sync","revision":9,"values":[{"key":"delivery.pipeline.merge.approver","level":"network","scope":"network","value":"delegate"}]}`, `{"type":"future.unknown"}`, `{"type":"node.name","hostname":"fixture"}`} {
 			if err = ws.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
 				sent <- err
 				return
@@ -282,10 +282,10 @@ func TestSettingsNamedTargetReadAndCTOParity(t *testing.T) {
 	if _, err := st.UpsertSession(n.cfg.NodeID, protocol.SessionInfo{Harness: "pi", NativeID: "named-target", Repo: protocol.RepoInfo{Project: "shop"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.WriteSettings([]gateway.SettingsChange{{Key: "delivery.pipeline.review.independent", Level: "repo", Scope: "shop", Value: json.RawMessage(`"family"`)}}, "owner", "fixture"); err != nil {
+	if _, err := st.WriteSettings([]gateway.SettingsChange{{Key: "delivery.pipeline.merge.approver", Level: "repo", Scope: "shop", Value: json.RawMessage(`"delegate"`)}}, "owner", "fixture"); err != nil {
 		t.Fatal(err)
 	}
-	request := protocol.SettingsReadRequest{Key: "delivery.pipeline.review.independent", Target: &protocol.SettingsTarget{Level: "repo", Name: "shop"}}
+	request := protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver", Target: &protocol.SettingsTarget{Level: "repo", Name: "shop"}}
 	rawArgs, _ := json.Marshal(request)
 	value, err := n.d.runCTOToolRaw(ctx, "agent_settings_read", rawArgs)
 	if err != nil {
@@ -299,7 +299,7 @@ func TestSettingsNamedTargetReadAndCTOParity(t *testing.T) {
 		t.Fatalf("CTO named read: %s %v", encoded, err)
 	}
 	row := out.Settings[0]
-	if string(row.Value) != `"family"` || string(row.Explicit) != `"family"` || row.Source != "repo shop" || row.SourceLevel != "repo" {
+	if string(row.Value) != `"delegate"` || string(row.Explicit) != `"delegate"` || row.Source != "repo shop" || row.SourceLevel != "repo" {
 		t.Fatalf("repo target fields: %+v", row)
 	}
 	if row.SourceRef == nil || row.SourceRef.Kind != "repo" || row.SourceRef.ID != "shop" || row.SourceRef.Name != "shop" {
@@ -322,7 +322,7 @@ func TestSettingsNamedTargetReadAndCTOParity(t *testing.T) {
 		t.Fatalf("public and CTO reads differ:\n%s\n%s", ordinaryJSON, ctoJSON)
 	}
 
-	agent, err := n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.review.independent", Target: &protocol.SettingsTarget{Level: "agent", Name: "shop"}}, false)
+	agent, err := n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver", Target: &protocol.SettingsTarget{Level: "agent", Name: "shop"}}, false)
 	if err != nil || len(agent) != 1 {
 		t.Fatalf("agent namesake: %+v %v", agent, err)
 	}
@@ -330,15 +330,15 @@ func TestSettingsNamedTargetReadAndCTOParity(t *testing.T) {
 		t.Fatalf("agent namesake read: %+v", agent[0])
 	}
 
-	legacy, err := n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.review.independent", Repo: "shop"}, false)
-	if err != nil || len(legacy) != 1 || string(legacy[0].Value) != `"family"` || string(legacy[0].Explicit) != `"family"` || legacy[0].Target != nil {
+	legacy, err := n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver", Repo: "shop"}, false)
+	if err != nil || len(legacy) != 1 || string(legacy[0].Value) != `"delegate"` || string(legacy[0].Explicit) != `"delegate"` || legacy[0].Target != nil {
 		t.Fatalf("legacy repo read changed: %+v %v", legacy, err)
 	}
 
-	if _, err = n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.review.independent", Repo: "shop", Target: request.Target}, false); err == nil {
+	if _, err = n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver", Repo: "shop", Target: request.Target}, false); err == nil {
 		t.Fatal("target and repo accepted together")
 	}
-	if _, err = n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.review.independent", Target: &protocol.SettingsTarget{Level: "repo", Name: "missing"}}, false); err == nil {
+	if _, err = n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver", Target: &protocol.SettingsTarget{Level: "repo", Name: "missing"}}, false); err == nil {
 		t.Fatal("unknown target read")
 	}
 }

@@ -38,11 +38,6 @@ func PipelineFromSettings(snap settings.Snapshot, repo string) (Pipeline, error)
 			req := Requirement{StepRef: StepRef{Step: StepReview}}
 			if set["review:findings_open=0"] {
 				req.Fields = map[string]string{FieldFindingsOpen: "0"}
-				for i := range p.Steps {
-					if p.Steps[i].Step == StepReview {
-						p.Steps[i].RequiredFrom = ""
-					}
-				}
 			}
 			requires = append(requires, req)
 		}
@@ -60,20 +55,6 @@ func PipelineFromSettings(snap settings.Snapshot, repo string) (Pipeline, error)
 		for i := range p.Steps {
 			if p.Steps[i].Step == StepMerge {
 				p.Steps[i].Requires = requires
-			}
-		}
-	}
-	if snap.DeliveryPipelineCutover {
-		for i := range p.Steps {
-			if p.Steps[i].Step != StepReview {
-				continue
-			}
-			p.Steps[i].Independent = snap.String("delivery.pipeline.review.independent", where)
-			if p.Steps[i].RequiredFrom != "" {
-				p.Steps[i].RequiredFrom = snap.String("delivery.pipeline.review.required_from", where)
-			}
-			for _, required := range snap.Strings("delivery.pipeline.review.requires", where) {
-				p.Steps[i].Requires = append(p.Steps[i].Requires, Requirement{StepRef: StepRef{Step: required}})
 			}
 		}
 	}

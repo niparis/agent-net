@@ -45,12 +45,12 @@ func TestWave3MachineSettingsThroughGateway(t *testing.T) {
 
 func TestWave3RepoOverrideSurvivesNetworkChange(t *testing.T) {
 	s, _ := newTestStore(t)
-	key := "delivery.pipeline.review.independent"
+	key := "delivery.pipeline.merge.approver"
 	child := SettingsChange{Key: key, Level: "repo", Scope: "alpha", Value: json.RawMessage(`"none"`)}
 	if _, err := s.WriteSettings([]SettingsChange{child}, "owner", "child"); err != nil {
 		t.Fatal(err)
 	}
-	parent := SettingsChange{Key: key, Level: "network", Scope: "network", Value: json.RawMessage(`"family"`)}
+	parent := SettingsChange{Key: key, Level: "network", Scope: "network", Value: json.RawMessage(`"delegate"`)}
 	if _, err := s.WriteSettings([]SettingsChange{parent}, "owner", "parent"); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestWave3RevisionKeepsLegacyHistoryUntouched(t *testing.T) {
 	if _, err := s.db.Exec(`INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,at) VALUES(41,1,'old','network','network','',NULL,'true','owner','legacy','write',0)`); err != nil {
 		t.Fatal(err)
 	}
-	change := SettingsChange{Key: "delivery.pipeline.review.independent", Level: "network", Scope: "network", Value: json.RawMessage(`"family"`)}
+	change := SettingsChange{Key: "delivery.pipeline.merge.approver", Level: "network", Scope: "network", Value: json.RawMessage(`"delegate"`)}
 	result, err := s.WriteSettings([]SettingsChange{change}, "owner", "test")
 	if err != nil || result.Revision != 42 {
 		t.Fatalf("revision: %+v %v", result, err)
@@ -83,7 +83,7 @@ func TestWave3RevisionKeepsLegacyHistoryUntouched(t *testing.T) {
 		t.Fatalf("snapshot revision: %d %v", snap.Revision, err)
 	}
 	change.Expect = change.Value
-	change.Value = json.RawMessage(`"session"`)
+	change.Value = json.RawMessage(`"owner"`)
 	result, err = s.WriteSettings([]SettingsChange{change}, "owner", "next")
 	if err != nil || result.Revision != 43 {
 		t.Fatalf("second revision: %+v %v", result, err)

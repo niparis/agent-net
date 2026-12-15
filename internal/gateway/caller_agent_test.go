@@ -341,24 +341,6 @@ func TestSessionThatFinishedNodeStepStaysBarredFromCallerSteps(t *testing.T) {
 	}
 }
 
-// A pass that does not count (not independent enough) leaves the step without
-// a task, as before: its reporter may report again, and nobody is notified.
-func TestUncountedPassQueuesNoNewTask(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.pipeline.review.independent", Level: "repo", Scope: "demo", Value: json.RawMessage(`"family"`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
-	id := r.submit(r.a, protocol.ChangeSubmitRequest{SessionID: r.caller, Project: "demo", Branch: "agent-net/uncounted", HeadCommit: commitA, Difficulty: "hard",
-		Origin: protocol.ChangeOrigin{Kind: protocol.OriginSession, SessionID: r.caller}}).Change.Change.ID
-	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepReview},
-		Result: protocol.StepResultPass, Commit: commitA, Fields: map[string]string{protocol.FieldFindingsOpen: "0"}})
-	var tasks int
-	if err := r.s.db.QueryRow(`SELECT count(*) FROM delivery_step_tasks WHERE change_id=? AND step='review'`, id).Scan(&tasks); err != nil || tasks != 0 {
-		t.Fatalf("an uncounted pass left %d review tasks, %v", tasks, err)
-	}
-}
-
 // BenchmarkCallerDispatch reports the statements in one steady dispatch pass.
 func BenchmarkCallerDispatch(b *testing.B) {
 	g := newGeneratedGateway(b, 60, 4000, liveOpenChanges, liveDoneChanges)

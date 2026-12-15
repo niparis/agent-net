@@ -38,55 +38,43 @@ func TestDeliveryPipelineViewShowsGraphOwners(t *testing.T) {
 	}
 }
 
-func TestDeliveryPipelineViewIncludesReviewSources(t *testing.T) {
-	for _, tc := range []struct{ key, value string }{{"delivery.pipeline.review.required_from", `"normal"`}, {"delivery.pipeline.review.independent", `"session"`}, {"delivery.pipeline.review.requires", `["accept"]`}} {
-		t.Run(tc.key, func(t *testing.T) {
-			snap := settings.Snapshot{DeliveryPipelineCutover: true, Values: []settings.Value{{Key: tc.key, Level: "repo", Scope: "repo", Value: json.RawMessage(tc.value)}}}
-			rows, err := Views(snap, protocol.SettingsReadRequest{Key: "delivery.pipeline", Repo: "repo"}, true)
-			if err != nil || len(rows) != 1 || !strings.Contains(rows[0].Source, "repo") {
-				t.Fatalf("source: %+v, %v", rows, err)
-			}
-		})
-	}
-}
-
 func TestViewsNamedTargetStructuredFields(t *testing.T) {
 	snap := settings.Snapshot{Revision: 9, Values: []settings.Value{
-		{Key: "delivery.pipeline.review.independent", Level: "network", Scope: "network", Value: json.RawMessage(`"none"`)},
-		{Key: "delivery.pipeline.review.independent", Level: "repo", Scope: "shop", Value: json.RawMessage(`"family"`)},
+		{Key: "delivery.pipeline.merge.approver", Level: "network", Scope: "network", Value: json.RawMessage(`"none"`)},
+		{Key: "delivery.pipeline.merge.approver", Level: "repo", Scope: "shop", Value: json.RawMessage(`"delegate"`)},
 	}}
 	target := &protocol.SettingsRef{Kind: "repo", ID: "shop", Name: "shop"}
-	rows, err := ViewsWithTarget(snap, protocol.SettingsReadRequest{Key: "delivery.pipeline.review.independent"}, true, settings.Where{}, target)
+	rows, err := ViewsWithTarget(snap, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver"}, true, settings.Where{}, target)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("views: %+v %v", rows, err)
 	}
 	row := rows[0]
-	if string(row.Value) != `"family"` {
+	if string(row.Value) != `"delegate"` {
 		t.Fatalf("repo fields: %+v", row)
 	}
 	if row.Source != "repo shop" || row.SourceLevel != "repo" || row.SourceRef == nil || row.SourceRef.ID != "shop" || row.SourceLabel != "repo shop" {
 		t.Fatalf("source fields: %+v", row)
 	}
-	if string(row.Explicit) != `"family"` || row.ExplicitNote != "" {
+	if string(row.Explicit) != `"delegate"` || row.ExplicitNote != "" {
 		t.Fatalf("explicit here: %+v", row)
 	}
 	if row.Target == nil || row.Target.ID != "shop" || row.RecipeDigest != settings.RecipeHash() || row.ContextRevision != 9 {
 		t.Fatalf("target and context: %+v", row)
 	}
 
-	snap.Values[0].Value = json.RawMessage(`"family"`)
-	snap.Values[1].Value = json.RawMessage(`"session"`)
-	rows, err = ViewsWithTarget(snap, protocol.SettingsReadRequest{Key: "delivery.pipeline.review.independent"}, true, settings.Where{}, target)
+	snap.Values[0].Value = json.RawMessage(`"delegate"`)
+	snap.Values[1].Value = json.RawMessage(`"owner"`)
+	rows, err = ViewsWithTarget(snap, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver"}, true, settings.Where{}, target)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("override view: %+v %v", rows, err)
 	}
 	row = rows[0]
-	if string(row.Value) != `"session"` || row.SourceLevel != "repo" || row.SourceRef == nil || row.SourceRef.ID != "shop" || row.SourceLabel != "repo shop" {
+	if string(row.Value) != `"owner"` || row.SourceLevel != "repo" || row.SourceRef == nil || row.SourceRef.ID != "shop" || row.SourceLabel != "repo shop" {
 		t.Fatalf("override fields: %+v", row)
 	}
 
 	agent := &protocol.SettingsRef{Kind: "agent", ID: "reviewer", Name: "reviewer"}
-	rows, err = ViewsWithTarget(settings.Snapshot{Revision: 3}, protocol.SettingsReadRequest{Key: "delivery.pipeline.review.independent"}, true, settings.Where{}, agent)
+	rows, err = ViewsWithTarget(settings.Snapshot{Revision: 3}, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver"}, true, settings.Where{}, agent)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("not-set fields: %+v %v", rows, err)
 	}

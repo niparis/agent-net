@@ -35,17 +35,17 @@ func TestStandardAndParity(t *testing.T) {
 
 func TestResolveSourceIdentity(t *testing.T) {
 	s := Snapshot{Revision: 4, Values: []Value{
-		{Key: "delivery.pipeline.review.independent", Level: "network", Scope: "network", Value: raw(`"none"`)},
-		{Key: "delivery.pipeline.review.independent", Level: "repo", Scope: "shop", Value: raw(`"family"`)},
+		{Key: "delivery.pipeline.merge.approver", Level: "network", Scope: "network", Value: raw(`"none"`)},
+		{Key: "delivery.pipeline.merge.approver", Level: "repo", Scope: "shop", Value: raw(`"delegate"`)},
 	}}
-	e, err := s.Resolve("delivery.pipeline.review.independent", Where{Repo: "shop"})
+	e, err := s.Resolve("delivery.pipeline.merge.approver", Where{Repo: "shop"})
 	if err != nil || e.SourceLevel != "repo" || e.SourceID != "shop" {
 		t.Fatalf("repo source: %+v %v", e, err)
 	}
-	s.Values[0].Value = raw(`"family"`)
-	s.Values[1].Value = raw(`"session"`)
-	e, err = s.Resolve("delivery.pipeline.review.independent", Where{Repo: "shop"})
-	if err != nil || e.Source != "repo shop" || e.SourceLevel != "repo" || e.SourceID != "shop" || string(e.Value) != `"session"` {
+	s.Values[0].Value = raw(`"delegate"`)
+	s.Values[1].Value = raw(`"owner"`)
+	e, err = s.Resolve("delivery.pipeline.merge.approver", Where{Repo: "shop"})
+	if err != nil || e.Source != "repo shop" || e.SourceLevel != "repo" || e.SourceID != "shop" || string(e.Value) != `"owner"` {
 		t.Fatalf("override source: %+v %v", e, err)
 	}
 	s.Values = []Value{

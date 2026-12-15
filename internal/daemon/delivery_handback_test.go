@@ -205,9 +205,6 @@ func TestCompleteHandbackRecordsAChange(t *testing.T) {
 				t.Errorf("accept evidence: %+v", ev)
 			}
 		case protocol.StepReview:
-			if got := ev.Fields[protocol.FieldIndependent]; got != protocol.IndependentSession {
-				t.Errorf("a review by the same model maker is independent=%q, want %q", got, protocol.IndependentSession)
-			}
 			if ev.ByModelFamily != "anthropic" {
 				t.Errorf("review model family %q", ev.ByModelFamily)
 			}

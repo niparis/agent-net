@@ -21,6 +21,7 @@ func TestBatchTipMergeRecordsThePostMergeTest(t *testing.T) {
 		return r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: ref, Result: protocol.StepResultPass, Commit: commit, Fields: fields, MergeContainsHead: &yes}).Change.Change
 	}
 	pass(stepAccept, commitA, nil)
+	pass(protocol.StepRef{Step: protocol.StepReview}, commitA, nil)
 	pass(protocol.StepRef{Step: protocol.StepTest}, commitA, map[string]string{
 		protocol.FieldSuite:        protocol.SuiteFull,
 		protocol.FieldRun:          "https://ci.example/run/42",
@@ -40,7 +41,7 @@ func TestBatchTipMergeRecordsThePostMergeTest(t *testing.T) {
 		t.Fatal("the post-merge test was not recorded from the tested batch tip")
 	}
 	if auto.Result != protocol.StepResultPass || auto.Fields[protocol.FieldSuite] != protocol.SuiteFull ||
-		auto.Fields[protocol.FieldRun] != "https://ci.example/run/42" || auto.Fields[protocol.FieldIndependent] == "" {
+		auto.Fields[protocol.FieldRun] != "https://ci.example/run/42" {
 		t.Fatalf("the recorded post-merge test: %+v", auto)
 	}
 	if !strings.Contains(auto.Note, "batch tip") {
@@ -60,6 +61,7 @@ func TestMergeOtherThanTheTestedTipRecordsNoPostMergeTest(t *testing.T) {
 		return r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: ref, Result: protocol.StepResultPass, Commit: commit, Fields: fields, MergeContainsHead: &yes}).Change.Change
 	}
 	pass(stepAccept, commitA, nil)
+	pass(protocol.StepRef{Step: protocol.StepReview}, commitA, nil)
 	pass(protocol.StepRef{Step: protocol.StepTest}, commitA, map[string]string{
 		protocol.FieldSuite:        protocol.SuiteFull,
 		protocol.FieldRun:          "https://ci.example/run/42",
@@ -93,7 +95,7 @@ func TestBatchGivesEveryChangeThePostMergeTestFromOneRun(t *testing.T) {
 			t.Fatalf("%s has no after-merge test from the batch run", b.id)
 		}
 		if auto.Result != protocol.StepResultPass || auto.Fields[protocol.FieldSuite] != protocol.SuiteFull ||
-			auto.Fields[protocol.FieldRun] != batchRun || auto.Fields[protocol.FieldIndependent] == "" {
+			auto.Fields[protocol.FieldRun] != batchRun {
 			t.Fatalf("%s recorded post-merge test: %+v", b.id, auto)
 		}
 		if !strings.Contains(auto.Note, "batch tip") {
@@ -181,6 +183,7 @@ func submitBatchTestedAtTip(r *deliveryRig) []batchChange {
 	}
 	for _, b := range batch {
 		r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: b.id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: b.head})
+		r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: b.id, StepRef: protocol.StepRef{Step: protocol.StepReview}, Result: protocol.StepResultPass, Commit: b.head})
 		r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: b.id, StepRef: protocol.StepRef{Step: protocol.StepTest}, Result: protocol.StepResultPass, Commit: b.head,
 			Fields: map[string]string{protocol.FieldSuite: protocol.SuiteFull, protocol.FieldRun: batchRun, protocol.FieldTestedCommit: batchTip}})
 	}

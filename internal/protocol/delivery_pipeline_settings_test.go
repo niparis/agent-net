@@ -142,22 +142,6 @@ func TestPipelineSettingsRenderCustomDeployApprover(t *testing.T) {
 	}
 }
 
-func TestPipelineSettingsResolveReviewRules(t *testing.T) {
-	snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{
-		{Key: "delivery.pipeline.review.required_from", Level: "repo", Scope: "demo", Value: json.RawMessage(`"normal"`)},
-		{Key: "delivery.pipeline.review.independent", Level: "repo", Scope: "demo", Value: json.RawMessage(`"session"`)},
-		{Key: "delivery.pipeline.review.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["test"]`)},
-	}}
-	p, err := PipelineFromSettings(snap, "demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	review, _ := p.Find(StepRef{Step: StepReview})
-	if review.RequiredFrom != "normal" || review.Independent != IndependentSession || len(review.Requires) != 1 || review.Requires[0].Step != StepTest {
-		t.Fatalf("review rules = %+v", review)
-	}
-}
-
 func TestMergeSuiteAndTestsAddedBothRequired(t *testing.T) {
 	snap := settings.Snapshot{DeliveryPipelineCutover: true, Values: []settings.Value{{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review","test:suite","test:tests_added"]`)}}}
 	for _, canonical := range []bool{true, false} {
@@ -201,13 +185,8 @@ func TestPipelineCarriesNoRequiredRisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), "required_risk") {
-		t.Fatalf("pipeline carries required_risk: %s", raw)
-	}
-	for _, st := range p.Status(testChange(), nil) {
-		if st.Step == StepReview && st.State != StepStateSkipped {
-			t.Fatalf("a normal change needs no review: %+v", st)
-		}
+	if strings.Contains(string(raw), "required_risk") || strings.Contains(string(raw), "required_from") {
+		t.Fatalf("pipeline carries required_risk or required_from: %s", raw)
 	}
 }
 

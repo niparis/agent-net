@@ -1,28 +1,5 @@
 format: 1
 settings:
-  - key: delivery.pipeline.review.required_from
-    description: The lowest difficulty that requires review.
-    kind: rule
-    type: enum
-    values: [very_complex, hard, normal, simple, trivial]
-    levels: [network, repo]
-    default: hard
-    live: true
-  - key: delivery.pipeline.review.independent
-    description: How independent review evidence must be.
-    kind: rule
-    type: enum
-    values: [none, session, family]
-    levels: [network, repo]
-    default: none
-    live: true
-  - key: delivery.pipeline.review.requires
-    description: Steps that must pass before review.
-    kind: rule
-    type: set
-    levels: [network, repo]
-    default: []
-    live: true
   - key: delivery.pipeline.merge.requires
     description: Evidence required before merge.
     kind: rule

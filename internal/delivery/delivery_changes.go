@@ -417,10 +417,9 @@ func (s *Store) SubmitChange(machine string, q protocol.ChangeSubmitRequest) (pr
 // on machine; done_by must be a worker it started or the person directly
 // approving a delegated step. With owner_words it records the owner's approval
 // of an approval step, after finding the quote in its own record. The gateway
-// fills the revision, who did the work with its model, and the independent
-// field, then checks the evidence with Pipeline.Accepts. A merge pass marks the
-// change merged, and done once every step after merge has passed; a close stops
-// it.
+// fills the revision and who did the work with its model, then checks the
+// evidence with Pipeline.Accepts. A merge pass marks the change merged, and done
+// once every step after merge has passed; a close stops it.
 // Stored evidence never changes: a merger's pass that confirms a merge the
 // daemon saw from git is a newer report, and the pipeline reads that one.
 func (s *Store) ReportStep(machine string, q protocol.StepReportRequest) (protocol.StepReportResult, error) {
@@ -623,7 +622,6 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 		fields[k] = v
 	}
 	family := doer.Family()
-	fields[protocol.FieldIndependent] = protocol.IndependenceOf(c.Origin, by, family)
 	if wordsTypedIn != "" {
 		fields[protocol.FieldOwnerWordsSession] = wordsTypedIn
 	}
@@ -1442,10 +1440,8 @@ func (s *Store) insertTrainTipPostMergeTest(tx *sql.Tx, c protocol.Change, p pro
 			continue
 		}
 		fields := map[string]string{protocol.FieldSuite: protocol.SuiteFull}
-		for _, k := range []string{protocol.FieldRun, protocol.FieldIndependent} {
-			if test.Fields[k] != "" {
-				fields[k] = test.Fields[k]
-			}
+		if test.Fields[protocol.FieldRun] != "" {
+			fields[protocol.FieldRun] = test.Fields[protocol.FieldRun]
 		}
 		auto := protocol.Evidence{ChangeID: id, Revision: ch.Revision, StepRef: protocol.StepRef{Step: protocol.StepTest, AfterMerge: true}, Result: protocol.StepResultPass, Commit: ch.MergedCommit,
 			Fields: fields, By: test.By, ReportedBy: test.ReportedBy, ByModel: test.ByModel, ByModelFamily: test.ByModelFamily,

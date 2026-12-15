@@ -96,8 +96,6 @@ Step owners (`delivery_owner_set`):
 | deploy | @caller, node <name>, @owner |
 | verify | @caller, node <name>, @owner |
 
-Review is required from difficulty `hard`; evidence independence is none, session, family.
-
 `session_change` action `merger_start` starts the project's merger and assigns it the test and merge steps; `merger_stop` ends the merger session and its running tests, gives the steps it claimed back to the queue, and returns the steps to the caller. A new `merger_start` ends the old merger the same way, so a project never has two. A release after merge can also be assigned to `@merger` with `delivery_owner_set` step `release`, `after_merge` true.
 
 A deploy step runs only when the deploy rule is not `brief`; with `brief` the caller deploys as briefed.
@@ -184,9 +182,6 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 
 | key | levels | default | values or range | tier | description |
 |---|---|---|---|---|---|
-| `delivery.pipeline.review.required_from` | network, repo | hard | very_complex, hard, normal, simple, trivial | 1 | The lowest difficulty that requires review. |
-| `delivery.pipeline.review.independent` | network, repo | none | none, session, family | 1 | How independent review evidence must be. |
-| `delivery.pipeline.review.requires` | network, repo | [] | - | 1 | Steps that must pass before review. |
 | `delivery.pipeline.merge.requires` | network, repo | [accept, review, test:suite] | - | 1 | Evidence required before merge. |
 | `delivery.pipeline.merge.approver` | network, repo | none | none, delegate, owner | 1 | Who approves the merge step. |
 | `delivery.pipeline.deploy.approver` | network, repo | none | none, delegate, owner | 1 | Who approves the deploy step. |
