@@ -513,7 +513,7 @@ func (a *codexAdapter) Deliver(ctx context.Context, target protocol.SessionInfo,
 	var plan charterPlan
 	if target.SessionID != "" {
 		if got, ok := a.d.policyOf(ctx, target.SessionID); ok {
-			plan = a.d.charterSends.planSend(target.SessionID, got.Charter, got.Notes)
+			plan = a.d.charterSends.planSend(target.SessionID, got.Charter)
 		}
 	}
 	compacted := a.d.takeStartContextDue(target.SessionID)

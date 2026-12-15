@@ -36,33 +36,3 @@ func TestCTOStartTextCarriesItsAgentCharter(t *testing.T) {
 		}
 	}
 }
-
-// A new CTO conversation reads its charter and the titles of its notes, in
-// that order. There is no standing orders block between them: orders live in
-// charters now.
-func TestCTOStartTextCarriesCharterAndNotes(t *testing.T) {
-	g := startGateway(t, t.TempDir(), "")
-	n := startWorkerNode(t, g, shortSet, nil)
-	ctx := context.Background()
-	if err := n.d.registerCTOSession(ctx); err != nil {
-		t.Fatal(err)
-	}
-	setCTOCharter(t, g, "bug reports from the owner's agents")
-	if _, err := g.gw.Store().WriteNote(n.d.ctoSessionID(), protocol.NoteWriteRequest{Name: "release-habits", Description: "how the owner ships", Body: "ship on green", Scope: "agent"}); err != nil {
-		t.Fatal(err)
-	}
-	for name, got := range map[string]string{"system prompt": n.d.ctoSystemPrompt(ctx)} {
-		charter := strings.Index(got, "accepts: bug reports from the owner's agents")
-		notes := strings.Index(got, "release-habits")
-		if charter < 0 || notes < 0 {
-			t.Errorf("%s lacks the charter or the notes: %q", name, got)
-			continue
-		}
-		if charter > notes {
-			t.Errorf("%s is out of order, want charter then notes: %q", name, got)
-		}
-		if strings.Contains(got, "standing orders") {
-			t.Errorf("%s still carries standing orders: %q", name, got)
-		}
-	}
-}

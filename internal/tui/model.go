@@ -176,8 +176,6 @@ type Model struct {
 	showHiddenNodes           bool
 	settingsRow               int
 	settingValues             []protocol.SettingView
-	notes                     []protocol.StandingOrder
-	standingRemoved           *protocol.StandingOrder
 	settingEdit               int
 	settingRepo               string
 	settingUndoRevision       int64
@@ -966,8 +964,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onLeadSaved(msg)
 	case actionMsg:
 		return m.onAction(msg)
-	case standingMsg:
-		return m.onStanding(msg)
 	case settingValuesMsg:
 		if msg.err != nil {
 			m.failErr(msg.err, "Settings: "+explain(msg.err))
@@ -989,7 +985,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		next, cmd := m.onAppsResult(msg)
 		if next.tab == settingsTab && msg.op == "apps.list" {
-			cmd = tea.Batch(cmd, next.loadSettingValues(), next.loadStandingOrders())
+			cmd = tea.Batch(cmd, next.loadSettingValues())
 		}
 		if next.tab == settingsTab {
 			items := next.settingsItems()

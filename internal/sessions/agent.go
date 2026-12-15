@@ -116,11 +116,6 @@ func (s *Store) SetSessionAgent(node string, p protocol.SessionAgentSetRequest) 
 	if err = s.checkActiveSessionIdentity(tx, p.SessionID); err != nil {
 		return res, err
 	}
-	if p.CopyNotes {
-		if res.CopiedNotes, res.KeptNotes, err = s.copyAgentNotesTx(tx, old, p.Agent, s.now()); err != nil {
-			return res, err
-		}
-	}
 	return res, tx.Commit()
 }
 

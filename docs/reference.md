@@ -323,11 +323,7 @@ Claude has its built-in tools and reads the owner's Claude settings, hooks and
 plugins, as a coding session does ([decision 0157](decisions/0157-cto-full-power-and-own-folders.md)).
 The CTO prompt is added with `--append-system-prompt`, so Claude Code's default
 system prompt, with its built-in tool guidance, stays. The CTO's start text
-(its brief, its charter and the titles of its gateway notes)
-is part of that prompt, or of the developer instructions for Codex. Claude Code's auto
-memory is off for the CTO (`autoMemoryEnabled: false` in its launch settings):
-its memory is its gateway notes, saved with `agent_note_write` and read with
-`agent_notes_find` (owner decision 2026-11-13). Coding sessions keep both.
+(its brief and charter) is part of that prompt, or of the developer instructions for Codex. Claude Code's auto memory remains available.
 
 The CTO's own skill, `agent-net-setup`, is carried in the daemon's binary.
 Before each CTO start the daemon writes it into the folder that harness reads:
@@ -336,8 +332,7 @@ Before each CTO start the daemon writes it into the folder that harness reads:
 Codex CTO (decision 0171). The gateway
 stores no skill.
 
-A switch of harness starts the new CTO session fresh with its charter and
-gateway notes. The old conversation is not copied and no note is written. The
+A switch of harness starts the new CTO session fresh with its charter. The old conversation is not copied and no note is written. The
 CTO timeline shows the conversations of the harness it runs, not of the others.
 
 Every delivered message to a session is checked for a turn (decision 0171). If
@@ -466,7 +461,6 @@ names are `overview`, `sessions`, `session`, `proposals`, `feed`, `messages`,
 |---|---|
 | `agent_sessions_find` | Sessions and one session's full profile by id or session |
 | `agent_owner_words_find` | For repo leads and the CTO: whether the owner typed a quote in the last 24 hours, and where and when (see Owner words check). Never the text. |
-| `agent_notes_find`, `agent_note_write` | The CTO's notes (agent `cto`) and the owner-wide ones, as for an agent (see Gateway notes) |
 | `agent_machines_find` | Machines, and one machine's details by id or machine (health, load, processes, models, quotas or track record) |
 | `agent_machine_log` | Redacted daemon or gateway log on one online machine |
 | `agent_projects_find` | Public projects and where they live |
@@ -526,7 +520,7 @@ no-op. This is not an arbitrary RPC passthrough. The available families are:
 | Owner operation family | CTO operator methods |
 |---|---|
 | Owner data | `info`, `nodes`, `list`, `projects`, `events`, `message_status`, `workers`, `worker_log`, `sessions_archived`, `project_display_get`, `session_start_get`, `apps.pending`, `outcome_inbox`, `held_list`, `usage`, `usage_top`, `counts`, `session_text`, `conversations`, `conversation_messages`, `graph_view`, `graph_get`, `charter_history`, `edge_history`, `node_settings_get`, `cto_graph_history` |
-| Session controls | `session_pin`, `sessions_archive` (including `restore` and `dry_run`), `session_stop`, `session_resume`, `session_agent_list`, `session_agent_set`, `notes_copy`, `notes_uncopy`, `session_enter`, `cto_enter`, `cto_send`, `loop_resume` |
+| Session controls | `session_pin`, `sessions_archive` (including `restore` and `dry_run`), `session_stop`, `session_resume`, `session_agent_list`, `session_agent_set`, `session_enter`, `cto_enter`, `cto_send`, `loop_resume` |
 | Owner preferences and worker selection | `hidden_get/set`, `timezone_get/set`, `worker_floors_get/set/reset`, `difficulty_get/set`, `integrations_get`, `protected_providers_get`, `worker_providers_get`, `scores_get`, `scores_weekly`, `worker_rotation_get`, `difficulty_judge_pick`, `settings_owner_read` |
 | Delivery and merger | `delivery_owner_set`, `delivery_owner_answer`, `merger_get`, `merger_set`, `merger_restore`, `edge_set`, `changes_owner_find`, `changes_owner_report`, `worker_defect` |
 | Other owner operations | `gateway_backup` |
@@ -677,9 +671,7 @@ The worker floor, 90% block, burn hold and quota refusal functions are called on
 
 ## Standing orders (removed)
 
-The owner's standing orders and rules moved into charters and the merger brief. Migration 273 deleted those rows from the `standing_orders` table. The table stays: it holds the gateway notes ([decision 0158](decisions/0158-gateway-notes-v1.md)) and the answer rows. The CTO tool `cto_standing_orders` and the gateway frames `standing.update`, `standing.search` and `standing.history` are gone. The CTO's start text no longer carries orders.
-
-The TUI, Settings, section "Notes" lists the gateway notes. The operator method `standing_orders` takes `action` `list` or `remove` (with `order_id`), or `restore` to put a removed note back. The gateway frames are `standing.list`, `standing.save` (restore only) and `standing.remove`.
+The standing orders and gateway notes features are removed. Their database tables remain for compatibility.
 
 ## Commands
 
@@ -741,7 +733,7 @@ text is not copied into a local override when opening the form.
 
 The gateway stores repo charter attributes, edges and graph history in `charter_values`, `graph_edges` and `graph_history`. It has no table of nodes. A repo with a charter value is an explicit node, and so is an agent with the role `architect` that is not tombstoned (the node kind `architect`). A repo that has only an edge is a node too. A repo whose charter is cleared, with no edge, no session and no project folder, drops out of the graph. All three charter levels (global, repo, agent) use `charter_values`, keyed by level, scope and attribute. Repo and agent charter changes keep the history types `charter` and `agent_charter` in `graph_history`. Node settings, including the worker sandbox, use the settings layer and its history. Old node and project-policy worker values remain as a downgrade backup. Git working trees reported by sessions and registered projects also appear as implicit component nodes, except roots in temporary folders or the home folder itself. Registrations are checked for Git by the reporting daemon. The following local methods are behind the owner gate and relay to the gateway. Agents cannot call them.
 
-The gateway stores one repo context and an agent identity for each lasting session. It defaults the agent to the repo owner. In Sessions, select a running session and press right until the AGENT cell appears; Space cycles through the available agents. The agent's charter and governance edges follow that selection, while the session keeps its repo and any merger assignment. The owner can change this field; sessions cannot. The gateway keeps no separate history table for these changes. The owner-only daemon methods `session_agent_list {}` and `session_agent_set {session_id, agent}` list choices and set the agent by its ID. Notes belong to the agent node, so a moved session stops seeing the notes of its old agent. `session_agent_set` takes an optional `copy_notes` flag. When it is true, the gateway copies the old agent's agent-scope notes to the new agent in the same step. The old agent keeps all its notes, and a note whose name the new agent already has is kept as it is. The answer lists `copied_notes` (the new note ids) and `kept_notes` (the names it skipped). Without the flag nothing is copied. The owner-only method `notes_copy {from_agent, to_agent}` does the same copy between two agents without moving a session, and answers `copied_notes` and `kept_notes`. `notes_uncopy {ids}` deletes the agent-scope notes with those ids; it is the undo of a copy and touches no other note. The CTO runs all three as `cto_op` ops, and its undo for `session_agent_set` with `copy_notes` and for `notes_copy` moves the session back and removes only the notes that call copied.
+The gateway stores one repo context and an agent identity for each lasting session. It defaults the agent to the repo owner. In Sessions, select a running session and press right until the AGENT cell appears; Space cycles through the available agents. The agent's charter and governance edges follow that selection, while the session keeps its repo and any merger assignment. The owner can change this field; sessions cannot. The gateway keeps no separate history table for these changes. The owner-only daemon methods `session_agent_list {}` and `session_agent_set {session_id, agent}` list choices and set the agent by its ID.
 
 A worker session belongs to its run instead; the gateway records the caller's agent when the worker starts and keeps it on the completed run. Owner pseudo-sessions have no agent, and the CTO uses the CTO agent. The legacy project strings remain available to older daemons.
 
@@ -3492,33 +3484,11 @@ also includes `io_pressure=` from `/proc/pressure/io` and `mem=` from
 dump is written per freeze and one per 10 minutes; no call waits for it and no
 store lock is taken.
 
-The gateway's standing_orders table holds notes and answer rows: id, text,
-saved_at, source, tags (a JSON list), pinned, updated_at, kind (feedback, fact,
-reference, answer, correction), area (optional repo name) and ref (optional ask id). An external-content
-standing_orders_fts FTS5 index follows text and tags through triggers.
-standing_order_history records order_id, text, tags, kind, area, ref and changed_at before each
-update or removal.
-
-The CTO's start text carries its charter and the titles of its gateway notes. A Claude CTO gets the current block on its next prompt after a change to the charter or the notes. The prompt hook makes one gateway read, `context.get`.
+The CTO's start text carries its charter. A Claude CTO gets the current charter on its next prompt after a change. The prompt hook reads `context.get`.
 
 ### Owner words check
 
 `agent_owner_words_find {quote}` (daemon method `owner_words_find`) is in the catalog for agents and the CTO. The daemon answers only repo leads and the CTO; it refuses other sessions and workers. The quote is 1 to 300 characters. Quotes shorter than 8 characters match only a whole message, ignoring case, white space and trailing `.`, `!` or `?`. It answers `{found, session_id, session_name, at, source}`: where and when the owner typed the quote, or when he sent it to the caller in person (`source` is `message`; a prompt he typed is `typed`). It looks the way a start's `owner_words` looks: the last 24 hours, ignoring case and white space, in the caller's session, then on the machine, then in the gateway's store. It only reads. It never returns the text, and a lookup that fails is an error, not a `found: false`. What it reveals is in [security](security.md#sending-as-the-owner-and-who-may-start-workers).
-
-### Gateway notes
-
-Notes are named memory kept at the gateway, in the `standing_orders` table ([decision 0158](decisions/0158-gateway-notes-v1.md)). A note is a row with a `name`. The migration adds the columns `scope` (`agent`, `project` or `owner`; old rows are `owner`), `scope_ref` (the agent node or the project; empty for `owner`), `name`, `description`, `used_at` and `uses`. One note exists per `(scope, scope_ref, name)`.
-
-Two agent tools, in the catalog for agents, workers and the CTO (Pi and OpenCode get them through `tools.gen.ts`):
-
-- **`agent_note_write` `{name, description, body, scope, kind}`** (daemon method `note_write`, gateway frame `note.write`). `name` is lower case with hyphens. `scope` is `agent` (default), `project` or `owner`; only the owner and the CTO write `owner`, and the gateway refuses it from any other session. `kind` is `feedback`, `fact` (default) or `reference`; `rule` is the owner's and is refused. The same name in the same scope updates the note and keeps the old text in the history. The answer has `created`, `similar` (up to 3 notes of the session's visible scopes that look alike) and `note`.
-- **`agent_notes_find` `{text, scope, stale}`** (`notes_find`, `notes.find`). It answers with at most 20 notes, bodies included, `total` and `stale_count`. With `text` the best 3 matches count as used. `stale: true` lists notes that were not read or written for 30 days. A stale note carries `stale: true`. Nothing is deleted by age.
-
-The gateway reads the agent and the project from the calling session. A worker uses the agent that called it. The CTO uses the agent `cto`, no project. The command line has no notes.
-
-At session start `context.get` answers the charter text in `charter` and the notes line in a separate field, `notes`: `[agent-net] Your notes (<count>): <names>. Read one with agent_notes_find; save one with agent_note_write.` The count is the agent's and the project's notes; the names are the 5 most used of them, in name order, with `...` when there are more. Owner-wide notes are not listed; `agent_notes_find` finds them. A session with no own notes gets no line. Descriptions and bodies are never in it. The notes are kept out of the charter text because the daemon hashes that text to decide when to send it again. A Claude Code session gets the line on its first prompt, after a compaction, and when the line changes. A new body or description sends nothing. Pi and OpenCode get the line with every request.
-
-In the TUI, Settings, "Notes" lists each note with kind, name, description and scope, and marks stale ones; `x` deletes one and `u` puts it back (`standing_orders` with `action` `list` also answers `notes`).
 
 ### Automatic nudges
 

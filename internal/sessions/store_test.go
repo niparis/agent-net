@@ -327,12 +327,7 @@ func TestRenameSessionAndValidation(t *testing.T) {
 func TestSessionAgentSetAndActiveIdentity(t *testing.T) {
 	s, _ := newTestStore(t)
 	var leads []string
-	var notes int
 	s.deps.KeepLeadTx = func(q AskDB, agent string) error { leads = append(leads, agent); return nil }
-	s.deps.CopyAgentNotesTx = func(q AskDB, from, to string, now time.Time) ([]string, []string, error) {
-		notes++
-		return []string{"n1"}, nil, nil
-	}
 	insertNode(t, s, "n1", "host1")
 	insertSession(t, s, "s_own", "n1", "owner", "owner", "owner", "idle", true)
 	insertAgent(t, s, "a1", "")
@@ -350,10 +345,10 @@ func TestSessionAgentSetAndActiveIdentity(t *testing.T) {
 		t.Fatal("options for another machine's owner were admitted")
 	}
 
-	res, err := s.SetSessionAgent("n1", protocol.SessionAgentSetRequest{Owner: "s_own", SessionID: "s1", Agent: "a2", CopyNotes: true})
+	res, err := s.SetSessionAgent("n1", protocol.SessionAgentSetRequest{Owner: "s_own", SessionID: "s1", Agent: "a2"})
 	must(t, err)
-	if !res.OK || len(res.CopiedNotes) != 1 || notes != 1 {
-		t.Fatalf("set result = %+v, copy calls = %d, want OK with one copied note", res, notes)
+	if !res.OK {
+		t.Fatalf("set result = %+v, want OK", res)
 	}
 	if len(leads) != 2 || leads[0] != "a2" || leads[1] != "a1" {
 		t.Fatalf("lead calls = %v, want the new and the old agent", leads)

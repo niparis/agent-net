@@ -4,7 +4,7 @@ import "testing"
 
 func TestStripStartBlock(t *testing.T) {
 	charter := AgentCharterHeading + "\npurpose: run the network\nrules: plain English"
-	notes := NotesIndexHeading + "1): deploy-order. Read one with agent_notes_find; save one with agent_note_write."
+	notes := legacyNotesHeading + "1): deploy-order. Read one with agent_notes_find; save one with agent_note_write."
 	for _, tc := range []struct {
 		name string
 		text string

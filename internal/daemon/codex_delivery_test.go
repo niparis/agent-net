@@ -170,7 +170,7 @@ func TestCodexSessionStartBlockAgainAfterCompaction(t *testing.T) {
 	if !ok {
 		t.Fatal("cannot read initial charter")
 	}
-	n.d.charterSends.record(n.d.charterSends.planSend(sid, got.Charter, got.Notes))()
+	n.d.charterSends.record(n.d.charterSends.planSend(sid, got.Charter))()
 	first := protocol.Message{ID: "msg-codex-c1", Body: "first", From: "agent-a", FromName: "agent-a"}
 	codexDeliver(t, n, first)
 	if got := queuedText(f, first.ID); got != codexFrame(first) {

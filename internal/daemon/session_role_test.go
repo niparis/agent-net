@@ -49,10 +49,8 @@ func TestClaudeStartSpecAppliesTheCTORole(t *testing.T) {
 	if err := json.Unmarshal([]byte(argValue(args, "--mcp-config")), &mcp); err != nil || mcp.Servers["agent-net-cto"].Command != "/bin/agent-net" || strings.Join(mcp.Servers["agent-net-cto"].Args, " ") != "cto-mcp" {
 		t.Errorf("mcp config %q: %v", argValue(args, "--mcp-config"), err)
 	}
-	// The owner's decision of 2026-11-13: the CTO's memory is gateway notes
-	// only, so Claude Code's auto memory is off for its launch and for no other.
-	if !strings.Contains(cto.Settings, `"autoMemoryEnabled":false`) || strings.Contains(coding.Settings, "autoMemoryEnabled") {
-		t.Errorf("auto memory must be off for the CTO launch only: cto %s, coding %q", cto.Settings, coding.Settings)
+	if strings.Contains(cto.Settings, `"autoMemoryEnabled":false`) || strings.Contains(coding.Settings, `"autoMemoryEnabled":false`) {
+		t.Errorf("auto memory is disabled: cto %s, coding %q", cto.Settings, coding.Settings)
 	}
 	if !strings.Contains(cto.Settings, `"AGENT_NET_CTO":"1"`) || !strings.Contains(cto.Settings, "mcp__agent-net-cto__agent_message_send") {
 		t.Errorf("role settings: %s", cto.Settings)
@@ -110,7 +108,7 @@ func TestCTORoleSpecDrivesTheClaudeLaunch(t *testing.T) {
 	spec := d.ctoRoleSpec(ctx)
 	prompt := d.ctoSystemPrompt(ctx)
 	if spec.Name != protocol.RoleCTO || spec.MCPProfile != toolcatalog.RoleCTO ||
-		!spec.AutoMemoryOff || !spec.FullPower || spec.InitialPrompt != prompt || spec.Folder == nil || spec.Folder() != filepath.Join(state, "cto") {
+		spec.AutoMemoryOff || !spec.FullPower || spec.InitialPrompt != prompt || spec.Folder == nil || spec.Folder() != filepath.Join(state, "cto") {
 		t.Fatalf("ctoRoleSpec = %+v", spec)
 	}
 
@@ -119,7 +117,7 @@ func TestCTORoleSpecDrivesTheClaudeLaunch(t *testing.T) {
 	got := d.claudeStartSpec(in)
 	wantFlags := []string{"--append-system-prompt", prompt,
 		"--mcp-config", `{"mcpServers":{"agent-net-cto":{"args":["cto-mcp"],"command":"/bin/agent-net"}}}`, "--strict-mcp-config"}
-	wantSettings := `{"autoMemoryEnabled":false,"crossSessionInbound":"accept",` +
+	wantSettings := `{"crossSessionInbound":"accept",` +
 		`"env":{"AGENT_NET_CTO":"1","AGENT_NET_SOCKET":"/run/agent-net.sock","AGENT_NET_WORKER":"","CLAUDE_CODE_DISABLE_MOUSE":"0","DISABLE_AUTOUPDATER":"1"},` +
 		`"hooks":{"PreToolUse":[{"hooks":[{"command":"/bin/agent-net tool-decide","type":"command"}],"matcher":"mcp__agent-net-cto__cto_op"}]},` +
 		`"permissions":{"allow":["mcp__agent-net-cto__agent_message_send"]}}`
