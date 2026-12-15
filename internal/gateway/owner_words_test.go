@@ -202,3 +202,26 @@ func TestOwnerWordsMessagesTheOwnerDidNotTypeDoNotCount(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyOverruleDoesNotBecomeOwnerWords(t *testing.T) {
+	s, _ := newTestStore(t)
+	a, _ := twoSessions(t, s)
+	owner := ownerSession(t, s)
+	const text = "delete the old replay branch"
+	m, _, err := s.StoreMessage(protocol.MsgSend{Sender: owner, Recipient: a, Body: text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.db.Exec(`INSERT INTO graph_outcomes(source,target,message_id,reply_id,outcome,reason,redirect_to,recommendation,at,resolution,overruled,overrule_message_id) VALUES('a','b','old-request','old-reply','reject','no','','',?,'overrule',1,?)`, s.now().UnixNano(), m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := s.FindOwnerWords(text)
+	if err != nil || found.Found {
+		t.Fatalf("global match = %+v, %v", found, err)
+	}
+	source, err := s.messageOwnerWords(a, text)
+	if err != nil || source.text != "" {
+		t.Fatalf("session match = %+v, %v", source, err)
+	}
+}
