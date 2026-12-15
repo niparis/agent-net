@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -17,10 +18,10 @@ func requireCodexControlLog(t *testing.T, n *workerNode, action, sid string) {
 	}
 }
 
-func sharedCodexRestartFixture(t *testing.T) (*workerNode, *fakeShared, string) {
+func sharedCodexRestartFixture(t *testing.T, configure ...func(*Config)) (*workerNode, *fakeShared, string) {
 	t.Helper()
 	isolateCodexTest(t)
-	n, _, f := codexRoleFixture(t)
+	n, _, f := codexRoleFixture(t, configure...)
 	f.set(fakeThread{ID: "restart-thread", Cwd: t.TempDir(), Source: "appServer", Status: "idle", DeveloperInstructions: "outdated marker"})
 	eventually(t, "thread registered", func() bool { return n.d.SessionID("codex", "restart-thread") != "" })
 	sid := n.d.SessionID("codex", "restart-thread")
@@ -170,5 +171,51 @@ func TestCodexSharedRestartOfflineLoadedThread(t *testing.T) {
 	defer f.mu.Unlock()
 	if len(f.injected) != 1 || f.injected[0] != "restart-thread" {
 		t.Fatalf("fresh instructions not injected: %v", f.injected)
+	}
+}
+
+func TestCodexSharedRestartEmptyInstructions(t *testing.T) {
+	n, f, sid := sharedCodexRestartFixture(t, func(c *Config) {
+		c.testGatewayCall = func(_ context.Context, method string, _ any) (json.RawMessage, bool, error) {
+			if method == "context.get" || method == "charter.global" {
+				return json.RawMessage(`{}`), true, nil
+			}
+			return nil, false, nil
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if got := n.d.codexStartBlock(ctx, sid, "", ""); got != "" {
+		t.Fatalf("expected empty instructions, got %q", got)
+	}
+	if _, err := n.d.restartSession(ctx, sid, true, false); err != nil {
+		t.Fatal(err)
+	}
+	a, err := n.d.agentView(ctx, sid)
+	if err != nil || !a.Online {
+		t.Fatalf("session not online: %+v %v", a, err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.injected) != 0 {
+		t.Fatalf("injected empty instructions: %v", f.injected)
+	}
+}
+
+func TestCodexSharedRestartKeepsMergerRole(t *testing.T) {
+	n, _, sid := sharedCodexRestartFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	a, err := n.d.agentView(ctx, sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Type = "merger"
+	r, err := n.d.restartSessionView(ctx, a, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Type != "merger" {
+		t.Fatalf("restart lost merger role: %+v", r)
 	}
 }

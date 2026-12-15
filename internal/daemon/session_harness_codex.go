@@ -130,7 +130,7 @@ func (d *Daemon) prepareOwnerCodexOnWithRefresh(ctx context.Context, r protocol.
 	if refresh && out.Thread.ID != r.NativeID {
 		return r, errors.New("Codex resumed a different thread")
 	}
-	if refresh {
+	if refresh && instructions != "" {
 		// Resume on an already loaded thread ignores instruction overrides.
 		// Append the fresh block to the conversation without ending its viewer.
 		items := []any{map[string]any{"type": "message", "role": "developer", "content": []any{map[string]any{"type": "input_text", "text": instructions}}}}

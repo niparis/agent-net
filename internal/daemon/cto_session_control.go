@@ -137,7 +137,9 @@ func (d *Daemon) restartSessionView(ctx context.Context, a protocol.AgentView, o
 		}
 		if adapter, ok := d.adapters["codex"].(*codexAdapter); ok && adapter.isThread(a.NativeID) {
 			d.Logf("codex.restart session=%s thread=%s", id, a.NativeID)
-			return d.resumeOwnerCodexWithRefresh(ctx, d.resumeRecord(a), "", "", true)
+			r := d.resumeRecord(a)
+			r.Type = resumedRole(a)
+			return d.resumeOwnerCodexWithRefresh(ctx, r, "", "", true)
 		}
 	}
 	if online {
