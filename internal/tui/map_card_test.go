@@ -10,21 +10,17 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// richGraph has a node with all nine charter fields, a long purpose, a
+// richGraph has a node with all four charter fields, a long purpose, a
 // wildcard edge, a deploys edge and a changed rule.
 func richGraph() protocol.GraphView {
 	g := fakeGraph()
 	for i := range g.Nodes {
 		if g.Nodes[i].Name == "tenebrae" {
 			g.Nodes[i].Charter = protocol.Charter{
-				Purpose:         "Research platform that turns papers, figures and strategies into a searchable library for the trading desk, with citations kept for every claim.",
-				Accepts:         "New document sources, retrieval fixes, and schema changes that keep old ids working.",
-				Refuses:         "Anything that writes to the trading accounts; one-off client reports.",
-				FeatureRequests: "Open an issue in the repo; the architect triages them every Monday.",
-
-				Escalate: "Data loss, or a change of the public ids.",
-
-				Rules: "Consumers: cogforge, shop, the nightly report job. Needs: MCP: tenebrae-library; a GPU box for embeddings. Notes: Deploys go through homelab. Keep the library read only on laptops.",
+				Purpose: "Research platform that turns papers, figures and strategies into a searchable library for the trading desk, with citations kept for every claim.",
+				Accepts: "New document sources, retrieval fixes, and schema changes that keep old ids working.",
+				Refuses: "Anything that writes to the trading accounts; one-off client reports.",
+				Rules:   "Consumers: cogforge, shop, the nightly report job. Needs: MCP: tenebrae-library; a GPU box for embeddings. Notes: Deploys go through homelab. Keep the library read only on laptops.",
 			}
 			g.Nodes[i].Settings = map[string]string{
 				protocol.SettingAutonomy:   protocol.AutonomyWake,
@@ -70,7 +66,7 @@ func TestMapCardCharterShowsBlockFieldsWrappedAndNeverCut(t *testing.T) {
 	m := openMap(t, mapModel(120, 55, richGraph()))
 	m.mp.selected = "tenebrae"
 	v := ansi.Strip(m.testView())
-	for _, want := range []string{"accepts", "refuses", "feature_requests", "escalate", "rules", "New document sources", "one-off client reports.", "triages them every Monday.", "nightly report job", "public ids.", "tenebrae-library", "read only on laptops."} {
+	for _, want := range []string{"accepts", "refuses", "rules", "New document sources", "one-off client reports.", "nightly report job", "tenebrae-library", "read only on laptops."} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q:\n%s", want, v)
 		}

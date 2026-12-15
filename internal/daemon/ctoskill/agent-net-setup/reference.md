@@ -144,7 +144,7 @@ The answer from the scope check is allow or no decision, never block: a call out
 
 ## Charter
 
-Fields: `purpose`, `accepts`, `refuses`, `feature_requests`, `escalate`, `rules`. A value holds at most 2048 bytes. A charter is public to every agent, so never put a secret in it. Put detail in the project's AGENTS.md.
+Fields: `purpose`, `accepts`, `refuses`, `rules`. A value holds at most 2048 bytes. A charter is public to every agent, so never put a secret in it. Put detail in the project's AGENTS.md.
 
 ## Permissions, tools and the rest
 

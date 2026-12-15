@@ -11,11 +11,10 @@ func contextGraph() Graph {
 	return Graph{
 		Nodes: []Node{
 			{Name: "cogforge", Kind: "component", Charter: Charter{
-				Purpose:  "Generic document and evidence API.",
-				Accepts:  "Generic endpoints and bug fixes from any consumer.",
-				Refuses:  "Client-specific endpoints for one consumer.",
-				Escalate: "Breaking API changes: ask the owner.",
-				Rules:    "Deploys go through homelab.",
+				Purpose: "Generic document and evidence API.",
+				Accepts: "Generic endpoints and bug fixes from any consumer.",
+				Refuses: "Client-specific endpoints for one consumer.",
+				Rules:   "Deploys go through homelab.",
 			}},
 			{Name: "tenebrae", Kind: "component", Charter: Charter{Purpose: "Speed over safety."}},
 			{Name: "wbg-architect", Kind: "agent", Charter: Charter{Purpose: "Look after WBG."}},
@@ -50,7 +49,7 @@ func TestNodeContextIsShortAndSaysTheEdgesThatMatter(t *testing.T) {
 		t.Errorf("context carries text it no longer sends:\n%s", got)
 	}
 	// What only agent_graph_read needs stays out of every turn.
-	for _, gone := range []string{"Neighbours", "feature_requests", "escalate", "Breaking API changes"} {
+	for _, gone := range []string{"Neighbours"} {
 		if strings.Contains(got, gone) {
 			t.Errorf("per-turn context still carries %q:\n%s", gone, got)
 		}
@@ -68,8 +67,6 @@ func TestNodeContextIsShortAndSaysTheEdgesThatMatter(t *testing.T) {
 func TestNodeContextSizeWithGlobalRepoAndAgentRules(t *testing.T) {
 	g := contextGraph()
 	g.Nodes[0].Charter.Rules = "Global: keep replies short; never touch secrets. Repo: deploys go through homelab. Agent: write the test first."
-	g.Nodes[0].Charter.FeatureRequests = "Propose generic additions with a reason; send client ideas to the client project."
-	g.Nodes[0].Charter.Escalate = "Breaking API changes: bring options to the owner; spending money; deleting data."
 	got := NodeContext(g, "cogforge")
 	t.Logf("per-turn context: %d chars", len(got))
 	if len(got) > 900 {
@@ -129,7 +126,6 @@ func TestCharterBriefHasTheWholeCharter(t *testing.T) {
 		"purpose: Generic document and evidence API.",
 		"accepts: Generic endpoints and bug fixes from any consumer.",
 		"refuses: Client-specific endpoints for one consumer.",
-		"escalate: Breaking API changes: ask the owner.",
 		"rules: Deploys go through homelab.",
 	} {
 		if !strings.Contains(got, want) {

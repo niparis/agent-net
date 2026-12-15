@@ -156,11 +156,10 @@ func roGraphNodes(nodes []protocol.PublicGraphNode) []roGraphNode {
 		if node.Charter != nil {
 			purpose = node.Charter.Purpose
 			charter = &protocol.ReadCharter{
-				Escalate: node.Charter.Escalate, Rules: node.Charter.Rules,
-				Purpose:         node.Charter.Purpose,
-				Accepts:         roCharterList(node.Charter.Accepts),
-				Refuses:         roCharterList(node.Charter.Refuses),
-				FeatureRequests: node.Charter.FeatureRequests,
+				Rules:   node.Charter.Rules,
+				Purpose: node.Charter.Purpose,
+				Accepts: roCharterList(node.Charter.Accepts),
+				Refuses: roCharterList(node.Charter.Refuses),
 			}
 		}
 		rules := map[string]string{}

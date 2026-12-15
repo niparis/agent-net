@@ -39,10 +39,10 @@ func TestCharterReachesTheSessionEveryTurnAndNothingWithoutOne(t *testing.T) {
 	plain, _ := helloPi(t, n, "p2", "/w/plain", true)
 	st := g.gw.Store()
 	for attr, value := range map[string]string{
-		"purpose":  "Generic document API.",
-		"accepts":  "Generic endpoints.",
-		"refuses":  "Client-specific endpoints.",
-		"escalate": "Breaking API changes: ask the owner.",
+		"purpose": "Generic document API.",
+		"accepts": "Generic endpoints.",
+		"refuses": "Client-specific endpoints.",
+		"rules":   "Deploys go through homelab.",
 	} {
 		if err := st.SetCharter("cogforge", attr, value, "owner"); err != nil {
 			t.Fatal(err)

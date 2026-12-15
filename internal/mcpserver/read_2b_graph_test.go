@@ -61,7 +61,7 @@ func TestGraphReadPagesNodesAndReadsOneNode(t *testing.T) {
 func TestGraphReadCarriesCharterAndKeepsConciseRowsShort(t *testing.T) {
 	f := &roFakeDaemon{graph: protocol.PublicGraphPage{
 		Nodes: []protocol.PublicGraphNode{{Name: "shop", Kind: "component", Charter: &protocol.Charter{
-			Purpose: "Sells things", Accepts: "bug fixes; new pages", Refuses: "payment changes", FeatureRequests: "ask the owner",
+			Purpose: "Sells things", Accepts: "bug fixes; new pages", Refuses: "payment changes", Rules: "ask the owner",
 		}}},
 	}}
 	cs := connect(t, f.call)

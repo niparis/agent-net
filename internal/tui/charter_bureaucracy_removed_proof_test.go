@@ -69,8 +69,15 @@ func TestCharterProvenanceRemovedProofScenario(t *testing.T) {
 				t.Fatalf("%dx%d: the help still explains a sources map:\n%s", w, h, help)
 			}
 		}
-		if !strings.Contains(help, "feature_requests") {
-			t.Fatalf("%dx%d: the charter legend lost its fields:\n%s", w, h, help)
+		for _, want := range []string{"accepts", "refuses", "rules"} {
+			if !strings.Contains(help, want) {
+				t.Fatalf("%dx%d: the charter legend lost %s:\n%s", w, h, want, help)
+			}
+		}
+		for _, gone := range []string{"feature_requests", "escalate"} {
+			if strings.Contains(help, gone) {
+				t.Fatalf("%dx%d: the charter legend still has %s:\n%s", w, h, gone, help)
+			}
 		}
 		writeProofFrame(t, "charter-provenance-removed", w, h, "legend",
 			"open Graph help and scroll to Charter fields",
