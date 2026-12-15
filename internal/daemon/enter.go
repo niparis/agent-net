@@ -496,6 +496,7 @@ func (d *Daemon) localEnterBase(ctx context.Context, q protocol.EnterRequest, vi
 				return no("%v", err)
 			}
 			plan.Argv = codexFullSessionViewArgs(bin, info.NativeID)
+			plan.SharedCodexView = true
 			if home, def := d.cfg.CodexHome, defaultCodexHome(); home != "" && home != def {
 				// The thread was found in another Codex home, so say which.
 				plan.Argv = append([]string{"env", "CODEX_HOME=" + home}, plan.Argv...)

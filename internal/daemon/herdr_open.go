@@ -21,6 +21,7 @@ import (
 type herdrOpenedPane struct {
 	bin, socket, pane, tab string
 	started                time.Time
+	codexThreadStarts      uint64
 }
 
 const herdrInstallNote = "Herdr was not found; install: https://herdr.dev/tui/docs/install/."
@@ -92,11 +93,29 @@ func (d *Daemon) viewPlan(key, name string, host bool, plan protocol.EnterPlan) 
 	return d.openInHerdr(key, name, plan)
 }
 
-// openInHerdr hosts a plan in a tab of agent-net's herdr server. It
-// serializes the lookup and creation so concurrent calls cannot create
-// duplicate tabs. When herdr is unavailable the original plan remains the
-// fallback.
-func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened protocol.EnterPlan) {
+// openInHerdr queues opens so simultaneous requests cannot create duplicate
+// workspaces or panes. The queue mutex is free while herdr commands run.
+func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) protocol.EnterPlan {
+	done := make(chan struct{})
+	d.herdrOpenMu.Lock()
+	previous := d.herdrOpening
+	d.herdrOpening = done
+	d.herdrOpenMu.Unlock()
+	if previous != nil {
+		<-previous
+	}
+	defer func() {
+		d.herdrOpenMu.Lock()
+		if d.herdrOpening == done {
+			d.herdrOpening = nil
+		}
+		close(done)
+		d.herdrOpenMu.Unlock()
+	}()
+	return d.openHerdrView(key, name, plan)
+}
+
+func (d *Daemon) openHerdrView(key, name string, plan protocol.EnterPlan) (opened protocol.EnterPlan) {
 	bin, lookupErr := d.lookupHerdrBinary()
 	if lookupErr != nil {
 		plan.Note = strings.TrimSpace(plan.Note + " " + lookupErr.Error())
@@ -106,29 +125,46 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 		return plan
 	}
 	plan = claudePlanEnv(plan)
-	d.herdrOpenMu.Lock()
-	defer d.herdrOpenMu.Unlock()
+	var focusedTab string
+	staleReplaced := false
+	codexView := plan.SharedCodexView
+	threadStarts := d.codexThreadStarts.Load()
+	defer func() {
+		if opened.OpenedHerdr && d.log != nil {
+			d.log.Printf("event=herdr_view session=%q tab=%q pane=%q stale_replaced=%t", key, focusedTab, opened.HerdrPane, staleReplaced)
+		}
+	}()
 	// A server that runs without agent-net's config is moved under it here,
 	// before the owner attaches (herdr_handoff.go).
 	sidebarNote := ""
 	defer func() { opened.Note = strings.TrimSpace(sidebarNote + " " + opened.Note) }()
-	if old, ok := d.herdrOpened[key]; key != "" && ok {
+	if old, ok := d.hostedPane(key); key != "" && ok {
 		sidebarNote = d.adoptAgentNetHerdr(old.bin, old.socket)
 		if panes, err := d.herdrPanes(old.bin, old.socket); err == nil {
 			for _, pane := range panes {
 				if pane.PaneID == old.pane {
+					if codexView && old.codexThreadStarts < threadStarts {
+						if _, err := d.herdrRun(old.bin, old.socket, "pane", "close", old.pane); err != nil {
+							return protocol.EnterPlan{Host: plan.Host, Note: "Could not close the stale Codex view: " + err.Error()}
+						}
+						staleReplaced = true
+						break
+					}
 					// Immediately after pane run, the shell may not have started
 					// its child yet. Later, an idle shell means the client exited.
 					if active, known := d.herdrPaneActive(old.bin, old.socket, old.pane); known && !active && time.Since(old.started) > time.Second {
 						break
 					}
 					if d.focusHerdrView(old.bin, old.socket, old.tab, old.pane) {
+						focusedTab = old.tab
 						return herdrOpenNotice(hostedHerdrPlan(plan.Host, name, old.pane), plan)
 					}
 				}
 			}
 		}
+		d.herdrOpenMu.Lock()
 		delete(d.herdrOpened, key)
+		d.herdrOpenMu.Unlock()
 	}
 	socket, err := d.agentNetHerdr(bin)
 	if err != nil {
@@ -144,13 +180,20 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 	}
 	// The memory above is empty after a daemon restart. Herdr still shows the
 	// tab, so ask it before creating a second one.
-	if key != "" {
-		if pane, tab, ok := d.findHerdrView(bin, socket, herdrViewID(key)); ok && d.focusHerdrView(bin, socket, tab, pane) {
-			if d.herdrOpened == nil {
-				d.herdrOpened = make(map[string]herdrOpenedPane)
+	if key != "" && !staleReplaced {
+		if pane, tab, ok := d.findHerdrView(bin, socket, herdrViewID(key)); ok {
+			// A recovered Codex pane may have been contaminated before this
+			// daemon started, so its history is unknown until it is reopened.
+			if codexView {
+				if _, err := d.herdrRun(bin, socket, "pane", "close", pane); err != nil {
+					return protocol.EnterPlan{Host: plan.Host, Note: "Could not close the stale Codex view: " + err.Error()}
+				}
+				staleReplaced = true
+			} else if d.focusHerdrView(bin, socket, tab, pane) {
+				focusedTab = tab
+				d.recordHerdrPane(key, herdrOpenedPane{bin: bin, socket: socket, pane: pane, tab: tab, codexThreadStarts: threadStarts})
+				return herdrOpenNotice(hostedHerdrPlan(plan.Host, name, pane), plan)
 			}
-			d.herdrOpened[key] = herdrOpenedPane{bin: bin, socket: socket, pane: pane, tab: tab}
-			return herdrOpenNotice(hostedHerdrPlan(plan.Host, name, pane), plan)
 		}
 	}
 	file, err := herdrEnvironment(plan.Env, plan.Argv)
@@ -221,12 +264,19 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 		return protocol.EnterPlan{Host: plan.Host, Note: fmt.Sprintf("herdr failed: could not run the command: %v (%s)", err, bin)}
 	}
 	if key != "" {
-		if d.herdrOpened == nil {
-			d.herdrOpened = make(map[string]herdrOpenedPane)
-		}
-		d.herdrOpened[key] = herdrOpenedPane{bin: bin, socket: socket, pane: created.Result.Pane.ID, tab: created.Result.Tab.ID, started: time.Now()}
+		d.recordHerdrPane(key, herdrOpenedPane{bin: bin, socket: socket, pane: created.Result.Pane.ID, tab: created.Result.Tab.ID, started: time.Now(), codexThreadStarts: threadStarts})
 	}
+	focusedTab = created.Result.Tab.ID
 	return herdrOpenNotice(hostedHerdrPlan(plan.Host, name, created.Result.Pane.ID), plan)
+}
+
+func (d *Daemon) recordHerdrPane(key string, pane herdrOpenedPane) {
+	d.herdrOpenMu.Lock()
+	defer d.herdrOpenMu.Unlock()
+	if d.herdrOpened == nil {
+		d.herdrOpened = make(map[string]herdrOpenedPane)
+	}
+	d.herdrOpened[key] = pane
 }
 
 // hostedSocket is the herdr server of the pane openInHerdr made for key.

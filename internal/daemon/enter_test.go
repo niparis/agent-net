@@ -177,6 +177,14 @@ func TestEnterCodexWorker(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	bins := fakeBin(t, "codex")
 	n, _, id := enterNode(t, g, "codex", protocol.SessionInfo{NativeID: "thr_1", PID: 1, Cwd: t.TempDir(), Name: "cx", Status: "idle"}, bins, nil)
+	base, err := n.d.localEnterBase(context.Background(), protocol.EnterRequest{SessionID: id}, false, nil)
+	if err != nil || !base.SharedCodexView {
+		t.Fatalf("shared Codex plan is not marked: %+v, %v", base, err)
+	}
+	encoded, err := json.Marshal(base)
+	if err != nil || strings.Contains(string(encoded), "SharedCodexView") || strings.Contains(string(encoded), "shared_codex_view") {
+		t.Fatalf("local marker crossed the wire: %s, %v", encoded, err)
+	}
 	// A thread of the shared app server: codex resume joins it.
 	if p := enterOf(t, n, id, ""); !reflect.DeepEqual(p.Argv, []string{bins["codex"], "resume", "--remote", "unix://", "--dangerously-bypass-approvals-and-sandbox", "thr_1"}) || len(p.Env) != 0 {
 		t.Fatalf("codex session without a worker: %+v", p)
@@ -194,6 +202,10 @@ func TestEnterCodexWorker(t *testing.T) {
 	dir := n.d.setWorkerDir(w)
 	os.MkdirAll(dir, 0o700)
 	os.WriteFile(filepath.Join(dir, "token"), []byte("tok\n"), 0o600)
+	base, err = n.d.localEnterBase(context.Background(), protocol.EnterRequest{SessionID: id}, false, nil)
+	if err != nil || base.SharedCodexView {
+		t.Fatalf("private Codex worker marked as shared: %+v, %v", base, err)
+	}
 	p := enterOf(t, n, id, "")
 	want := []string{bins["codex"], "resume", "thr_1", "--remote", "ws://127.0.0.1:6000", "--remote-auth-token-env", "AGENT_NET_CODEX_TOKEN"}
 	if !reflect.DeepEqual(p.Argv, want) || p.Env["AGENT_NET_CODEX_TOKEN"] != "tok" {

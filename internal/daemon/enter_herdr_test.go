@@ -143,7 +143,8 @@ func (f *fakeHerdr) session(t *testing.T, pane string) int {
 	t.Helper()
 	// A blocked pipe keeps the fake session alive without a timed sleep.
 	cmd := exec.Command("cat")
-	cmd.Env = append(os.Environ(), "HERDR_ENV=1", "HERDR_PANE_ID="+pane, "HERDR_SOCKET_PATH="+f.sock, "HERDR_BIN_PATH="+f.bin, "HERDR_SESSION=other")
+	env := []string{"HERDR_ENV=1", "HERDR_PANE_ID=" + pane, "HERDR_SOCKET_PATH=" + f.sock, "HERDR_BIN_PATH=" + f.bin, "HERDR_SESSION=other"}
+	cmd.Env = append(os.Environ(), env...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +153,7 @@ func (f *fakeHerdr) session(t *testing.T, pane string) int {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { stdin.Close(); cmd.Process.Kill(); cmd.Wait() })
-	waitProcessEnv(t, cmd.Process.Pid, "HERDR_ENV=1")
+	fakeProcessEnviron(t, cmd.Process.Pid, env)
 	return cmd.Process.Pid
 }
 

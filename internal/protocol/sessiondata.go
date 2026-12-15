@@ -256,9 +256,11 @@ type EnterRequest struct {
 // the session. Otherwise a front end runs Argv in Dir with Env added and comes
 // back when it ends. When Argv is empty, Note explains the result.
 type EnterPlan struct {
-	Argv []string `json:"argv,omitempty"`
-	Dir  string   `json:"dir,omitempty"`
-	Name string   `json:"name,omitempty"`
+	// SharedCodexView marks a local plan whose viewer joins the shared Codex server.
+	SharedCodexView bool     `json:"-"`
+	Argv            []string `json:"argv,omitempty"`
+	Dir             string   `json:"dir,omitempty"`
+	Name            string   `json:"name,omitempty"`
 	// Env is added to the environment of the command. It holds secrets of a
 	// private worker server, so it only comes for a session on the asking
 	// machine and never crosses the gateway.
