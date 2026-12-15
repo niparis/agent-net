@@ -97,7 +97,7 @@ type fakeShared struct {
 	// server-wide, so any owner-session call would change every thread there.
 	extraRoots int
 	// unsubscribed and resumed hold the thread IDs of those calls, in order.
-	unsubscribed, resumed []string
+	unsubscribed, resumed, injected []string
 }
 
 func startFakeShared(t *testing.T) *fakeShared {
@@ -245,6 +245,23 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 			f.mu.Unlock()
 			reply(map[string]any{"userAgent": "fake", "codexHome": f.home}, "")
 			continue
+		case "thread/inject_items":
+			var p struct {
+				ThreadID string `json:"threadId"`
+				Items    []struct {
+					Content []struct {
+						Text string `json:"text"`
+					} `json:"content"`
+				} `json:"items"`
+			}
+			json.Unmarshal(m.Params, &p)
+			f.injected = append(f.injected, p.ThreadID)
+			if th := f.threads[p.ThreadID]; th != nil && len(p.Items) > 0 && len(p.Items[0].Content) > 0 {
+				th.DeveloperInstructions = p.Items[0].Content[0].Text
+			}
+			f.mu.Unlock()
+			reply(map[string]any{}, "")
+			continue
 		case "thread/archive":
 			if f.archiveError != "" {
 				msg := f.archiveError
@@ -269,6 +286,11 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 		case "thread/resume":
 			id := p.ThreadID
 			f.resumed = append(f.resumed, id)
+			if f.archived[id] != nil {
+				f.mu.Unlock()
+				reply(nil, "session "+id+" is archived. Run codex unarchive first")
+				continue
+			}
 			var params map[string]any
 			json.Unmarshal(m.Params, &params)
 			// Policy fields on a subscription do not replace the loaded thread's
@@ -291,6 +313,12 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 			f.mu.Unlock()
 			reply(map[string]any{"thread": map[string]any{"id": id}}, "")
 			f.notify("thread/started")
+			continue
+		case "thread/unarchive":
+			f.threads[p.ThreadID] = f.archived[p.ThreadID]
+			delete(f.archived, p.ThreadID)
+			f.mu.Unlock()
+			reply(map[string]any{}, "")
 			continue
 		case "thread/start":
 			id := protocol.NewID("thread")

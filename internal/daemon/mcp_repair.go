@@ -150,7 +150,7 @@ func (d *Daemon) runMCPRepair(req mcpRepairRequest) {
 			d.Logf("mcp repair: remember the restart: %v", err)
 		}
 	}
-	if err := d.mcpRestart(ctx, req.sessionID); err != nil {
+	if err := d.mcpRestart(ctx, view); err != nil {
 		d.mcpRepairFailed(req, err)
 		return
 	}
@@ -162,13 +162,12 @@ func (d *Daemon) runMCPRepair(req mcpRepairRequest) {
 	d.Logf("mcp repair: restarted %s", req.name)
 }
 
-// mcpRestart uses the one restart path: stop the online session, wait until it
-// is reported ended, then resume it in the background.
-func (d *Daemon) mcpRestart(ctx context.Context, sessionID string) error {
+// mcpRestart uses the same restart path as session control.
+func (d *Daemon) mcpRestart(ctx context.Context, view protocol.AgentView) error {
 	if d.cfg.testMCPRestart != nil {
-		return d.cfg.testMCPRestart(ctx, sessionID)
+		return d.cfg.testMCPRestart(ctx, view.SessionID)
 	}
-	_, err := d.restartSession(ctx, sessionID, true, false)
+	_, err := d.restartSessionView(ctx, view, true, false)
 	return err
 }
 

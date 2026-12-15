@@ -495,13 +495,18 @@ func (d *Daemon) sessionResume(ctx context.Context, p protocol.SessionResumeRequ
 // sessionResumeLocal resumes an offline session that must be on this machine.
 // It is the gateway's path, so it never bounces the request again. trust is
 // the owner's yes to the folder of an agy session (see resumeAgent).
-func (d *Daemon) sessionResumeLocal(ctx context.Context, sessionID string, trust bool) (protocol.StartedSession, error) {
+func (d *Daemon) sessionResumeLocal(ctx context.Context, sessionID string, trust, wasOffline bool) (protocol.StartedSession, error) {
 	a, err := d.agentView(ctx, sessionID)
 	if err != nil {
 		return protocol.StartedSession{}, err
 	}
 	if a.NodeID != d.cfg.NodeID {
 		return protocol.StartedSession{}, errors.New("session is not on this machine")
+	}
+	if wasOffline && a.Online && a.Harness == "codex" && a.Type != "cto" {
+		if adapter, ok := d.adapters["codex"].(*codexAdapter); ok && adapter.isThread(a.NativeID) {
+			a.Online = false
+		}
 	}
 	return d.resumeAgent(ctx, a, "", "", trust)
 }
@@ -559,7 +564,7 @@ func (d *Daemon) relaySessionResume(ctx context.Context, a protocol.AgentView, s
 	if owner == "" {
 		return protocol.StartedSession{}, errors.New("the owner session is not registered yet (is the gateway reachable?)")
 	}
-	frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: sessionID, TrustFolder: trust}
+	frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: sessionID, TrustFolder: trust, ResumeOffline: !a.Online}
 	res, err := decodeReply[protocol.StartedSession](d.call(ctx, protocol.FrameSessionResume, frame))
 	if err != nil {
 		return protocol.StartedSession{}, err
