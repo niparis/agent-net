@@ -224,7 +224,7 @@ func (s *Store) removeFromBatch(tx *sql.Tx, m protocol.Message, now int64) error
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`UPDATE messages SET batch_json=?, body=?, type=?, urgent=?, expires_at=? WHERE id=?`,
-		string(raw), busyBatchBody(keep), kind, urgent, expires.UnixNano(), carrier.ID)
+	_, err = tx.Exec(`UPDATE messages SET batch_json=?, body=?, type=?, urgent=?, expires_at=?, approval_note=? WHERE id=?`,
+		string(raw), busyBatchBody(keep), kind, urgent, expires.UnixNano(), busyBatchNotes(keep), carrier.ID)
 	return err
 }

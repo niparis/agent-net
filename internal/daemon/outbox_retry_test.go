@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -64,6 +65,70 @@ func TestQueuedSendGoesOutOnLiveLink(t *testing.T) {
 	}
 }
 
+func TestOutboxOwnerWordsRefillFailureKeepsMessage(t *testing.T) {
+	d, err := New(Config{StateDir: t.TempDir(), HomeDir: t.TempDir(), testGatewayCall: func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
+		if typ == protocol.FrameOwnerWordsKeep {
+			return nil, true, errGatewayTimeout
+		}
+		return nil, false, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Stop)
+	d.ownerPrompts.by = map[string][]ownerPrompt{"s_a": {{at: time.Now(), text: "please clean these clips"}}}
+	raw, err := json.Marshal(protocol.MsgSend{Sender: "s_a", Recipient: "s_b", Body: "act", OwnerWords: "please clean these clips"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.st.enqueue(raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.refillOutboxOwnerWords(context.Background()); err == nil || d.st.outboxLen() != 1 {
+		t.Fatalf("refill error=%v, queued=%d", err, d.st.outboxLen())
+	}
+}
+
+func TestOutboxNewMessageWaitsForNextPreparedBatch(t *testing.T) {
+	var d *Daemon
+	var sent []string
+	added := false
+	var err error
+	d, err = New(Config{StateDir: t.TempDir(), HomeDir: t.TempDir(), testGatewayCall: func(_ context.Context, typ string, params any) (json.RawMessage, bool, error) {
+		if typ == protocol.FrameOwnerWordsKeep && !added {
+			added = true
+			raw, _ := json.Marshal(protocol.MsgSend{Sender: "s_a", Recipient: "s_b", Body: "second", IdempotencyKey: "k2"})
+			if err := d.st.enqueue(raw); err != nil {
+				t.Fatal(err)
+			}
+			return json.RawMessage(`{}`), true, nil
+		}
+		if p, ok := params.(protocol.MsgSend); ok {
+			sent = append(sent, p.IdempotencyKey)
+			return json.RawMessage(`{}`), true, nil
+		}
+		return nil, false, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Stop)
+	d.ownerPrompts.by = map[string][]ownerPrompt{"s_a": {{at: time.Now(), text: "please clean these clips"}}}
+	raw, err := json.Marshal(protocol.MsgSend{Sender: "s_a", Recipient: "s_b", Body: "first", OwnerWords: "please clean these clips", IdempotencyKey: "k1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.st.enqueue(raw); err != nil {
+		t.Fatal(err)
+	}
+	if d.flushOutbox(context.Background()) || len(sent) != 1 || sent[0] != "k1" || d.st.outboxLen() != 1 {
+		t.Fatalf("first flush: sent=%v queued=%d", sent, d.st.outboxLen())
+	}
+	if d.flushOutbox(context.Background()) || len(sent) != 2 || sent[1] != "k2" || d.st.outboxLen() != 0 {
+		t.Fatalf("second flush: sent=%v queued=%d", sent, d.st.outboxLen())
+	}
+}
+
 // A gateway fault that the gateway marks as retryable must not drop a queued
 // send. The message stays in the outbox, behind nothing and ahead of nothing:
 // the next flush sends it first, then the messages after it.
@@ -114,5 +179,28 @@ func TestOutboxKeepsSendOnRetryableGatewayFault(t *testing.T) {
 	defer mu.Unlock()
 	if want := []string{"k1", "k1", "k2"}; len(attempts) != len(want) || attempts[0] != want[0] || attempts[1] != want[1] || attempts[2] != want[2] {
 		t.Fatalf("send attempts %v, want %v: k2 must wait behind k1", attempts, want)
+	}
+}
+
+func TestOutboxOwnerWordsUsesSupportedSendFrame(t *testing.T) {
+	var frame string
+	d, err := New(Config{StateDir: t.TempDir(), HomeDir: t.TempDir(), testGatewayCall: func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
+		frame = typ
+		return nil, true, RemoteError("unknown frame")
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Stop)
+	raw, err := json.Marshal(protocol.MsgSend{Sender: "s_a", Recipient: "s_b", Body: "hello", OwnerWords: "please do this", IdempotencyKey: "k1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.st.enqueue(raw); err != nil {
+		t.Fatal(err)
+	}
+	d.flushOutbox(context.Background())
+	if frame != protocol.FrameMessageSendOwnerWords {
+		t.Fatalf("queued owner words used %q", frame)
 	}
 }

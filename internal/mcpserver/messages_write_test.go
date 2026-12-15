@@ -98,6 +98,30 @@ func TestMessageToolsUseTheCatalogSchemas(t *testing.T) {
 	}
 }
 
+func TestMessageToolsPassOwnerWords(t *testing.T) {
+	var got map[string]any
+	cs := connect(t, func(_ context.Context, method string, params any) (json.RawMessage, error) {
+		raw, _ := json.Marshal(params)
+		_ = json.Unmarshal(raw, &got)
+		if method == "send" {
+			return json.RawMessage(`{"sent":[]}`), nil
+		}
+		return json.RawMessage(`{"message_id":"m_1","to":{"id":"s_x","name":"x"},"state":"stored"}`), nil
+	})
+	for _, name := range []string{"agent_message_send", "agent_message_reply"} {
+		args := map[string]any{"body": "please act", "owner_words": "do NOT delete the old clips"}
+		if name == "agent_message_send" {
+			args["to"] = "s_x"
+		} else {
+			args["message"] = "m_1"
+		}
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil || res.IsError || got["owner_words"] != args["owner_words"] {
+			t.Fatalf("%s: result=%+v error=%v daemon=%v", name, res, err, got)
+		}
+	}
+}
+
 func TestAgentMessageSendToOneSession(t *testing.T) {
 	var calls []call
 	cs := connect(t, func(_ context.Context, method string, params any) (json.RawMessage, error) {

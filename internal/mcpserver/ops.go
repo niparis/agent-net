@@ -51,7 +51,7 @@ func mcpTestCall(ctx context.Context, run func(context.Context, string, any) (an
 
 // sendCall sends one message. receipt asks the daemon for a receipt, which is
 // what the new tool reports; the old tool keeps the sent-message answer.
-func sendCall(ctx context.Context, run func(context.Context, string, any) (any, error), to string, set map[string]any, body, kind string, asOwner, order, urgent bool, followUpAt string, receipt bool) (map[string]any, error) {
+func sendCall(ctx context.Context, run func(context.Context, string, any) (any, error), to string, set map[string]any, body, kind string, asOwner, order, urgent bool, followUpAt, ownerWords string, receipt bool) (map[string]any, error) {
 	params := map[string]any{
 		"body":            body,
 		"type":            kind,
@@ -59,6 +59,7 @@ func sendCall(ctx context.Context, run func(context.Context, string, any) (any, 
 		"order":           order,
 		"urgent":          urgent,
 		"follow_up_at":    followUpAt,
+		"owner_words":     ownerWords,
 		"receipt":         receipt,
 		"idempotency_key": protocol.NewID("k"),
 	}
@@ -76,6 +77,7 @@ func replyCall(ctx context.Context, run func(context.Context, string, any) (any,
 	params := map[string]any{
 		toolcatalog.DaemonField("agent_message_reply", "message"): in.Message,
 		"body":            in.Body,
+		"owner_words":     in.OwnerWords,
 		"ack":             in.Ack,
 		"progress":        in.Progress,
 		"follow_up_at":    in.FollowUpAt,

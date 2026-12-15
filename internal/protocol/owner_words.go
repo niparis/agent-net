@@ -13,6 +13,12 @@ import "time"
 // message he sent, counts as his words.
 const OwnerWordsWindow = 24 * time.Hour
 
+const MessageOwnerWordsNotFound = "the owner did not type that in this session in the last 24 hours"
+
+// FrameMessageSendOwnerWords makes an older gateway refuse rather than ignore
+// the owner_words field of a send.
+const FrameMessageSendOwnerWords = "msg.send_owner_words"
+
 // MaxOwnerWordsPerSession and MaxOwnerWordsBytes bound the memory one session's
 // words can take, on a machine and at the gateway: 8 MB at the worst.
 const (

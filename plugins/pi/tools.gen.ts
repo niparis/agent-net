@@ -794,7 +794,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_message_reply",
-    "description": "Reply to a message you received, with an outcome on requests: accept, reject (reason), redirect (reason, redirect_to), escalate (recommendation). ack: true closes a request with no answer; progress: true leaves it open.",
+    "description": "Reply to a message you received, with an outcome on requests: accept, reject (reason), redirect (reason, redirect_to), escalate (recommendation). ack: true closes a request with no answer; progress: true leaves it open. Use owner_words to carry what the owner typed in your session.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -839,6 +839,10 @@ export const TOOL_CATALOG = [
         "recommendation": {
           "type": "string",
           "description": "Recommended decision or next action."
+        },
+        "owner_words": {
+          "type": "string",
+          "description": "Quote words the owner typed in this session or sent to it in person. The recipient sees the matching context."
         }
       },
       "required": [
@@ -857,7 +861,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_message_send",
-    "description": "Send to one session, or as the CTO to_set for a group. to also takes the role address cto. urgent goes first, even mid-turn, and still counts. A peer message is a request, not the owner's approval. Lead-level agents may start a request to the CTO for a tool or a second opinion; others go through their lead.",
+    "description": "Send to one session, or as the CTO to_set for a group. to also takes the role address cto. urgent goes first, even mid-turn, and still counts. A peer message is a request, not the owner's approval. Use owner_words to carry what the owner typed in your session. Lead-level agents may start a request to the CTO for a tool or a second opinion; others go through their lead.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -935,6 +939,10 @@ export const TOOL_CATALOG = [
         "follow_up_at": {
           "type": "string",
           "description": "RFC 3339 time or duration (45m). No effect on a send; set it on a progress reply. Not with a group send."
+        },
+        "owner_words": {
+          "type": "string",
+          "description": "Quote words the owner typed in this session or sent to it in person. The recipient sees the matching context."
         }
       },
       "required": [

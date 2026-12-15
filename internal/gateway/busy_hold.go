@@ -239,11 +239,12 @@ func (s *Store) insertBusyBatch(tx *sql.Tx, sessionID string, held []protocol.Me
 		// came from a raw session ID with harness "unknown".
 		FromName: newest.FromName, FromHarness: newest.FromHarness, FromWorker: newest.FromWorker,
 	}
+	carrier.ApprovalNote = busyBatchNotes(held)
 	if _, err := tx.Exec(`INSERT INTO messages (id, conversation_id, parent_id, sender, recipient, type, body, hop,
-		idem_key, created_at, expires_at, state, sender_cto, owner_approved, urgent, batch_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		idem_key, created_at, expires_at, state, sender_cto, owner_approved, urgent, batch_json, approval_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		carrier.ID, carrier.ConversationID, "", carrier.From, carrier.To, carrier.Type, carrier.Body, carrier.Hop,
 		carrier.IdempotencyKey, now.UnixNano(), expires.UnixNano(), carrier.State, carrier.FromCTO, carrier.OwnerApproved,
-		carrier.Urgent, string(batchJSON)); err != nil {
+		carrier.Urgent, string(batchJSON), carrier.ApprovalNote); err != nil {
 		return protocol.Message{}, err
 	}
 	args := []any{carrier.ID}
@@ -255,6 +256,16 @@ func (s *Store) insertBusyBatch(tx *sql.Tx, sessionID string, held []protocol.Me
 		return protocol.Message{}, err
 	}
 	return carrier, nil
+}
+
+func busyBatchNotes(held []protocol.Message) string {
+	var notes []string
+	for _, m := range held {
+		if m.ApprovalNote != "" {
+			notes = append(notes, "message "+m.ID+": "+m.ApprovalNote)
+		}
+	}
+	return strings.Join(notes, "\n[agent-net] ")
 }
 
 // busyBatchBody is the one text a session sees for a batch. The header is the

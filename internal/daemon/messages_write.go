@@ -39,6 +39,33 @@ type messageReceipts struct {
 	Sent []messageReceipt `json:"sent"`
 }
 
+func (d *Daemon) prepareMessageOwnerWords(ctx context.Context, sid, words string, ack bool) error {
+	if words == "" {
+		return nil
+	}
+	if ack {
+		return errors.New("owner_words cannot be used with ack")
+	}
+	ls := d.sessionByID(sid)
+	var info protocol.SessionInfo
+	if ls != nil {
+		info = d.infoOf(ls)
+	}
+	if d.workerBySession(sid) != nil || info.Worker != nil || info.Harness == "bot" {
+		return errors.New("owner_words is not available to workers or bots")
+	}
+	if src, ok := d.localOwnerWords(words, sid); ok {
+		if _, err := d.call(ctx, protocol.FrameOwnerWordsKeep, src.prompt.frame(sid)); err != nil {
+			var remote RemoteError
+			if errors.As(err, &remote) {
+				return err
+			}
+		}
+	}
+	// The gateway also checks in-person owner messages addressed to this session.
+	return nil
+}
+
 func (d *Daemon) localSend(ctx context.Context, lc *localConn, raw json.RawMessage) (any, error) {
 	sid, err := lc.boundID()
 	if err != nil {
@@ -56,9 +83,16 @@ func (d *Daemon) localSend(ctx context.Context, lc *localConn, raw json.RawMessa
 		FollowUpAt     string      `json:"follow_up_at"`
 		IdempotencyKey string      `json:"idempotency_key"`
 		Receipt        bool        `json:"receipt"`
+		OwnerWords     string      `json:"owner_words"`
 	}
 	if json.Unmarshal(raw, &p) != nil {
 		return nil, errors.New("bad send params")
+	}
+	if p.OwnerWords != "" && p.AsOwner {
+		return nil, errors.New("owner_words cannot be combined with as_owner")
+	}
+	if err := d.prepareMessageOwnerWords(ctx, sid, p.OwnerWords, false); err != nil {
+		return nil, err
 	}
 	kind := p.MessageType
 	if kind == "" {
@@ -81,11 +115,11 @@ func (d *Daemon) localSend(ctx context.Context, lc *localConn, raw json.RawMessa
 			return nil, errors.New("as_owner is for the CTO session only; send a normal message instead")
 		}
 		if p.ToSet != nil {
-			return d.sendSet(ctx, sid, p.ToSet, p.Body, kind, p.IdempotencyKey, true)
+			return d.sendSet(ctx, sid, p.ToSet, p.Body, kind, p.IdempotencyKey, true, p.OwnerWords)
 		}
 	}
 	if p.ToSet != nil {
-		return d.sendSet(ctx, sid, p.ToSet, p.Body, kind, p.IdempotencyKey, false)
+		return d.sendSet(ctx, sid, p.ToSet, p.Body, kind, p.IdempotencyKey, false, p.OwnerWords)
 	}
 
 	to, err := d.resolveTo(ctx, p.To)
@@ -97,7 +131,7 @@ func (d *Daemon) localSend(ctx context.Context, lc *localConn, raw json.RawMessa
 		address = p.To
 	}
 	data, err := d.send(ctx, protocol.MsgSend{Sender: sid, Recipient: to, Type: kind, LeadAddress: address,
-		Body: p.Body, IdempotencyKey: p.IdempotencyKey, FromCTO: p.AsOwner, OwnerApproved: p.AsOwner, Order: p.Order, Urgent: p.Urgent, FollowUpAt: p.FollowUpAt})
+		Body: p.Body, IdempotencyKey: p.IdempotencyKey, FromCTO: p.AsOwner, OwnerApproved: p.AsOwner, Order: p.Order, Urgent: p.Urgent, FollowUpAt: p.FollowUpAt, OwnerWords: p.OwnerWords})
 	if err == nil && sid == d.ctoSessionID() {
 		err = d.recordCTOSent(ctx, to, p.AsOwner)
 	}
@@ -123,9 +157,16 @@ func (d *Daemon) localReply(ctx context.Context, lc *localConn, raw json.RawMess
 		AsOwner        bool   `json:"as_owner"`
 		IdempotencyKey string `json:"idempotency_key"`
 		Receipt        bool   `json:"receipt"`
+		OwnerWords     string `json:"owner_words"`
 	}
 	if json.Unmarshal(raw, &p) != nil || p.MessageID == "" {
 		return nil, errors.New("reply needs message_id")
+	}
+	if p.OwnerWords != "" && p.AsOwner {
+		return nil, errors.New("owner_words cannot be combined with as_owner")
+	}
+	if err := d.prepareMessageOwnerWords(ctx, sid, p.OwnerWords, p.Ack); err != nil {
+		return nil, err
 	}
 	if p.AsOwner {
 		if sid != d.ctoSessionID() {
@@ -160,7 +201,7 @@ func (d *Daemon) localReply(ctx context.Context, lc *localConn, raw json.RawMess
 		kind = protocol.TypeAck
 	}
 	data, err = d.send(ctx, protocol.MsgSend{Sender: sid, Recipient: parent.Message.From,
-		Type: kind, Body: p.Body, ParentID: p.MessageID, IdempotencyKey: p.IdempotencyKey, ReplyOutcome: p.ReplyOutcome, Ack: p.Ack, Progress: p.Progress, FollowUpAt: p.FollowUpAt, FromCTO: p.AsOwner, OwnerApproved: p.AsOwner})
+		Type: kind, Body: p.Body, ParentID: p.MessageID, IdempotencyKey: p.IdempotencyKey, ReplyOutcome: p.ReplyOutcome, Ack: p.Ack, Progress: p.Progress, FollowUpAt: p.FollowUpAt, FromCTO: p.AsOwner, OwnerApproved: p.AsOwner, OwnerWords: p.OwnerWords})
 	if err == nil && sid == d.ctoSessionID() {
 		err = d.recordCTOSent(ctx, parent.Message.From, p.AsOwner)
 	}
@@ -183,7 +224,7 @@ func (d *Daemon) recordCTOSent(ctx context.Context, to string, asOwner bool) err
 // Only the CTO session may call it. The receipt list always
 // names every attempted recipient, so a partial failure can be repaired
 // without sending twice.
-func (d *Daemon) sendSet(ctx context.Context, sid string, set *messageSet, body, kind, key string, asOwner bool) (any, error) {
+func (d *Daemon) sendSet(ctx context.Context, sid string, set *messageSet, body, kind, key string, asOwner bool, ownerWords string) (any, error) {
 	if !d.maySendGroup(ctx, sid) {
 		return nil, errors.New("group messages are for the CTO only; send to one session with to")
 	}
@@ -221,8 +262,11 @@ func (d *Daemon) sendSet(ctx context.Context, sid string, set *messageSet, body,
 		receipt := messageReceipt{To: messageSessionRef{ID: a.SessionID, Name: messageSessionName(a)}}
 
 		data, sendErr := d.send(ctx, protocol.MsgSend{Sender: sid, Recipient: a.SessionID, Type: kind,
-			Body: body, IdempotencyKey: key + ":" + a.SessionID, FromCTO: asOwner, OwnerApproved: asOwner})
+			Body: body, IdempotencyKey: key + ":" + a.SessionID, FromCTO: asOwner, OwnerApproved: asOwner, OwnerWords: ownerWords})
 		if sendErr != nil {
+			if ownerWords != "" && (strings.Contains(sendErr.Error(), protocol.MessageOwnerWordsNotFound) || strings.Contains(sendErr.Error(), "gateway does not support owner words on messages")) {
+				return nil, sendErr
+			}
 			receipt.State = "failed"
 			out.Sent = append(out.Sent, receipt)
 			continue

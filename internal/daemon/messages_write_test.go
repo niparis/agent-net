@@ -116,6 +116,22 @@ func TestCTOGroupSendReachesEveryRecipientOnce(t *testing.T) {
 	}
 }
 
+func TestCTOGroupSendRefusesUnverifiedOwnerWords(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	fa := &fakeAdapter{harness: "fake"}
+	n := startNode(t, g, nodeOpts{adapter: fa, cmdline: "pi"})
+	fa.setSessions(fakeSession("na", "alice"))
+	eventually(t, "recipient known", func() bool { return fa.host.SessionID("fake", "na") != "" })
+	cto, sid := helloPi(t, n, "cto", t.TempDir(), true)
+	if err := n.d.storeCTOSessionID(sid); err != nil {
+		t.Fatal(err)
+	}
+	_, err := cto.call("send", map[string]any{"to_set": map[string]any{"harness": "fake"}, "body": "please act", "owner_words": "delete the old clips"})
+	if err == nil || !strings.Contains(err.Error(), "owner did not type") {
+		t.Fatalf("group did not refuse unverified words: %v", err)
+	}
+}
+
 // An architect node has no group right: only the CTO may send to a group
 // (decision 0089).
 func TestArchitectGroupSendIsRefused(t *testing.T) {
