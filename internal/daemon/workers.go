@@ -313,8 +313,10 @@ type worker struct {
 	exitErr      error      // process wait error, guarded by wmu
 	// piLimit is the context window of the Pi model the session file names.
 	// It is read from `pi --list-models` once and kept for the worker.
+	// piLimitReading is the model whose table read is running, "" when none.
 	piLimitModel        string
 	piLimit             int64
+	piLimitReading      string
 	claudeTranscriptOff int64
 	exited              chan struct{} // closed when an own child is reaped; nil if adopted
 	backgroundStart     bool          // a start whose response was sent before launch

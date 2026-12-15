@@ -1220,6 +1220,10 @@ type fakePiRecord struct {
 const (
 	envFakePiProbeHome = "FAKE_PI_PROBE_HOME" // a folder outside the sandbox's writable paths
 	envFakePiProbeExt  = "FAKE_PI_PROBE_EXT"  // try to add a Pi extension
+	// envFakePiModelsSlow holds each `pi --list-models` for that long, as a
+	// loaded machine can, so a test can see the stats read that outlasts its
+	// tick.
+	envFakePiModelsSlow = "FAKE_PI_MODELS_SLOW"
 )
 
 func errText(err error) string {
@@ -1302,7 +1306,14 @@ func fakePiSessionFile(session, cwd string) {
 }
 
 // fakePiModels is `pi --list-models`: the table with the context window.
+// envFakePiModelsSlow holds each read as a loaded machine does, so a test can
+// see what the daemon does when the table outlasts its stats tick.
 func fakePiModels() {
+	if hold, err := time.ParseDuration(os.Getenv(envFakePiModelsSlow)); err == nil && hold > 0 {
+		for end := time.Now().Add(hold); time.Now().Before(end); {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
 	fmt.Print("provider  model        context  max-out  thinking  images\n" +
 		"openai    gpt-4.1-nano 200K     32.8K    no        yes\n")
 }
