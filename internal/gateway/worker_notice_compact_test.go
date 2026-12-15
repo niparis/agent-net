@@ -16,6 +16,9 @@ import (
 func handbackNoticeFixture(t *testing.T, combined bool) (*deliveryRig, protocol.Change, protocol.Message, []string, time.Duration) {
 	t.Helper()
 	r := newDeliveryRig(t)
+	if _, err := r.s.db.Exec(`INSERT INTO projects(node_id,path,name,added_at,checked_at,graph_excluded) VALUES(?,'/code/demo','demo',0,0,2)`, r.a); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
@@ -77,8 +80,8 @@ func TestWorkerHandbackCombinesCallerStepTask(t *testing.T) {
 		t.Fatalf("hand-back messages=%d, want 1: %v", len(bodies), bodies)
 	}
 	body := bodies[0]
-	contract := r.s.stepContract("demo", protocol.StepAccept)
-	for _, want := range []string{c.ID, "step:", "The login works.", "Checked the login.", "complete: yes", "worktree:", contract, "B14"} {
+	contract := strings.Split(r.s.stepContract("demo", protocol.StepAccept), "\n  Project rules")[0]
+	for _, want := range []string{c.ID, "step:", "The login works.", "Checked the login.", "complete: yes", "worktree:", contract, "Project rules: check B1..Bn in your charter."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("combined hand-back missing %q: %s", want, body)
 		}

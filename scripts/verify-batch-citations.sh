@@ -42,6 +42,8 @@ printf 'Build: %s\n' "$AGENT_NET_PROOF_BUILD"
 if "$compact_only"; then
 	printf 'Step: receive a worker hand-back and its accept task\n'
 	go test ./internal/gateway -count=1 -run '^TestWorkerHandbackCombinesCallerStepTask$' -v
+	printf 'Step: receive an accept and review hand-back with five outcomes and fourteen rules\n'
+	go test ./internal/gateway -count=1 -run '^TestMessageSizeScenario$' -v
 	printf 'Step: open and scroll the hand-back at 80x24 and 120x34\n'
 	AGENT_NET_PROOF_MESSAGE=worker-handback go test ./internal/tui -count=1 -run '^TestWorkerNoticesProofScenario$' -v
 	printf 'Frames: %s\nErrors: none\n' "$AGENT_NET_PROOF_DIR"
