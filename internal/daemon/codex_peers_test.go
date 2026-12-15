@@ -632,8 +632,8 @@ func TestCodexDeliveryQueuesFramedMessage(t *testing.T) {
 			t.Fatalf("frame lacks %q:\n%s", want, q.Text)
 		}
 	}
-	if !strings.HasPrefix(q.Text, "please review the diff") {
-		t.Fatalf("the body must come first:\n%s", q.Text)
+	if strings.Index(q.Text, "please review the diff") > strings.Index(q.Text, "[agent-net] request "+m.ID) {
+		t.Fatalf("the body must precede the message footer:\n%s", q.Text)
 	}
 	eventually(t, "state delivered", func() bool { return messageState(t, pi, m.ID) == protocol.StateDelivered })
 

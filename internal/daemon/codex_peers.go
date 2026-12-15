@@ -135,6 +135,7 @@ func sleepCtx(ctx context.Context, d time.Duration) {
 // thread changed status, a thread got a name.
 func (a *codexAdapter) onNote(method string, raw json.RawMessage) {
 	a.d.noteCodexCTOCompaction(method, raw)
+	a.noteCompaction(method, raw)
 	if strings.HasPrefix(method, "item/") || strings.HasPrefix(method, "turn/") {
 		var p struct {
 			ThreadID string `json:"threadId"`
@@ -506,14 +507,28 @@ func (a *codexAdapter) Deliver(ctx context.Context, target protocol.SessionInfo,
 		return Result{Detail: "this Codex thread is not open any more"}
 	}
 	text := codexFrame(m)
-	if a.d.takeStartContextDue(target.SessionID) {
+	var plan charterPlan
+	if target.SessionID != "" {
+		if got, ok := a.d.policyOf(ctx, target.SessionID); ok {
+			plan = a.d.charterSends.planSend(target.SessionID, got.Charter, got.Notes)
+		}
+	}
+	compacted := a.d.takeStartContextDue(target.SessionID)
+	if compacted {
 		text = prependStartBlock(a.d.codexStartBlock(ctx, target.SessionID, target.Repo.Project, ""), text)
+		text = prependStartBlock(plan.text, text)
+	} else {
+		text = prependStartBlock(plan.text, text)
 	}
 	a.expectQueuedNotice(m.ID)
 	if err := a.queueAdd(ctx, rpc, target.NativeID, m.ID, text); err != nil {
 		a.forgetQueuedNotice(m.ID)
+		if compacted {
+			a.d.markStartContextDue(target.SessionID)
+		}
 		return Result{Detail: "codex refused the message: " + err.Error()}
 	}
+	a.d.charterSends.record(plan)()
 	a.watchQueuedDelivery("session", target, m, text, func() bool { return true })
 	return Result{Delivered: true}
 }
