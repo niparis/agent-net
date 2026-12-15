@@ -10,7 +10,7 @@ test, review, merge, release, verify: caller
 
 IN 1                                     OUT 0
 shop ──▶ accepts
-Card 1-9/13  ctrl+u/d scroll ───────────────────────────────────────────────────
+Card 1-9/12  ctrl+u/d scroll ───────────────────────────────────────────────────
 PLACE ──────────────────────────────────────────────────────────────────────────
 repo lead  ★ shop
 

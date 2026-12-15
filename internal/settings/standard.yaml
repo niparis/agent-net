@@ -320,22 +320,22 @@ ledger:
   - {row: 1, code: "guidance is always synced at startup"}
   - {row: 2, keys: [guidance.intro_text], step: 4}
   - {row: 3, keys: [guidance.peer_help_direct], step: 4}
-  - {row: 4, keys: [guidance.decide_not_defer], step: 4}
-  - {row: 5, keys: [guidance.owner_check_triggers], step: 4}
-  - {row: 6, keys: [guidance.owner_check_triggers], step: 4}
-  - {row: 7, keys: [guidance.owner_check_triggers], step: 4}
-  - {row: 8, keys: [guidance.cto_note_trust], step: 4}
-  - {row: 9, keys: [guidance.peer_contact_triggers], step: 4}
+  - {row: 4, code: "retired guidance"}
+  - {row: 5, code: "retired guidance"}
+  - {row: 6, code: "retired guidance"}
+  - {row: 7, code: "retired guidance"}
+  - {row: 8, code: "retired guidance"}
+  - {row: 9, code: "retired guidance"}
   - {row: 10, keys: [guidance.ask_peer_after_tries], step: 4}
   - {row: 11, keys: [guidance.relay_unedited], step: 4}
   - {row: 12, keys: [guidance.message_style], step: 4}
   - {row: 13, keys: [guidance.announce_task], step: 4}
-  - {row: 14, keys: [guidance.mcp_and_secret_hygiene], step: 4}
-  - {row: 15, keys: [guidance.register_projects_when_asked], step: 4}
-  - {row: 16, keys: [guidance.start_workers_when_asked], step: 4}
-  - {row: 17, keys: [guidance.start_workers_when_asked], step: 4}
+  - {row: 14, code: "retired guidance"}
+  - {row: 15, code: "retired guidance"}
+  - {row: 16, code: "retired guidance"}
+  - {row: 17, code: "retired guidance"}
   - {row: 18, keys: [guidance.wait_for_worker_notice], step: 4}
-  - {row: 19, keys: [guidance.report_late_defects], step: 4}
+  - {row: 19, code: "retired guidance"}
   - {row: 20, keys: [guidance.worker_brief_precedence], step: 4}
   - {row: 21, keys: [delegation.mode]}
   - {row: 22, keys: [delegation.native_unsupported_fallback]}

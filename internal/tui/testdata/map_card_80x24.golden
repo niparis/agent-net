@@ -9,7 +9,7 @@ IN 3                                     OUT 2
 all projects ──▶ depends                 ──▶ cogforge depends ask
 homelab ──▶ deploys auto                 ──▶ homelab depends ask
 wbg-architect ──▶ deploys
-Card 1-10/20  ctrl+u/d scroll ──────────────────────────────────────────────────
+Card 1-10/19  ctrl+u/d scroll ──────────────────────────────────────────────────
 Charter ────────────────────────────────────────────────────────────────────────
 accepts          New document sources, retrieval fixes, and schema changes that
                  keep old ids working.

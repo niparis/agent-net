@@ -1,5 +1,7 @@
 # 0201 - The chief of staff has a default charter
 
+Superseded for this setting by [decision 0228](0228-remove-work-mode.md).
+
 Date: 2026-11-28
 Status: Built. The owner asked for it in the chief's chat on 2026-11-28, and the agent-net lead passed it to a worker.
 
@@ -13,7 +15,7 @@ The chief of staff's charter was written by hand. A new or reset chief had no ch
 
 ## Decision
 
-1. **A default charter for the chief.** Naming a session as chief writes the default into its Agent's charter, in each field that has no value. The fields are `accepts`, `refuses`, `escalate` and `work_mode` (`on_request`). The text is in `internal/gateway/chief_charter_default.go`. A value the owner or the CTO set stays. The gateway also fills the current chief once, when it upgrades.
+1. **A default charter for the chief.** Naming a session as chief writes the default into its Agent's charter, in each field that has no value. The fields are `accepts`, `refuses`, `escalate` and `work mode` (`on_request`). The text is in `internal/gateway/chief_charter_default.go`. A value the owner or the CTO set stays. The gateway also fills the current chief once, when it upgrades.
 2. **The Agent's work mode reaches the per-turn text.** The text of a session now shows the work mode its Agent resolves to, not the one of its node alone. An Agent-level `on_request` hides a global `workers_code` line. Only the work mode moves; the other charter text of the node is unchanged.
 3. **The stale rule goes.** A migration takes the sentence that names `agent_permission_propose` out of every stored charter value. It keeps the other items of each value and records the change in the graph history. Nothing in the code writes the sentence again.
 

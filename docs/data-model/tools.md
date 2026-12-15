@@ -300,7 +300,7 @@ List worker profiles: harness, model, effort and the machines that can run them.
 
 ### `agent_worker_start`
 
-Start or continue a worker with a structured brief. Only if the owner or work mode asks. problem and done required; evidence, hypothesis, scope optional; task: extra notes. Refused only for a file a r
+Start or continue a worker with a structured brief. problem and done required; evidence, hypothesis, scope optional; task: extra notes. Refused only for a file a r
 
 - **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_runs` (plus the common reads)
 - **Writes:** `charter_drafts`, `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `pick_candidates`, `sessions`, `worker_assessments`, `worker_defects`, `worker_starts`
