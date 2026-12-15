@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -23,17 +25,24 @@ func (d *Daemon) ctoCaller() (string, error) {
 
 // ctoWorkerStart runs agent_worker_start or agent_worker_start_override for
 // the CTO, with the same picker and owner-words checks as an agent's start.
+// The CTO reaches the daemon without an agent's caller mark, so the override
+// check is always on: no CTO start may skip the owner's words. The plain tool
+// takes no selection fields: only the override tool may name a pick.
 func (d *Daemon) ctoWorkerStart(ctx context.Context, name string, raw json.RawMessage) (*protocol.WorkerStartResult, error) {
 	var p protocol.WorkerStartRequest
 	if err := decodeCTOArgs(name, raw, &p); err != nil {
 		return nil, err
 	}
+	if name == "agent_worker_start" {
+		if fields := p.SelectionFields(); len(fields) > 0 {
+			return nil, fmt.Errorf("agent_worker_start takes no selection fields (%s): use agent_worker_start_override", strings.Join(fieldNames(fields), ", "))
+		}
+	}
 	sid, err := d.ctoCaller()
 	if err != nil {
 		return nil, err
 	}
-	override := name == "agent_worker_start_override"
-	return d.workerStartCall(ctx, sid, p, false, "", override)
+	return d.workerStartCall(ctx, sid, p, false, "", true)
 }
 
 // ctoWorkerStop stops a worker, or cancels a queued start, as the CTO.

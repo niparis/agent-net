@@ -89,6 +89,24 @@ func TestCTOWorkerChangeIsGone(t *testing.T) {
 	}
 }
 
+// The plain start tool takes no selection fields, even at the daemon layer: a
+// model sent to agent_worker_start is refused and points at the override tool
+// instead of slipping past the owner words check.
+func TestCTOWorkerStartRefusesSelectionFields(t *testing.T) {
+	_, w, _, _ := overrideNodeWith(t, shortSet, nil)
+	ctx := context.Background()
+	if err := w.d.registerCTOSession(ctx); err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"project": "shop", "problem": "the badge shows the wrong count",
+		"done": []string{"the badge shows three"}, "isolation": "none", "model": "fake/m2", "task": "test"}
+	raw, _ := json.Marshal(args)
+	answer, err := w.d.runCTOToolRaw(ctx, "agent_worker_start", raw)
+	if err == nil || !strings.Contains(err.Error(), "agent_worker_start_override") {
+		t.Fatalf("agent_worker_start with a model: answer %#v, %v", answer, err)
+	}
+}
+
 // The CTO's exceptional worker route keeps the owner words check: a named
 // model is refused without the owner's quote and starts with it.
 func TestCTOWorkerOverrideNeedsTheOwnersWords(t *testing.T) {
