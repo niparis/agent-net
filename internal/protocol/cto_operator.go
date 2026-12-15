@@ -28,7 +28,7 @@ graph_get charter_history edge_history node_settings_get settings_owner_read cha
 friction_find`
 
 const CTOOperatorChanges = `sessions_archive cto_enter cto_send session_enter session_pin gateway_backup
-session_stop session_resume session_agent_set notes_copy notes_uncopy hidden_set timezone_set
+session_stop session_resume session_agent_set hidden_set timezone_set
 worker_floors_set worker_floors_reset difficulty_set delivery_owner_set merger_set merger_restore changes_owner_report worker_defect
 permission_apply friction_mark edge_set delivery_owner_answer loop_resume`
 

@@ -16,14 +16,13 @@ import (
 // transcript, so the full block is sent once and only again when its text
 // changes or a compaction may have dropped it. The state is per session and
 // lives here, in the daemon, not in the session: the hook process is short.
-// The charter and notes hashes share one row in daemon.db, so a daemon
-// restart, which every release causes, does not send them again.
+// The charter hash is kept in daemon.db so a restart does not send it again.
 type charterSendState struct {
 	// st and logf are set once at start. A nil st keeps the state in memory.
 	st   *state
 	logf func(format string, args ...any)
 	mu   sync.Mutex
-	// sent is, per session, the charter and notes hashes last sent.
+	// sent is, per session, the charter hash last sent.
 	sent map[string]charterSent
 	// writes keeps the rows in the order of the changes to sent.
 	writes writeOrder
@@ -44,11 +43,6 @@ func charterHash(charter string) string {
 		}
 	}
 	sum := sha256.Sum256([]byte(strings.Join(filtered, "\n")))
-	return hex.EncodeToString(sum[:])
-}
-
-func textHash(text string) string {
-	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -92,7 +86,7 @@ func (c *charterSendState) take(sid, charter string) (send, changed bool) {
 	return true, changed
 }
 
-// compacted makes the block and the notes line due again for the next prompt.
+// compacted makes the block due again for the next prompt.
 // The empty entry also keeps seed from taking that prompt for a launch. The
 // caller runs the result, which clears the row so a restart before the prompt
 // still sends them.
@@ -162,14 +156,8 @@ func (d *Daemon) charterBlockForTurn(sid, charter string) string {
 	return charter
 }
 
-// The Claude CTO gets its start block (its charter and note titles) in the
-// system prompt at launch. A compaction keeps that text as it was, and a
-// change to the charter or the notes never reaches it.
-// Its prompt hook therefore sends the current block in the same form a coding
-// session gets its charter and notes: once on the first prompt after a
-// compaction, and again when the charter or the rest of the block changes. The
-// state is per conversation, so a new conversation, whose system prompt is new,
-// starts from its launch.
+// The CTO gets its charter at launch. Its hook sends changes and restores the
+// charter after compaction. State is kept separately for each conversation.
 
 // ctoTurnKey is the charter state key of a CTO conversation. It cannot be a
 // gateway session ID.
@@ -180,16 +168,13 @@ func ctoTurnKey(native string) string { return ctoTurnKeyPrefix + native }
 // seed records a block as already sent, for a conversation that got it in its
 // launch system prompt. It is false when the conversation has state already
 // or has compacted since the daemon started: then the block is due as usual.
-func (c *charterSendState) seed(sid, charter, notes string) bool {
+func (c *charterSendState) seed(sid, charter string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, have := c.sent[sid]; have {
 		return false
 	}
 	sent := charterSent{charter: charterHash(charter)}
-	if notes != "" {
-		sent.notes = textHash(notes)
-	}
 	if c.sent == nil {
 		c.sent = map[string]charterSent{}
 	}
@@ -199,11 +184,11 @@ func (c *charterSendState) seed(sid, charter, notes string) bool {
 
 // ctoBlockForTurn is the start block text the Claude CTO's prompt hook prints
 // this turn, or "" when its conversation has the current one. The block is the
-// CTO's charter, read through context.get, then the note titles. The first
+// CTO's charter, read through context.get. The first
 // prompt the daemon sees of a conversation only records the block: the launch
 // put it in the system prompt.
 // A read that fails sends nothing and changes no state, so a gateway that is
-// down never looks like a removed charter or removed notes.
+// down never looks like a removed charter.
 func (d *Daemon) ctoBlockForTurn(ctx context.Context, native string) string {
 	// The hook gives up after 3 seconds, so every read shares one short budget.
 	ctx, cancel := context.WithTimeout(ctx, policyCallTimeout)
@@ -215,41 +200,14 @@ func (d *Daemon) ctoBlockForTurn(ctx context.Context, native string) string {
 			return ""
 		}
 	}
-	tail := got.Notes
 	key := ctoTurnKey(native)
-	if d.charterSends.seed(key, got.Charter, tail) {
+	if d.charterSends.seed(key, got.Charter) {
 		return ""
 	}
-	return joinCharter(d.charterBlockForTurn(key, got.Charter), d.notesBlockForTurn(key, tail))
+	return d.charterBlockForTurn(key, got.Charter)
 }
 
-// notesBlockForTurn is the notes line the Claude Code hook prints this turn:
-// on the first prompt, after a compaction and when the line changed. It is one
-// short line, so a change sends it whole.
-func (d *Daemon) notesBlockForTurn(sid, index string) string {
-	if index == "" {
-		return ""
-	}
-	c := &d.charterSends
-	hash := textHash(index)
-	c.mu.Lock()
-	prev, have := c.sent[sid]
-	if have && prev.notes == hash {
-		c.mu.Unlock()
-		return ""
-	}
-	prev.notes = hash
-	if c.sent == nil {
-		c.sent = map[string]charterSent{}
-	}
-	c.sent[sid] = prev
-	write := c.saveLocked(sid, prev)
-	c.mu.Unlock()
-	write()
-	return index
-}
-
-// charterPlan is what an agy turn sends of its session's charter and notes, and
+// charterPlan is what an agy turn sends of its session's charter, and
 // the state that records it. The state is recorded only once the hook's reply is
 // written (record), so a reply that never reached agy does not count as sent.
 type charterPlan struct {
@@ -258,11 +216,8 @@ type charterPlan struct {
 	next charterSent
 }
 
-// planSend works out what a turn sends, with the rules of take and
-// notesBlockForTurn, but records nothing: the full block on the first send, the
-// block after the change notice when it changed, and the notes line when it
-// changed.
-func (c *charterSendState) planSend(sid, charter, notes string) charterPlan {
+// planSend works out what a turn sends but records nothing until the reply is sent.
+func (c *charterSendState) planSend(sid, charter string) charterPlan {
 	c.mu.Lock()
 	prev := c.sent[sid]
 	c.mu.Unlock()
@@ -276,13 +231,6 @@ func (c *charterSendState) planSend(sid, charter, notes string) charterPlan {
 			}
 			parts = append(parts, charter)
 			next.charter = hash
-		}
-	}
-	if notes != "" {
-		hash := textHash(notes)
-		if prev.notes != hash {
-			parts = append(parts, notes)
-			next.notes = hash
 		}
 	}
 	return charterPlan{sid: sid, text: strings.Join(parts, "\n"), next: next}

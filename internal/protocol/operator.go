@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -16,6 +17,55 @@ import (
 //
 // A method name is the "method" of a local socket request, and would be the
 // path of an HTTP route. Requests and answers are the types below.
+
+// OpFolderTrust trusts a folder for Claude Code on a machine, or removes the
+// trust agent-net added. The owner at the keyboard and the CTO (on the owner's
+// instruction) use it. It takes FolderTrustRequest and answers FolderTrustResult.
+const OpFolderTrust = "folder_trust"
+
+// Frames that carry a folder trust to the machine that holds the folder.
+// The gateway checks the owner session and asks that machine, as it does for
+// a session start. The target checks the owner flag again.
+const (
+	FrameSessionTrustFolder      = "session.trust_folder"
+	FrameSessionOwnerTrustFolder = "session.owner_trust_folder"
+)
+
+// FolderTrustRequest names the folder by a registered Project or by an absolute
+// or ~ Path, on the machine NodeID (empty means this machine). Remove takes the
+// trust away again; it is the undo of a trust that agent-net added.
+type FolderTrustRequest struct {
+	Project string `json:"project,omitempty"`
+	Path    string `json:"path,omitempty"`
+	NodeID  string `json:"node_id,omitempty"`
+	Remove  bool   `json:"remove,omitempty"`
+}
+
+// FolderTrustResult answers OpFolderTrust. Added is true only when the folder
+// was not trusted before, so only then is the undo offered.
+type FolderTrustResult struct {
+	Path     string `json:"path"`
+	NodeID   string `json:"node_id,omitempty"`
+	Hostname string `json:"hostname,omitempty"`
+	Project  string `json:"project,omitempty"`
+	Trusted  bool   `json:"trusted"`
+	Added    bool   `json:"added,omitempty"`
+}
+
+// SessionFolderTrustRelay is the owner's folder trust sent to another machine.
+type SessionFolderTrustRelay struct {
+	Owner  string `json:"owner_session"`
+	NodeID string `json:"node_id"`
+	FolderTrustRequest
+}
+
+// SessionOwnerFolderTrust is the gateway's frame to the machine that holds the
+// folder. FromNode is the machine the owner session belongs to.
+type SessionOwnerFolderTrust struct {
+	Owner    string `json:"owner_session"`
+	FromNode string `json:"from_node"`
+	FolderTrustRequest
+}
 
 // Operator method names.
 const (
@@ -51,12 +101,6 @@ const (
 	OpSessionTrust     = "session_trust" // takes SessionTrustRequest, answers SessionTrustResult
 	OpSessionAgentSet  = "session_agent_set"
 	OpSessionAgentList = "session_agent_list"
-	// OpNotesCopy copies the agent-scope notes of one agent node to another.
-	// It adds notes and deletes none. OpNotesUncopy takes back such a copy by
-	// note id; it is the undo of OpNotesCopy. Owner only (the CTO uses them as
-	// cto_op ops).
-	OpNotesCopy   = "notes_copy"
-	OpNotesUncopy = "notes_uncopy"
 
 	// OpSessionRename gives a session a name the owner chose, or with an empty
 	// name returns it to the automatic project name (decision 0033). Owner
@@ -144,7 +188,7 @@ const (
 
 // OperatorMethods lists every operator method, for tests and docs.
 var OperatorMethods = []string{OpWorkerFloorsReset, OpMergerGet, OpMergerRestore, OpAppsPublicRestore, OpWorkerLog, OpInfo, OpNodes, OpAgents, OpProjects, OpEvents, OpConversations, OpConversationMessages, OpMessage, OpWorkers,
-	OpUsage, OpUsageTop, OpGraphView, OpSessionText, OpCounts, OpSessionEnter, OpSessionTrust, OpFolderTrust, OpFolderMCP, OpProcessStop, OpStandingOrders, OpSessionAgentSet, OpSessionAgentList, OpNotesCopy, OpNotesUncopy, OpSessionRename, OpNodeRename, OpMachineRemove, OpMachineRotate, OpProjectDisplayGet, OpProjectDisplaySet, OpFrictionFind, OpFrictionMark,
+	OpUsage, OpUsageTop, OpGraphView, OpSessionText, OpCounts, OpSessionEnter, OpSessionTrust, OpFolderTrust, OpFolderMCP, OpProcessStop, OpSessionAgentSet, OpSessionAgentList, OpSessionRename, OpNodeRename, OpMachineRemove, OpMachineRotate, OpProjectDisplayGet, OpProjectDisplaySet, OpFrictionFind, OpFrictionMark,
 	OpHeldList, OpHeldAnswer, OpLeadSet, OpGraphGet, OpCharterSet, OpCharterHistory, OpNodeAdd, OpNodeRemove, OpEdgeSet, OpEdgeRemove, OpEdgeHistory, OpDeliveryOwnerSet, OpMergerSet, OpGraphUndo, OpRepoCreate, OpRepoArchive, OpAgentCreate, OpAgentTombstone, OpScopeSet, OpScopeRemove,
 	OpNodeSettingsGet, OpNodeSettingsSet, OpTimeZoneGet, OpTimeZoneSet,
 	OpIntegrationsGet, OpIntegrationsSet, OpHiddenGet, OpHiddenSet, OpSend, OpWorkerStart, OpWorkerStop, OpWorkerProfiles, OpWorkerProfileAdd, OpWorkerProfileRemove, OpWorkerDefect, OpDifficultyJudgePick, OpPermissionApply}
@@ -800,44 +844,22 @@ type SessionAgentOption struct {
 type SessionAgentSetRequest struct {
 	SessionID string `json:"session_id"`
 	Agent     string `json:"agent"`
-	// CopyNotes also copies the agent-scope notes of the session's old agent to
-	// the new agent. A note whose name the new agent already has is kept as it
-	// is. The old agent keeps all its notes.
-	CopyNotes bool   `json:"copy_notes,omitempty"`
 	Owner     string `json:"owner_session,omitempty"`
 }
 
-// SessionAgentSetResult answers OpSessionAgentSet. The copied note ids are what
-// the undo removes again.
+// SessionAgentSetResult answers OpSessionAgentSet.
 type SessionAgentSetResult struct {
-	OK          bool     `json:"ok"`
-	CopiedNotes []string `json:"copied_notes,omitempty"`
-	KeptNotes   []string `json:"kept_notes,omitempty"`
-}
-
-// NotesCopyRequest copies the agent-scope notes of FromAgent to ToAgent. A note
-// whose name ToAgent already has is kept as it is, so the copy never
-// overwrites. FromAgent keeps all its notes.
-type NotesCopyRequest struct {
-	FromAgent string `json:"from_agent"`
-	ToAgent   string `json:"to_agent"`
-	Owner     string `json:"owner_session,omitempty"`
-}
-
-// NotesCopyResult names what a copy did: the ids of the new notes, and the
-// names it kept because ToAgent already had them.
-type NotesCopyResult struct {
-	CopiedNotes []string `json:"copied_notes"`
-	KeptNotes   []string `json:"kept_notes"`
-}
-
-// NotesUncopyRequest removes copied notes by id. It only removes agent-scope
-// notes, and only the ids it is given.
-type NotesUncopyRequest struct {
-	IDs   []string `json:"ids"`
-	Owner string   `json:"owner_session,omitempty"`
+	OK bool `json:"ok"`
 }
 
 type SessionAgentOptions struct {
 	Agents []SessionAgentOption `json:"agents"`
+}
+
+var askIDPattern = regexp.MustCompile(`\b[a-z]{1,4}_[0-9a-f]{4,}\b|\b[0-9a-f]{7,}\b`)
+
+func NormalizeAskText(s string) string {
+	s = strings.ToLower(s)
+	s = askIDPattern.ReplaceAllString(s, "")
+	return strings.Join(strings.Fields(s), " ")
 }

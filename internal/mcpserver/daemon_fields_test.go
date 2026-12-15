@@ -20,7 +20,6 @@ var daemonFieldSamples = map[string]map[string]any{
 	"agent_step_claim":      {"change": "CHANGE", "step": "test", "commit": sampleCommit},
 	"agent_step_report":     {"change": "CHANGE", "step": "test", "result": "pass", "commit": sampleCommit},
 	"agent_friction_report": {"friction": []any{map[string]any{"area": "ci", "text": "TEXT"}}},
-	"agent_note_write":      {"name": "NAME", "description": "DESC", "body": "BODY"},
 	"agent_messages_find":   {"since": "2026-01-01T12:00:00Z", "conversation": "CONV", "with": "WITH", "id": "ID"},
 	"agent_sessions_find":   {"kind": []any{"agent"}, "text": "TEXT", "project": "PROJ", "id": "ID"},
 	"agent_machines_find":   {"id": "ID"},

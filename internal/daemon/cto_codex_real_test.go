@@ -121,7 +121,7 @@ requires_openai_auth = false
 	q := func(s string) string { b, _ := json.Marshal(s); return string(b) }
 	shell := step("shell command", "exec_command", `{"cmd":`+q("uname -s; id -un")+`}`)
 	edit := step("edit outside the folder", "exec_command", `{"cmd":`+q("printf 'after\\n' >> "+readme)+`}`)
-	tool := step("agent-net MCP tool", "agent_notes_find", `{}`)
+	tool := step("agent-net MCP tool", "agent_projects_find", `{}`)
 
 	if !strings.Contains(shell, "Linux") && !strings.Contains(shell, "Darwin") {
 		t.Errorf("shell output %s", shell)

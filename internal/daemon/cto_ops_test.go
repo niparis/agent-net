@@ -144,7 +144,7 @@ func TestCTOOpIncompleteIrreversibleRunsNothing(t *testing.T) {
 }
 
 func TestCTOOpUnknownArgumentIsRefused(t *testing.T) {
-	for _, raw := range []string{`{"method":"notes_copy","args":{"from_agent":"a","to_agent":"b","bogus":true}}`} {
+	for _, raw := range []string{`{"method":"loop_resume","args":{"node":"demo","owner_words":"resume the loop","bogus":true}}`} {
 		if _, _, _, err := ctoOpCall(json.RawMessage(raw)); err == nil || !strings.Contains(err.Error(), "bogus") {
 			t.Errorf("%s: %v", raw, err)
 		}
@@ -169,7 +169,7 @@ func TestCTOOpsListPinsNoAliases(t *testing.T) {
 		}
 	}
 	ops := mcpserver.CTOOps()
-	if len(ops) != 70 {
-		t.Fatalf("expected 70 ops, got %d", len(ops))
+	if len(ops) != 68 {
+		t.Fatalf("expected 68 ops, got %d", len(ops))
 	}
 }

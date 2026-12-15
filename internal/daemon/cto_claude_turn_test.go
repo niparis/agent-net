@@ -25,7 +25,6 @@ type ctoHookRig struct {
 
 	mu      sync.Mutex
 	charter string
-	notes   string
 }
 
 func newCTOHookRig(t *testing.T) *ctoHookRig {
@@ -54,7 +53,7 @@ func (r *ctoHookRig) gateway(_ context.Context, typ string, _ any) (json.RawMess
 	defer r.mu.Unlock()
 	switch typ {
 	case "context.get":
-		raw, err := json.Marshal(protocol.PolicyGot{Charter: r.charter, Notes: r.notes})
+		raw, err := json.Marshal(protocol.PolicyGot{Charter: r.charter})
 		return raw, true, err
 	case "standing.list":
 		// The block no longer holds orders, so a turn must not read them.
@@ -67,12 +66,6 @@ func (r *ctoHookRig) setCharter(text string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.charter = text
-}
-
-func (r *ctoHookRig) setNotes(index string) {
-	r.mu.Lock()
-	r.notes = index
-	r.mu.Unlock()
 }
 
 // hook runs the Claude Code hook of a session as the command line sends it.
@@ -122,10 +115,9 @@ func TestClaudeCTOHookSendsCurrentCharterAfterChangeAndCompaction(t *testing.T) 
 		t.Fatalf("another session's compaction resent the CTO block: %q", got)
 	}
 	r.setCharter("keep workers small")
-	r.setNotes("Notes of your agent:\n- garden-plan (fact): where the garden repo goes")
 	r.compacted(ctoHookNative)
 	got = r.prompt("after compaction")
-	if !strings.Contains(got, "keep workers small") || !strings.Contains(got, "garden-plan") || strings.Contains(got, "bug reports and feature requests") {
+	if !strings.Contains(got, "keep workers small") || strings.Contains(got, "bug reports and feature requests") {
 		t.Fatalf("the first prompt after a compaction did not carry the current block: %q", got)
 	}
 	if got := r.prompt("later"); got != "" {

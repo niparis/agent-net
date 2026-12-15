@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
@@ -196,15 +197,13 @@ func (d *Daemon) ctoPickForSettings(ctx context.Context, settings protocol.CTOSe
 
 // ctoRoleSpec declares the CTO as a composable role (decision 0203): full
 // power (decision 0157), the cto MCP profile, its brief and start block, and
-// auto memory off, since its memory is gateway notes the owner sees in the TUI
-// (owner decision 2026-11-13). The prompt reads the gateway, so build the spec
+// the harness memory. The prompt reads the gateway, so build the spec
 // at a launch, not on every check.
 func (d *Daemon) ctoRoleSpec(ctx context.Context) roleSpec {
 	return roleSpec{
 		Name:          protocol.RoleCTO,
 		ErrorLabel:    "the CTO",
 		MCPProfile:    toolcatalog.RoleCTO,
-		AutoMemoryOff: true,
 		FullPower:     true,
 		InitialPrompt: d.ctoSystemPrompt(ctx),
 		Folder:        func() string { return filepath.Join(d.cfg.StateDir, protocol.RoleCTO) },
@@ -223,4 +222,24 @@ func (d *Daemon) ctoClaudeStartInput(ctx context.Context) claudeStartInput {
 	in := d.ctoRoleSpec(ctx).claudeStartInput()
 	in.Name = ctoClaudeJobName
 	return in
+}
+
+// ctoStartBlock reads the CTO charter for a new conversation.
+func (d *Daemon) ctoStartBlock(ctx context.Context) string {
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var charter string
+	if sid := d.ctoSessionID(); sid != "" {
+		charter, _ = d.sessionContext(cctx, sid, "")
+	}
+	return charter
+}
+
+// ctoSystemPrompt is the CTO brief plus its start block, for a harness that
+// starts a conversation with a system prompt.
+func (d *Daemon) ctoSystemPrompt(ctx context.Context) string {
+	if block := d.ctoStartBlock(ctx); block != "" {
+		return ctoBrief + "\n\n" + block
+	}
+	return ctoBrief
 }

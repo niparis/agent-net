@@ -49,13 +49,13 @@ func (d *Daemon) charterTextFor(ctx context.Context, ls *localSession) string {
 	}
 	if ls != nil {
 		// The turn answer (policyOf) already holds the node charter, the agent's
-		// charter and the notes. A session start reuses it, so the gateway is
+		// charter. A session start reuses it, so the gateway is
 		// read once for both.
 		if sid := d.currentSessionID(ls); sid != "" {
 			if got, ok := d.policyOf(ctx, sid); ok {
-				if text := joinCharter(got.Charter, got.Notes); text != "" {
+				if text := got.Charter; text != "" {
 					if ls.info.Harness == "codex" {
-						d.charterSends.seed(sid, got.Charter, got.Notes)
+						d.charterSends.seed(sid, got.Charter)
 					}
 					return text
 				}

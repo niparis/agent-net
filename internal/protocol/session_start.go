@@ -109,7 +109,7 @@ type SessionStartRequest struct {
 	// launches and refused for untrusted or relayed callers.
 	MCPProfile string `json:"mcp_profile,omitempty"`
 	// AutoMemoryOff disables the harness's built-in auto memory for this launch
-	// (for roles whose memory is gateway notes).
+	// when a managed role requests it.
 	AutoMemoryOff bool `json:"auto_memory_off,omitempty"`
 	// FullPower grants unattended role permissions on the target harness.
 	FullPower bool `json:"full_power,omitempty"`

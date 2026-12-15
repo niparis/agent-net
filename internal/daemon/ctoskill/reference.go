@@ -102,9 +102,6 @@ func Reference() string {
 	w("## Skills and shared MCP servers\n\n")
 	w("A session gets the skills of its own machine and its repo, as a hand-started one does: the daemon keeps no skill store and assigns none. `mcp_change` covers shared MCP servers; every registered server is global.\n\n")
 
-	w("## Notes\n\n")
-	w("Scopes: %s. Kinds an agent writes: %s. The owner rule kind is written only by the owner. Limits: %d notes per find, %d of its own note names in a session's start text, %d similar notes on a write, and a note is stale after %d days. Nothing is deleted by age. Write with `agent_note_write` and read with `agent_notes_find`.\n\n", codeList([]string{protocol.NoteScopeAgent, protocol.NoteScopeProject, protocol.NoteScopeOwner}), codeList([]string{protocol.StandingKindFeedback, protocol.StandingKindFact, protocol.StandingKindReference}), protocol.NotesFindMax, protocol.NotesIndexMax, protocol.NotesSimilarMax, protocol.NotesStaleDays)
-
 	w("## Delivery\n\n")
 	w("Steps: %s.\n\n", strings.Join(protocol.StepNames(), ", "))
 	w("Results: %s. `%s` is a question's reply, not a step result.\n\n", strings.Join(protocol.StepResults, ", "), protocol.StepResultWaiting)

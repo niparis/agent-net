@@ -119,14 +119,13 @@ func (m Model) settingsItems() []settingsItem {
 		settingsItem{3, "timezone", 0, m.timeZoneLine()},
 		settingsItem{4, "notifications", 0, "Desktop notifications: " + notifications},
 	)
-	items = append(items, m.standingItems()...)
 	scope := "network"
 	if m.settingRepo != "" {
 		scope = "repo " + m.settingRepo
 	}
-	items = append(items, settingsItem{6, "setting-repo", 0, "Show settings for: " + scope})
+	items = append(items, settingsItem{5, "setting-repo", 0, "Show settings for: " + scope})
 	if len(m.settingValues) == 0 {
-		items = append(items, settingsItem{6, "settings-empty", 0, "Settings unavailable or loading"})
+		items = append(items, settingsItem{5, "settings-empty", 0, "Settings unavailable or loading"})
 	}
 	for i, v := range m.settingValues {
 		label := v.Key + ": " + sanitize(string(v.Value)) + " (" + settingSource(v) + ")"
@@ -136,7 +135,7 @@ func (m Model) settingsItems() []settingsItem {
 		if !v.Live {
 			label += " [not live yet]"
 		}
-		items = append(items, settingsItem{6, "setting-value", i, label})
+		items = append(items, settingsItem{5, "setting-value", i, label})
 	}
 	return items
 }
@@ -165,8 +164,7 @@ func (m Model) settingsKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if keyAction(contextSettings, k.String()) == "previous section" {
 			step = -1
 		}
-		// A section with no rows (the notes section when there are no notes)
-		// is skipped.
+		// Skip sections with no rows.
 		section := item.section
 		for range settingsSections {
 			section = (section + step + settingsSections) % settingsSections
@@ -190,9 +188,6 @@ func (m Model) settingsKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "public", "url", "add", "revoke":
 		action := keyAction(contextSettings, k.String())
-		if item.section == 5 {
-			return m.standingKey(string(action), item)
-		}
 		if action == "url" && item.kind == "setting-value" {
 			row := m.settingValues[item.index]
 			if len(row.History) == 0 {
@@ -305,7 +300,7 @@ func settingsSelectable(item settingsItem) bool {
 
 // settingsSections is how many sections the Settings tab has. Tab wraps
 // around them.
-const settingsSections = 7
+const settingsSections = 6
 
 // settingsSection finds the first selectable row of a section.
 func settingsSection(items []settingsItem, section int) (int, bool) {
@@ -469,8 +464,8 @@ func (m Model) settingsView(w, h int) []string {
 	case modeApps:
 		return append(out, m.appsView(w, max(h-1, 1))...)
 	}
-	names := []string{panelConnectedApps, panelIntegrations, panelMachines, panelTimeZone, panelNotifications, panelStanding, panelWorkingRules}
-	descriptions := []string{"Control internet access and the apps connected to your network.", "Choose integrations for every machine in your network.", "The name every machine in your network shows for each machine.", "The clock every time on this screen uses, wherever you run it.", "Choose whether this machine shows desktop notifications.", "The notes agents keep.", "Change network values and review their history."}
+	names := []string{panelConnectedApps, panelIntegrations, panelMachines, panelTimeZone, panelNotifications, panelWorkingRules}
+	descriptions := []string{"Control internet access and the apps connected to your network.", "Choose integrations for every machine in your network.", "The name every machine in your network shows for each machine.", "The clock every time on this screen uses, wherever you run it.", "Choose whether this machine shows desktop notifications.", "Change network values and review their history."}
 	items := m.settingsItems()
 	selected := min(max(m.settingsRow, 0), len(items)-1)
 	if !settingsSelectable(items[selected]) {

@@ -128,9 +128,9 @@ func TestCharterSendIgnoresOnlyNeighbourChanges(t *testing.T) {
 	}
 	t.Log("step: change neighbours; frame: no charter sent")
 	var planned charterSendState
-	initial := planned.planSend("s", base, "")
+	initial := planned.planSend("s", base)
 	planned.record(initial)()
-	if p := planned.planSend("s", strings.Replace(base, "Neighbours: one", "Neighbours: two", 1), ""); p.text != "" {
+	if p := planned.planSend("s", strings.Replace(base, "Neighbours: one", "Neighbours: two", 1)); p.text != "" {
 		t.Errorf("neighbour change planned: %q", p.text)
 	}
 	for _, change := range [][2]string{{"rules", "new rules"}, {"alice", "bob"}, {"merge", "release"}} {
@@ -196,14 +196,14 @@ func testPolicyContextFailureReturnsDecisions(t *testing.T, project string) {
 	if !ok || got.Harness != "claude" || got.Project != project || len(got.ScopeRepos["agent"]) != 1 {
 		t.Fatalf("policy decisions lost: %+v, ok=%v", got, ok)
 	}
-	if got.Charter != "" || got.Notes != "" || len(d.policy.cache) != 0 {
+	if got.Charter != "" || len(d.policy.cache) != 0 {
 		t.Fatalf("partial context returned or cached: %+v", got)
 	}
 	t.Logf("step: context unavailable, project=%q; policy harness=%s, scope repos=%v, charter=%q", project, got.Harness, got.ScopeRepos, got.Charter)
 	if sent := d.charterBlockForTurn("s", got.Charter); sent != "" {
 		t.Fatalf("partial charter sent: %q", sent)
 	}
-	plan := d.charterSends.planSend("s", got.Charter, got.Notes)
+	plan := d.charterSends.planSend("s", got.Charter)
 	d.charterSends.record(plan)()
 	if plan.text != "" {
 		t.Fatalf("partial charter planned: %q", plan.text)
@@ -235,10 +235,6 @@ func TestPolicyContextFailureUsesFreshDecisionsWithCachedContext(t *testing.T) {
 	if !ok {
 		t.Fatal("initial policy unavailable")
 	}
-	entry := d.policy.cache["s"]
-	entry.got.Notes = "Notes: saved"
-	d.policy.cache["s"] = entry
-	original.Notes = entry.got.Notes
 	d.charterEpoch.Add(1)
 	d.cfg.testGatewayCall = func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
 		if typ == "policy.get" {
@@ -247,7 +243,7 @@ func TestPolicyContextFailureUsesFreshDecisionsWithCachedContext(t *testing.T) {
 		return nil, true, errors.New("offline")
 	}
 	got, ok := d.policyOf(ctx, "s")
-	if !ok || got.Harness != "new" || got.Charter != original.Charter || got.Notes != original.Notes {
+	if !ok || got.Harness != "new" || got.Charter != original.Charter {
 		t.Fatalf("policy: %+v, ok=%v", got, ok)
 	}
 	if d.policy.cache["s"].got.Harness == "new" {
@@ -265,11 +261,11 @@ func TestEmptyCharterDoesNotReplaceSentState(t *testing.T) {
 	if sent := d.charterBlockForTurn("claude", charter); sent != "" {
 		t.Fatalf("charter sent again: %q", sent)
 	}
-	first := d.charterSends.planSend("agy", charter, "")
+	first := d.charterSends.planSend("agy", charter)
 	d.charterSends.record(first)()
-	empty := d.charterSends.planSend("agy", "", "Notes: updated")
+	empty := d.charterSends.planSend("agy", "")
 	d.charterSends.record(empty)()
-	if next := d.charterSends.planSend("agy", charter, "Notes: updated"); next.text != "" {
+	if next := d.charterSends.planSend("agy", charter); next.text != "" {
 		t.Fatalf("charter planned again: %q", next.text)
 	}
 }

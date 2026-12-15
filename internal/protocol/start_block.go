@@ -3,20 +3,18 @@ package protocol
 import "strings"
 
 // The headings of the start block a session reads at start. context.get writes
-// the charter under one of the charter headings and, when the session has notes,
-// a notes index line after it. The daemon hides that block in the CTO timeline
-// with StripStartBlock, so these headings and the text it strips stay in step.
+// the charter under one of the charter headings. StripStartBlock also handles
+// old transcripts that included a notes index.
 const (
 	AgentCharterHeading  = "[agent-net] Your agent charter:"
 	CallerCharterHeading = "[agent-net] Caller agent charter:"
 	GlobalCharterHeading = "[agent-net] Your effective charter, from agent-net"
-	NotesIndexHeading    = "[agent-net] Your notes ("
+	legacyNotesHeading   = "[agent-net] Your notes ("
 )
 
 // StripStartBlock removes the start block from an owner message, leaving what
-// the owner typed. The block is the charter text, then the notes index line
-// the daemon adds after it, then the blank line that separates it from the
-// text. A message without a block is returned unchanged.
+// the owner typed. A blank line separates the charter from the message.
+// A message without a block is returned unchanged.
 func StripStartBlock(text string) string {
 	if !hasStartBlockHeading(text) {
 		return text
@@ -37,8 +35,8 @@ func StripStartBlock(text string) string {
 	return text
 }
 
-// afterCharter are the headings of the lines the daemon puts after the charter.
-var afterCharter = []string{NotesIndexHeading}
+// afterCharter identifies the notes line in older transcripts.
+var afterCharter = []string{legacyNotesHeading}
 
 // firstAfterCharter is the index of the first line that opens a line after the
 // charter, or -1 when there is none.

@@ -81,7 +81,6 @@ type StoreDeps struct {
 	SessionDisplayName func(id string) (string, error)
 	UpsertSessionTx    func(q AskDB, nodeID string, in protocol.SessionInfo, cto ...bool) (id string, created bool, err error)
 	LogNewSession      func(id, node string, in protocol.SessionInfo)
-	CopyAgentNotesTx   func(q AskDB, from, to string, now time.Time) (copied, kept []string, err error)
 	ChooseSessionName  func(q Queryer, nodeID, sessionID, current string, replaced bool, in protocol.SessionInfo) (string, error)
 
 	RetireObsoleteNotices func() error
@@ -215,13 +214,6 @@ func (s *Store) logNewSession(id, node string, in protocol.SessionInfo) {
 	if s.deps.LogNewSession != nil {
 		s.deps.LogNewSession(id, node, in)
 	}
-}
-
-func (s *Store) copyAgentNotesTx(q AskDB, from, to string, now time.Time) (copied, kept []string, err error) {
-	if s.deps.CopyAgentNotesTx == nil {
-		return nil, nil, nil
-	}
-	return s.deps.CopyAgentNotesTx(q, from, to, now)
 }
 
 func (s *Store) chooseSessionName(q Queryer, nodeID, sessionID, current string, replaced bool, in protocol.SessionInfo) (string, error) {
