@@ -86,7 +86,7 @@ func codexViewProof(t *testing.T, codex, herdr string, width, height int) {
 			t.Logf("Codex server output: %s", data)
 		}
 	})
-	d := &Daemon{cfg: Config{CodexHome: codexHome, HarnessPaths: map[string]string{"herdr": herdr}}}
+	d := codexProofDaemon(t, codexHome, herdr)
 	a := newCodexAdapter(d)
 	var rpc *codexRPC
 	var dialErr error
@@ -137,7 +137,7 @@ func codexViewProof(t *testing.T, codex, herdr string, width, height int) {
 	}
 	threadA := start()
 	turn(threadA, "ALPHA conversation")
-	plan := protocol.EnterPlan{Argv: codexFullSessionViewArgs(codex, threadA), Env: map[string]string{"CODEX_HOME": codexHome}}
+	plan := d.codexViewPlan(codex, protocol.StartedSession{NativeID: threadA})
 	opened := d.openInHerdr("alpha", "alpha", plan)
 	if !opened.OpenedHerdr {
 		t.Fatalf("open alpha: %+v", opened)
@@ -158,4 +158,52 @@ func codexViewProof(t *testing.T, codex, herdr string, width, height int) {
 		return strings.Contains(screen(), "ALPHA conversation") && !strings.Contains(screen(), "BRAVO conversation")
 	})
 	writeTakeoverProof(t, width, height, "codex-reenter-alpha", "enter thread A again", "the new viewer shows ALPHA", screen())
+}
+
+func codexProofDaemon(t *testing.T, codexHome, herdr string) *Daemon {
+	t.Helper()
+	d := ctoStateDaemon(t)
+	d.cfg = Config{CodexHome: codexHome, HarnessPaths: map[string]string{"herdr": herdr}}
+	return d
+}
+
+func TestCodexProofDaemonHandlesUserMessage(t *testing.T) {
+	d := codexProofDaemon(t, t.TempDir(), "herdr")
+	newCodexAdapter(d).onNote("item/started", json.RawMessage(`{"threadId":"thread-a","item":{"type":"userMessage","content":[{"text":"hello"}]}}`))
+}
+
+func TestCodexProofScriptCopiesHerdr(t *testing.T) {
+	bin := t.TempDir()
+	tmp := t.TempDir()
+	out := t.TempDir()
+	for _, name := range []string{"codex", "herdr", "tmux"} {
+		writeExecutable(t, filepath.Join(bin, name), "#!/bin/sh\nexit 0\n")
+	}
+	writeExecutable(t, filepath.Join(bin, "go"), `#!/bin/sh
+[ "$AGENT_NET_HERDR_BIN" != "$ORIGINAL_HERDR" ] || exit 1
+case "$AGENT_NET_HERDR_BIN" in "$TMPDIR"/*) ;; *) exit 2 ;; esac
+[ -x "$AGENT_NET_HERDR_BIN" ] || exit 3
+cmp "$ORIGINAL_HERDR" "$AGENT_NET_HERDR_BIN" || exit 4
+printf '%s' "$AGENT_NET_HERDR_BIN" > "$AGENT_NET_PROOF_DIR/copied-herdr"
+printf 'frame\n' > "$AGENT_NET_PROOF_DIR/herdr-takeover-codex-test.txt"
+`)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("GOTMPDIR", t.TempDir())
+	t.Setenv("GOCACHE", t.TempDir())
+	t.Setenv("ORIGINAL_HERDR", filepath.Join(bin, "herdr"))
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "codex-view-proof.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := exec.Command(script, out).CombinedOutput(); err != nil {
+		t.Fatalf("proof script: %v\n%s", err, data)
+	}
+	copyPath, err := os.ReadFile(filepath.Join(out, "copied-herdr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(string(copyPath)); !os.IsNotExist(err) {
+		t.Fatalf("temporary herdr copy remains: %v", err)
+	}
 }

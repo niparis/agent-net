@@ -1220,7 +1220,7 @@ func TestCodexViewReopensAfterThreadStarted(t *testing.T) {
 	logs := &strings.Builder{}
 	d := &Daemon{log: stdlog.New(logs, "", 0)}
 	a := newCodexAdapter(d)
-	plan := protocol.EnterPlan{Argv: codexFullSessionViewArgs("codex", "thread-a")}
+	plan := protocol.EnterPlan{SharedCodexView: true, Argv: codexFullSessionViewArgs("codex", "thread-a")}
 	d.openInHerdr("session", "garden", plan)
 	a.onNote("thread/started", json.RawMessage(`{"thread":{"id":"thread-b"}}`))
 	d.openInHerdr("session", "garden", plan)
@@ -1237,7 +1237,7 @@ func TestCodexViewReusesAfterEarlierThreadStarted(t *testing.T) {
 	_, calls := fakeOpenHerdr(t)
 	d := &Daemon{}
 	newCodexAdapter(d).onNote("thread/started", json.RawMessage(`{"thread":{"id":"thread-b"}}`))
-	plan := protocol.EnterPlan{Argv: codexFullSessionViewArgs("codex", "thread-a")}
+	plan := protocol.EnterPlan{SharedCodexView: true, Argv: codexFullSessionViewArgs("codex", "thread-a")}
 	d.openInHerdr("session", "garden", plan)
 	d.openInHerdr("session", "garden", plan)
 	raw, _ := os.ReadFile(calls)
@@ -1262,7 +1262,7 @@ func TestOtherViewReusesAfterCodexThreadStarted(t *testing.T) {
 func recoveredCodexView(t *testing.T) (protocol.EnterPlan, string) {
 	t.Helper()
 	bin, calls := fakeOpenHerdr(t)
-	plan := protocol.EnterPlan{Argv: codexFullSessionViewArgs("codex", "thread-a")}
+	plan := protocol.EnterPlan{SharedCodexView: true, Argv: codexFullSessionViewArgs("codex", "thread-a")}
 	(&Daemon{}).openInHerdr("session", "garden", plan)
 	command := strings.Fields(lastPaneRun(t, calls))
 	marker := command[len(command)-2:]
@@ -1291,5 +1291,19 @@ func TestCodexViewFoundAfterRestartReopensWhenHistoryUnknown(t *testing.T) {
 	raw, _ := os.ReadFile(calls)
 	if !strings.Contains(string(raw), "] pane close w1:p1") || strings.Count(string(raw), "create --label") != 2 {
 		t.Fatalf("viewer with unknown history was not replaced: %s", raw)
+	}
+}
+
+func TestCodexViewReplacementDoesNotDependOnArgv(t *testing.T) {
+	_, calls := fakeOpenHerdr(t)
+	d := &Daemon{}
+	plan := d.codexViewPlan("codex", protocol.StartedSession{NativeID: "thread-a"})
+	plan.Argv = append(plan.Argv, "--extra-option")
+	d.openInHerdr("session", "garden", plan)
+	newCodexAdapter(d).onNote("thread/started", json.RawMessage(`{"thread":{"id":"thread-b"}}`))
+	d.openInHerdr("session", "garden", plan)
+	raw, _ := os.ReadFile(calls)
+	if !strings.Contains(string(raw), "] pane close w1:p1") {
+		t.Fatalf("changed argv prevented replacement: %s", raw)
 	}
 }

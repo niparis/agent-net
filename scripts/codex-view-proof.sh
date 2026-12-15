@@ -15,7 +15,10 @@ export AGENT_NET_PROOF_DIR
 AGENT_NET_PROOF_DIR="$(cd "$out" && pwd)"
 export AGENT_NET_REAL_CODEX_BIN AGENT_NET_HERDR_BIN AGENT_NET_TMUX_BIN
 AGENT_NET_REAL_CODEX_BIN="$(command -v codex)"
-AGENT_NET_HERDR_BIN="$(command -v herdr)"
+bin_dir="$(mktemp -d "${TMPDIR:-/tmp}/codex-view-bin.XXXXXX")"
+trap 'rm -rf "$bin_dir"' EXIT
+cp "$(command -v herdr)" "$bin_dir/herdr"
+AGENT_NET_HERDR_BIN="$bin_dir/herdr"
 AGENT_NET_TMUX_BIN="$(command -v tmux)"
 GOFLAGS="${GOFLAGS:--buildvcs=false}" go test ./internal/daemon -run '^TestCodexViewThreadCreationProof$' -count=1 -timeout=5m -v
 ls "$AGENT_NET_PROOF_DIR"/herdr-takeover-codex-*.txt

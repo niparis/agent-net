@@ -127,7 +127,7 @@ func (d *Daemon) openHerdrView(key, name string, plan protocol.EnterPlan) (opene
 	plan = claudePlanEnv(plan)
 	var focusedTab string
 	staleReplaced := false
-	codexView := isSharedCodexView(plan.Argv)
+	codexView := plan.SharedCodexView
 	threadStarts := d.codexThreadStarts.Load()
 	defer func() {
 		if opened.OpenedHerdr && d.log != nil {
@@ -393,12 +393,4 @@ func (d *Daemon) notifySessionStartFailed(r protocol.StartedSession) {
 	}
 	reason := firstNonEmpty(cleanLine(r.Error), "no reason was reported")
 	d.broadcastCTOUI(protocol.UIRequest{Text: "Session not started: " + name + ". " + reason, DaemonNotice: true})
-}
-
-// Only shared-server Codex viewers are affected by the server's listener bug.
-func isSharedCodexView(argv []string) bool {
-	if len(argv) >= 2 && argv[0] == "env" && strings.HasPrefix(argv[1], "CODEX_HOME=") {
-		argv = argv[2:]
-	}
-	return len(argv) == 6 && argv[1] == "resume" && argv[2] == "--remote" && argv[3] == "unix://" && argv[4] == "--dangerously-bypass-approvals-and-sandbox"
 }

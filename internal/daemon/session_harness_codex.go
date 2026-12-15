@@ -231,7 +231,7 @@ func codexFullSessionViewArgs(bin, thread string) []string {
 
 // codexViewPlan is the command that shows a thread of the shared app server.
 func (d *Daemon) codexViewPlan(bin string, r protocol.StartedSession) protocol.EnterPlan {
-	plan := protocol.EnterPlan{Argv: codexFullSessionViewArgs(bin, r.NativeID), Dir: r.Path, Host: r.Hostname, Note: "Press ctrl+] to come back here; Codex keeps running."}
+	plan := protocol.EnterPlan{SharedCodexView: true, Argv: codexFullSessionViewArgs(bin, r.NativeID), Dir: r.Path, Host: r.Hostname, Note: "Press ctrl+] to come back here; Codex keeps running."}
 	if home, def := d.cfg.CodexHome, defaultCodexHome(); home != "" && home != def {
 		plan.Env = map[string]string{"CODEX_HOME": home}
 	}
