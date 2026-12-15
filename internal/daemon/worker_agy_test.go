@@ -39,6 +39,9 @@ type fakeAgyRecord struct {
 	// FenceInside and FenceOutside are the errors of a write in the worktree
 	// and in FAKE_AGY_FENCE_OUTSIDE, for a turn with FAKE:fence.
 	FenceInside, FenceOutside string
+	// Path and Shell are the two variables the daemon gave the process to run
+	// a command with.
+	Path, Shell string
 }
 
 // newFakeConversationID is a new UUID for a fake agy run that starts without
@@ -71,7 +74,8 @@ func TestAgyProcess(t *testing.T) {
 		native = newFakeConversationID()
 	}
 	pgid, _ := syscall.Getpgid(0)
-	r := fakeAgyRecord{Args: args, Cwd: cwd, Native: native, Worker: os.Getenv("AGENT_NET_WORKER"), Socket: os.Getenv("AGENT_NET_SOCKET"), PID: os.Getpid(), PGID: pgid}
+	r := fakeAgyRecord{Args: args, Cwd: cwd, Native: native, Worker: os.Getenv("AGENT_NET_WORKER"), Socket: os.Getenv("AGENT_NET_SOCKET"), PID: os.Getpid(), PGID: pgid,
+		Path: os.Getenv("PATH"), Shell: os.Getenv("SHELL")}
 	r.ConfigDir = os.Getenv("AGENT_NET_CONFIG_DIR")
 	path := filepath.Join(os.Getenv("FAKE_AGY_RECORDS"), strconv.Itoa(r.PID)+".json")
 	// A failed save goes to stderr, so a test that waits for this record shows

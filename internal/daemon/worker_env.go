@@ -245,6 +245,16 @@ func (d *Daemon) workerToolEnv(w *worker) map[string]string {
 		set[name] = dir
 	}
 	set["PATH"] = aheadOfUsrBin(d.workerSearchPATH(), d.macGitDir())
+	if w.harness == "agy" {
+		// Antigravity runs its commands in a sandbox that cannot exec a Nix
+		// program (agySandboxEnv). Its owner sessions and its workers get the
+		// same PATH, so a worker's own shell tools find the programs they run.
+		path, shell := agySandboxEnv(set["PATH"], os.Getenv("SHELL"))
+		set["PATH"] = path
+		if shell != "" {
+			set["SHELL"] = shell
+		}
+	}
 	if ca := d.systemCA(); ca != "" {
 		// Some tools carry their own CA list, which lacks a local CA that the
 		// system trusts. SSL_CERT_FILE is OpenSSL's name for the system's list.

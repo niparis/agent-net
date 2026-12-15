@@ -174,6 +174,18 @@ removes) as the shell's positional parameters. The typed line only runs `"$@"`.
 The line stays the same length for any message, and agy gets the exact text,
 with its quotes, `$`, backticks and line breaks.
 
+agy runs each shell command in its own sandbox on macOS, and that sandbox cannot
+exec a program in the Nix store. A pane that agent-net opens therefore gets two
+variables of its own: a PATH whose Nix folders sit last, and a SHELL outside the
+store. A folder that resolves into the store moves to the end of PATH and no
+folder is dropped, so a program folder of your own or of Homebrew keeps its
+place. A SHELL that resolves into the store becomes the OS's shell of the same
+name from `/etc/shells`, then `/bin/zsh`, `/bin/bash` or `/bin/sh`. On a machine
+with nix-darwin and Home Manager this is what lets `zsh`, `git` and `python3`
+run in an agy session at all. agy workers get the same two variables. A machine
+without Nix gets its PATH and SHELL unchanged, and a resume gets the same as the
+start it continues.
+
 The first time agy runs in a new folder, it asks whether to trust the project.
 A start with `trust: true` from the CTO (or on the owner's verified words), and
 a folder or worktree that agent-net creates, add `trustedWorkspaces` for that

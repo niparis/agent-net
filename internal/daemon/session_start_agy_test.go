@@ -37,6 +37,9 @@ func agyHookFrom(t *testing.T, n *workerNode, pid int, repo, conv, event, startR
 func TestSessionStartAgyUsesLoginShellPATH(t *testing.T) {
 	login := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
+	// A PATH of the test's own, so the answer does not depend on the Nix folders
+	// of the machine the tests run on (agySandboxEnv moves those).
+	t.Setenv("PATH", "/usr/bin:/bin")
 	_, log := fakeOpenHerdr(t)
 	g := startGateway(t, t.TempDir(), "")
 	bins := fakeBin(t, "agy")
@@ -56,6 +59,8 @@ func TestSessionStartAgyUsesLoginShellPATH(t *testing.T) {
 
 func TestSessionResumeAgyUsesLoginShellPATH(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	// A PATH of the test's own, as in the start above.
+	t.Setenv("PATH", "/usr/bin:/bin")
 	login := t.TempDir()
 	rg := newResumedAgyRig(t, scaled(8*time.Second), testLoginPATH(login))
 	daemonPath := os.Getenv("PATH")
