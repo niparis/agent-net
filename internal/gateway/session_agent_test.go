@@ -150,26 +150,3 @@ func TestSessionAgentOwnerCanAssignRemoteSession(t *testing.T) {
 		t.Fatalf("remote assignment %+v: %v", ctx, err)
 	}
 }
-
-func TestSessionAgentHeldDecisionKeepsLegacyRepoRule(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	other, err := r.s.UpsertSession(r.b, protocol.SessionInfo{Harness: "pi", NativeID: "provider", Repo: protocol.RepoInfo{Project: "provider", Root: "/code/provider"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = r.s.SetEdge(protocol.Edge{From: "demo", To: "provider", Kind: "depends", Rule: "ask"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	m, _, err := send(r.s, r.caller, other, "request", "")
-	if err != nil || m.State != protocol.StateHeld {
-		t.Fatalf("held state %q: %v", m.State, err)
-	}
-	if _, err = r.s.AnswerHeld(m.ID, "R"); err != nil {
-		t.Fatal(err)
-	}
-	rule, err := r.s.RequestRule(r.caller, other)
-	if err != nil || rule != "never" {
-		t.Fatalf("rule %q: %v", rule, err)
-	}
-}

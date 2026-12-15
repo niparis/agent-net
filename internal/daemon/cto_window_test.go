@@ -48,7 +48,6 @@ func TestCTOToolsRunAtOnce(t *testing.T) {
 		"graph_change":    json.RawMessage(`{"action":"charter_set","node":"first","attr":"purpose","value":"x"}`),
 		"session_change":  json.RawMessage(`{"action":"rename","session_id":"s","name":"n"}`),
 		"worker_change":   json.RawMessage(`{"action":"stop","session":"s"}`),
-		"answer":          json.RawMessage(`{"kind":"held","message_id":"m","action":"a"}`),
 		"mcp_change":      json.RawMessage(`{"action":"test","name":"n"}`),
 		"mcp_call":        json.RawMessage(`{"server":"s","tool":"t"}`),
 		"settings_change": json.RawMessage(`{"area":"notifications","disabled":true}`),

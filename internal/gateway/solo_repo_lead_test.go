@@ -149,8 +149,8 @@ func TestSoloRepoLeadRoutingAndOrderRightsAreUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.To != lead || !strings.Contains(route, "Redirected") {
-		t.Fatalf("an outsider's message went to %s (%q), want the repo lead %s", m.To, route, lead)
+	if m.To != helper || route != "" {
+		t.Fatalf("an outsider's message went to %s (%q), want %s", m.To, route, helper)
 	}
 }
 
@@ -190,7 +190,7 @@ func TestCTOAgentsOtherSessionRoutesToTheSoloRepoLead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.To != lead || !strings.Contains(route, "Redirected") {
-		t.Fatalf("the CTO Agent's other session went to %s (%q), want the repo lead %s", m.To, route, lead)
+	if m.To != helper || route != "" {
+		t.Fatalf("the CTO Agent's other session went to %s (%q), want %s", m.To, route, helper)
 	}
 }

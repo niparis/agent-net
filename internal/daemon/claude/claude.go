@@ -378,9 +378,6 @@ func BuildFrameFor(m protocol.Message, replySock string, toWorker bool) ([]byte,
 	if toWorker && m.Type != protocol.TypeReply {
 		details = strings.ReplaceAll(details, "with your SendMessage tool to this sender", "with your agent_handback tool when the work is done (you are a worker)")
 	}
-	if m.Overruled {
-		details += " [agent-net] " + protocol.OverruleNote
-	}
 	if (m.OwnerApproved || len(m.Batch) > 0 || m.FromHarness == "cto") && m.Type == "reply" && m.FromWorker && m.FromHarness != protocol.OwnerHarness {
 		details += " " + protocol.NoAuthorityNote
 	}

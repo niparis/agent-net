@@ -191,45 +191,6 @@ func TestAgentMessageSendRefusesBadSelectors(t *testing.T) {
 	}
 }
 
-func TestAgentMessageReplyOutcomeRules(t *testing.T) {
-	var calls []call
-	cs := connect(t, func(_ context.Context, method string, params any) (json.RawMessage, error) {
-		raw, _ := json.Marshal(params)
-		var m map[string]any
-		json.Unmarshal(raw, &m)
-		calls = append(calls, call{method, m})
-		return json.RawMessage(`{"message_id":"m_1","to":{"id":"s_x","name":"x"},"state":"stored"}`), nil
-	})
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "agent_message_reply",
-		Arguments: map[string]any{"message": "m_1", "body": "done", "outcome": "accept"}})
-	if err != nil || res.IsError {
-		t.Fatalf("reply: %v %+v", err, res)
-	}
-	if len(calls) != 1 || calls[0].method != "reply" || calls[0].params["message_id"] != "m_1" ||
-		calls[0].params["outcome"] != "accept" || calls[0].params["receipt"] != true {
-		t.Fatalf("reply call: %+v", calls)
-	}
-	validateAgainstCatalog(t, "agent_message_reply", res.StructuredContent)
-	text := resultText(t, res)
-	if !reflect.DeepEqual(normalizeJSON(t, []byte(text)), res.StructuredContent) {
-		t.Fatalf("text %s is not the structured content", text)
-	}
-
-	for _, args := range []map[string]any{
-		{"message": "m_1", "body": "no", "outcome": "reject"},
-		{"message": "m_1", "body": "elsewhere", "outcome": "redirect", "reason": "not me"},
-		{"message": "m_1", "body": "ask", "outcome": "escalate", "reason": "unclear"},
-	} {
-		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "agent_message_reply", Arguments: args})
-		if err != nil || !res.IsError {
-			t.Fatalf("reply %v: %v %+v", args, err, res)
-		}
-	}
-	if len(calls) != 1 {
-		t.Fatalf("invalid outcomes reached the daemon: %+v", calls)
-	}
-}
-
 func TestAgentMessageSendDaemonErrorIsAToolError(t *testing.T) {
 	cs := connect(t, func(context.Context, string, any) (json.RawMessage, error) {
 		return nil, errGroupOnly

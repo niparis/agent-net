@@ -488,7 +488,7 @@ func TestBotMessagesAndSessions(t *testing.T) {
 	if !strings.Contains(string(raw), "new message") {
 		t.Fatalf("body missing: %s", raw)
 	}
-	reply := botCall(t, s, "agent_message_reply", map[string]any{"message": second.ID, "body": "bot answer", "outcome": "accept"})
+	reply := botCall(t, s, "agent_message_reply", map[string]any{"message": second.ID, "body": "bot answer"})
 	replyID := reply["message_id"].(string)
 	replied, ok, err := g.store.Message(replyID)
 	if err != nil || !ok || replied.ParentID != second.ID || replied.From != bot || replied.To != local || replied.Body != "bot answer" {

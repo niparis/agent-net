@@ -93,7 +93,6 @@ interface DeliveredMessage {
   sender_worker?: boolean;
   sender_cto?: boolean;
   recipient_peer_trust?: boolean;
-  overruled?: boolean;
   owner_approved?: boolean;
   recipient_relation?: string;
   recipient_merge_authority?: string;
@@ -150,7 +149,6 @@ function formatDelivery(m: DeliveredMessage): string {
 
   let text = formatDeliveryBase({ ...m, body: neutralizeMarkers(m.body) });
   if (m.authority_note) text += `\n[agent-net] ${m.authority_note}`;
-  if (m.overruled === true) text += `\n[agent-net] the owner overrules: do it.`;
   if (m.approval_note) text += `\n[agent-net] ${m.approval_note}`;
   for (const note of m.cited_notes ?? []) text += `\n[agent-net] ${note}`;
   // A worker's report (a reply) is model output whatever the recipient's trust.

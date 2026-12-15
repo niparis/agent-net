@@ -171,10 +171,7 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		to := want[id]
-		if to == r.cto {
-			to = id
-		}
+		to := id
 		if m.To != to {
 			t.Errorf("%s: a request from outside went to %s (%q), want %s", sessionLabel(s.db, id), m.To, note, to)
 		}

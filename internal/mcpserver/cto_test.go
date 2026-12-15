@@ -69,7 +69,7 @@ func TestCTOToolDescriptionsAndEnums(t *testing.T) {
 	for _, tl := range list.Tools {
 		tools[tl.Name] = tl
 	}
-	wantTools := []string{"graph_change", "session_change", "worker_change", "answer", "mcp_change", "mcp_call", "settings_change", "project_change", "cto_new", "agent_message_send", "cto_ui_show", "agent_sessions_find"}
+	wantTools := []string{"graph_change", "session_change", "worker_change", "mcp_change", "mcp_call", "settings_change", "project_change", "cto_new", "agent_message_send", "cto_ui_show", "agent_sessions_find"}
 	have := map[string]bool{}
 	for _, name := range wantTools {
 		if tools[name] == nil {
@@ -96,7 +96,6 @@ func TestCTOToolDescriptionsAndEnums(t *testing.T) {
 		},
 		"session_change": {"action": {"rename", "replace", "trust", "mcp_servers", "session_start", "merger_start", "merger_stop", "stop", "resume", "restart"}, "folder": {"project", "worktree"}, "harness": {"opencode", "claude", "pi", "codex", "agy"}},
 		"worker_change":  {"action": {"start", "stop"}, "isolation": {"worktree", "none"}},
-		"answer":         {"kind": {"held", "outcome"}},
 		"settings_change": {
 			"area": {"values_write", "values_undo", "worker_profile_add", "worker_profile_remove", "worker_providers", "protected_providers", "score", "integrations", "notifications", "cto", "machine_name", "machine_remove", "machine_rotate", "invite", "process_stop"},
 		},
@@ -185,10 +184,10 @@ func TestCTOToolsForward(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cs.Close()
-	for _, name := range []string{"graph_change", "session_change", "worker_change", "answer", "mcp_change", "mcp_call", "settings_change", "project_change", "cto_new", "cto_ui_show"} {
+	for _, name := range []string{"graph_change", "session_change", "worker_change", "mcp_change", "mcp_call", "settings_change", "project_change", "cto_new", "cto_ui_show"} {
 		args := map[string]any{}
 		if field := CTOActionField(name); field != "" {
-			args[field] = map[string]string{"graph_change": "charter_set", "session_change": "rename", "worker_change": "start", "answer": "held", "mcp_change": "test", "settings_change": "notifications", "project_change": "add"}[name]
+			args[field] = map[string]string{"graph_change": "charter_set", "session_change": "rename", "worker_change": "start", "mcp_change": "test", "settings_change": "notifications", "project_change": "add"}[name]
 		}
 		switch name {
 		case "settings_change":

@@ -14,14 +14,14 @@ Keys · all screens ────────────────────
  Sessions
   pgup/pgdn              page
   home/g, end            first, last row
-  enter                  open the selected session; details show trust and request rule
+  enter                  open the selected session; details show peer trust
   m                      send a message to the session as yourself
   n                      start a session in herdr: project, harness, model, folder and first message (a form)
   x                      stop or remove the selected session
   X                      remove all offline sessions shown
   h                      hide or unhide the selected session
   left, right            move between session actions
-  space                  cycle the request rule: normal, ask, auto
+  space                  toggle peer trust for the selected session
   z                      collapse or expand the selected tree; on a child, act on its lead
   Z                      collapse or expand all session trees
   v                      cycle the view: active (default) or all, which includes offline sessions

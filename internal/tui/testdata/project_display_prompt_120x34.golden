@@ -5,7 +5,7 @@ Document and evidence API.
 accept, test, review, merge, release, verify: caller
 
 IN 2                                                         OUT 1
-tenebrae ──▶ depends ask                                     ──▶ shop depends auto
+tenebrae ──▶ depends                                         ──▶ shop depends
 trading-architect ──▶ deploys
 Card ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Charter ────────────────────────────────────────────────────────────────────────────────────────────────────────────────

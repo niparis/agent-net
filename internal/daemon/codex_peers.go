@@ -590,9 +590,6 @@ func codexFrame(m protocol.Message) string {
 			foot += " " + protocol.AuthorityNoteWithRule(m.RecipientTrust, m.FromWorker, m.RecipientMergeAuthority, protocol.MessageMergeText(m))
 		}
 	}
-	if m.Overruled {
-		foot += "\n[agent-net] " + protocol.OverruleNote
-	}
 	if (m.OwnerApproved || len(m.Batch) > 0 || m.FromHarness == "cto") && m.Type == protocol.TypeReply && m.FromWorker && m.FromHarness != protocol.OwnerHarness {
 		foot += "\n" + protocol.NoAuthorityNote
 	}

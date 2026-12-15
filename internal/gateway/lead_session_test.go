@@ -61,11 +61,8 @@ func TestOnlyPinnedLeadSessionLeads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.To != r.lead {
-		t.Fatalf("message went to %s, want the pinned session %s (note %q)", m.To, r.lead, note)
-	}
-	if !strings.Contains(m.Body, "You lead ") {
-		t.Fatalf("the pinned session was not told it leads: %q", m.Body)
+	if m.To != second || note != "" {
+		t.Fatalf("message went to %s, want %s (note %q)", m.To, second, note)
 	}
 }
 
@@ -85,7 +82,7 @@ func TestLeadWithoutPinDeliversAsAddressed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.To != second || !strings.Contains(note, "no lead session") || strings.Contains(note, "Redirected") {
+	if m.To != second || note != "" {
 		t.Fatalf("message went to %s with note %q", m.To, note)
 	}
 }

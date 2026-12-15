@@ -52,7 +52,7 @@ func TestMapCardShowsWildcardAsAllProjectsAndRuleOnlyWhenNotNormal(t *testing.T)
 	if strings.Contains(v, "normal") || strings.Contains(v, " * ") {
 		t.Fatalf("rule normal or the raw wildcard is shown:\n%s", v)
 	}
-	if !strings.Contains(v, "homelab ──▶ deploys auto") || !strings.Contains(v, "──▶ homelab depends ask") {
+	if !strings.Contains(v, "homelab ──▶ deploys") || !strings.Contains(v, "──▶ homelab depends") {
 		t.Fatal(v)
 	}
 }
@@ -165,10 +165,7 @@ func TestMapCardLegendLivesInHelp(t *testing.T) {
 	shown := ansi.Strip(strings.Join(m.helpContent(120), "\n"))
 	for _, want := range []string{
 		"Legend", "consumer uses provider",
-		"deployer runs the app's deploys", "delivered; B judges it",
-		"delivered with a trust note", "inside B's merge authority and refusals",
-		"held in the Inbox", "refused", "specific edge beats", "all projects",
-		"never grants deploy or merge permission", "deploy_rule and merge_authority",
+		"deployer runs the app's deploys",
 		"only charter field with an enforced effect", "every turn",
 		"first 40 characters", "your agent reads it every turn, and a worker's brief",
 	} {

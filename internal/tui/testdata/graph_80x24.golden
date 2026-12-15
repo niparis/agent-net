@@ -12,7 +12,7 @@ no purpose set
 accept, test, review, merge, release, verify: caller
 
 IN 0                                     OUT 1
-                                         ──▶ project-beta depends ask
+                                         ──▶ project-beta depends
 Card 1-5/11 ────────────────────────────────────────────────────────────────────
 PLACE ──────────────────────────────────────────────────────────────────────────
 repo lead  ★ project-alpha (lead)

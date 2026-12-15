@@ -63,22 +63,6 @@ func TestAckClosesRequestWithoutDelivery(t *testing.T) {
 }
 
 // ack cannot carry an outcome.
-func TestAckRefusedWithOutcome(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	a, b := twoSessions(t, s)
-	req, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeRequest, Body: "status report"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _, err = s.StoreMessage(protocol.MsgSend{Sender: b, Recipient: a, ParentID: req.ID, Ack: true,
-		ReplyOutcome: protocol.ReplyOutcome{Outcome: "accept"}})
-	if err == nil || !strings.Contains(err.Error(), "ack") {
-		t.Fatalf("ack with outcome: %v", err)
-	}
-}
-
-// ack needs a request to close.
 func TestAckNeedsARequest(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)

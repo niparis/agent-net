@@ -7,8 +7,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// A Repo whose lead is cleared has no Repo lead in the tree, so
-// routing and the graph agree on that instead of the graph naming the owner.
+// Clearing a Repo lead must not make the graph name the owner as lead.
 func TestClearedRepoLeadIsNotTheRepoOwner(t *testing.T) {
 	t.Parallel()
 	s := typedStore(t)
@@ -33,7 +32,7 @@ func TestClearedRepoLeadIsNotTheRepoOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.To != helper || !strings.Contains(route, "No lead is set") {
+	if m.To != helper || route != "" {
 		t.Fatalf("request went to %s (%q), want the helper with no lead", m.To, route)
 	}
 	g, err := s.GraphForRefWithPlaces(&protocol.GraphRef{Kind: "repo", ID: "demo"}, true)
@@ -45,7 +44,7 @@ func TestClearedRepoLeadIsNotTheRepoOwner(t *testing.T) {
 		t.Fatal("repo node has no place")
 	}
 	if repo.Place.RepoLead != "" {
-		t.Fatalf("the graph names %q as the repo lead, but routing says no lead", repo.Place.RepoLead)
+		t.Fatalf("the graph names %q as the repo lead, after the lead was cleared", repo.Place.RepoLead)
 	}
 }
 
@@ -68,49 +67,6 @@ func TestPlaceTextNamesTheTreeParent(t *testing.T) {
 	node := graphNodeByRef(t, g, protocol.GraphRef{Kind: "agent", ID: "other"})
 	if node.Place == nil || node.Place.ReportsTo != "the CTO" {
 		t.Fatalf("graph place reports to %+v, want the tree parent", node.Place)
-	}
-}
-
-// Authority follows the direct lead only: another Repo's lead and an outsider
-// are not above a member.
-func TestAuthorityStaysWithTheDirectLead(t *testing.T) {
-	t.Parallel()
-	s := typedStore(t)
-	var lead, node, other string
-	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&other); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddArchitect("helper", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	helper, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "helper", Repo: protocol.RepoInfo{Project: "demo"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(`UPDATE sessions SET agent_id='helper' WHERE id=?`, helper); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "outsider"}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	outsider, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "outsider", Repo: protocol.RepoInfo{Project: "other"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(`UPDATE sessions SET agent_id='outsider' WHERE id=?`, outsider); err != nil {
-		t.Fatal(err)
-	}
-	if m, route := sendFlag(t, s, lead, helper, "write the tests", true); !m.IsOrder {
-		t.Fatalf("the direct repo lead was not above its agent: %q", route)
-	}
-	for name, from := range map[string]string{"another Repo's lead": other, "an outsider": outsider} {
-		m, route := sendFlag(t, s, from, helper, "do this now", true)
-		if m.IsOrder || !strings.Contains(route, "not above") {
-			t.Fatalf("%s was above the helper: order=%v route %q", name, m.IsOrder, route)
-		}
 	}
 }
 
@@ -146,8 +102,8 @@ func TestOneRepoLeadRuleNamesTheRepoLeadsAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.To != lead || !strings.Contains(route, "lead of demo") {
-		t.Fatalf("request went to %s (%q), want the explicit lead session %s", m.To, route, lead)
+	if m.To != helper || route != "" {
+		t.Fatalf("request went to %s (%q), want %s", m.To, route, helper)
 	}
 	text, err := s.placeText(lead)
 	if err != nil || !strings.Contains(text, "You lead repo demo") {

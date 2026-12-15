@@ -27,8 +27,32 @@ func TestTrustKeyIsInHelp(t *testing.T) {
 		t.Errorf("footer has too many hints: %q", foot[len(foot)-1])
 	}
 	m, _ = press(m, tea.KeyPressMsg{Text: "?", Code: []rune("?")[0]})
-	if !strings.Contains(strings.Join(m.helpContent(160), "\n"), "cycle the request rule") {
+	if !strings.Contains(strings.Join(m.helpContent(160), "\n"), "toggle peer trust") {
 		t.Error("help lacks the settings menu rule")
 	}
 	_ = protocol.OpSessionTrust
+}
+
+func TestSessionTrustUsesSelectedSession(t *testing.T) {
+	src := &fakeSource{snap: fakeSnapshot()}
+	m := New(src)
+	m.snap = src.snap
+	m.selected = "s_0000000000000001"
+	a, ok := m.selectedAgent()
+	if !ok {
+		t.Fatal("missing selected session")
+	}
+	m, cmd := m.startTrust()
+	if cmd != nil {
+		cmd()
+	}
+	if m.mode == modeTrust {
+		_, cmd = m.trustKey(tea.KeyPressMsg{Text: "y", Code: 'y'})
+		if cmd != nil {
+			cmd()
+		}
+	}
+	if len(src.trusts) != 1 || src.trusts[0].id != a.SessionID || src.trusts[0].on == a.PeerTrust {
+		t.Fatalf("trust calls: %+v", src.trusts)
+	}
 }

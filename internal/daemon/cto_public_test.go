@@ -14,9 +14,8 @@ import (
 // This independent allowlist pins every data view to its ordinary tool. The
 // CTO's own timeline is the only non-agent source.
 var wantCTOReads = map[string]string{
-	"cto_owner_items_find": "held.list",
-	"agent_sessions_find":  "sessions_find",
-	"agent_machines_find":  "machines_find", "agent_machine_log": "machine_log",
+	"agent_sessions_find": "sessions_find",
+	"agent_machines_find": "machines_find", "agent_machine_log": "machine_log",
 	"agent_projects_find": "projects_find", "agent_workers_find": protocol.MethodWorkersFind,
 	"agent_messages_find": protocol.MethodMessagesFind,
 	"agent_graph_read":    mcpserver.ReadGraph, "agent_settings_read": "settings_read", "agent_mcp_servers_find": protocol.MethodMCPServersFind,
@@ -79,18 +78,6 @@ func TestCTOReadCanary(t *testing.T) {
 	if err = st.SetCTOSettings(settings, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	// A held request between two sessions is private even on the CTO's machine.
-	target, err := st.UpsertSession(w.cfg.NodeID, protocol.SessionInfo{Harness: "pi", NativeID: "held-target", Repo: protocol.RepoInfo{Project: "held-project"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = st.SetEdge(protocol.Edge{From: "*", To: "held-project", Kind: "depends", Rule: "ask"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	held, _, err := st.StoreMessage(protocol.MsgSend{Sender: id, Recipient: target, Body: "HELD_REQUEST_CANARY", Type: protocol.TypeRequest})
-	if err != nil || held.State != "held" {
-		t.Fatalf("held fixture: %+v %v", held, err)
-	}
 	for name, class := range ctoToolClasses {
 		if class != ctoRead {
 			continue
@@ -101,8 +88,6 @@ func TestCTOReadCanary(t *testing.T) {
 			cases = []map[string]any{{}, {"session": id}}
 		case "agent_machine_log":
 			cases = []map[string]any{{"machine": w.cfg.Hostname, "log": "daemon"}}
-		case "agent_messages_find":
-			cases = append(cases, map[string]any{"conversation": held.ConversationID})
 		}
 		for _, args := range cases {
 			encoded, _ := json.Marshal(args)

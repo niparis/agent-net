@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -243,15 +242,11 @@ func (g *Gateway) botMessageSend(ctx context.Context, sid, tool string, in map[s
 	if _, ok := in["as_owner"]; ok {
 		return nil, fmt.Errorf("bots cannot send as the owner")
 	}
-	if _, ok := in["order"]; ok {
-		return nil, fmt.Errorf("bots cannot give orders")
-	}
 	var p struct {
 		To      string `json:"to"`
 		Message string `json:"message"`
 		Body    string `json:"body"`
 		Type    string `json:"type"`
-		protocol.ReplyOutcome
 	}
 	if err := botDecode(in, &p); err != nil {
 		return nil, err
@@ -302,7 +297,7 @@ func (g *Gateway) botMessageSend(ctx context.Context, sid, tool string, in map[s
 	if tool != "agent_message_reply" && strings.HasPrefix(p.To, "repo:") {
 		address = p.To
 	}
-	msg, created, route, err := g.store.StoreLeadMessage(protocol.MsgSend{Sender: sid, Recipient: recipient, LeadAddress: address, Type: p.Type, Body: p.Body, ParentID: p.Message, ReplyOutcome: p.ReplyOutcome})
+	msg, created, route, err := g.store.StoreLeadMessage(protocol.MsgSend{Sender: sid, Recipient: recipient, LeadAddress: address, Type: p.Type, Body: p.Body, ParentID: p.Message})
 	if err != nil {
 		return nil, err
 	}
@@ -519,17 +514,6 @@ func (g *Gateway) botMessageGet(sid string, in map[string]any) (any, error) {
 	chunk, truncated := botCut(m.Body[offset:], p.MaxBytes)
 	row := g.botMessageRow(m)
 	row["body"] = chunk
-	row["outcome"] = ""
-	row["reason"] = ""
-	var outcome, reason string
-	err = g.store.db.QueryRow(`SELECT outcome,reason FROM graph_outcomes WHERE message_id=? OR reply_id=? ORDER BY at DESC LIMIT 1`, m.ID, m.ID).Scan(&outcome, &reason)
-	if err != nil && err != sql.ErrNoRows {
-		return nil, err
-	}
-	if err == nil {
-		row["outcome"] = outcome
-		row["reason"] = reason
-	}
 	if m.To == sid {
 		if err := g.botMarkRead(sid, m.ID); err != nil {
 			return nil, err

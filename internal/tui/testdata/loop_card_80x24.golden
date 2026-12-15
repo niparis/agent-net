@@ -5,7 +5,7 @@ Research library for the trading desk.
 accept, test, review, merge, release, verify: caller
 
 IN 1                                     OUT 1
-wbg-architect ──▶ deploys                ──▶ cogforge depends ask
+wbg-architect ──▶ deploys                ──▶ cogforge depends
 Card ───────────────────────────────────────────────────────────────────────────
 Charter ────────────────────────────────────────────────────────────────────────
 no charter set

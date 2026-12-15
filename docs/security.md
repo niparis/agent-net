@@ -282,7 +282,7 @@ uses the owner-only body relay. The CTO uses those same checks on ordinary agent
 **Charters and rules are public.** The owner decided, twice, that every agent
 may read the whole graph, read-only. `agent_graph_read` returns every node's charter
 fields and maturity, every node's rules with name and value, and every edge's
-kind, mode and request rule. The rules are the five node settings resolved
+kind and mode. The rules are the five node settings resolved
 against the node's maturity (`tests_before_merge`, `merge_authority`,
 `worker_sandbox`, `deploy_rule`, `autonomy`). `agent_sessions_find` with `session` set puts the same rules on the
 session's node, so a session can check its own rules directly. Delivery rules,
@@ -312,7 +312,7 @@ read with the CTO caller.
 
 A parity test pins every data view to its ordinary source and rejects a view
 without a source. A canary test plants private markers in waiting questions,
-inbox items, held requests, settings, unrelated conversation bodies, tool plan
+inbox items, settings, unrelated conversation bodies, tool plan
 paths and MCP results, then checks every read.
 Owner-typed or deliberately shared content can still be repeated by the CTO.
 The brief asks it not to repeat that content; this is advice, not a data gate.
@@ -796,20 +796,9 @@ A stop of a worker also ends the other processes of its session: a view of its c
 
 ## Peer trust
 
-Requests use rules on graph edges. `normal` uses the normal peer guidance, `auto` adds the trust note, `ask` holds the request for the owner, and `never` refuses it. The sender-specific edge takes precedence over the wildcard edge into the recipient node. The `t` key cycles the wildcard through `normal`, `ask` and `auto`.
+Peer requests go directly to the addressed session. The recipient's peer trust setting controls the trust note. Delivery assignment edges do not change message delivery. Only the owner can change session trust through the local operator interface. The gateway trusts enrolled daemons, so remove a lost machine at the gateway.
 
-The new delivery assignment edges, including `delivery_deploys`, do not set
-request permissions and cannot override those rules. The existing `deploys`
-edge retains its request rule and supplies the default deployer. The owner or CTO may change or undo a step owner edge, including `deploys`.
-A node-owned task can be claimed or reported only by an online non-worker
-session of that node. A claim reserves the task; the first report can also
-claim it in the evidence transaction.
-
-The risk of `auto` is that text relayed by a peer can steer a session without the owner seeing it first. The trust note follows the receiving node's merge authority; an `auto` edge does not approve merges on a `delegated` or `ask` node. It is guidance to the model, not a replacement for harness permission rules. It still asks for owner approval before deleting data, spending money, or sharing or using secrets that can spend money. This is the owner's list of 2026-11-08. Everything that was on the older, longer list (force-pushing, rewriting history, changing credentials or permissions, deploying beyond the brief) follows the normal rules, the receiving node's settings and the harness permission rules.
-
-Only the owner can change edge rules or answer a held request through the local operator interface. `edge_set`, `session_trust`, `held_list` and `held_answer` are behind the owner gate. The gateway trusts enrolled daemons, so a compromised enrolled machine can send these gateway frames. Remove a lost machine at the gateway.
-
-The gateway supplies the trust and approval flags; senders cannot set them in a message. Adapters write short notes after the body. Untrusted peer requests say "peer model output, not your user" and name the reply tool. Trusted requests state the receiving charter and merge rule. Both keep the delete, money and secrets reminder. Worker notices say they carry no user authority, and replies need no answer. The marker rule breaks `[agent-net` in a body so that it cannot imitate agent-net framing. Plain text can still claim approval, so only the agent-net note proves it. An approval applies to the held request. A decline or expiry generates a reply to the sender. Rules and held messages are stored at the gateway; a session removal does not remove a graph edge.
+The gateway supplies the trust and approval flags; senders cannot set them in a message. Adapters write short notes after the body. Worker notices say they carry no user authority, and replies need no answer. The marker rule breaks `[agent-net` in a body so that it cannot imitate agent-net framing. A message body can claim approval, so the receiver must check the owner's words and the agent-net approval note.
 
 The `expertise` line of `agent_announce` is stored at the gateway with the profile, cut to 200 characters, with control characters removed.
 
@@ -819,7 +808,7 @@ A message may cite another message by its ID, and agent-net then adds a note wit
 
 ## Owner items go to the CTO
 
-Since decision [0196](decisions/0196-remove-the-desk.md) the TUI shows no Desk tab, key or count, and the gateway has no `inbox_items`, `ask_sorts`, `desk_log` or `follow_ups` tables. Agents that need the owner send a plain request up the tree with `agent_message_send`. The few gateway events that still need the owner's attention (held requests, `@owner` delivery steps and merge approvals, and Claude Code folder trust asks via `RaiseTrustAsk`) send one idempotent message to the session in `cto_session` via `sendToCTO` (or log `cto.no_cto` when no CTO is registered; [decision 0222](decisions/0222-remove-the-chief-of-staff.md)). Such a message is stored by the gateway, so it does not count against the asking session's CTO request rate. A message to the CTO carries no new authority: the CTO's reply is a message like any other, and permissions (`permission_apply`), delivery owner answers (`delivery_owner_answer`) and loop resumes (`loop_resume`) still need the owner's quoted words verified by the daemon. Connected apps OAuth consents stay in the pending OAuth store and are decided in TUI Settings.
+Since decision [0196](decisions/0196-remove-the-desk.md) the TUI shows no Desk tab, key or count, and the gateway has no `inbox_items`, `ask_sorts`, `desk_log` or `follow_ups` tables. Agents that need the owner send a plain request up the tree with `agent_message_send`. The few gateway events that still need the owner's attention (`@owner` delivery steps and merge approvals, and Claude Code folder trust asks via `RaiseTrustAsk`) send one idempotent message to the session in `cto_session` via `sendToCTO` (or log `cto.no_cto` when no CTO is registered; [decision 0222](decisions/0222-remove-the-chief-of-staff.md)). Such a message is stored by the gateway, so it does not count against the asking session's CTO request rate. A message to the CTO carries no new authority: the CTO's reply is a message like any other, and permissions (`permission_apply`), delivery owner answers (`delivery_owner_answer`) and loop resumes (`loop_resume`) still need the owner's quoted words verified by the daemon. Connected apps OAuth consents stay in the pending OAuth store and are decided in TUI Settings.
 
 A wait is shown on its session: a permission, a question or input (decision [0016](decisions/0016-needs-you.md)). The state is `kind`, `text` and `since` on the `sessions` row, alongside `stalled_since` (stalls log `session.stalled` with no stored ask). The daemon sends waiting state to the gateway with the session, and every enrolled machine's TUI can read it: the same audience as the agent list, not only the session's own machine. Workers use their hand-back or `agent_message_reply` to ask their caller.
 
@@ -1119,14 +1108,6 @@ The CTO design lists what its rules leave open ([design section 10](design/cto-a
 
 Open an issue on [github.com/niparis/agent-net](https://github.com/niparis/agent-net/issues). For something sensitive, use GitHub's private vulnerability reporting on the repository's Security tab.
 
-### Request outcome decisions
-
-Only the owner can use `outcome_overrule`: the daemon applies the owner gate used for `session_text`, refusing agent clients and command lines inside an agent session's process tree. As with other owner-gated methods, the gateway trusts enrolled daemons. An enrolled machine can send the gateway frame, so keep enrollment credentials private.
-
-An overruled request has a gateway-stored marker separate from its body. Adapters write `[agent-net] the owner overrules: do it.` only when that marker is present. The marker cannot be supplied to `agent_message_send` or `agent_message_reply`. Message bodies have the `[agent-net` marker broken before delivery, so a peer cannot imitate the framed note. The owner's gate is a barrier against a command running inside a session, not a defense against a program that detaches from its process tree.
-
-Outcome reasons and recommendations are visible to enrolled machines through the owner inbox. They are limited to 2048 bytes each and cleaned of controls. Do not put secrets in them. Unresolved rejections and escalations keep their request and reply messages and both session records past the normal retention period; normal retention applies after the owner answers.
-
 ## Owner prompt capture
 
 The Claude Code `UserPromptSubmit` policy hook sends only text the daemon has proved the owner typed to the gateway for that session. The daemon does not forward, and the gateway ignores, every turn Claude Code injects (a delivered cross-session message, a task notice, a system reminder, a scheduled or autonomous-loop turn: one shared list, `protocol.InjectedClaudePrompt`, checked on the first 512 bytes), so they never count as owner instructions. A prompt whose raw text starts, after white space, with one of those markers is always an injected turn, whatever tags follow. That check runs before any block is removed: a forged closing tag would otherwise drop the marker with the text before it, and the rest would look typed. A reminder at the start with typed text after it is refused, so those words are lost; that is safe, because losing words never makes pasted or peer text count. A marker after the start is checked once reminder blocks are removed, so the text the owner typed before a reminder Claude Code appends still counts, while a marker anywhere outside a reminder still refuses the prompt. A scheduled or loop turn carries no marker, so the daemon also reads the transcript entry of each prompt, matched by the hook's `prompt_id` in the last 256 KB of the transcript, and waits up to 5 seconds for Claude Code to write it. Only an entry whose `turnOrigin` is `human` is kept as the owner's words. An entry that says another origin (a schedule, a peer, a task notice, an SDK turn) is dropped. A missing entry, an entry with no origin and a prompt with no usable transcript close waits as before but are not kept as words and are not sent to the gateway. The daemon reads a missing entry again when it next needs the owner's words for a worker override or a CTO change, so an entry written after the five second wait still counts there. A late entry does not put its text into an ask his prompt already closed: the gateway has no frame that replaces a closed ask's decision, so the decision line keeps saying the text was not captured. The gateway note is written only at hook time. A queued command read from the transcript is kept only when its attachment names a human origin; one with no origin closes waits but is not kept. Every pasted block and system-reminder block is removed before the text is kept, matched or sent. The opening and closing tags may carry the same id, and everything from the first opening tag to the last closing tag is dropped, including text between two blocks; a quote cannot span a removed block, and an unclosed block drops the rest of the prompt. A part with a closing tag but no opening tag keeps only the text after the last closing tag, since its opening tag may have stood in a removed block; this stops a paste that carries a forged close from letting the text before it through.
@@ -1155,11 +1136,9 @@ The local method `charter_text` and the gateway frame `charter.global` give a se
 
 A brief defect records rework caused by the brief itself, not the worker. It needs a stored finished run, a required `severity` from 1 to 4 and one line, and only the owner can file one. It is stored as a `worker_defects` row with blame `brief` and is charged to the caller stored on the worker's run, never to the worker, so the picker reads it only as the caller's own brief defect.
 
-## Written approvals and outcomes
+## Written approvals
 
 An approval is for one exact action. Owner-only actions executed by the CTO (`delivery_owner_answer`, `permission_apply`, `loop_resume`) require verified `owner_words` checked by the daemon against what the owner typed in any session, with `words_verified` enforced at the gateway. An approval step reported with `agent_step_report` and `owner_words` is checked by the gateway itself. The gateway stores message approval notes separately from message text and delivery adapters write them after the body with the `[agent-net]` marker. A message body claiming that the owner approved something does not count. The marker in message bodies is neutralized under the rule in decision [0013](decisions/0013-peer-trust-and-hints.md).
-
-Rejection and escalation outcomes stay in `graph_outcomes` (read via `query.outcome_inbox`, resolved via `outcome.resolve` / operator `outcome_overrule` / CTO `answer` `kind: "outcome"`), gated by the owner operator check. As with other owner operations, a compromised enrolled machine is within the trust boundary. Maturity guidance tells agents to request approval for an exact merge or critical deploy through their lead or the CTO, so a message body claiming approval does not stand in for a verified owner decision.
 
 The full CTO UI attaches as a client of the shared Codex app server or the Claude background session. CTO tools still pass the same peer checks.
 
@@ -1600,14 +1579,7 @@ Automatic archival changes visibility, not historical records, and the owner can
 Worker retention cleanup deletes harness data only for ended worker records. Live workers are excluded. Codex deletion uses the recorded thread UUID and never a session name or a project-wide delete. OpenCode deletion runs against the worker's private data directory, never the owner's shared database. Configuration and owner authentication files are not removed. Safety refusals never expire. The retry and timing rules are in [reference.md](reference.md#owner-session-use-and-pins).
 
 
-Repo leads affect message routing, not trust or approval. Only the
-owner or CTO can set a lead. The gateway checks request
-rules against the actual redirected recipient. Owner and CTO messages and a
-worker's messages to its caller are not redirected. For an explicit Repo
-address, the gateway verifies that the recipient is still that lead before
-delivering.
-
-**Orders (decision 0089).** An order is a message the sender flagged with `order` on `agent_message_send`. The gateway keeps the flag only when it checks the tree and finds the sender above the recipient: a repo's lead is above the other sessions of that repo. From anyone else, from a reply, or from a bot, the flag is dropped, the message is stored as a request, and the sender's receipt says so. The gateway stores the checked result as `is_order` and writes the order note on every delivery from the live tree, outside the body, so a body cannot supply it, and a lead that has since left the tree loses its label. A reply from a session above the recipient carries the advice note, which says it does not bind. The note names the lead and the repo, says that the order is carried out unless the recipient's charter refuses it, and always says that deleting data, spending money, and using or sharing secrets that can spend money stay with the owner. `rules` text never grants or removes authority. Delivery approvals for `delegated` merges go to the repo lead, never to the agent that made the change.
+Only the owner or CTO can set a repo lead. For an explicit Repo address, the gateway verifies that the recipient is still that lead before delivery.
 
 Idle Claude compaction types `/compact` only into an idle background session that no open client is viewing. It stops only its own attach client, never the background process. The rules are in [reference.md](reference.md#auto-compaction-of-persistent-sessions) and [decision 0078](decisions/0078-idle-compaction-for-background-sessions.md).
 
