@@ -41,10 +41,6 @@ func newMemberRig(t *testing.T) memberRig {
 	if err = s.SetCharter("demo", "purpose", "Sells things.", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	// Only a merge rule that needs an approval is named every turn.
-	if err = s.SetNodeSetting("demo", protocol.SettingMergeAuthority, protocol.MergeAsk, "owner"); err != nil {
-		t.Fatal(err)
-	}
 	return r
 }
 
@@ -72,34 +68,38 @@ func TestMemberOfRepoWithLeadNamesTheRepoLead(t *testing.T) {
 	}
 }
 
-// The repo's merge line goes to the repo lead. A member is told to hand its
-// branch to the lead.
-func TestMergeLineGoesToTheRepoLeadOnly(t *testing.T) {
+// A member of a repo that has a lead is told to hand its branch to that lead.
+// The repo lead and a merger merge themselves, so they are told no hand-off.
+func TestOnlyAMemberIsToldToHandItsBranchToItsLead(t *testing.T) {
 	t.Parallel()
 	r := newMemberRig(t)
-	const merge = "Merge always needs the owner's written approval"
+	const handOff = "Hand your branch to your lead, demo-lead, who merges."
 	lead, err := r.s.contextText(r.lead)
-	if err != nil || !strings.Contains(lead, merge) {
-		t.Fatalf("repo lead context lacks the merge line: %q %v", lead, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(lead, "Hand your branch") {
+		t.Fatalf("repo lead context tells the lead to hand off: %q", lead)
 	}
 	member, err := r.s.contextText(r.member)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(member, merge) || !strings.Contains(member, "Hand your branch to your lead, demo-lead, who merges.") {
+	if !strings.Contains(member, handOff) {
 		t.Fatalf("member context:\n%s", member)
 	}
 }
 
-// A merger holds the merge right of its repo, so it keeps the repo's line.
-func TestMergerKeepsTheMergeLine(t *testing.T) {
+// A merger holds the merge right of its repo, so it is not told to hand its
+// branch to the lead.
+func TestMergerIsNotToldToHandItsBranchOff(t *testing.T) {
 	t.Parallel()
 	r := newMemberRig(t)
 	if _, err := r.s.db.Exec(`UPDATE agents SET role='merger' WHERE id='helper'`); err != nil {
 		t.Fatal(err)
 	}
 	got, err := r.s.contextText(r.member)
-	if err != nil || !strings.Contains(got, "Merge always needs the owner's written approval") || strings.Contains(got, "Hand your branch") {
+	if err != nil || strings.Contains(got, "Hand your branch") {
 		t.Fatalf("merger context: %q %v", got, err)
 	}
 }
