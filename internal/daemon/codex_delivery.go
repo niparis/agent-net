@@ -3,16 +3,14 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// A message agent-net queues in a Codex thread carries its own ID as the
-// clientId of the user message item that starts its turn. The app server reports
-// that item with item/started, so the delivery check needs no read: it watches
-// for the notice (decision 0171, part b). The shape is checked against a real
-// app server in codex_real_test.go.
+// Codex reports queued message IDs in the queue and in user message items.
+// Check both before recovering a message whose start notice was missed.
 
 // queueAdd puts one message in the thread's queue.
 func (a *codexAdapter) queueAdd(ctx context.Context, rpc *codexRPC, thread, msgID, text string) error {
@@ -55,27 +53,56 @@ func (a *codexAdapter) forgetQueuedNotice(msgID string) {
 // label starts its log lines. The check ends when current says the thread is no
 // longer the one to deliver to. The caller has called expectQueuedNotice before
 // it queued the message.
-func (a *codexAdapter) watchQueuedDelivery(label string, target protocol.SessionInfo, m protocol.Message, current func() bool) {
+func (a *codexAdapter) watchQueuedDelivery(label string, target protocol.SessionInfo, m protocol.Message, text string, current func() bool) {
 	native, msgID := target.NativeID, m.ID
+	resent := false
 	a.d.confirmDelivery("codex\x00"+native, deliveryWatch{
 		label: label,
 		msgID: msgID,
 		gone:  func() bool { return !a.isThread(native) || !current() },
-		busy: func(ctx context.Context) bool {
-			a.d.mu.Lock()
-			ls := a.d.sessions[key("codex", native)]
-			a.d.mu.Unlock()
-			if ls == nil {
-				return a.activeTurn(native) != "" // the CTO's thread has no session
-			}
-			return a.d.infoOf(ls).Status == "busy"
-		},
-		// Queue acceptance does not prove a turn started. A missing notice also
-		// does not prove the queued message was lost, so it cannot be resent.
-		taken: func(ctx context.Context) bool {
+		check: func(ctx context.Context) bool {
 			a.mu.Lock()
-			defer a.mu.Unlock()
-			return a.queued[msgID]
+			taken, rpc := a.queued[msgID], a.rpc
+			a.mu.Unlock()
+			if taken {
+				a.d.Logf("%s.delivery_confirmed msg=%s", label, msgID)
+				return true
+			}
+			if rpc == nil {
+				return false
+			}
+			queuedID, status, found, err := codexDeliveryState(ctx, rpc, native, msgID)
+			if err != nil {
+				a.d.Logf("%s.delivery_check_failed msg=%s detail=%q", label, msgID, err.Error())
+				return false
+			}
+			if found {
+				a.d.Logf("%s.delivery_confirmed msg=%s", label, msgID)
+				return true
+			}
+			if queuedID != "" {
+				if status != "idle" {
+					return false
+				}
+				_, err = rpc.call(ctx, "thread/queue/start", map[string]any{"threadId": native, "queuedSubmissionId": queuedID})
+				if err != nil {
+					a.d.Logf("%s.delivery_check_failed msg=%s detail=%q", label, msgID, err.Error())
+					return false
+				}
+				a.d.Logf("%s.delivery_confirmed msg=%s", label, msgID)
+				return true
+			}
+			if resent {
+				a.d.Logf("%s.delivery_unconfirmed msg=%s reason=missing_after_retry", label, msgID)
+				return true
+			}
+			a.d.Logf("%s.delivery_retry msg=%s", label, msgID)
+			resent = true
+			if err := a.queueAdd(ctx, rpc, native, msgID, text); err != nil {
+				a.d.Logf("%s.delivery_unconfirmed msg=%s reason=retry_failed detail=%q", label, msgID, err.Error())
+				return true
+			}
+			return false
 		},
 		done: func() {
 			a.mu.Lock()
@@ -83,6 +110,86 @@ func (a *codexAdapter) watchQueuedDelivery(label string, target protocol.Session
 			a.mu.Unlock()
 		},
 	})
+}
+
+// Read the queue first: an entry that moves to a turn during these reads is
+// then found in either the queue snapshot or the later thread snapshot.
+func codexDeliveryState(ctx context.Context, rpc *codexRPC, native, msgID string) (queuedID, status string, found bool, err error) {
+	cursor := ""
+	for {
+		params := map[string]any{"threadId": native}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		var raw json.RawMessage
+		raw, err = rpc.call(ctx, "thread/queue/list", params)
+		if err != nil {
+			return
+		}
+		var page struct {
+			Data []struct {
+				ID       string `json:"id"`
+				ClientID string `json:"clientUserMessageId"`
+			} `json:"data"`
+			Next string `json:"nextCursor"`
+		}
+		if err = json.Unmarshal(raw, &page); err != nil {
+			return
+		}
+		for _, q := range page.Data {
+			if q.ClientID == msgID {
+				if q.ID == "" {
+					err = fmt.Errorf("queued message has no submission ID")
+					return
+				}
+				queuedID = q.ID
+				break
+			}
+		}
+		if queuedID != "" || page.Next == "" {
+			break
+		}
+		if page.Next == cursor {
+			err = fmt.Errorf("repeated queue cursor")
+			return
+		}
+		cursor = page.Next
+	}
+	var raw json.RawMessage
+	raw, err = rpc.call(ctx, "thread/read", map[string]any{"threadId": native, "includeTurns": true})
+	if err != nil {
+		return
+	}
+	var result struct {
+		Thread struct {
+			Status struct {
+				Type string `json:"type"`
+			} `json:"status"`
+			Turns []struct {
+				Items []struct {
+					Type     string `json:"type"`
+					ClientID string `json:"clientId"`
+				} `json:"items"`
+			} `json:"turns"`
+		} `json:"thread"`
+	}
+	if err = json.Unmarshal(raw, &result); err != nil {
+		return
+	}
+	status = result.Thread.Status.Type
+	if status != "idle" && status != "active" {
+		err = fmt.Errorf("thread status is %q", status)
+		return
+	}
+	for _, turn := range result.Thread.Turns {
+		for _, item := range turn.Items {
+			if item.Type == "userMessage" && item.ClientID == msgID {
+				found = true
+				return
+			}
+		}
+	}
+	return
 }
 
 // noteQueuedTaken records the user message item that carries a queued message's

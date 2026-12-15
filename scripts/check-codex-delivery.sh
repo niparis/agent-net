@@ -14,6 +14,6 @@ AGENT_NET_PROOF_BUILD=$(git rev-parse HEAD)
 export AGENT_NET_REAL_CODEX_BIN AGENT_NET_TMUX_BIN AGENT_NET_PROOF_BUILD
 printf 'build: %s\n' "$AGENT_NET_PROOF_BUILD"
 printf 'scenario: queue once while busy, refresh, then open the real Codex thread\n'
-go test ./internal/daemon -run '^TestCodexQueuedMessageWithoutNoticeIsNotSentAgain$' -count=1 -v
+go test ./internal/daemon -run '^TestCodexRecovery(FindsTakenItem|StartsQueuedMessageWhenIdle|ResendsMissingMessage)$' -count=1 -v
 go test ./internal/daemon -run '^TestCodexDeliveryScreenProof$' -count=1 -v
 printf 'errors: none\n'

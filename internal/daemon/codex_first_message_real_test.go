@@ -266,3 +266,28 @@ func TestRealCodexMergerCharterDelivery(t *testing.T) {
 	}
 	t.Log("step assign merger and deliver: Codex rollout contains the changed charter, merger brief and message; errors: none")
 }
+
+func TestRealCodexDeliveryStateFindsTakenMessage(t *testing.T) {
+	n, _, codexHome, _, repo := realCodexFirstMessageNode(t)
+	r, err := n.d.sessionStart(context.Background(), protocol.SessionStartRequest{
+		Project: repo, Harness: "codex", NodeID: "Codex-Probe", CTOProposal: true, FirstMessage: "Start the thread.",
+	})
+	if err != nil || r.Status != "started" {
+		t.Fatalf("start: %+v %v", r, err)
+	}
+	waitCodexRollout(t, codexHome, r.NativeID, func(answers []string, _ string) bool { return len(answers) > 0 })
+	a := n.d.codexAdapter()
+	m := protocol.Message{ID: "msg-real-state", Body: "Find this message.", From: "agent-a"}
+	result := a.Deliver(context.Background(), protocol.SessionInfo{NativeID: r.NativeID, SessionID: r.SessionID}, m)
+	if !result.Delivered {
+		t.Fatalf("delivery: %s", result.Detail)
+	}
+	waitCodexRollout(t, codexHome, r.NativeID, func(answers []string, text string) bool {
+		return len(answers) > 1 && strings.Contains(text, m.Body)
+	})
+	queued, status, found, err := codexDeliveryState(context.Background(), a.client(), r.NativeID, m.ID)
+	if err != nil || !found || queued != "" {
+		t.Fatalf("state: queued=%q status=%q found=%v err=%v", queued, status, found, err)
+	}
+
+}

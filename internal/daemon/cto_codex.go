@@ -238,7 +238,7 @@ func (d *Daemon) codexCTOSend(ctx context.Context, text string) (any, error) {
 		a.forgetQueuedNotice(msgID)
 		return nil, fmt.Errorf("codex refused the message: %w", err)
 	}
-	a.watchQueuedDelivery("cto", protocol.SessionInfo{Harness: "codex", NativeID: thread}, protocol.Message{ID: msgID}, func() bool {
+	a.watchQueuedDelivery("cto", protocol.SessionInfo{Harness: "codex", NativeID: thread}, protocol.Message{ID: msgID}, text, func() bool {
 		d.cto.mu.Lock()
 		defer d.cto.mu.Unlock()
 		return d.codexCTOThreadID == thread

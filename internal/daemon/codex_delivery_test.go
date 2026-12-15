@@ -99,34 +99,56 @@ func TestCodexQueuedMessageTakenIsNotSentAgain(t *testing.T) {
 	}
 }
 
-// A missing turn notice must not put an accepted message into the queue again.
-func TestCodexQueuedMessageWithoutNoticeIsNotSentAgain(t *testing.T) {
+// The app server can miss a notice even though the item is in the thread.
+func TestCodexRecoveryFindsTakenItem(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	f := startFakeShared(t)
+	f.set(fakeThread{ID: "t-open", Cwd: "/work/api", Status: "idle", Source: "cli"})
+	n, logs := codexConfirmNode(t, g, f, true)
+	m := protocol.Message{ID: "msg-taken", Body: "check", From: "agent-a"}
+	f.mu.Lock()
+	f.items = map[string][]any{"t-open": {map[string]any{"type": "userMessage", "clientId": m.ID}}}
+	f.mu.Unlock()
+	codexDeliver(t, n, m)
+	eventually(t, "item confirmed", func() bool { return len(logs.lines("session.delivery_confirmed msg="+m.ID)) == 1 })
+	if got := queuedCopies(f, m.ID); got != 1 || len(f.turnTexts()) != 0 {
+		t.Fatalf("taken message queued %d times, turns %q", got, f.turnTexts())
+	}
+}
+
+// A waiting message starts from the queue only after the thread becomes idle.
+func TestCodexRecoveryStartsQueuedMessageWhenIdle(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	f := startFakeShared(t)
 	f.set(fakeThread{ID: "t-open", Cwd: "/work/api", Status: "active", Source: "cli"})
-	n, logs := codexConfirmNode(t, g, f, true)
-	m := protocol.Message{ID: "msg-codex-stuck", Body: "please check this", From: "agent-a", FromName: "agent-a"}
+	f.items = map[string][]any{"t-open": {}}
+	n, _ := codexConfirmNode(t, g, f, true)
+	m := protocol.Message{ID: "msg-queued", Body: "check", From: "agent-a"}
 	codexDeliver(t, n, m)
-	a := n.d.adapters["codex"].(*codexAdapter)
-	for range 3 {
-		if err := a.refresh(context.Background(), a.client()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := queuedCopies(f, m.ID); got != 1 {
-		t.Fatalf("queue calls while busy: %d, want 1", got)
+	eventually(t, "busy queue checked", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.queueReads > 0 })
+	if got := queuedCopies(f, m.ID); got != 1 || len(f.turnTexts()) != 0 {
+		t.Fatalf("busy message queued %d times, turns %q", got, f.turnTexts())
 	}
 	f.set(fakeThread{ID: "t-open", Cwd: "/work/api", Status: "idle", Source: "cli"})
-	if err := a.refresh(context.Background(), a.client()); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "the delivery check ends", func() bool { return len(logs.lines("session.delivery_unconfirmed msg="+m.ID)) == 1 })
+	eventually(t, "queued turn started", func() bool { return len(f.turnTexts()) == 1 })
 	if got := queuedCopies(f, m.ID); got != 1 {
-		t.Fatalf("queue calls: %d, want 1", got)
+		t.Fatalf("queue calls: %d", got)
 	}
-	if turns := f.turnTexts(); len(turns) != 0 {
-		t.Fatalf("the accepted message started again: %q", turns)
-	}
+}
+
+// A message absent from both the queue and the thread is sent once more.
+func TestCodexRecoveryResendsMissingMessage(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	f := startFakeShared(t)
+	f.set(fakeThread{ID: "t-open", Cwd: "/work/api", Status: "idle", Source: "cli"})
+	f.items = map[string][]any{"t-open": {}}
+	n, _ := codexConfirmNode(t, g, f, true)
+	m := protocol.Message{ID: "msg-missing", Body: "check", From: "agent-a"}
+	codexDeliver(t, n, m)
+	f.mu.Lock()
+	f.waiting = nil
+	f.mu.Unlock()
+	eventually(t, "missing message resent", func() bool { return queuedCopies(f, m.ID) == 2 })
 }
 
 // After a compaction the next message to a Codex session carries the session's
