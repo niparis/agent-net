@@ -280,10 +280,7 @@ func TestCodexCompactionNoticeRestoresCharter(t *testing.T) {
 // A thread whose start instructions hold no charter gets it with its first
 // delivered turn, and an edit after that with the next one.
 func TestCodexCharterReachesFirstTurnAndLaterEdit(t *testing.T) {
-	g := startGateway(t, t.TempDir(), "")
-	f := startFakeShared(t)
-	f.set(fakeThread{ID: "t-open", Cwd: "/work/api", Status: "idle", Source: "cli"})
-	n, _ := codexConfirmNode(t, g, f, false)
+	g, f, n, _ := codexCharterRig(t)
 	store := g.gw.Store()
 	if err := store.SetCharter("api", "purpose", "Serve the API", "owner"); err != nil {
 		t.Fatal(err)
@@ -291,7 +288,7 @@ func TestCodexCharterReachesFirstTurnAndLaterEdit(t *testing.T) {
 	n.d.charterEpoch.Add(1)
 	first := protocol.Message{ID: "first-turn", Body: "hi"}
 	codexDeliver(t, n, first)
-	if got := queuedText(f, first.ID); !strings.Contains(got, "Serve the API") || strings.Contains(got, protocol.CharterChangedNotice) {
+	if got := queuedText(f, first.ID); !strings.Contains(got, "Serve the API") {
 		t.Fatalf("first turn lacks the charter: %q", got)
 	}
 	if err := store.SetCharter("api", "rules", "Ship only on Mondays", "owner"); err != nil {

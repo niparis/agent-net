@@ -10,7 +10,7 @@ import (
 //
 // A session whose folder has a node already reads the global level in its
 // effective charter: `refuses` and `rules` join across global, repo and agent by
-// item, and `escalate` starts from the global value. The text here is
+// item, and `escalate` is left out of a turn. The text here is
 // only for the cases where there is no node text to carry it.
 
 // GlobalCharter is the part of the global level that governs behavior.
@@ -31,7 +31,6 @@ func GlobalCharterText(g GlobalCharter) string {
 	for _, a := range []struct{ name, value string }{
 		{"rules", g.Rules},
 		{"refuses", g.Refuses},
-		{"escalate", g.Escalate},
 	} {
 		if a.value != "" {
 			fmt.Fprintf(&b, "%s: %s\n", a.name, a.value)

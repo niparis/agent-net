@@ -72,7 +72,7 @@ func NodeContextWithSettings(g Graph, name string, snap settings.Snapshot) strin
 // member of a repo with a lead: memberOf names that lead, and the merge rule
 // reads "hand your branch to your lead" instead of the repo's merge line.
 //
-// The text is short on purpose (decision 0205): the charter on one line, the
+// The text is short on purpose: the charter on one line, the
 // work mode and the steps. Neighbours, feature_requests and escalate stay out
 // of every turn; agent_graph_read gives them when they are needed.
 func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf string) string {
