@@ -37,6 +37,17 @@ func compactHandback(step, notice string) (string, bool) {
 	if !doneWorkerNotice(notice) || !strings.HasPrefix(step, "[agent-net step task") {
 		return "", false
 	}
+	if i := strings.LastIndex(notice, "\n"+protocol.ChecklistMarker+" "); i >= 0 {
+		before, tail := notice[:i], notice[i+1:]
+		_, tail, _ = strings.Cut(tail, "\n")
+		if strings.HasPrefix(tail, "Report the accept step of ") {
+			_, tail, _ = strings.Cut(tail, "\n")
+		}
+		notice = strings.TrimRight(before, "\n")
+		if tail != "" {
+			notice += "\n" + tail
+		}
+	}
 	metadata, report, hasReport := strings.Cut(notice, protocol.ReportMarker)
 	change := noticeField(metadata, "change")
 	if !strings.Contains(step, "\nchange: "+change+"\n") && !strings.Contains(step, "\nchange: "+change+" |") {

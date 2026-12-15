@@ -192,7 +192,6 @@ type SessionsPage struct {
 	Total      int          `json:"total"`
 	NextCursor string       `json:"next_cursor,omitempty"`
 	Note       string       `json:"note,omitempty"`
-	Session    *SessionRow  `json:"session,omitempty"`
 }
 
 // SessionGetResult answers agent_session_get.

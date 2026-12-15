@@ -250,7 +250,7 @@ func TestFindSessionsFullDetail(t *testing.T) {
 	}
 
 	bySession, err := s.FindSessions(protocol.SessionsFindRequest{Session: ids["s01"]})
-	if err != nil || len(bySession.Items) != 1 || bySession.Session == nil || bySession.Session.Folder != "/work/s01" {
+	if err != nil || len(bySession.Items) != 1 || bySession.Items[0].Folder != "/work/s01" {
 		t.Fatalf("sessions find by session: %+v %v", bySession, err)
 	}
 	checkOutput(t, "agent_sessions_find", bySession)
