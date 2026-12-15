@@ -93,11 +93,29 @@ func (d *Daemon) viewPlan(key, name string, host bool, plan protocol.EnterPlan) 
 	return d.openInHerdr(key, name, plan)
 }
 
-// openInHerdr hosts a plan in a tab of agent-net's herdr server. It
-// serializes the lookup and creation so concurrent calls cannot create
-// duplicate tabs. When herdr is unavailable the original plan remains the
-// fallback.
-func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened protocol.EnterPlan) {
+// openInHerdr queues opens so simultaneous requests cannot create duplicate
+// workspaces or panes. The queue mutex is free while herdr commands run.
+func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) protocol.EnterPlan {
+	done := make(chan struct{})
+	d.herdrOpenMu.Lock()
+	previous := d.herdrOpening
+	d.herdrOpening = done
+	d.herdrOpenMu.Unlock()
+	if previous != nil {
+		<-previous
+	}
+	defer func() {
+		d.herdrOpenMu.Lock()
+		if d.herdrOpening == done {
+			d.herdrOpening = nil
+		}
+		close(done)
+		d.herdrOpenMu.Unlock()
+	}()
+	return d.openHerdrView(key, name, plan)
+}
+
+func (d *Daemon) openHerdrView(key, name string, plan protocol.EnterPlan) (opened protocol.EnterPlan) {
 	bin, lookupErr := d.lookupHerdrBinary()
 	if lookupErr != nil {
 		plan.Note = strings.TrimSpace(plan.Note + " " + lookupErr.Error())
@@ -107,8 +125,6 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 		return plan
 	}
 	plan = claudePlanEnv(plan)
-	d.herdrOpenMu.Lock()
-	defer d.herdrOpenMu.Unlock()
 	var focusedTab string
 	staleReplaced := false
 	codexView := isSharedCodexView(plan.Argv)
@@ -122,7 +138,7 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 	// before the owner attaches (herdr_handoff.go).
 	sidebarNote := ""
 	defer func() { opened.Note = strings.TrimSpace(sidebarNote + " " + opened.Note) }()
-	if old, ok := d.herdrOpened[key]; key != "" && ok {
+	if old, ok := d.hostedPane(key); key != "" && ok {
 		sidebarNote = d.adoptAgentNetHerdr(old.bin, old.socket)
 		if panes, err := d.herdrPanes(old.bin, old.socket); err == nil {
 			for _, pane := range panes {
@@ -146,7 +162,9 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 				}
 			}
 		}
+		d.herdrOpenMu.Lock()
 		delete(d.herdrOpened, key)
+		d.herdrOpenMu.Unlock()
 	}
 	socket, err := d.agentNetHerdr(bin)
 	if err != nil {
@@ -164,17 +182,16 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 	// tab, so ask it before creating a second one.
 	if key != "" && !staleReplaced {
 		if pane, tab, ok := d.findHerdrView(bin, socket, herdrViewID(key)); ok {
-			if codexView && threadStarts > 0 {
+			// A recovered Codex pane may have been contaminated before this
+			// daemon started, so its history is unknown until it is reopened.
+			if codexView {
 				if _, err := d.herdrRun(bin, socket, "pane", "close", pane); err != nil {
 					return protocol.EnterPlan{Host: plan.Host, Note: "Could not close the stale Codex view: " + err.Error()}
 				}
 				staleReplaced = true
 			} else if d.focusHerdrView(bin, socket, tab, pane) {
 				focusedTab = tab
-				if d.herdrOpened == nil {
-					d.herdrOpened = make(map[string]herdrOpenedPane)
-				}
-				d.herdrOpened[key] = herdrOpenedPane{bin: bin, socket: socket, pane: pane, tab: tab, codexThreadStarts: threadStarts}
+				d.recordHerdrPane(key, herdrOpenedPane{bin: bin, socket: socket, pane: pane, tab: tab, codexThreadStarts: threadStarts})
 				return herdrOpenNotice(hostedHerdrPlan(plan.Host, name, pane), plan)
 			}
 		}
@@ -247,13 +264,19 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 		return protocol.EnterPlan{Host: plan.Host, Note: fmt.Sprintf("herdr failed: could not run the command: %v (%s)", err, bin)}
 	}
 	if key != "" {
-		if d.herdrOpened == nil {
-			d.herdrOpened = make(map[string]herdrOpenedPane)
-		}
-		d.herdrOpened[key] = herdrOpenedPane{bin: bin, socket: socket, pane: created.Result.Pane.ID, tab: created.Result.Tab.ID, started: time.Now(), codexThreadStarts: threadStarts}
+		d.recordHerdrPane(key, herdrOpenedPane{bin: bin, socket: socket, pane: created.Result.Pane.ID, tab: created.Result.Tab.ID, started: time.Now(), codexThreadStarts: threadStarts})
 	}
 	focusedTab = created.Result.Tab.ID
 	return herdrOpenNotice(hostedHerdrPlan(plan.Host, name, created.Result.Pane.ID), plan)
+}
+
+func (d *Daemon) recordHerdrPane(key string, pane herdrOpenedPane) {
+	d.herdrOpenMu.Lock()
+	defer d.herdrOpenMu.Unlock()
+	if d.herdrOpened == nil {
+		d.herdrOpened = make(map[string]herdrOpenedPane)
+	}
+	d.herdrOpened[key] = pane
 }
 
 // hostedSocket is the herdr server of the pane openInHerdr made for key.

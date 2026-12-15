@@ -1259,7 +1259,8 @@ func TestOtherViewReusesAfterCodexThreadStarted(t *testing.T) {
 	}
 }
 
-func TestCodexViewFoundAfterRestartReopensAfterThreadStarted(t *testing.T) {
+func recoveredCodexView(t *testing.T) (protocol.EnterPlan, string) {
+	t.Helper()
 	bin, calls := fakeOpenHerdr(t)
 	plan := protocol.EnterPlan{Argv: codexFullSessionViewArgs("codex", "thread-a")}
 	(&Daemon{}).openInHerdr("session", "garden", plan)
@@ -1270,11 +1271,25 @@ func TestCodexViewFoundAfterRestartReopensAfterThreadStarted(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(bin), "info"), []byte(info), 0600); err != nil {
 		t.Fatal(err)
 	}
+	return plan, calls
+}
+
+func TestCodexViewFoundAfterRestartReopensAfterThreadStarted(t *testing.T) {
+	plan, calls := recoveredCodexView(t)
 	d := &Daemon{}
 	newCodexAdapter(d).onNote("thread/started", json.RawMessage(`{"thread":{"id":"thread-b"}}`))
 	d.openInHerdr("session", "garden", plan)
 	raw, _ := os.ReadFile(calls)
 	if !strings.Contains(string(raw), "] pane close w1:p1") || strings.Count(string(raw), "create --label") != 2 {
 		t.Fatalf("found stale viewer was not replaced: %s", raw)
+	}
+}
+
+func TestCodexViewFoundAfterRestartReopensWhenHistoryUnknown(t *testing.T) {
+	plan, calls := recoveredCodexView(t)
+	(&Daemon{}).openInHerdr("session", "garden", plan)
+	raw, _ := os.ReadFile(calls)
+	if !strings.Contains(string(raw), "] pane close w1:p1") || strings.Count(string(raw), "create --label") != 2 {
+		t.Fatalf("viewer with unknown history was not replaced: %s", raw)
 	}
 }

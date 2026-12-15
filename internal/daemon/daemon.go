@@ -503,6 +503,7 @@ type Daemon struct {
 	herdrOpenMu       sync.Mutex
 	codexThreadStarts atomic.Uint64
 	herdrOpened       map[string]herdrOpenedPane
+	herdrOpening      chan struct{}
 	herdrOwnMu        sync.Mutex
 	herdrOwnSocket    string // agent-net's herdr server, once herdr named it
 	herdrOwnConfPID   int    // the server process known to run with agent-net's config
