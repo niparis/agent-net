@@ -16,7 +16,7 @@ func TestPipelineSettingsCustomRequirements(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tests, _, _ := p.Shorthand(); tests != ShorthandCustom {
+	if tests := p.Shorthand(); tests != ShorthandCustom {
 		t.Fatalf("custom pipeline shorthand = %q", tests)
 	}
 	merge, _ := p.Find(StepRef{Step: StepMerge})
@@ -45,16 +45,15 @@ func TestPipelineSettingsPreserveDeliveryBaseline(t *testing.T) {
 		snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{{Key: settings.DeliveryCanonicalKey(alias), Level: "repo", Scope: "demo", Value: canonical}}}
 		legacy := NodeRulesFor(map[string]string{SettingTestsBeforeMerge: value})
 		current := NodeRulesWithSettings(nil, snap, "demo")
-		if current != legacy || MergeRuleText(current.MergeAuthority, snap, "demo") != MergeRuleText(legacy.MergeAuthority, settings.Snapshot{}, "") || DeployRuleText(current.DeployRule, snap, "demo") != DeployRuleText(legacy.DeployRule, settings.Snapshot{}, "") {
+		if current != legacy {
 			t.Fatalf("%s=%s: current %+v, legacy %+v", SettingTestsBeforeMerge, value, current, legacy)
 		}
 		p, err := PipelineFromSettings(snap, "demo")
 		if err != nil {
 			t.Fatal(err)
 		}
-		tests, merge, deploy := p.Shorthand()
-		if tests != current.TestsBeforeMerge || merge != current.MergeAuthority || deploy != current.DeployRule {
-			t.Fatalf("%s=%s: pipeline %s %s %s, rules %+v", SettingTestsBeforeMerge, value, tests, merge, deploy, current)
+		if tests := p.Shorthand(); tests != current.TestsBeforeMerge {
+			t.Fatalf("%s=%s: pipeline %s, rules %+v", SettingTestsBeforeMerge, value, tests, current)
 		}
 	}
 }
@@ -108,7 +107,7 @@ func TestMergeSuiteAndTestsAddedBothRequired(t *testing.T) {
 		if canonical {
 			p, err = PipelineFromSettings(snap, "demo")
 		} else {
-			p, err = PipelineFromShorthand(TestsSuiteNewTests, MergeFull, DeployBrief)
+			p, err = PipelineFromShorthand(TestsSuiteNewTests)
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -139,7 +138,7 @@ func TestPipelineSettingsIgnoreLegacyBareReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tests, _, _ := p.Shorthand(); tests != TestsSuite {
+	if tests := p.Shorthand(); tests != TestsSuite {
 		t.Fatalf("legacy bare review reads as %q, want %q", tests, TestsSuite)
 	}
 	if step, ok := p.Find(refReview); !ok || step.Owner.Kind != OwnerNone {

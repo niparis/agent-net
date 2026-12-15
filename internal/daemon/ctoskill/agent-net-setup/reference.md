@@ -11,9 +11,7 @@ Set with `graph_change` action `settings_set`, or `settings_change` area `values
 | setting | values | default |
 |---|---|---|
 | tests_before_merge | `optional`, `suite`, `suite-new-tests`, `suite-new-tests-review` | suite |
-| merge_authority | `full`, `delegated`, `ask` | full |
 | worker_sandbox | sandboxed | sandboxed |
-| deploy_rule | `brief`, `ask`, `owner` | brief |
 | autonomy | off, wake | off |
 | wake_on_message | on, off | on |
 | loop_every | a duration above zero, such as 4h | empty (no loop) |
@@ -79,7 +77,7 @@ A session gets the skills of its own machine and its repo, as a hand-started one
 
 ## Delivery
 
-Steps: accept, review, test, merge, release, deploy, verify.
+Steps: accept, review, test, merge, release, verify.
 
 Results: pass, fail, needs_owner, close. `waiting` is a question's reply, not a step result.
 
@@ -92,16 +90,13 @@ Step owners (`delivery_owner_set`):
 | test | @merger, @caller, node <name>, @github, @owner, @none |
 | merge | @merger, @caller, node <name>, @github, @owner, @none |
 | release | @merger, @caller, node <name>, @owner, @none |
-| deploy | @caller, node <name>, @owner, @none |
 | verify | @caller, node <name>, @owner, @none |
 
 `session_change` action `merger_start` starts the project's merger and assigns it the test and merge steps; `merger_stop` ends the merger session and its running tests, gives the steps it claimed back to the queue, and returns the steps to the caller. A new `merger_start` ends the old merger the same way, so a project never has two. A release after merge can also be assigned to `@merger` with `delivery_owner_set` step `release`, `after_merge` true.
 
-A deploy step runs only when the deploy rule is not `brief`; with `brief` the caller deploys as briefed.
-
 ## Edges
 
-Stored kinds for `edge_set`: depends, deploys, accepts, reviews, tests, tests_after_merge, merges, releases, delivery_deploys, verifies, reports_to. A `depends` edge goes from consumer to provider, and `*` is allowed as the consumer. A `deploys` edge goes from deployer to app. The delivery kinds go from the step owner node to the repo. `reports_to` is refused: the org tree follows Repo leads (decision 0205).
+Stored kinds for `edge_set`: depends, deploys, accepts, reviews, tests, tests_after_merge, merges, releases, verifies, reports_to. A `depends` edge goes from consumer to provider, and `*` is allowed as the consumer. A `deploys` edge goes from deployer to app. The delivery kinds go from the step owner node to the repo. `reports_to` is refused: the org tree follows Repo leads (decision 0205).
 
 Rules: normal delivers with ordinary peer guidance; auto delivers with peer trust; ask holds for the owner; never refuses.
 

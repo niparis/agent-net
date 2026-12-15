@@ -14,7 +14,7 @@ func TestGraphHistoryRemovedProofScenario(t *testing.T) {
 			m.mp.selected = "tenebrae"
 			if step == "scroll" {
 				m = keys(m, "ctrl+d")
-				for i := 0; i < 8 && !strings.Contains(ansi.Strip(m.testView()), "deploy_rule"); i++ {
+				for i := 0; i < 8 && !strings.Contains(ansi.Strip(m.testView()), "worker_sandbox"); i++ {
 					m = keys(m, "ctrl+d")
 				}
 			}
@@ -22,7 +22,7 @@ func TestGraphHistoryRemovedProofScenario(t *testing.T) {
 			if !strings.Contains(frame, "tenebrae") || strings.Contains(frame, "RECENT") {
 				t.Fatalf("%dx%d %s:\n%s", size[0], size[1], step, frame)
 			}
-			if step == "scroll" && !strings.Contains(frame, "deploy_rule") {
+			if step == "scroll" && !strings.Contains(frame, "worker_sandbox") {
 				t.Fatalf("rules missing:\n%s", frame)
 			}
 			action := "open Graph and select tenebrae"

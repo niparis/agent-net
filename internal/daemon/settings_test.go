@@ -374,16 +374,16 @@ func TestCutGuidanceSettingIsRefused(t *testing.T) {
 
 func TestSettingsLegacyGraphOverridesBeforeDeliverySync(t *testing.T) {
 	d := &Daemon{}
-	overrides := map[string]string{protocol.SettingMergeAuthority: protocol.MergeAsk, protocol.SettingDeployRule: protocol.DeployOwner}
+	overrides := map[string]string{protocol.SettingTestsBeforeMerge: protocol.TestsOptional}
 	check := func(name string) {
 		t.Helper()
 		got := protocol.NodeRulesWithSettings(overrides, d.SettingsSnapshot(), "repo")
-		if got.MergeAuthority != protocol.MergeAsk || got.DeployRule != protocol.DeployOwner {
+		if got.TestsBeforeMerge != protocol.TestsOptional {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
 	check("before sync")
-	old, err := d.cleanSettingsSnapshot([]byte(`{"revision":4,"recipe":"old-recipe","values":[{"key":"delivery.merge_authority","level":"repo","scope":"repo","value":"full"}]}`))
+	old, err := d.cleanSettingsSnapshot([]byte(`{"revision":4,"recipe":"old-recipe","values":[{"key":"delivery.tests_before_merge","level":"repo","scope":"repo","value":"suite"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +395,7 @@ func TestSettingsLegacyGraphOverridesBeforeDeliverySync(t *testing.T) {
 	}
 	d.settingsSnapshot.Store(&modern)
 	got := protocol.NodeRulesWithSettings(overrides, d.SettingsSnapshot(), "repo")
-	if got.MergeAuthority != protocol.MergeFull || got.DeployRule != protocol.DeployBrief {
+	if got.TestsBeforeMerge != protocol.TestsSuite {
 		t.Fatalf("authoritative snapshot: %+v", got)
 	}
 }

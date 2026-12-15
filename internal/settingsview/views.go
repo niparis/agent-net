@@ -87,7 +87,7 @@ func ViewsWithTarget(snapshot settings.Snapshot, q protocol.SettingsReadRequest,
 		var sources []string
 		keys := []string{"delivery.pipeline.merge.requires"}
 		if !snap.DeliveryPipelineCutover {
-			keys = []string{"delivery.tests_before_merge", "delivery.merge_authority", "delivery.deploy_rule"}
+			keys = []string{"delivery.tests_before_merge"}
 		}
 		for _, key := range keys {
 			e, err := snap.Resolve(key, where)

@@ -10,9 +10,8 @@ import (
 
 func TestDeliveryUsesLiveRecipe(t *testing.T) {
 	snap := settings.Snapshot{Recipe: "current", DeliveryCutover: true, DeliveryPipelineCutover: true}
-	d := NodeRulesWithSettings(nil, snap, "repo")
-	if text := MergeRuleText(d.MergeAuthority, snap, "repo"); d.MergeAuthority != MergeFull || text != MergeFullText {
-		t.Fatalf("defaults: %+v %q", d, text)
+	if d := NodeRulesWithSettings(nil, snap, "repo"); d.TestsBeforeMerge != TestsSuite || d.WorkerSandbox != WorkersSandboxed {
+		t.Fatalf("defaults: %+v", d)
 	}
 	if got := WorkerTaskBodyBrief("codex", WorkerBrief{Notes: "task"}, "/tmp/worktree", "branch", "", "", "", "sandboxed", "", snap, ""); !strings.Contains(got, "Commit your work there if the task asks for it.") {
 		t.Fatalf("brief: %s", got)
@@ -22,42 +21,10 @@ func TestDeliveryUsesLiveRecipe(t *testing.T) {
 	}
 }
 
-func TestDeliveryNoteUsesGatewayRuleText(t *testing.T) {
-	note := AuthorityNoteWithRule(true, false, "ask", "custom merge rule")
-	if !strings.Contains(note, "custom merge rule") || strings.Contains(note, MergeAskText) {
-		t.Fatal(note)
-	}
-	if got := AuthorityNoteWithRule(true, false, "ask", ""); strings.Contains(got, MergeAskText) {
-		t.Fatalf("empty rule was replaced: %s", got)
-	}
-}
-
 func TestDeliveryBranchPrefixIsFixed(t *testing.T) {
 	snap := settings.Snapshot{Values: []settings.Value{{Key: "delivery.worker_branch_prefix", Level: "network", Scope: "network", Value: json.RawMessage(`"worker/"`)}}}
 	if got := WorktreeBranchWithSettings("w_1", snap); got != "agent-net/w_1" {
 		t.Fatalf("cut prefix read a stored row: %q", got)
-	}
-}
-
-func TestDeliveryContextUsesSnapshotText(t *testing.T) {
-	snap := settings.Snapshot{Recipe: "current", DeliveryCutover: true, DeliveryPipelineCutover: true}
-	g := Graph{Nodes: []Node{{Name: "deployer"}, {Name: "repo"}}, Edges: []Edge{{From: "deployer", To: "repo", Kind: "deploys"}}}
-	if got := NodeContextWithSettings(g, "deployer", snap); !strings.Contains(got, "You deploy repo: deploy as the brief says.") {
-		t.Fatal(got)
-	}
-}
-
-func TestDeliveryDelegatedTextNamesTheTree(t *testing.T) {
-	got := MergeRuleText(MergeDelegated, settings.Snapshot{}, "")
-	for _, want := range []string{"anyone above you in the tree who holds merge", "your lead approves"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("delegated text lacks %q: %s", want, got)
-		}
-	}
-	for _, gone := range []string{"governs", "architect", "arbiter", "{{modes}}"} {
-		if strings.Contains(got, gone) {
-			t.Fatalf("delegated text still has %q: %s", gone, got)
-		}
 	}
 }
 

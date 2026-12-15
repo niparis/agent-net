@@ -1331,15 +1331,13 @@ export const TOOL_CATALOG = [
             "test",
             "merge",
             "release",
-            "deploy",
             "verify"
           ]
         },
         "for": {
           "type": "string",
           "enum": [
-            "merge",
-            "deploy"
+            "merge"
           ],
           "description": "Deprecated; unused."
         },
@@ -1388,7 +1386,6 @@ export const TOOL_CATALOG = [
             "test",
             "merge",
             "release",
-            "deploy",
             "verify"
           ],
           "description": "The step you report."
@@ -1396,8 +1393,7 @@ export const TOOL_CATALOG = [
         "for": {
           "type": "string",
           "enum": [
-            "merge",
-            "deploy"
+            "merge"
           ],
           "description": "Deprecated; unused."
         },
@@ -1463,7 +1459,6 @@ export const TOOL_CATALOG = [
                   "test",
                   "merge",
                   "release",
-                  "deploy",
                   "verify"
                 ],
                 "description": "The step you report."
@@ -1471,8 +1466,7 @@ export const TOOL_CATALOG = [
               "for": {
                 "type": "string",
                 "enum": [
-                  "merge",
-                  "deploy"
+                  "merge"
                 ],
                 "description": "Deprecated; unused."
               },

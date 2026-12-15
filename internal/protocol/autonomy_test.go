@@ -38,8 +38,8 @@ func TestAutonomyIsOneNodeSettingWithTwoValues(t *testing.T) {
 func TestPublicGraphShowsAutonomyWithTheOtherRulesAndHidesOtherSettings(t *testing.T) {
 	g := Graph{Nodes: []Node{
 		{Name: "shop", Kind: "component", Settings: map[string]string{
-			SettingAutonomy:       AutonomyWake,
-			SettingMergeAuthority: "OWNER_ONLY_NODE_SETTING_CANARY",
+			SettingAutonomy:                  AutonomyWake,
+			"OWNER_ONLY_NODE_SETTING_CANARY": "owner-only",
 		}},
 		{Name: "billing", Kind: "component"},
 	}}

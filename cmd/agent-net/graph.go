@@ -163,9 +163,7 @@ func printNodeSettings(out io.Writer, res protocol.NodeSettingsResult) {
 	}
 	for _, a := range []struct{ name, value string }{
 		{protocol.SettingTestsBeforeMerge, res.Effective.TestsBeforeMerge},
-		{protocol.SettingMergeAuthority, res.Effective.MergeAuthority},
 		{protocol.SettingWorkerSandbox, res.Effective.WorkerSandbox},
-		{protocol.SettingDeployRule, res.Effective.DeployRule},
 		{protocol.SettingAutonomy, res.Autonomy},
 	} {
 		fmt.Fprintf(out, "  effective %s: %s\n", a.name, a.value)

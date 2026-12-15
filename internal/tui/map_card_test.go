@@ -20,8 +20,7 @@ func richGraph() protocol.GraphView {
 				Purpose: "Research platform that turns papers, figures and strategies into a searchable library for the trading desk, with citations kept for every claim. Takes new document sources, retrieval fixes, and schema changes that keep old ids working. Refuses anything that writes to the trading accounts or one-off client reports. Consumers: cogforge, shop, the nightly report job. Needs: MCP tenebrae-library and a GPU box for embeddings. Deploys go through homelab. Keep the library read only on laptops.",
 			}
 			g.Nodes[i].Settings = map[string]string{
-				protocol.SettingAutonomy:   protocol.AutonomyWake,
-				protocol.SettingDeployRule: protocol.DeployOwner,
+				protocol.SettingAutonomy: protocol.AutonomyWake,
 			}
 		}
 	}
@@ -110,15 +109,13 @@ func TestMapCardCharterScrolls(t *testing.T) {
 	m := openMap(t, mapModel(80, 24, richGraph()))
 	m.mp.selected = "tenebrae"
 	before := ansi.Strip(m.testView())
-	if !strings.Contains(before, "ctrl+u/ctrl+d scroll") || strings.Contains(before, "deploy_rule") {
+	if !strings.Contains(before, "ctrl+u/ctrl+d scroll") || strings.Contains(before, "autonomy           wake") {
 		t.Fatal(before)
 	}
 	seen := false
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 8 && !seen; i++ {
 		m = keys(m, "ctrl+d")
-		if strings.Contains(ansi.Strip(m.testView()), "deploy_rule") {
-			seen = true
-		}
+		seen = strings.Contains(ansi.Strip(m.testView()), "autonomy           wake")
 	}
 	if !seen {
 		t.Fatal(ansi.Strip(m.testView()))
@@ -184,9 +181,7 @@ func TestMapCardRulesShowEffectiveValuesAndOverrides(t *testing.T) {
 	}
 	for _, want := range [][3]string{
 		{"tests_before_merge", protocol.TestsSuite, "default"},
-		{"merge_authority", protocol.MergeFull, "default"},
 		{"worker_sandbox", protocol.WorkersSandboxed, "default"},
-		{"deploy_rule", protocol.DeployOwner, "owner override"},
 		{"autonomy", protocol.AutonomyWake, "owner override"},
 	} {
 		found := false
@@ -198,6 +193,11 @@ func TestMapCardRulesShowEffectiveValuesAndOverrides(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("no rule line for %s with value %q and source %q:\n%s", want[0], want[1], want[2], view)
+		}
+	}
+	for _, gone := range []string{"merge_authority", "deploy_rule"} {
+		if strings.Contains(view, gone) {
+			t.Errorf("the removed rule %s is still on the card:\n%s", gone, view)
 		}
 	}
 }

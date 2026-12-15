@@ -334,7 +334,7 @@ func BuildFrameFor(m protocol.Message, replySock string, toWorker bool) ([]byte,
 		details = fmt.Sprintf("[agent-net] batch of %d held messages, newest from %s (%s, session %s)%s; each message keeps its own id.",
 			len(m.Batch), name, harness, m.From, conv)
 		if m.Type == protocol.TypeRequest && !m.OwnerApproved {
-			details += " " + protocol.AuthorityNoteWithRule(m.RecipientTrust, m.FromWorker, m.RecipientMergeAuthority, protocol.MessageMergeText(m))
+			details += " " + protocol.AuthorityNote(m.RecipientTrust, m.FromWorker)
 		}
 	} else if m.FromCTO && m.FromHarness == "cto" {
 		details = fmt.Sprintf("[agent-net] message %s %s Answer it directly with your SendMessage tool to this sender.", m.ID, protocol.CTONote)
@@ -372,7 +372,7 @@ func BuildFrameFor(m protocol.Message, replySock string, toWorker bool) ([]byte,
 		// The authority note comes from agent-net, after the body, never from
 		// the body (decision 0012): a trusted recipient may act on the request.
 		if !m.OwnerApproved {
-			details += " " + protocol.AuthorityNoteWithRule(m.RecipientTrust, m.FromWorker, m.RecipientMergeAuthority, protocol.MessageMergeText(m))
+			details += " " + protocol.AuthorityNote(m.RecipientTrust, m.FromWorker)
 		}
 	}
 	if toWorker && m.Type != protocol.TypeReply {

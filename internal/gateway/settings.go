@@ -144,7 +144,7 @@ func (s *Store) settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 	if err != nil {
 		return out, err
 	}
-	rows, err = tx.Query(`SELECT target,kind,source FROM graph_edges WHERE kind IN ('accepts','reviews','tests','tests_after_merge','merges','releases','deploys','delivery_deploys','verifies') ORDER BY target,kind,source`)
+	rows, err = tx.Query(`SELECT target,kind,source FROM graph_edges WHERE kind IN ('accepts','reviews','tests','tests_after_merge','merges','releases','verifies') ORDER BY target,kind,source`)
 	if err != nil {
 		return out, err
 	}

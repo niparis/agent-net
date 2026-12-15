@@ -9,20 +9,11 @@ const (
 	FixedDeliveryCleanupFirstDelay          = "\"1m\""
 	FixedDeliveryCleanupInterval            = "\"30m\""
 	FixedDeliveryContractAccept             = "\"When visual proof is present, compare its frames with the brief's expected visible outcome. Read the diff. Check it does what the brief and the owner's own words asked, and adds no limit or check the owner did not ask for. When the change is about something the owner sees, try the real behaviour read-only. Do not run test suites: the test step owns tests. Pass, or fail with concrete findings for the author.\""
-	FixedDeliveryContractDeploy             = "\"Deploy the released commit with the repository's deployment steps and record what was deployed.\""
 	FixedDeliveryContractMerge              = "\"Fast-forward the default branch to the exact commit that passed CI. Never force-push.\""
 	FixedDeliveryContractRelease            = "\"Release the merged commit with the repository's release steps and record the tag.\""
 	FixedDeliveryContractReview             = "\"Read the full diff for defects, security problems and unasked limits. Report findings with file and line. Do not run test suites.\""
 	FixedDeliveryContractTest               = "\"Merge onto the current default branch in your own worktree. Resolve conflicts yourself, keeping the intent of both sides, and list each resolution. Run the tests the change touches and CI. Run every local suite through `agent-net test-run -- \\u003ccommand\\u003e`, which takes the machine's test slot and the timeout. Fail the step for a real failure in this change, with the failing test names. A broken or flaky test on the default branch that this change did not cause is yours to fix with a normal reviewed change; never write the change's features to make a test pass. If a test also fails on the default branch, report this change waiting, not failed, say the default branch is red, and fix the default branch first.\""
 	FixedDeliveryContractVerify             = "\"Check the change works in the real setup, the way the owner will use it. Pass, fail with what is wrong, or needs_owner when only the owner can check.\""
-	FixedDeliveryDeployRule                 = "\"brief\""
-	FixedDeliveryDeployTextAsk              = "\"ask before deploying\""
-	FixedDeliveryDeployTextBrief            = "\"deploy as the brief says\""
-	FixedDeliveryDeployTextOwner            = "\"ask the owner before deploying (ask your lead, or the CTO if it is your lead, for written approval of the exact action with a request through agent_message_send, or put it and your recommendation in a Codex worker report)\""
-	FixedDeliveryMergeAuthority             = "\"full\""
-	FixedDeliveryMergeTextAsk               = "\"merge always needs the owner's written approval for the exact action (ask your lead, or the CTO if it is your lead, with a request through agent_message_send, or put the action and your recommendation in a Codex worker report); record an approval the owner typed in any session with agent_step_report and owner_words\""
-	FixedDeliveryMergeTextDelegated         = "\"merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the CTO (send your lead a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words\""
-	FixedDeliveryMergeTextFull              = "\"merge and push to the default branch\""
 	FixedDeliverySaveUnfinished             = "true"
 	FixedDeliveryTestsBeforeMerge           = "\"suite\""
 	FixedDeliveryTrailerCaller              = "\"Agent-Net-Caller\""
@@ -93,20 +84,11 @@ var fixedValues = map[string]string{
 	"delivery.cleanup_first_delay":           FixedDeliveryCleanupFirstDelay,
 	"delivery.cleanup_interval":              FixedDeliveryCleanupInterval,
 	"delivery.contract.accept":               FixedDeliveryContractAccept,
-	"delivery.contract.deploy":               FixedDeliveryContractDeploy,
 	"delivery.contract.merge":                FixedDeliveryContractMerge,
 	"delivery.contract.release":              FixedDeliveryContractRelease,
 	"delivery.contract.review":               FixedDeliveryContractReview,
 	"delivery.contract.test":                 FixedDeliveryContractTest,
 	"delivery.contract.verify":               FixedDeliveryContractVerify,
-	"delivery.deploy_rule":                   FixedDeliveryDeployRule,
-	"delivery.deploy_text_ask":               FixedDeliveryDeployTextAsk,
-	"delivery.deploy_text_brief":             FixedDeliveryDeployTextBrief,
-	"delivery.deploy_text_owner":             FixedDeliveryDeployTextOwner,
-	"delivery.merge_authority":               FixedDeliveryMergeAuthority,
-	"delivery.merge_text_ask":                FixedDeliveryMergeTextAsk,
-	"delivery.merge_text_delegated":          FixedDeliveryMergeTextDelegated,
-	"delivery.merge_text_full":               FixedDeliveryMergeTextFull,
 	"delivery.save_unfinished":               FixedDeliverySaveUnfinished,
 	"delivery.tests_before_merge":            FixedDeliveryTestsBeforeMerge,
 	"delivery.trailer_caller":                FixedDeliveryTrailerCaller,

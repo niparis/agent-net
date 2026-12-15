@@ -362,16 +362,6 @@ func (s *Store) RelationFor(fromSession, toSession string) (string, error) {
 	return rel, wrapOrgErr(err)
 }
 
-func (s *Store) MergeAuthorityForSession(session string) (string, error) {
-	authority, err := s.org().MergeAuthorityForSession(session)
-	return authority, wrapOrgErr(err)
-}
-
-func (s *Store) MergeRuleForSession(session string) (string, string, error) {
-	authority, text, err := s.org().MergeRuleForSession(session)
-	return authority, text, wrapOrgErr(err)
-}
-
 func (s *Store) EffectiveCharter(repo, agent string) (protocol.Charter, error) {
 	c, err := s.org().EffectiveCharter(repo, agent)
 	return c, wrapOrgErr(err)

@@ -622,11 +622,11 @@ func deliveryOwnerViews(graph protocol.Graph, repo string) []protocol.SettingVie
 	var rows []protocol.SettingView
 	refs := []protocol.StepRef{{Step: protocol.StepAccept}, {Step: protocol.StepReview}, {Step: protocol.StepTest},
 		{Step: protocol.StepTest, AfterMerge: true}, {Step: protocol.StepMerge},
-		{Step: protocol.StepRelease, AfterMerge: true}, {Step: protocol.StepDeploy, AfterMerge: true}, {Step: protocol.StepVerify, AfterMerge: true}}
+		{Step: protocol.StepRelease, AfterMerge: true}, {Step: protocol.StepVerify, AfterMerge: true}}
 	for _, ref := range refs {
 		step := ref.Step
 		kind := protocol.DeliveryRefEdge(step, ref.For, ref.AfterMerge)
-		owner, defaultDeploy := "", ""
+		owner := ""
 		for _, edge := range graph.Edges {
 			if edge.To != repo {
 				continue
@@ -634,22 +634,13 @@ func deliveryOwnerViews(graph protocol.Graph, repo string) []protocol.SettingVie
 			if edge.Kind == kind {
 				owner = protocol.DeliveryOwnerSetting(edge.From)
 			}
-			if step == protocol.StepDeploy && edge.Kind == "deploys" && defaultDeploy == "" {
-				defaultDeploy = edge.From
-			}
 		}
 		source := "caller by default"
-		if defaultDeploy != "" {
-			source = "default deployer " + defaultDeploy
-		}
 		if owner != "" {
 			source = "graph assignment"
 		}
 		value, _ := json.Marshal(owner)
 		description := "Enter a node name or @caller, @owner, @github, @merger or @none as a JSON string; empty uses the default."
-		if step == protocol.StepDeploy {
-			description += " Takes effect when the pipeline has a deploy step."
-		}
 		key := "delivery.owner." + step
 		if step == protocol.StepTest && ref.AfterMerge {
 			key += ".after_merge"

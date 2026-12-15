@@ -2227,14 +2227,6 @@ func (g *Gateway) prepareDelivery(ctx context.Context, nodeID string, m protocol
 	} else if note != "" {
 		m.CitedNotes = append([]string{note}, m.CitedNotes...)
 	}
-	authority, rule, err := g.store.MergeRuleForSession(m.To)
-	if err != nil {
-		g.logLine("error", "where", "recipient merge authority", "err", err)
-		return m, nil, false
-	}
-	m.RecipientMergeAuthority = authority
-	m.RecipientMergeText = rule
-	m.RecipientMergeTextSet = true
 	return m, nc, true
 }
 

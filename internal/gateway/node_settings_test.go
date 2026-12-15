@@ -114,16 +114,14 @@ func TestWorkerPermissionsUseTheNetworkDefaultUntilAProjectOverride(t *testing.T
 func TestNodeSettingsValuesAreClean(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ setting, value string }{
-		{protocol.SettingMergeAuthority, protocol.MergeAsk},
 		{protocol.SettingWorkerSandbox, protocol.WorkersSandboxed},
 		{protocol.SettingTestsBeforeMerge, protocol.TestsSuite},
-		{protocol.SettingDeployRule, protocol.DeployOwner},
 	} {
 		if err := protocol.ValidateNodeSetting(tc.setting, tc.value); err != nil {
 			t.Errorf("%s=%s: %v", tc.setting, tc.value, err)
 		}
 	}
-	if !strings.Contains(strings.Join(protocol.NodeSettingNames(), ","), protocol.SettingMergeAuthority) {
+	if !strings.Contains(strings.Join(protocol.NodeSettingNames(), ","), protocol.SettingTestsBeforeMerge) {
 		t.Fatalf("setting names: %v", protocol.NodeSettingNames())
 	}
 }

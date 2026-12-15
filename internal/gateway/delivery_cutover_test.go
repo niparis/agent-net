@@ -52,17 +52,11 @@ func TestDeliveryUnchartedSessionUsesNetwork(t *testing.T) {
 			t.Fatal("test repo has a graph node")
 		}
 	}
-	if got, err := s.MergeAuthorityForSession(ids["ghost"]); err != nil || got != "full" {
-		t.Fatalf("uncharted authority: %q %v", got, err)
-	}
 	a, ok, err := s.Agent(ids["ghost"])
 	if err != nil || !ok {
 		t.Fatal(err)
 	}
 	for _, rule := range a.Charter.Rules {
-		if rule.Name == protocol.SettingMergeAuthority && rule.Value != protocol.MergeFull {
-			t.Errorf("uncharted charter merge: %+v", rule)
-		}
 		if rule.Name == protocol.SettingAutonomy && rule.Value != protocol.AutonomyOff {
 			t.Errorf("uncharted charter autonomy: %+v", rule)
 		}
@@ -80,9 +74,6 @@ func TestDeliveryUnchartedSessionUsesNetwork(t *testing.T) {
 	a, ok, err = s.Agent(ids["ghost"])
 	if err != nil || !ok {
 		t.Fatal(err)
-	}
-	if got, err := s.MergeAuthorityForSession(ids["ghost"]); err != nil || got != protocol.MergeFull {
-		t.Errorf("uncharted merge: %q %v", got, err)
 	}
 	if got, err := s.agentAutonomy(a); err != nil || got != protocol.AutonomyWake {
 		t.Errorf("network autonomy: %q %v", got, err)
@@ -162,7 +153,7 @@ func TestDeliveryAdaptersMatchFixtures(t *testing.T) {
 			if err = json.Unmarshal(fixture, &want); err != nil {
 				t.Fatal(err)
 			}
-			if got.Overrides[key] != value || protocol.AuthorityNote(true, false, got.Effective.MergeAuthority) != want.Trust || got.Autonomy != want.Autonomy {
+			if got.Overrides[key] != value || protocol.AuthorityNote(true, false) != want.Trust || got.Autonomy != want.Autonomy {
 				t.Fatalf("%s=%s: got %+v; want %+v", key, value, got, want)
 			}
 			if err = s.SetNodeSetting("repo", key, "", "owner"); err != nil {
@@ -228,7 +219,7 @@ func TestDeliveryNodeSettingsFrameActorCompatibility(t *testing.T) {
 	}
 }
 
-func TestDeliveryProfileProjectMatchesChartedMergeRule(t *testing.T) {
+func TestDeliveryProfileProjectMatchesChartedRules(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	ids, _ := graphSessions(t, s, "repo")
@@ -241,9 +232,6 @@ func TestDeliveryProfileProjectMatchesChartedMergeRule(t *testing.T) {
 	a, ok, err := s.Agent(ids["repo"])
 	if err != nil || !ok {
 		t.Fatal(err)
-	}
-	if got, err := s.MergeAuthorityForSession(ids["repo"]); err != nil || got != protocol.MergeFull {
-		t.Fatalf("merge authority: %q %v", got, err)
 	}
 	for _, rule := range a.Charter.Rules {
 		if rule.Name == protocol.SettingTestsBeforeMerge {

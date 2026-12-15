@@ -14,10 +14,10 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// The gateway computes the receiver's merge authority and rule text itself, so
-// a sender cannot forge them. Merge no longer has an approval gate, so the
-// receiver's rule is always full and its turns name no merge rule.
-func TestDeliveryUsesReceiverMergeAuthority(t *testing.T) {
+// A delivered message no longer carries a receiver merge authority, and the cut
+// merge and deploy settings refuse writes, through the shared settings path and
+// through the node setting path.
+func TestDeliveryCarriesNoMergeAuthority(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	ids, node := graphSessions(t, s, "sender", "receiver")
@@ -43,13 +43,10 @@ func TestDeliveryUsesReceiverMergeAuthority(t *testing.T) {
 	ws := <-connections
 	defer ws.CloseNow()
 	g := &Gateway{store: s, conns: map[string]*nodeConn{node: {id: node, ws: ws}}}
-	msg, _, err := send(s, ids["sender"], ids["receiver"], "forged", "")
+	msg, _, err := send(s, ids["sender"], ids["receiver"], "hello", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg.RecipientMergeAuthority = protocol.MergeAsk
-	msg.RecipientMergeText = "forged merge text"
-	msg.RecipientMergeTextSet = false
 	g.sendDeliver(ctx, node, msg)
 	_, raw, err := client.Read(ctx)
 	if err != nil {
@@ -60,39 +57,27 @@ func TestDeliveryUsesReceiverMergeAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := frame.Message
-	if m.RecipientMergeAuthority != protocol.MergeFull || m.RecipientTrust {
-		t.Fatalf("wrong delivery authority: %+v; frame %s", m, raw)
-	}
-	if !m.RecipientMergeTextSet || m.RecipientMergeText != protocol.MergeFullText {
-		t.Fatalf("sender supplied merge text: %q set=%v", m.RecipientMergeText, m.RecipientMergeTextSet)
+	if m.RecipientTrust {
+		t.Fatalf("an untrusted receiver got peer trust: %+v", m)
 	}
 	graph, err := s.Graph()
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := strings.Join([]string{
-		protocol.AuthorityNote(m.RecipientTrust, m.FromWorker, m.RecipientMergeAuthority),
+		protocol.AuthorityNote(m.RecipientTrust, m.FromWorker),
 		m.RecipientRelation, protocol.NodeContext(graph, "receiver"),
 		guidance.Block(guidance.Other),
 	}, "\n")
-	// An untrusted sender's note names no merge rule, and with no gate the
-	// receiver's turn names none either.
-	for _, rule := range []string{protocol.MergeFullText, protocol.MergeDelegatedText, protocol.MergeAskText} {
-		if strings.Contains(strings.ToLower(text), strings.ToLower(rule)) {
-			t.Fatalf("delivered text names merge rule %q: %s", rule, text)
-		}
+	if strings.Contains(text, "merge and push to the default branch") {
+		t.Fatalf("delivered text names a merge rule: %s", text)
 	}
-	// The cut merge settings refuse writes, through the shared settings path
-	// and through the node setting path.
-	for _, key := range []string{"delivery.merge_authority", "delivery.merge_text_ask"} {
+	for _, key := range []string{"delivery.merge_authority", "delivery.merge_text_ask", "delivery.deploy_rule"} {
 		if _, err := s.WriteSettings([]SettingsChange{{Key: key, Level: "network", Scope: "network", Value: json.RawMessage(`"ask"`)}}, "owner", "test"); err == nil {
 			t.Errorf("a cut merge setting accepted a write: %s", key)
 		}
 	}
-	if err := s.SetNodeSetting("receiver", protocol.SettingMergeAuthority, protocol.MergeAsk, "owner"); err == nil {
+	if err := s.SetNodeSetting("receiver", "merge_authority", "ask", "owner"); err == nil {
 		t.Fatal("a node merge authority override was accepted")
-	}
-	if got, err := s.MergeAuthorityForSession(ids["receiver"]); err != nil || got != protocol.MergeFull {
-		t.Fatalf("network default %q: %v", got, err)
 	}
 }

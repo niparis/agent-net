@@ -33,7 +33,7 @@ func TestMaturityRemovedProofScenario(t *testing.T) {
 			m = keys(m, "ctrl+d")
 		}
 		rules := ansi.Strip(m.testView())
-		if !strings.Contains(rules, "deploy_rule") || strings.Contains(rules, "maturity") {
+		if !strings.Contains(rules, "worker_sandbox") || strings.Contains(rules, "maturity") {
 			t.Fatalf("%dx%d: rules missing or still marked by maturity:\n%s", w, h, rules)
 		}
 		writeProofFrame(t, "maturity-removed", w, h, "rules",

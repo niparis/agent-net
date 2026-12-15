@@ -14,11 +14,11 @@ func TestCharterBureaucracyRemovedProofScenario(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 34}} {
 		m := openMap(t, mapModel(size[0], size[1], richGraph()))
 		m.mp.selected = "tenebrae"
-		for i := 0; i < 8 && !strings.Contains(ansi.Strip(m.testView()), "deploy_rule"); i++ {
+		for i := 0; i < 8 && !strings.Contains(ansi.Strip(m.testView()), "worker_sandbox"); i++ {
 			m = keys(m, "ctrl+d")
 		}
 		card := ansi.Strip(m.testView())
-		if !strings.Contains(card, "deploy_rule") {
+		if !strings.Contains(card, "worker_sandbox") {
 			t.Fatalf("%dx%d: rules did not come into view:\n%s", size[0], size[1], card)
 		}
 		if strings.Contains(card, "judge_consumers") {
@@ -26,7 +26,7 @@ func TestCharterBureaucracyRemovedProofScenario(t *testing.T) {
 		}
 		writeProofFrame(t, "charter-bureaucracy-removed", size[0], size[1], "rules",
 			"open Graph, select tenebrae, scroll to Rules",
-			"the five effective settings, with no judge_consumers line", card)
+			"the three effective settings, with no judge_consumers line", card)
 
 		m = keys(m, "e")
 		if m.mode != modeCharterForm {

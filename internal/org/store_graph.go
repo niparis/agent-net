@@ -564,7 +564,7 @@ func SetEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 	if e.Kind == protocol.EdgeReportsTo {
 		return reject(ReportsToRefusal)
 	}
-	deliveryEdge := protocol.DeliveryEdgeStep(e.Kind) != "" && e.Kind != "deploys"
+	deliveryEdge := protocol.DeliveryEdgeStep(e.Kind) != ""
 	if e.Kind != "depends" && e.Kind != "deploys" && !deliveryEdge {
 		return reject("invalid edge kind")
 	}

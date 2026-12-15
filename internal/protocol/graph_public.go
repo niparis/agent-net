@@ -186,7 +186,7 @@ func publicNode(n Node) PublicGraphNode {
 }
 
 // publicRules returns the node's effective rules as name/value pairs. Only the
-// five known setting names are read, and only through NodeRulesFor and
+// known setting names are read, and only through NodeRulesFor and
 // NodeAutonomy, which ignore an unknown name or an invalid value. A secret or
 // path stored under any other setting name therefore never reaches an agent.
 func publicRules(n Node) []PublicRule {
@@ -202,9 +202,7 @@ func RulesFor(settings map[string]string) []PublicRule {
 	d := NodeRulesFor(settings)
 	return []PublicRule{
 		{Name: SettingTestsBeforeMerge, Value: d.TestsBeforeMerge},
-		{Name: SettingMergeAuthority, Value: d.MergeAuthority},
 		{Name: SettingWorkerSandbox, Value: d.WorkerSandbox},
-		{Name: SettingDeployRule, Value: d.DeployRule},
 		{Name: SettingAutonomy, Value: NodeAutonomy(settings)},
 	}
 }

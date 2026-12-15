@@ -19,7 +19,7 @@ func TestStandardAndParity(t *testing.T) {
 		t.Fatalf("definitions: %d", len(r.Definitions))
 	}
 	defaults := protocol.DefaultNodeRules()
-	for _, tc := range []struct{ key, want string }{{"workers.sandbox_level", defaults.WorkerSandbox}, {"delivery.merge_authority", defaults.MergeAuthority}} {
+	for _, tc := range []struct{ key, want string }{{"workers.sandbox_level", defaults.WorkerSandbox}} {
 		got, err := (Snapshot{}).Resolve(tc.key, Where{Repo: "r"})
 		if err != nil || string(got.Value) != fmt.Sprintf("%q", tc.want) {
 			t.Fatalf("%s: %s %v", tc.key, got.Value, err)

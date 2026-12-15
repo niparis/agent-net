@@ -150,7 +150,7 @@ func (s *Store) ContextText(session string) (string, error) {
 		return "", err
 	}
 	lead := s.memberLeadLabel(i, session)
-	text := protocol.NodeContextForMember(graph, c.Project, c.Settings, lead)
+	text := protocol.NodeContextForMember(graph, c.Project, lead)
 	// A session with a repo node reads its Agent's charter in the node's charter
 	// line (WithAgentCharter). A session with no node, the CTO, reads its Agent's
 	// charter as text here, as policy.get gives it.

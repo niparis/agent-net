@@ -6,9 +6,8 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// agent_get returns the session's node rules: the five settings resolved
-// against the network defaults. The list view stays compact and does not carry
-// them.
+// agent_get returns the session's node rules: the settings resolved against
+// the network defaults. The list view stays compact and does not carry them.
 func TestAgentGetShowsItsNodeRules(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
@@ -25,9 +24,7 @@ func TestAgentGetShowsItsNodeRules(t *testing.T) {
 		got[r.Name] = r.Value
 	}
 	for name, want := range map[string]string{
-		protocol.SettingDeployRule:       protocol.DeployBrief,
 		protocol.SettingWorkerSandbox:    protocol.WorkersSandboxed,
-		protocol.SettingMergeAuthority:   protocol.MergeFull,
 		protocol.SettingTestsBeforeMerge: protocol.TestsSuiteNewTests,
 		protocol.SettingAutonomy:         protocol.AutonomyOff,
 	} {

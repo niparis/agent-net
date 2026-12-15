@@ -29,14 +29,11 @@ func TestPluginsCarryTheSameNotesAndRules(t *testing.T) {
 		}
 		src := joinedLiterals(string(b))
 		for name, want := range map[string]string{
-			"TrustNotePrefix":    protocol.TrustNotePrefix,
-			"TrustNoteSuffix":    protocol.TrustNoteSuffix,
-			"MergeFullText":      protocol.MergeFullText,
-			"MergeDelegatedText": protocol.MergeDelegatedText,
-			"MergeAskText":       protocol.MergeAskText,
-			"CTONote":            protocol.CTONote,
-			"NoAuthorityNote":    protocol.NoAuthorityNote,
-			"PeerCheckNote":      protocol.PeerCheckNote,
+			"TrustNotePrefix": protocol.TrustNotePrefix,
+			"TrustNoteSuffix": protocol.TrustNoteSuffix,
+			"CTONote":         protocol.CTONote,
+			"NoAuthorityNote": protocol.NoAuthorityNote,
+			"PeerCheckNote":   protocol.PeerCheckNote,
 		} {
 			if !strings.Contains(src, want) {
 				t.Errorf("%s does not carry %s:\n%s", path, name, want)

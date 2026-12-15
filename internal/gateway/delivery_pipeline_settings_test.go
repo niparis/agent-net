@@ -45,7 +45,7 @@ func TestDeliveryPipelineUsesCustomMergeRequirements(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tests, _, _ := p.Shorthand(); tests != protocol.ShorthandCustom {
+	if tests := p.Shorthand(); tests != protocol.ShorthandCustom {
 		t.Fatalf("pipeline shorthand = %q", tests)
 	}
 }
