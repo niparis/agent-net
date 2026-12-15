@@ -276,3 +276,28 @@ func TestCodexCompactionNoticeRestoresCharter(t *testing.T) {
 	}
 	t.Logf("step: compact and deliver; frame: %s", queuedText(f, m.ID))
 }
+
+// A thread whose start instructions hold no charter gets it with its first
+// delivered turn, and an edit after that with the next one.
+func TestCodexCharterReachesFirstTurnAndLaterEdit(t *testing.T) {
+	g, f, n, _ := codexCharterRig(t)
+	store := g.gw.Store()
+	if err := store.SetCharter("api", "purpose", "Serve the API", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	n.d.charterEpoch.Add(1)
+	first := protocol.Message{ID: "first-turn", Body: "hi"}
+	codexDeliver(t, n, first)
+	if got := queuedText(f, first.ID); !strings.Contains(got, "Serve the API") {
+		t.Fatalf("first turn lacks the charter: %q", got)
+	}
+	if err := store.SetCharter("api", "rules", "Ship only on Mondays", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	n.d.charterEpoch.Add(1)
+	next := protocol.Message{ID: "edit-turn", Body: "again"}
+	codexDeliver(t, n, next)
+	if got := queuedText(f, next.ID); !strings.Contains(got, "Ship only on Mondays") || !strings.Contains(got, protocol.CharterChangedNotice) {
+		t.Fatalf("edit did not reach the next turn: %q", got)
+	}
+}

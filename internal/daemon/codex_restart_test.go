@@ -29,6 +29,22 @@ func sharedCodexRestartFixture(t *testing.T, configure ...func(*Config)) (*worke
 	return n, f, sid
 }
 
+// restartWithRole restarts like restartSession, but the record carries a role
+// prompt. A restart reads the role from nowhere else: developer instructions
+// hold only the role block (the charter rides each turn), so a session with
+// no role has nothing to refresh.
+func restartWithRole(ctx context.Context, n *workerNode, sid string, online bool) (protocol.StartedSession, error) {
+	a, err := n.d.agentView(ctx, sid)
+	if err != nil {
+		return protocol.StartedSession{}, err
+	}
+	r := n.d.resumeRecord(a)
+	r.InitialPrompt = restartRoleMarker
+	return n.d.resumeOwnerCodexWithRefresh(ctx, r, "", "", true)
+}
+
+const restartRoleMarker = "role marker for the restart"
+
 func TestCodexSharedRestartKeepsThreadOnline(t *testing.T) {
 	n, f, sid := sharedCodexRestartFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -48,12 +64,6 @@ func TestCodexSharedRestartKeepsThreadOnline(t *testing.T) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.threads["restart-thread"] == nil || (f.threads["restart-thread"].DeveloperInstructions == "" || f.threads["restart-thread"].DeveloperInstructions == "outdated marker") {
-		t.Fatal("restart did not send instructions")
-	}
-	if len(f.injected) != 1 || f.injected[0] != "restart-thread" {
-		t.Fatalf("instructions not injected: %v", f.injected)
-	}
 	if f.archived["restart-thread"] != nil {
 		t.Fatal("restart archived the thread")
 	}
@@ -104,9 +114,6 @@ func TestCodexSharedRestartRelayed(t *testing.T) {
 	defer f.mu.Unlock()
 	if f.archived["remote-thread"] != nil || f.threads["remote-thread"] == nil {
 		t.Fatal("restart archived the remote thread")
-	}
-	if f.threads["remote-thread"].DeveloperInstructions == "" {
-		t.Fatal("missing refreshed instructions")
 	}
 }
 
@@ -160,7 +167,7 @@ func TestCodexSharedRestartOfflineLoadedThread(t *testing.T) {
 	if err != nil || a.Online {
 		t.Fatalf("expected offline record: %+v %v", a, err)
 	}
-	r, err := n.d.restartSession(ctx, sid, false, false)
+	r, err := restartWithRole(ctx, n, sid, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,5 +224,22 @@ func TestCodexSharedRestartKeepsMergerRole(t *testing.T) {
 	}
 	if r.Type != "merger" {
 		t.Fatalf("restart lost merger role: %+v", r)
+	}
+}
+
+func TestCodexSharedRestartRefreshesRoleInstructions(t *testing.T) {
+	n, f, sid := sharedCodexRestartFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := restartWithRole(ctx, n, sid, true); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if got := f.threads["restart-thread"].DeveloperInstructions; !strings.Contains(got, restartRoleMarker) {
+		t.Fatalf("restart did not send the role block: %q", got)
+	}
+	if len(f.injected) != 1 || f.injected[0] != "restart-thread" {
+		t.Fatalf("role block not injected: %v", f.injected)
 	}
 }

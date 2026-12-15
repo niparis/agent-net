@@ -37,8 +37,6 @@ func TestNodeContextIsShortAndSaysTheEdgesThatMatter(t *testing.T) {
 		"mature - careful with breaking changes.",
 		"Generic endpoints and bug fixes from any consumer.",
 		"Client-specific endpoints for one consumer.",
-		"Breaking API changes: ask the owner.",
-		"Neighbours: you depend on homelab; tenebrae depends on you",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("context lacks %q:\n%s", want, got)
@@ -52,11 +50,31 @@ func TestNodeContextIsShortAndSaysTheEdgesThatMatter(t *testing.T) {
 	if strings.Contains(got, "early - speed over safety") || strings.Contains(got, "Decide, do not defer") {
 		t.Errorf("context carries text it no longer sends:\n%s", got)
 	}
+	// What only agent_graph_read needs stays out of every turn.
+	for _, gone := range []string{"Neighbours", "feature_requests", "escalate", "Breaking API changes"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("per-turn context still carries %q:\n%s", gone, got)
+		}
+	}
 	if n := strings.Count(got, "\n"); n > 4 {
 		t.Errorf("context has %d lines, want at most 5:\n%s", n+1, got)
 	}
 	if strings.Contains(got, "\u2014") {
 		t.Errorf("em dash:\n%s", got)
+	}
+}
+
+// A fixture shaped like a live session: global, repo and agent rules joined in
+// one effective charter. The size is logged so the saving shows in the run.
+func TestNodeContextSizeWithGlobalRepoAndAgentRules(t *testing.T) {
+	g := contextGraph()
+	g.Nodes[0].Charter.Rules = "Global: keep replies short; never touch secrets. Repo: deploys go through homelab. Agent: write the test first."
+	g.Nodes[0].Charter.FeatureRequests = "Propose generic additions with a reason; send client ideas to the client project."
+	g.Nodes[0].Charter.Escalate = "Breaking API changes: bring options to the owner; spending money; deleting data."
+	got := NodeContext(g, "cogforge")
+	t.Logf("per-turn context: %d chars", len(got))
+	if len(got) > 900 {
+		t.Errorf("per-turn context is %d chars:\n%s", len(got), got)
 	}
 }
 

@@ -75,7 +75,6 @@ func TestNodeContextStatesRulesAndTheDeployTargetsRule(t *testing.T) {
 	got := NodeContext(g, "homelab")
 	for _, want := range []string{
 		"maturity growing: run the suite; merge and push to the default branch; deploy as the brief says",
-		"judge requests from consumers by the charter",
 		"You deploy shop; its maturity critical: run the suite, add tests for new behavior and get a review; merge always needs the owner's written approval for the exact action (ask your lead, or the CTO if it is your lead, with a request through agent_message_send, or put the action and your recommendation in a Codex worker report); record an approval the owner typed in any session with agent_step_report and owner_words; ask the owner before deploying",
 	} {
 		if !strings.Contains(got, want) {

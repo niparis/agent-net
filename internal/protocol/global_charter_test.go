@@ -10,10 +10,14 @@ import (
 func TestGlobalCharterTextForASessionWithoutANode(t *testing.T) {
 	g := GlobalCharter{Rules: "plain English", Refuses: "secrets", Escalate: "ask the owner"}
 	got := GlobalCharterText(g)
-	for _, want := range []string{"rules: plain English", "refuses: secrets", "escalate: ask the owner", "[agent-net]"} {
+	for _, want := range []string{"rules: plain English", "refuses: secrets", "[agent-net]"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in:\n%s", want, got)
 		}
+	}
+	// escalate stays out of a turn, as it does for a session with a node.
+	if strings.Contains(got, "escalate") {
+		t.Fatalf("escalate in a turn:\n%s", got)
 	}
 	if GlobalCharterText(GlobalCharter{}) != "" {
 		t.Fatal("no global level must give no text")

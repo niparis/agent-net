@@ -86,9 +86,8 @@ func messageWithText(raw json.RawMessage, text string) (json.RawMessage, bool) {
 	return out, true
 }
 
-// codexStartBlock is what a Codex thread gets as developer instructions when it
-// starts or is resumed, and what it gets again after a compaction. A session
-// (sid) reads the charter its turns read, and the titles of its notes. A new
+// codexStartBlock is the charter text a Codex thread gets again after a compaction. It is
+// not in the developer instructions of a start or resume. A session (sid) reads the charter its turns read, and the titles of its notes. A new
 // thread has no session yet, so its charter is resolved for the Agent chosen
 // at the start. Either way the Agent level counts, not the repo's alone.
 func (d *Daemon) codexStartBlock(ctx context.Context, sid, project, agent string) string {

@@ -245,10 +245,10 @@ func TestCodexMCPShimInstructionsCarryTheGlobalRule(t *testing.T) {
 	wantAll(t, "codex instructions", init.Instructions, "rules: "+globalLateDefectRule)
 }
 
-// The Codex app server takes no text per turn, but a thread that agent-net
-// starts or resumes for the owner gets the charter, with the global rules, as
-// developer instructions.
-func TestCodexOwnerThreadGetsTheCharterAsDeveloperInstructions(t *testing.T) {
+// The Codex app server takes no text per turn, so a thread that agent-net
+// starts gets the charter, with the global rules, in its first delivered turn,
+// and a global edit in the next one.
+func TestCodexOwnerThreadGetsTheCharterOnItsTurns(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	f := startFakeShared(t)
 	n := codexNode(t, g, f)
@@ -270,25 +270,20 @@ func TestCodexOwnerThreadGetsTheCharterAsDeveloperInstructions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.mu.Lock()
-	started := f.threads[r.NativeID].DeveloperInstructions
-	f.mu.Unlock()
-	wantAll(t, "thread/start", started, "repo house rule: plain English", globalLateDefectRule)
+	first := protocol.Message{ID: "first-turn", Body: "hi", From: "agent-a", FromName: "agent-a"}
+	codexDeliverTo(t, n, r.NativeID, "demo", first)
+	wantAll(t, "first turn", queuedText(f, first.ID), "repo house rule: plain English", globalLateDefectRule)
 
-	// Resuming it, as the owner does on every Enter, carries the current text.
 	if err := store.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "Plain words only."}, "owner", false); err != nil {
 		t.Fatal(err)
 	}
-	r2, err := n.d.prepareOwnerCodexThread(ctx, r, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.mu.Lock()
-	resumed := f.threads[r2.NativeID].DeveloperInstructions
-	f.mu.Unlock()
-	wantAll(t, "thread/resume", resumed, "Plain words only.", "repo house rule: plain English")
-	if strings.Contains(resumed, "agent_worker_rate") {
-		t.Errorf("thread/resume still has the old rule:\n%s", resumed)
+	n.d.charterEpoch.Add(1)
+	next := protocol.Message{ID: "next-turn", Body: "again", From: "agent-a", FromName: "agent-a"}
+	codexDeliverTo(t, n, r.NativeID, "demo", next)
+	got := queuedText(f, next.ID)
+	wantAll(t, "next turn", got, "Plain words only.", "repo house rule: plain English")
+	if strings.Contains(got, globalLateDefectRule) {
+		t.Errorf("next turn still has the old rule:\n%s", got)
 	}
 }
 
