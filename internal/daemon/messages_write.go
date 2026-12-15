@@ -46,16 +46,20 @@ func (d *Daemon) prepareMessageOwnerWords(ctx context.Context, sid, words string
 	if ack {
 		return errors.New("owner_words cannot be used with ack")
 	}
-	view, err := d.agentView(ctx, sid)
-	if err != nil {
-		return err
+	ls := d.sessionByID(sid)
+	var info protocol.SessionInfo
+	if ls != nil {
+		info = d.infoOf(ls)
 	}
-	if view.Worker != nil || view.Harness == "bot" {
+	if d.workerBySession(sid) != nil || info.Worker != nil || info.Harness == "bot" {
 		return errors.New("owner_words is not available to workers or bots")
 	}
 	if src, ok := d.localOwnerWords(words, sid); ok {
 		if _, err := d.call(ctx, protocol.FrameOwnerWordsKeep, src.prompt.frame(sid)); err != nil {
-			return err
+			var remote RemoteError
+			if errors.As(err, &remote) {
+				return err
+			}
 		}
 	}
 	// The gateway also checks in-person owner messages addressed to this session.
@@ -84,11 +88,11 @@ func (d *Daemon) localSend(ctx context.Context, lc *localConn, raw json.RawMessa
 	if json.Unmarshal(raw, &p) != nil {
 		return nil, errors.New("bad send params")
 	}
+	if p.OwnerWords != "" && p.AsOwner {
+		return nil, errors.New("owner_words cannot be combined with as_owner")
+	}
 	if err := d.prepareMessageOwnerWords(ctx, sid, p.OwnerWords, false); err != nil {
 		return nil, err
-	}
-	if p.OwnerWords != "" {
-		p.AsOwner = false
 	}
 	kind := p.MessageType
 	if kind == "" {
@@ -158,11 +162,11 @@ func (d *Daemon) localReply(ctx context.Context, lc *localConn, raw json.RawMess
 	if json.Unmarshal(raw, &p) != nil || p.MessageID == "" {
 		return nil, errors.New("reply needs message_id")
 	}
+	if p.OwnerWords != "" && p.AsOwner {
+		return nil, errors.New("owner_words cannot be combined with as_owner")
+	}
 	if err := d.prepareMessageOwnerWords(ctx, sid, p.OwnerWords, p.Ack); err != nil {
 		return nil, err
-	}
-	if p.OwnerWords != "" {
-		p.AsOwner = false
 	}
 	if p.AsOwner {
 		if sid != d.ctoSessionID() {

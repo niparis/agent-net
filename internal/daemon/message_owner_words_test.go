@@ -151,6 +151,35 @@ func TestMessageOwnerWordsRefusesAck(t *testing.T) {
 	}
 }
 
+func TestMessageOwnerWordsRefusesAsOwner(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{cmdline: "pi"})
+	from, sid := helloPi(t, n, "sender", t.TempDir(), true)
+	_, to := helloPi(t, n, "receiver", t.TempDir(), true)
+	n.d.rememberOwnerPrompt(sid, "please clean these clips")
+	_, err := from.call("send", map[string]any{"to": to, "body": "act", "as_owner": true, "owner_words": "please clean these clips"})
+	if err == nil || !strings.Contains(err.Error(), "owner_words") {
+		t.Fatalf("as_owner was not refused: %v", err)
+	}
+	_, err = from.call("reply", map[string]any{"message_id": "m_test", "body": "act", "as_owner": true, "owner_words": "please clean these clips"})
+	if err == nil || !strings.Contains(err.Error(), "owner_words") {
+		t.Fatalf("reply as_owner was not refused: %v", err)
+	}
+}
+
+func TestMessageOwnerWordsQueuesWhenOffline(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{cmdline: "pi"})
+	from, sid := helloPi(t, n, "sender", t.TempDir(), true)
+	_, to := helloPi(t, n, "receiver", t.TempDir(), true)
+	n.d.rememberOwnerPrompt(sid, "please clean these clips")
+	g.stop()
+	raw, err := from.call("send", map[string]any{"to": to, "body": "act", "owner_words": "please clean these clips"})
+	if err != nil || !strings.Contains(string(raw), "queued") {
+		t.Fatalf("offline send: %s %v", raw, err)
+	}
+}
+
 func TestMessageOwnerWordsFromInPersonMessage(t *testing.T) {
 	_, w, from, sid := overrideNode(t)
 	to, recipient := helloPi(t, w.node, "receiver", t.TempDir(), true)
@@ -162,5 +191,31 @@ func TestMessageOwnerWordsFromInPersonMessage(t *testing.T) {
 	msg := to.nextPush()
 	if !strings.Contains(msg.ApprovalNote, "your user sent to") || !strings.Contains(msg.ApprovalNote, words) {
 		t.Fatalf("in-person note: %q", msg.ApprovalNote)
+	}
+}
+
+func TestMessageOwnerWordsQueuedAcrossGatewayRestart(t *testing.T) {
+	dir := t.TempDir()
+	g := startGateway(t, dir, "")
+	sender := startNode(t, g, nodeOpts{cmdline: "pi"})
+	receiver := startNode(t, g, nodeOpts{cmdline: "pi"})
+	_, sid := helloPi(t, sender, "sender", t.TempDir(), true)
+	to, rid := helloPi(t, receiver, "receiver", t.TempDir(), true)
+	const words = "please remove the old clips"
+	sender.d.rememberOwnerPrompt(sid, words)
+	addr := g.addr
+	g.stop()
+	raw, err := json.Marshal(protocol.MsgSend{Sender: sid, Recipient: rid, Body: "please act", OwnerWords: words, IdempotencyKey: "queued-owner-words"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sender.d.st.enqueue(raw); err != nil {
+		t.Fatal(err)
+	}
+	startGateway(t, dir, addr)
+	msg := to.nextPush()
+	t.Logf("Queued message frame:\n[agent-net] %s", msg.ApprovalNote)
+	if !strings.Contains(msg.ApprovalNote, words) {
+		t.Fatalf("queued owner words missing: %+v", msg)
 	}
 }

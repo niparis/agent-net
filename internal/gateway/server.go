@@ -1905,6 +1905,9 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if err != nil {
 			return nil, err
 		}
+		if owner == "" {
+			return nil, reject("unknown sender session %q", p.Sender)
+		}
 		if owner != nc.id {
 			st.Event("msg.refused", nc.id, p.Sender, "", "sender session not on this node")
 			g.logLine("msg.refused", "node", nc.id, "from", p.Sender, "to", p.Recipient, "bytes", len(p.Body),
@@ -1914,13 +1917,18 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if p.IdempotencyKey == "" {
 			p.IdempotencyKey = protocol.NewID("k")
 		}
+		if p.OwnerWords != "" {
+			first, ok, err := st.message(st.db, "m.sender = ? AND m.idem_key = ?", p.Sender, p.IdempotencyKey)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				return map[string]any{"message": first, "routing": g.wakeReceiptNote(first, "", false)}, nil
+			}
+		}
 		ownerNote, err := st.validateMessageOwnerWords(p)
 		if err != nil {
 			return nil, err
-		}
-		if p.OwnerWords != "" {
-			p.FromCTO = false
-			p.OwnerApproved = false
 		}
 		// Only the worker's node, or a relay for a start the gateway tracked,
 		// can mark a task. A peer's marker cannot change message routing.
@@ -2373,7 +2381,11 @@ func (g *Gateway) prepareDelivery(ctx context.Context, nodeID string, m protocol
 	// Bot output cannot carry the receiver's peer authorization.
 	if m.FromHarness == "bot" {
 		m.RecipientTrust = false
-		m.ApprovalNote = botDeliveryNote(m.FromName)
+		note := botDeliveryNote(m.FromName)
+		if m.ApprovalNote != "" {
+			note += "\n[agent-net] " + m.ApprovalNote
+		}
+		m.ApprovalNote = note
 	}
 	// The relation from the sender's node to the recipient's node is graph
 	// data, computed here and never set by a sender (decision 0022).

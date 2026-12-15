@@ -48,11 +48,9 @@ func (s *Store) messageOwnerWords(session, quote string) (messageOwnerSource, er
 		if at <= best.at || protocol.IsWorkerTask(m) {
 			continue
 		}
-		for _, segment := range protocol.OwnerTypedSegments(m.Body) {
-			if protocol.OwnerWordsMatch(quote, []string{segment}) {
-				best = messageOwnerSource{text: segment, at: at, message: true}
-				break
-			}
+		text := strings.Join(protocol.OwnerTypedSegments(m.Body), protocol.OwnerTypedSeparator)
+		if protocol.OwnerWordsMatch(quote, []string{text}) {
+			best = messageOwnerSource{text: text, at: at, message: true}
 		}
 	}
 	return best, rows.Err()

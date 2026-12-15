@@ -1888,6 +1888,14 @@ func (d *Daemon) wakeOutbox() {
 // queued, and the next flush sends them in the same order with the same
 // idempotency keys.
 func (d *Daemon) flushOutbox(ctx context.Context) (stalled bool) {
+	prepared, err := d.refillOutboxOwnerWords(ctx)
+	if err != nil {
+		return true
+	}
+	if len(prepared) == 0 {
+		return false
+	}
+	lastPrepared := prepared[len(prepared)-1].seq
 	d.sendMu.Lock()
 	defer d.sendMu.Unlock()
 	items, err := d.st.outbox()
@@ -1896,6 +1904,9 @@ func (d *Daemon) flushOutbox(ctx context.Context) (stalled bool) {
 		return true
 	}
 	for _, q := range items {
+		if q.seq > lastPrepared {
+			break
+		}
 		_, err := d.call(withCallWait(ctx, 90*time.Second), messageSendFrame(q.msg), q.msg)
 		err = messageSendError(q.msg, err)
 		if errors.Is(err, errGatewayRetry) {

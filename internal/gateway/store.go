@@ -2141,11 +2141,17 @@ func (s *Store) StoreLeadMessage(p protocol.MsgSend) (protocol.Message, bool, st
 func (s *Store) validateMessageOwnerWords(p protocol.MsgSend) (string, error) {
 	var approvalNote string
 	if p.OwnerWords != "" {
+		if p.FromCTO || p.OwnerApproved {
+			return "", reject("owner_words cannot be combined with owner authority")
+		}
 		if p.Ack || p.Type == protocol.TypeAck {
 			return "", reject("owner_words cannot be used with ack")
 		}
 		var harness, worker string
 		if err := s.db.QueryRow(`SELECT harness,worker FROM sessions WHERE id=?`, p.Sender).Scan(&harness, &worker); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return "", reject("unknown sender session %q", p.Sender)
+			}
 			return "", err
 		}
 		if harness == "bot" || worker != "" {
@@ -2161,15 +2167,23 @@ func (s *Store) validateMessageOwnerWords(p protocol.MsgSend) (string, error) {
 }
 
 func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string) (msg protocol.Message, created bool, err error) {
+	if verified == nil && p.OwnerWords != "" && p.IdempotencyKey != "" {
+		first, ok, err := s.message(s.db, "m.sender = ? AND m.idem_key = ?", p.Sender, p.IdempotencyKey)
+		if err != nil {
+			return msg, false, err
+		}
+		if ok {
+			if route != nil && first.To != p.Recipient && strings.HasPrefix(first.Body, "Redirected to ") {
+				*route, _, _ = strings.Cut(first.Body, "\n")
+			}
+			return first, false, nil
+		}
+	}
 	var approvalNote string
 	if verified != nil {
 		approvalNote = *verified
 	} else if approvalNote, err = s.validateMessageOwnerWords(p); err != nil {
 		return msg, false, err
-	}
-	if p.OwnerWords != "" {
-		p.OwnerApproved = false
-		p.FromCTO = false
 	}
 	p.ReplyOutcome, err = protocol.CleanOutcome(p.ReplyOutcome)
 	if err != nil {

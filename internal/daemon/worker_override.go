@@ -187,6 +187,25 @@ func (d *Daemon) refillOwnerWords(ctx context.Context) {
 	}
 }
 
+// A restarted gateway has forgotten the prompts needed by pending sends.
+func (d *Daemon) refillOutboxOwnerWords(ctx context.Context) ([]queued, error) {
+	items, err := d.st.outbox()
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		if item.msg.OwnerWords == "" {
+			continue
+		}
+		if src, ok := d.localOwnerWords(item.msg.OwnerWords, item.msg.Sender); ok {
+			if _, err := d.call(ctx, protocol.FrameOwnerWordsKeep, src.prompt.frame(item.msg.Sender)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return items, nil
+}
+
 func freshPrompts(list []ownerPrompt, now time.Time) []ownerPrompt {
 	var out []ownerPrompt
 	for _, p := range list {

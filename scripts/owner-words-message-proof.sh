@@ -19,4 +19,8 @@ printf 'Step: deliver the same note. Frame: Pi.\n'
 plugins/pi/test.sh
 printf 'Step: deliver the same note. Frame: OpenCode.\n'
 plugins/opencode/test.sh
+printf 'Step: deliver a bot-headed batch and an in-person message. Frames: gateway.\n'
+go test ./internal/gateway -run '^(TestBotBatchDeliveryKeepsOwnerWords|TestMessageOwnerWordsInPersonShowsEarlierSegment)$' -count=1 -v
+printf 'Step: restart the gateway and deliver a queued message. Frame: receiver.\n'
+go test ./internal/daemon -run '^TestMessageOwnerWordsQueuedAcrossGatewayRestart$' -count=1 -v
 printf 'Errors: none if this script reached the end.\n'

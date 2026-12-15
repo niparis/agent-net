@@ -1,12 +1,139 @@
 package gateway
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
+
+func TestBotBatchDeliveryKeepsOwnerWords(t *testing.T) {
+	g, _, _, _ := botFixture(t)
+	a, b := twoSessions(t, g.store)
+	m, _, err := g.store.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "batch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.FromHarness, m.FromName = "bot", "example bot"
+	m.Batch = []protocol.Message{{ID: "m_original", ApprovalNote: "your user typed in sender: do NOT delete"}}
+	m.ApprovalNote = "message m_original: your user typed in sender: do NOT delete"
+	got, _, ok := g.prepareDelivery(context.Background(), "", m, true, true)
+	t.Logf("Bot batch frame:\n[agent-net] %s", got.ApprovalNote)
+	if !ok || !strings.Contains(got.ApprovalNote, "do NOT delete") || !strings.Contains(got.ApprovalNote, "example bot") {
+		t.Fatalf("bot batch note: %+v, delivered=%v", got, ok)
+	}
+}
+
+func TestMessageOwnerWordsShortAnswerInPersonSegments(t *testing.T) {
+	s, _ := newTestStore(t)
+	a, b := twoSessions(t, s)
+	owner := ownerSession(t, s)
+	msg := "do NOT delete these clips <pasted_content>agent text</pasted_content> yes"
+	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: owner, Recipient: a, Body: msg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "act", OwnerWords: "yes"}); err == nil {
+		t.Fatal("accepted a short answer from part of a message")
+	}
+}
+
+func TestMessageOwnerWordsInPersonShowsEarlierSegment(t *testing.T) {
+	s, _ := newTestStore(t)
+	a, b := twoSessions(t, s)
+	owner := ownerSession(t, s)
+	msg := "do NOT delete these clips <pasted_content>agent text</pasted_content> yes remove the old clips"
+	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: owner, Recipient: a, Body: msg}); err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "act", OwnerWords: "remove the old clips"})
+	t.Logf("Owner message frame:\n[agent-net] %s", m.ApprovalNote)
+	if err != nil || !strings.Contains(m.ApprovalNote, "do NOT delete these clips") || !strings.Contains(m.ApprovalNote, "yes remove the old clips") {
+		t.Fatalf("missing context: %q %v", m.ApprovalNote, err)
+	}
+}
+
+func TestMessageOwnerWordsRefusesOwnerAuthorityFlags(t *testing.T) {
+	s, c := newTestStore(t)
+	a, b := twoSessions(t, s)
+	if err := s.KeepOwnerWords(a, "please clean these clips", c.now(), false); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []protocol.MsgSend{{FromCTO: true}, {OwnerApproved: true}} {
+		p.Sender, p.Recipient, p.Body, p.OwnerWords = a, b, "act", "please clean these clips"
+		if _, _, err := s.StoreMessage(p); err == nil || !strings.Contains(err.Error(), "owner_words") {
+			t.Fatalf("authority flag accepted: %+v %v", p, err)
+		}
+	}
+}
+
+func TestMessageOwnerWordsRetryAfterExpiry(t *testing.T) {
+	s, c := newTestStore(t)
+	a, b := twoSessions(t, s)
+	if err := s.KeepOwnerWords(a, "please clean these clips", c.now(), false); err != nil {
+		t.Fatal(err)
+	}
+	p := protocol.MsgSend{Sender: a, Recipient: b, Body: "act", OwnerWords: "please clean these clips", IdempotencyKey: "retry-owner-words"}
+	first, _, err := s.StoreMessage(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.advance(25 * time.Hour)
+	again, created, err := s.StoreMessage(p)
+	if err != nil || created || again.ID != first.ID {
+		t.Fatalf("retry: %+v created=%v err=%v", again, created, err)
+	}
+}
+
+func TestMessageOwnerWordsGatewayRetryAfterExpiry(t *testing.T) {
+	g, _, _, c := botFixture(t)
+	a, b := twoSessions(t, g.store)
+	if err := g.store.KeepOwnerWords(a, "please clean these clips", c.now(), false); err != nil {
+		t.Fatal(err)
+	}
+	p := protocol.MsgSend{Sender: a, Recipient: b, Body: "act", OwnerWords: "please clean these clips", IdempotencyKey: "gateway-retry"}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nc := &nodeConn{id: mustNode(t, g.store, a)}
+	first, err := g.handle(context.Background(), nc, protocol.FrameMessageSendOwnerWords, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.advance(25 * time.Hour)
+	again, err := g.handle(context.Background(), nc, protocol.FrameMessageSendOwnerWords, raw)
+	if err != nil || first.(map[string]any)["message"].(protocol.Message).ID != again.(map[string]any)["message"].(protocol.Message).ID {
+		t.Fatalf("gateway retry: %v %v", again, err)
+	}
+}
+
+func TestMessageOwnerWordsUnknownSenderIsRejection(t *testing.T) {
+	s, _ := newTestStore(t)
+	_, b := twoSessions(t, s)
+	_, _, err := s.StoreMessage(protocol.MsgSend{Sender: "s_missing", Recipient: b, Body: "act", OwnerWords: "please clean these clips"})
+	var r Rejection
+	if !errors.As(err, &r) || !strings.Contains(err.Error(), "unknown sender session") {
+		t.Fatalf("unknown sender: %v", err)
+	}
+}
+
+func TestMessageOwnerWordsGatewayUnknownSenderIsRejection(t *testing.T) {
+	g, _, _, _ := botFixture(t)
+	_, b := twoSessions(t, g.store)
+	raw, err := json.Marshal(protocol.MsgSend{Sender: "s_missing", Recipient: b, Body: "act", OwnerWords: "please clean these clips"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = g.handle(context.Background(), &nodeConn{id: "n_test"}, protocol.FrameMessageSendOwnerWords, raw)
+	var r Rejection
+	if !errors.As(err, &r) || !strings.Contains(err.Error(), "unknown sender session") {
+		t.Fatalf("unknown sender: %v", err)
+	}
+}
 
 func TestMessageOwnerWordsGatewaySessionScope(t *testing.T) {
 	s, c := newTestStore(t)
