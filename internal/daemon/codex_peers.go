@@ -529,7 +529,7 @@ func (a *codexAdapter) Deliver(ctx context.Context, target protocol.SessionInfo,
 		return Result{Detail: "codex refused the message: " + err.Error()}
 	}
 	a.d.charterSends.record(plan)()
-	a.watchQueuedDelivery("session", target, m, text, func() bool { return true })
+	a.watchQueuedDelivery("session", target, m, func() bool { return true })
 	return Result{Delivered: true}
 }
 

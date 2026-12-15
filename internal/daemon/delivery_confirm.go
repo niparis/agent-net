@@ -44,7 +44,8 @@ type deliveryWatch struct {
 	busy func(ctx context.Context) bool
 	// taken reports that a turn started for the message since the delivery.
 	taken func(ctx context.Context) bool
-	// redeliver sends the message once more. It reports whether the check goes on.
+	// redeliver sends the message once more. Nil means an accepted delivery
+	// cannot safely be repeated. It reports whether the check goes on.
 	redeliver func(ctx context.Context) bool
 	// restart starts the session with the message as its first prompt. Nil when
 	// the harness has no restart.
@@ -129,6 +130,10 @@ func (d *Daemon) runDeliveryWatch(ctx context.Context, w deliveryWatch) {
 		}
 		if w.busy(ctx) {
 			continue
+		}
+		if attempt == 1 && w.redeliver == nil {
+			d.Logf("%s.delivery_unconfirmed msg=%s reason=no_confirmation", w.label, w.msgID)
+			return
 		}
 		if attempt == 1 {
 			d.Logf("%s.delivery_retry msg=%s", w.label, w.msgID)

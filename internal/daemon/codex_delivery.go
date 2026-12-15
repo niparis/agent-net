@@ -55,7 +55,7 @@ func (a *codexAdapter) forgetQueuedNotice(msgID string) {
 // label starts its log lines. The check ends when current says the thread is no
 // longer the one to deliver to. The caller has called expectQueuedNotice before
 // it queued the message.
-func (a *codexAdapter) watchQueuedDelivery(label string, target protocol.SessionInfo, m protocol.Message, text string, current func() bool) {
+func (a *codexAdapter) watchQueuedDelivery(label string, target protocol.SessionInfo, m protocol.Message, current func() bool) {
 	native, msgID := target.NativeID, m.ID
 	a.d.confirmDelivery("codex\x00"+native, deliveryWatch{
 		label: label,
@@ -70,18 +70,13 @@ func (a *codexAdapter) watchQueuedDelivery(label string, target protocol.Session
 			}
 			return a.d.infoOf(ls).Status == "busy"
 		},
+		// Queue acceptance does not prove a turn started. A missing notice also
+		// does not prove the queued message was lost, so it cannot be resent.
 		taken: func(ctx context.Context) bool {
 			a.mu.Lock()
 			defer a.mu.Unlock()
 			return a.queued[msgID]
 		},
-		redeliver: func(ctx context.Context) bool {
-			a.mu.Lock()
-			rpc := a.rpc
-			a.mu.Unlock()
-			return rpc != nil && a.queueAdd(ctx, rpc, native, msgID, text) == nil
-		},
-		restart: func(ctx context.Context) { a.restartQueuedDelivery(ctx, native, msgID, text) },
 		done: func() {
 			a.mu.Lock()
 			delete(a.queued, msgID)
@@ -107,24 +102,6 @@ func (a *codexAdapter) noteQueuedTaken(raw json.RawMessage) {
 	defer a.mu.Unlock()
 	if _, watching := a.queued[*p.Item.ClientID]; watching {
 		a.queued[*p.Item.ClientID] = true
-	}
-}
-
-// restartQueuedDelivery starts a turn in the thread with the message as its
-// prompt, since its queued copy was not taken.
-func (a *codexAdapter) restartQueuedDelivery(ctx context.Context, native, msgID, text string) {
-	a.mu.Lock()
-	rpc := a.rpc
-	a.mu.Unlock()
-	if rpc == nil || !a.isThread(native) {
-		a.d.Logf("session.delivery_unconfirmed msg=%s reason=cto_changed", msgID)
-		return
-	}
-	if _, err := rpc.call(ctx, "turn/start", map[string]any{
-		"threadId": native,
-		"input":    []map[string]any{{"type": "text", "text": text, "text_elements": []any{}}},
-	}); err != nil {
-		a.d.Logf("session.delivery_unconfirmed msg=%s reason=restart_failed detail=%q", msgID, err.Error())
 	}
 }
 

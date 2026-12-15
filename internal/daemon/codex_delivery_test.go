@@ -99,28 +99,33 @@ func TestCodexQueuedMessageTakenIsNotSentAgain(t *testing.T) {
 	}
 }
 
-// A queued message that Codex never starts a turn for is queued once more, and
-// then a turn starts with it as the prompt.
-func TestCodexQueuedMessageRetriedThenRestarted(t *testing.T) {
+// A missing turn notice must not put an accepted message into the queue again.
+func TestCodexQueuedMessageWithoutNoticeIsNotSentAgain(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	f := startFakeShared(t)
-	f.set(fakeThread{ID: "t-open", Cwd: "/work/api", Status: "idle", Source: "cli"})
+	f.set(fakeThread{ID: "t-open", Cwd: "/work/api", Status: "active", Source: "cli"})
 	n, logs := codexConfirmNode(t, g, f, true)
-	m := protocol.Message{ID: "msg-codex-stuck", Body: "please restart this", From: "agent-a", FromName: "agent-a"}
+	m := protocol.Message{ID: "msg-codex-stuck", Body: "please check this", From: "agent-a", FromName: "agent-a"}
 	codexDeliver(t, n, m)
-	eventually(t, "the restart", func() bool { return len(logs.lines("session.restart_for_delivery msg="+m.ID)) == 1 })
-	if got := len(logs.lines("session.delivery_retry msg=" + m.ID)); got != 1 {
-		t.Fatalf("retries logged: %d, want 1:\n%s", got, logs.String())
+	a := n.d.adapters["codex"].(*codexAdapter)
+	for range 3 {
+		if err := a.refresh(context.Background(), a.client()); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if got := queuedCopies(f, m.ID); got != 2 {
-		t.Fatalf("queue calls: %d, want 2 (the message and its one retry)", got)
+	if got := queuedCopies(f, m.ID); got != 1 {
+		t.Fatalf("queue calls while busy: %d, want 1", got)
 	}
-	// The daemon logs the restart before it sends turn/start, so the fake may not
-	// have the turn yet. Wait for it, then check exactly one turn holds the message.
-	eventually(t, "the restart starts a turn", func() bool { return len(f.turnTexts()) >= 1 })
-	turns := f.turnTexts()
-	if len(turns) != 1 || !strings.Contains(turns[0], "please restart this") {
-		t.Fatalf("the restart did not start a turn with the message: %q", turns)
+	f.set(fakeThread{ID: "t-open", Cwd: "/work/api", Status: "idle", Source: "cli"})
+	if err := a.refresh(context.Background(), a.client()); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the delivery check ends", func() bool { return len(logs.lines("session.delivery_unconfirmed msg="+m.ID)) == 1 })
+	if got := queuedCopies(f, m.ID); got != 1 {
+		t.Fatalf("queue calls: %d, want 1", got)
+	}
+	if turns := f.turnTexts(); len(turns) != 0 {
+		t.Fatalf("the accepted message started again: %q", turns)
 	}
 }
 
