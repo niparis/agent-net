@@ -63,10 +63,10 @@ func (r *agyWorkModeRig) turn(t *testing.T) string {
 
 // setCharter sets a repo value and waits until the daemon has heard of it, so a
 // turn after it reads the new charter and not the old one.
-func (r *agyWorkModeRig) setCharter(t *testing.T, attr, value string) {
+func (r *agyWorkModeRig) setCharter(t *testing.T, value string) {
 	t.Helper()
 	before := r.n.d.charterEpoch.Load()
-	if err := r.g.gw.Store().SetCharter("demo", attr, value, "owner"); err != nil {
+	if err := r.g.gw.Store().SetCharter("demo", "purpose", value, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the daemon heard of the charter change", func() bool { return r.n.d.charterEpoch.Load() != before })
@@ -74,7 +74,7 @@ func (r *agyWorkModeRig) setCharter(t *testing.T, attr, value string) {
 
 func TestAgyFirstTurnGetsTheFullCharter(t *testing.T) {
 	r := startAgyWorkModeRig(t)
-	r.setCharter(t, "rules", "repo house rule: plain English")
+	r.setCharter(t, "repo house rule: plain English")
 	got := r.turn(t)
 	if !strings.Contains(got, "repo house rule: plain English") {
 		t.Fatalf("first turn lacks the charter:\n%s", got)
@@ -88,7 +88,7 @@ func TestAgyFirstTurnGetsTheFullCharter(t *testing.T) {
 // nothing while it stays the same.
 func TestAgySecondTurnGetsNoCharter(t *testing.T) {
 	r := startAgyWorkModeRig(t)
-	r.setCharter(t, "rules", "plain English")
+	r.setCharter(t, "plain English")
 	if got := r.turn(t); got == "" {
 		t.Fatal("first turn got no charter")
 	}
@@ -100,9 +100,9 @@ func TestAgySecondTurnGetsNoCharter(t *testing.T) {
 // A changed charter is sent again, with the change notice before the new text.
 func TestAgyChangedCharterIsResentWithTheNotice(t *testing.T) {
 	r := startAgyWorkModeRig(t)
-	r.setCharter(t, "rules", "repo house rule: plain English")
+	r.setCharter(t, "repo house rule: plain English")
 	r.turn(t)
-	r.setCharter(t, "rules", "Plain words only.")
+	r.setCharter(t, "Plain words only.")
 	got := r.turn(t)
 	if !strings.HasPrefix(got, protocol.CharterChangedNotice) || !strings.Contains(got, "Plain words only.") {
 		t.Fatalf("changed charter not resent with the notice:\n%s", got)
@@ -116,7 +116,7 @@ func TestAgyChangedCharterIsResentWithTheNotice(t *testing.T) {
 // failed to write leaves the next turn to send the charter again.
 func TestAgyCharterCountsOnlyOnceTheReplyIsWritten(t *testing.T) {
 	r := startAgyWorkModeRig(t)
-	r.setCharter(t, "rules", "plain English")
+	r.setCharter(t, "plain English")
 	raw, _ := json.Marshal(map[string]any{"conversationId": "main", "event": "PreInvocation", "workspacePaths": []string{r.cwd}, "fullyIdle": false})
 	reply, err := r.n.d.prepareAntigravityHook(raw, r.cmd.Process.Pid)
 	if err != nil {
@@ -135,7 +135,7 @@ func TestAgyCharterCountsOnlyOnceTheReplyIsWritten(t *testing.T) {
 // reads the charter, and the turns after it use that answer.
 func TestAgyTurnsInsideTheCacheWindowReadNoMore(t *testing.T) {
 	r := startAgyWorkModeRig(t)
-	r.setCharter(t, "rules", "plain English")
+	r.setCharter(t, "plain English")
 	r.turn(t)
 	before := r.reads()
 	r.turn(t)

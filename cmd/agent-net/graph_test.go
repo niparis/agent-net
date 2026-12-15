@@ -63,7 +63,7 @@ func TestGraphNodeAddArchitectIsGone(t *testing.T) {
 func TestCharterSetPrintsOnlyOK(t *testing.T) {
 	f := &graphFake{}
 	var out bytes.Buffer
-	err := runGraphCommand(context.Background(), f, &out, "charter", []string{"set", "p", "rules", "Read", "/home/project/private/config"})
+	err := runGraphCommand(context.Background(), f, &out, "charter", []string{"set", "p", "purpose", "Read", "/home/project/private/config"})
 	if err != nil {
 		t.Fatalf("charter set failed: %v", err)
 	}

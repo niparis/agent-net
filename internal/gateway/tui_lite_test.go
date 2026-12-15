@@ -34,13 +34,11 @@ func handleBytes(t *testing.T, g *Gateway, node, typ string, params any) []byte 
 // draws that copy; it reads the graph for charters.
 func TestTUIAgentsLiteCutsBytes(t *testing.T) {
 	f := newBenchFixtureChanges(t, 0) // the agents and nodes queries do not read changes
-	long := strings.Repeat("x", 600)
+	long := strings.Repeat("x", protocol.CharterValueMaxBytes)
 	for i := 0; i < 20; i++ {
 		project := fmt.Sprintf("proj%02d", i)
-		for _, attr := range []string{"purpose", "accepts", "refuses", "rules"} {
-			if err := f.g.store.SetCharter(project, attr, long, "owner"); err != nil {
-				t.Fatal(err)
-			}
+		if err := f.g.store.SetCharter(project, "purpose", long, "owner"); err != nil {
+			t.Fatal(err)
 		}
 	}
 	full := handleBytes(t, f.g, f.nodes[0], "query.agents", protocol.QueryAgents{IncludeOwners: true})

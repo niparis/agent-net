@@ -90,7 +90,7 @@ func TestCharterWriteSkipsConnectionsWithoutWebsocket(t *testing.T) {
 	if _, err := gw.store.db.Exec(`INSERT INTO projects(node_id,path,name,added_at,checked_at) VALUES('n1','/code/demo','demo',0,0)`); err != nil {
 		t.Fatal(err)
 	}
-	setLevel(t, gw.store, protocol.CharterSetRequest{Level: "repo", Node: "demo", Attr: "rules", Value: "report late defects"})
+	setLevel(t, gw.store, protocol.CharterSetRequest{Level: "repo", Node: "demo", Attr: "purpose", Value: "report late defects"})
 	if got := readFrameType(t, clientWS); got != protocol.FrameCharterChanged {
 		t.Fatalf("live connection heard %q, want %q", got, protocol.FrameCharterChanged)
 	}
@@ -141,7 +141,7 @@ func TestCharterBroadcastStopsWithTheGateway(t *testing.T) {
 	if _, err := gw.store.db.Exec(`INSERT INTO projects(node_id,path,name,added_at,checked_at) VALUES('n1','/code/demo','demo',0,0)`); err != nil {
 		t.Fatal(err)
 	}
-	setLevel(t, gw.store, protocol.CharterSetRequest{Level: "repo", Node: "demo", Attr: "rules", Value: "report late defects"})
+	setLevel(t, gw.store, protocol.CharterSetRequest{Level: "repo", Node: "demo", Attr: "purpose", Value: "report late defects"})
 	readFrameType(t, clientWS)
 	if err := gw.Close(); err != nil {
 		t.Fatal(err)

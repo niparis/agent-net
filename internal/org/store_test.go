@@ -328,7 +328,7 @@ func TestLevelCharterEditsDoNotWriteHistory(t *testing.T) {
 	s := newTestStore(t, StoreDeps{})
 	insertProject(t, s, "alpha")
 	defer assertGraphHistoryUnchanged(t, s)()
-	must(t, s.SetLevelCharter(protocol.CharterSetRequest{Level: "repo", Node: "alpha", Attr: "rules", Value: "Build things"}, "owner", false))
+	must(t, s.SetLevelCharter(protocol.CharterSetRequest{Level: "repo", Node: "alpha", Attr: "purpose", Value: "Build things"}, "owner", false))
 }
 
 func TestGraphViewDoesNotReadHistory(t *testing.T) {

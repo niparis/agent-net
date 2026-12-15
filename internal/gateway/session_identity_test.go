@@ -97,7 +97,7 @@ func TestSessionIdentityRepoDrivesMergerAndPolicy(t *testing.T) {
 	if _, err := r.s.AddProjects(r.a, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: "other", Path: "/code/other"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.s.SetCharter("other", "accepts", "Other work", "owner"); err != nil {
+	if err := r.s.SetCharter("other", "purpose", "Other work", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.s.UpsertSession(r.a, protocol.SessionInfo{Harness: "pi", NativeID: "other-context", Repo: protocol.RepoInfo{Project: "other", Root: "/code/other"}}); err != nil {

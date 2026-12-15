@@ -45,7 +45,7 @@ func TestGraphReadSameNameRepoAndAgentReturnsBoth(t *testing.T) {
 	if repo.Kind != "component" || repo.Charter.Purpose != "Repo purpose" {
 		t.Fatalf("repo node first and unchanged: %+v", repo)
 	}
-	if agent.Kind != "agent" || agent.Ref == nil || agent.Ref.ID != "demo" || agent.Charter.Purpose != "Agent purpose" {
+	if agent.Kind != "agent" || agent.Ref == nil || agent.Ref.ID != "demo" || agent.Charter.Purpose != "Repo purpose\nAgent purpose" {
 		t.Fatalf("agent node: %+v", agent)
 	}
 	if !strings.Contains(page.Note, "2 nodes are named") {
