@@ -110,16 +110,6 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 			return nil, errors.New("settings write requires a CTO actor")
 		}
 		return d.call(ctx, "settings.write", q)
-	case "settings_values_undo":
-		var q protocol.SettingsUndo
-		if err := decodeCTOArgs(name, raw, &q, "revision"); err != nil {
-			return nil, err
-		}
-		q.By = ctoSettingsActor(ctx)
-		if q.By == "" {
-			return nil, errors.New("settings undo requires a CTO actor")
-		}
-		return d.call(ctx, "settings.undo", q)
 	case "agent_message_send", "agent_message_reply", "agent_message_withdraw":
 		// The gateway decides whether the CTO may withdraw a message (decision 0130).
 		if name != "agent_message_send" {

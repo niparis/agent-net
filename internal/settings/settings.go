@@ -33,7 +33,6 @@ type Definition struct {
 	Kind        string               `yaml:"kind"`
 	Type        string               `yaml:"type"`
 	Values      []string             `yaml:"values"`
-	Stricter    string               `yaml:"stricter"`
 	Min         yaml.Node            `yaml:"min"`
 	Max         yaml.Node            `yaml:"max"`
 	Levels      []string             `yaml:"levels"`
@@ -142,40 +141,17 @@ func Load(data []byte) (*Recipe, error) {
 		}
 		seen := map[string]bool{}
 		for _, l := range d.Levels {
-			if seen[l] || !contains([]string{"network", "repo", "agent", "session", "run"}, l) {
+			if seen[l] || !contains([]string{"network", "repo", "agent", "machine", "session", "run"}, l) {
 				return nil, fmt.Errorf("%s: invalid level", d.Key)
 			}
 			seen[l] = true
 		}
-		nodeOnly := (seen["repo"] || seen["agent"]) && !seen["session"] && !seen["run"]
+		nodeOnly := (seen["repo"] || seen["agent"] || seen["machine"]) && !seen["session"] && !seen["run"]
 		if !seen["network"] && !nodeOnly {
-			return nil, fmt.Errorf("%s: network, repo or agent level required", d.Key)
+			return nil, fmt.Errorf("%s: network, repo, agent or machine level required", d.Key)
 		}
-		if d.Kind == "rule" && len(d.Levels) > 1 {
-			switch d.Type {
-			case "enum":
-				if len(d.Values) < 2 {
-					return nil, fmt.Errorf("%s: enum order required", d.Key)
-				}
-			case "bool":
-				if d.Stricter != "true" && d.Stricter != "false" {
-					return nil, fmt.Errorf("%s: stricter required", d.Key)
-				}
-			case "int", "float", "duration":
-				if d.Stricter != "lower" && d.Stricter != "higher" {
-					return nil, fmt.Errorf("%s: stricter required", d.Key)
-				}
-			case "set":
-				if d.Stricter != "fewer" && d.Stricter != "more" {
-					return nil, fmt.Errorf("%s: stricter required", d.Key)
-				}
-			case "text":
-				if !d.OwnerScopedText() || seen["session"] || seen["run"] {
-					return nil, fmt.Errorf("%s: unordered rule", d.Key)
-				}
-			default:
-				return nil, fmt.Errorf("%s: unordered rule", d.Key)
-			}
+		if d.Kind == "rule" && d.Type == "text" && (seen["session"] || seen["run"]) {
+			return nil, fmt.Errorf("%s: rule text cannot be set for a session or run", d.Key)
 		}
 		if d.Default.Kind == 0 && d.DefaultGo == "" {
 			return nil, fmt.Errorf("%s: default required", d.Key)
@@ -223,10 +199,6 @@ func checkYAMLFieldTypes(doc *yaml.Node) error {
 					if v.Tag != "!!str" {
 						return fmt.Errorf("%s must be a string", name)
 					}
-				case "stricter":
-					if v.Tag != "!!str" && v.Tag != "!!bool" {
-						return fmt.Errorf("stricter must be a string or bool")
-					}
 				case "live":
 					if v.Tag != "!!bool" {
 						return fmt.Errorf("live must be a bool")
@@ -259,12 +231,6 @@ func contains(a []string, s string) bool {
 // setting is owner-only and is not listed on a settings screen: it holds a
 // value the gateway keeps for a feature, such as the worker profiles.
 func (d Definition) OwnerOnly() bool { return d.Visibility == "owner" || d.Visibility == "internal" }
-
-// OwnerScopedText is protected wording whose network and repo values are
-// individually owner-controlled. Text has no automatic strictness ordering.
-func (d Definition) OwnerScopedText() bool {
-	return d.Kind == "rule" && d.Type == "text" && d.Stricter == "owner"
-}
 
 func (d Definition) yamlValue(n *yaml.Node) (json.RawMessage, error) {
 	var v any
@@ -551,83 +517,6 @@ func (d Definition) bounds(f float64, i int64) error {
 	return nil
 }
 
-// StricterValue returns the stricter combination. Sets use intersection or union.
-func (d Definition) StricterValue(a, b json.RawMessage) (json.RawMessage, error) {
-	a, err := d.Codec(a)
-	if err != nil {
-		return nil, err
-	}
-	b, err = d.Codec(b)
-	if err != nil {
-		return nil, err
-	}
-	switch d.Type {
-	case "bool":
-		if string(a) == d.Stricter {
-			return a, nil
-		}
-		return b, nil
-	case "enum":
-		var x, y string
-		json.Unmarshal(a, &x)
-		json.Unmarshal(b, &y)
-		for _, v := range d.Values {
-			if v == x {
-				return b, nil
-			}
-			if v == y {
-				return a, nil
-			}
-		}
-	case "int", "duration":
-		var x, y int64
-		if d.Type == "int" {
-			json.Unmarshal(a, &x)
-			json.Unmarshal(b, &y)
-		} else {
-			var s, t string
-			json.Unmarshal(a, &s)
-			json.Unmarshal(b, &t)
-			xx, _ := time.ParseDuration(s)
-			yy, _ := time.ParseDuration(t)
-			x = int64(xx)
-			y = int64(yy)
-		}
-		if (d.Stricter == "lower" && x <= y) || (d.Stricter == "higher" && x >= y) {
-			return a, nil
-		}
-		return b, nil
-	case "float":
-		var x, y float64
-		json.Unmarshal(a, &x)
-		json.Unmarshal(b, &y)
-		if (d.Stricter == "lower" && x <= y) || (d.Stricter == "higher" && x >= y) {
-			return a, nil
-		}
-		return b, nil
-	case "set":
-		var x, y []string
-		json.Unmarshal(a, &x)
-		json.Unmarshal(b, &y)
-		z := []string{}
-		for _, s := range x {
-			if d.Stricter == "more" || contains(y, s) {
-				z = append(z, s)
-			}
-		}
-		if d.Stricter == "more" {
-			for _, s := range y {
-				if !contains(z, s) {
-					z = append(z, s)
-				}
-			}
-		}
-		sort.Strings(z)
-		return json.Marshal(z)
-	}
-	return nil, fmt.Errorf("type %s has no ordering", d.Type)
-}
-
 type Value struct {
 	Key   string          `json:"key"`
 	Level string          `json:"level"`
@@ -652,6 +541,7 @@ type Host struct{ RAMBytes int64 }
 type Where struct {
 	Repo         string
 	Agent        string
+	Machine      string
 	Session, Run map[string]json.RawMessage
 	Host         Host
 }
@@ -662,8 +552,6 @@ type Effective struct {
 	SourceID    string
 	SourceNote  string
 	Revision    int64
-	Raised      bool
-	Bound       json.RawMessage
 }
 
 func (s Snapshot) Clone() Snapshot {
@@ -756,25 +644,11 @@ func (s Snapshot) Resolve(key string, w Where) (Effective, error) {
 		return Effective{}, err
 	}
 	e := Effective{Value: v, Source: "network default", SourceLevel: "recipe", Revision: s.Revision}
-	networkSet := false
 	apply := func(raw json.RawMessage, source, level, id, note string) {
 		candidate, err := d.Codec(raw)
 		if err != nil {
 			log.Printf("settings: ignoring invalid %s at %s: %v", key, source, err)
 			return
-		}
-		if d.Kind == "rule" && !d.OwnerScopedText() && (networkSet || strings.HasPrefix(source, "agent ") || source == "session" || source == "run") {
-			bound, err := d.StricterValue(e.Value, candidate)
-			if err == nil {
-				if !bytes.Equal(bound, candidate) {
-					e.Raised = true
-					e.Bound = bound
-				}
-				if bytes.Equal(bound, e.Value) && !bytes.Equal(bound, candidate) {
-					return
-				}
-				candidate = bound
-			}
 		}
 		e.Value = candidate
 		e.Source = source
@@ -797,7 +671,6 @@ func (s Snapshot) Resolve(key string, w Where) (Effective, error) {
 			e.Source = "network"
 			e.SourceLevel = "network"
 			e.SourceID = "network"
-			networkSet = true
 		} else {
 			log.Printf("settings: ignoring invalid %s at network: %v", key, err)
 		}
@@ -826,6 +699,11 @@ func (s Snapshot) Resolve(key string, w Where) (Effective, error) {
 	if agent != "" && contains(d.Levels, "agent") {
 		if v := find("agent", agent); v != nil {
 			apply(v, "agent "+agent, "agent", agent, "")
+		}
+	}
+	if w.Machine != "" && contains(d.Levels, "machine") {
+		if v := find("machine", w.Machine); v != nil {
+			apply(v, "machine "+w.Machine, "machine", w.Machine, "")
 		}
 	}
 	if contains(d.Levels, "session") {

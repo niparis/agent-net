@@ -34,7 +34,7 @@ func TestDeliveryPipelineRejectsUnknownRequirement(t *testing.T) {
 	}
 }
 
-func TestDeliveryReviewRiskBoundsAndOrdering(t *testing.T) {
+func TestDeliveryReviewRiskBounds(t *testing.T) {
 	d, ok := DefinitionFor("delivery.pipeline.review.required_risk")
 	if !ok {
 		t.Fatal("risk threshold is missing")
@@ -44,8 +44,5 @@ func TestDeliveryReviewRiskBoundsAndOrdering(t *testing.T) {
 			t.Errorf("accepted risk threshold %s", raw)
 		}
 	}
-	value, err := d.StricterValue(json.RawMessage(`4`), json.RawMessage(`2`))
-	if err != nil || string(value) != "2" {
-		t.Fatalf("stricter risk=%s err=%v", value, err)
-	}
+
 }

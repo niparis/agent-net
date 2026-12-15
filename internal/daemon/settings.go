@@ -70,7 +70,7 @@ func (d *Daemon) cleanSettingsSnapshot(raw []byte) (settings.Snapshot, error) {
 		def, ok := recipe.Definition(v.Key)
 		allowed := slices.Contains(def.Levels, v.Level)
 		id := v.Key + "\x00" + v.Level + "\x00" + v.Scope + "\x00" + v.Item
-		if !ok || !allowed || seen[id] || v.Item != "" || (v.Level != "network" && v.Level != "repo" && v.Level != "agent") || (v.Level == "network" && v.Scope != "network") || (v.Level != "network" && v.Scope == "") {
+		if !ok || !allowed || seen[id] || v.Item != "" || (v.Level != "network" && v.Level != "repo" && v.Level != "agent" && v.Level != "machine") || (v.Level == "network" && v.Scope != "network") || (v.Level != "network" && v.Scope == "") {
 			if d.log != nil {
 				d.log.Printf("settings: ignoring unknown or invalid address %s", v.Key)
 			}
@@ -153,15 +153,7 @@ func (d *Daemon) readSettings(ctx context.Context, q protocol.SettingsReadReques
 			return nil, e
 		}
 	}
-	raw, err := d.call(ctx, "settings.history", map[string]any{"key": q.Key, "owner": owner})
-	if err != nil {
-		return nil, err
-	}
-	var history []protocol.SettingsHistory
-	if err := json.Unmarshal(raw, &history); err != nil {
-		return nil, err
-	}
-	return d.workerSettingsViewsAt(d.SettingsSnapshot(), history, q, owner, target)
+	return d.workerSettingsViewsAt(d.SettingsSnapshot(), q, owner, target)
 }
 
 // ambiguousSettingsTarget names every typed candidate and never picks one.

@@ -93,8 +93,7 @@ type StoreDeps struct {
 	ReadThrough             func(key string, tables []string, timed bool, load func() (any, error)) (any, error)
 
 	SettingsSnapshot     func() (settings.Snapshot, error)
-	WriteSettingsTx      func(tx *sql.Tx, changes []SettingsChange, actor, reason, cause string, undoOf *int64) (SettingsResult, error)
-	UndoSettings         func(revision int64, actor string) (SettingsResult, error)
+	WriteSettingsTx      func(tx *sql.Tx, changes []SettingsChange, actor string) (SettingsResult, error)
 	RemoveRepoSettingsTx func(tx *sql.Tx, node, actor string) (bool, error)
 	NodeExplicitSettings func(node, level string) (map[string]string, error)
 	EndStepTasks         func(tx *sql.Tx, where string, args ...any) error
@@ -209,18 +208,11 @@ func (s *Store) settingsSnapshot() (settings.Snapshot, error) {
 	return s.deps.SettingsSnapshot()
 }
 
-func (s *Store) writeSettings(tx *sql.Tx, changes []SettingsChange, actor, reason, cause string, undoOf *int64) (SettingsResult, error) {
+func (s *Store) writeSettings(tx *sql.Tx, changes []SettingsChange, actor string) (SettingsResult, error) {
 	if s.deps.WriteSettingsTx == nil {
 		return SettingsResult{}, nil
 	}
-	return s.deps.WriteSettingsTx(tx, changes, actor, reason, cause, undoOf)
-}
-
-func (s *Store) undoSettings(revision int64, actor string) (SettingsResult, error) {
-	if s.deps.UndoSettings == nil {
-		return SettingsResult{}, nil
-	}
-	return s.deps.UndoSettings(revision, actor)
+	return s.deps.WriteSettingsTx(tx, changes, actor)
 }
 
 func (s *Store) removeRepoSettingsTx(tx *sql.Tx, node, actor string) (bool, error) {
@@ -590,20 +582,24 @@ func ActorAllowed(actor, kind string) bool {
 	return actor == "owner" || actor == "cto" || actor == protocol.CTOOwnerWordsActor || kind == "advice"
 }
 
-// The settings revision is the newest revision in setting_history.
+// The first bump starts after the last revision in the retired history table.
 func BumpSettingsRevision(tx *sql.Tx) error {
-	_, err := tx.Exec(`INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,at)
-		SELECT COALESCE(MAX(revision),0)+1,0,'revision','network','network','',NULL,'"bump"','agent-net','settings revision','cutover',? FROM setting_history`, time.Now().UnixNano())
+	_, err := tx.Exec(`INSERT INTO gateway_state(key,value,updated_at)
+        VALUES('settings_revision', CAST(COALESCE((SELECT CAST(value AS INTEGER) FROM gateway_state WHERE key='settings_revision'), (SELECT COALESCE(MAX(revision),0) FROM setting_history))+1 AS TEXT), ?)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`, time.Now().UnixNano())
 	return err
 }
 
 func SettingsRevision(q RowQuerier) (rev int64, err error) {
-	err = q.QueryRow(`SELECT COALESCE(MAX(revision),0) FROM setting_history`).Scan(&rev)
+	err = q.QueryRow(`SELECT CAST(value AS INTEGER) FROM gateway_state WHERE key='settings_revision'`).Scan(&rev)
+	if err == sql.ErrNoRows {
+		err = q.QueryRow(`SELECT COALESCE(MAX(revision),0) FROM setting_history`).Scan(&rev)
+	}
 	return rev, err
 }
 
 // settingsTables are the tables the settings snapshot reads.
-var settingsTables = []string{"setting_history", "setting_values", "charter_values", "graph_edges",
+var settingsTables = []string{"gateway_state", "setting_values", "charter_values", "graph_edges",
 	"repos.id", "repos.lead_agent_id", "agents.id"}
 
 // loopTables are the tables the loop read reads.

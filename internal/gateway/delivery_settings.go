@@ -76,16 +76,11 @@ func (s *Store) removeRepoSettingsTx(tx *sql.Tx, node, actor string) (bool, erro
 	if !actorAllowed(actor, "rule") {
 		return false, reject("%s cannot remove node settings", actor)
 	}
-	rev, err := org.SettingsRevision(tx)
-	if err != nil {
+	if err := org.BumpSettingsRevision(tx); err != nil {
 		return false, err
 	}
-	rev++
-	for i, r := range all {
+	for _, r := range all {
 		if _, err = tx.Exec(`DELETE FROM setting_values WHERE key=? AND level='repo' AND scope=? AND item=?`, r.key, node, r.item); err != nil {
-			return false, err
-		}
-		if _, err = tx.Exec(`INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,at) VALUES(?,?,?,'repo',?,?,?,NULL,?,'remove architect','write',?)`, rev, i+1, r.key, node, r.item, r.value, actor, s.now().UnixNano()); err != nil {
 			return false, err
 		}
 	}

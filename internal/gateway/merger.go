@@ -92,7 +92,7 @@ func (s *Store) replaceMerger(q protocol.MergerSetRequest, actor string) (previo
 			if previous != "" {
 				change.Expect = json.RawMessage(previous)
 			}
-			if _, err = s.writeSettingsTx(tx, []SettingsChange{change}, actor, "enable merger pipeline", "write", nil); err != nil {
+			if _, err = s.writeSettingsTx(tx, []SettingsChange{change}, actor); err != nil {
 				return "", err
 			}
 		}
@@ -210,6 +210,24 @@ func (s *Store) stopMergerTx(tx *sql.Tx, project, actor string) error {
 	}
 	_, err = tx.Exec(`UPDATE repos SET merger_session='',merger_node='' WHERE id=?`, project)
 	return err
+}
+
+// A shipped session-delete trigger changes merger routing. Count registrations
+// around a deletion so the new settings revision follows that trigger too.
+func mergerRegistrations(tx *sql.Tx) (count int, err error) {
+	err = tx.QueryRow(`SELECT COUNT(*) FROM repos WHERE merger_session<>''`).Scan(&count)
+	return count, err
+}
+
+func bumpRemovedMerger(tx *sql.Tx, before int) (bool, error) {
+	after, err := mergerRegistrations(tx)
+	if err != nil {
+		return false, err
+	}
+	if after >= before {
+		return false, nil
+	}
+	return true, bumpSettingsRevision(tx)
 }
 
 // resetStoppedMergerTasks expires queued @merger notices and returns every open

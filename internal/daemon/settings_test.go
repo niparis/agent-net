@@ -198,7 +198,7 @@ func TestSettingsCTOWriteAndRead(t *testing.T) {
 	}
 }
 
-func TestSettingsOwnerGateAndUndo(t *testing.T) {
+func TestSettingsOwnerGate(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
@@ -210,32 +210,15 @@ func TestSettingsOwnerGateAndUndo(t *testing.T) {
 		t.Fatal("ordinary agent wrote rule")
 	}
 	cli.mustCall("settings_write", write)
-	hist, err := g.gw.Store().SettingsHistory("", 0, true)
-	if err != nil || len(hist) != 1 || hist[0].Actor != "owner" {
-		t.Fatalf("owner history %+v %v", hist, err)
-	}
-	ctx := context.Background()
-	if _, err = n.d.runCTOToolRaw(ctx, "settings_change", json.RawMessage(`{"area":"values_undo","revision":1}`)); err != nil {
+	snap, err := g.gw.Store().SettingsSnapshot()
+	if err != nil {
 		t.Fatal(err)
 	}
-	s, _ := g.gw.Store().SettingsSnapshot()
-	e, _ := s.Resolve("delivery.pipeline.merge.approver", settings.Where{})
-	if string(e.Value) != `"none"` {
-		t.Fatal("undo not applied")
+	e, err := snap.Resolve("delivery.pipeline.merge.approver", settings.Where{})
+	if err != nil || string(e.Value) != `"owner"` {
+		t.Fatalf("owner write: %+v %v", e, err)
 	}
-	advice := json.RawMessage(`{"area":"values_write","changes":[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":70}],"reason":"advice"}`)
-	if _, err = n.d.runCTOToolRaw(ctx, "settings_change", advice); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = n.d.runCTOToolRaw(ctx, "settings_change", json.RawMessage(`{"area":"values_undo","revision":3}`)); err != nil {
-		t.Fatalf("advice undo: %v", err)
-	}
-	hist, err = g.gw.Store().SettingsHistory("sessions.compaction_threshold_percent", 0, true)
-	if err != nil || len(hist) != 2 || hist[0].Actor != "cto" || hist[0].Cause != "undo" {
-		t.Fatalf("advice undo history %+v %v", hist, err)
-	}
-	// An owner may also undo an advice revision.
-	cli.mustCall("settings_undo", map[string]any{"revision": 4})
+
 }
 
 func TestSettingsDeliveryRuleCTOAppliesAtOnce(t *testing.T) {
@@ -268,7 +251,6 @@ func TestSettingsCTORejectsInvalidChanges(t *testing.T) {
 		`[{"key":"delivery.merge_authority","level":"network","scope":"network"}]`,
 		`[{"key":"delivery.merge_authority","level":"network","scope":"network","value":"ask","expect":true}]`,
 		`[{"key":"delivery.merge_authority","level":"network","scope":"network","value":"ask"},{"key":"delivery.merge_authority","level":"network","scope":"network","value":"full"}]`,
-		`[{"key":"delivery.merge_authority","level":"network","scope":"network","value":"ask"},{"key":"delivery.merge_authority","level":"repo","scope":"alpha","value":"full"}]`,
 		`[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":70,"expect":true}]`,
 	}
 	for _, changes := range invalid {
@@ -323,10 +305,10 @@ func TestSettingsNamedTargetReadAndCTOParity(t *testing.T) {
 	if row.SourceRef == nil || row.SourceRef.Kind != "repo" || row.SourceRef.ID != "shop" || row.SourceRef.Name != "shop" {
 		t.Fatalf("source ref: %+v", row.SourceRef)
 	}
-	if row.Target == nil || row.Target.Kind != "repo" || row.Target.ID != "shop" || row.Target.Token == "" {
+	if row.Target == nil || row.Target.Kind != "repo" || row.Target.ID != "shop" {
 		t.Fatalf("target: %+v", row.Target)
 	}
-	if row.RecipeDigest == "" || row.ContextRevision == 0 || row.Raised {
+	if row.RecipeDigest == "" || row.ContextRevision == 0 {
 		t.Fatalf("read context: %+v", row)
 	}
 
@@ -477,5 +459,21 @@ func TestWorkerBriefRuleCTOWriteIsRefused(t *testing.T) {
 	}
 	if after.Revision != 0 {
 		t.Fatalf("a refused write left revision %d", after.Revision)
+	}
+}
+
+func TestSettingsMachineTargetReachesDaemon(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{})
+	node := n.cfg.NodeID
+	_, err := g.gw.Store().WriteSettings([]gateway.SettingsChange{{Key: "machines.tags", Level: "machine", Scope: node, Value: json.RawMessage(`["gpu"]`)}, {Key: "machines.reserved", Level: "machine", Scope: node, Value: json.RawMessage(`true`)}}, "owner", "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ key, want string }{{"machines.tags", `["gpu"]`}, {"machines.reserved", `true`}} {
+		rows, err := n.d.readSettings(context.Background(), protocol.SettingsReadRequest{Key: tc.key, Target: &protocol.SettingsTarget{Level: "machine", Name: node}}, true)
+		if err != nil || len(rows) != 1 || string(rows[0].Value) != tc.want || rows[0].SourceLevel != "machine" || rows[0].Target.ID != node {
+			t.Fatalf("%s: %+v %v", tc.key, rows, err)
+		}
 	}
 }

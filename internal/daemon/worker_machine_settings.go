@@ -102,12 +102,12 @@ func (d *Daemon) workerSettings(repo string) WorkerSettings {
 	return d.workerSettingsWith(d.SettingsSnapshot(), repo)
 }
 
-func (d *Daemon) workerSettingsViews(snap settings.Snapshot, history []protocol.SettingsHistory, q protocol.SettingsReadRequest, owner bool) ([]protocol.SettingView, error) {
-	return d.workerSettingsViewsAt(snap, history, q, owner, nil)
+func (d *Daemon) workerSettingsViews(snap settings.Snapshot, q protocol.SettingsReadRequest, owner bool) ([]protocol.SettingView, error) {
+	return d.workerSettingsViewsAt(snap, q, owner, nil)
 }
 
-func (d *Daemon) workerSettingsViewsAt(snap settings.Snapshot, history []protocol.SettingsHistory, q protocol.SettingsReadRequest, owner bool, target *protocol.SettingsRef) ([]protocol.SettingView, error) {
-	views, err := settingsview.ViewsWithTarget(snap, history, q, owner, settings.Where{Host: settings.Host{RAMBytes: int64(d.load().Total)}}, target)
+func (d *Daemon) workerSettingsViewsAt(snap settings.Snapshot, q protocol.SettingsReadRequest, owner bool, target *protocol.SettingsRef) ([]protocol.SettingView, error) {
+	views, err := settingsview.ViewsWithTarget(snap, q, owner, settings.Where{Host: settings.Host{RAMBytes: int64(d.load().Total)}}, target)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +116,6 @@ func (d *Daemon) workerSettingsViewsAt(snap settings.Snapshot, history []protoco
 		if value, ok := overrides[views[i].Key]; ok {
 			views[i].Value = value
 			views[i].Source = "node.json on " + d.hostName()
-			views[i].Actor = ""
 		}
 	}
 	return views, nil

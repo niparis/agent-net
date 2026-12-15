@@ -63,37 +63,12 @@ func TestNodeSettingsOverridesAreStoredOnTheNode(t *testing.T) {
 	}
 }
 
-func TestNodeSettingsUndoAndNodeRemoval(t *testing.T) {
+func TestNodeSettingsRemoval(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	if err := s.AddArchitect("shop", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetNodeSetting("shop", protocol.SettingDeployRule, protocol.DeployOwner, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := s.db.Query(`SELECT revision FROM setting_history WHERE key='delivery.pipeline.deploy.approver' AND scope='shop' ORDER BY revision DESC LIMIT 1`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var id int64
-	if rows.Next() {
-		if err := rows.Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rows.Close()
-	if id == 0 {
-		t.Fatal("no setting history")
-	}
-	if _, err := s.UndoSettings(id, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if res, _ := s.NodeSettings("shop"); len(res.Overrides) != 0 {
-		t.Fatalf("undo left an override: %#v", res.Overrides)
-	}
-	// A node with a setting can still be removed: removal records and clears
-	// the setting with the node.
 	if err := s.SetNodeSetting("shop", protocol.SettingDeployRule, protocol.DeployOwner, "owner"); err != nil {
 		t.Fatal(err)
 	}

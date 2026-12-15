@@ -56,7 +56,7 @@ var operatorMethods = map[string]bool{
 	protocol.OpTimeZoneGet: true, protocol.OpTimeZoneSet: true, protocol.OpProtectedProvidersGet: true, protocol.OpProtectedProvidersSet: true, protocol.OpWorkerFloorsGet: true, protocol.OpWorkerFloorsSet: true, protocol.OpWorkerProvidersGet: true, protocol.OpWorkerProvidersSet: true, "difficulty_get": true, "difficulty_set": true, protocol.OpDifficultyJudgePick: true, protocol.OpScoresGet: true, protocol.OpScoresSet: true, protocol.OpScoresWeekly: true, protocol.OpWorkerRotationGet: true, protocol.OpPickerGet: true, protocol.OpCTOSettings: true, protocol.OpCTOEnter: true, protocol.OpCTOSend: true, protocol.OpCTONew: true, protocol.OpCTOGraphHistory: true,
 	protocol.OpLeadSet: true, protocol.OpGraphGet: true, protocol.OpCharterSet: true, protocol.OpCharterHistory: true, protocol.OpNodeAdd: true, protocol.OpNodeRemove: true, protocol.OpEdgeSet: true, protocol.OpEdgeRemove: true, protocol.OpEdgeHistory: true, protocol.OpDeliveryOwnerSet: true, protocol.OpMergerSet: true, protocol.OpGraphUndo: true, protocol.OpRepoCreate: true, protocol.OpRepoArchive: true, protocol.OpAgentCreate: true, protocol.OpAgentTombstone: true, protocol.OpScopeSet: true, protocol.OpScopeRemove: true,
 	protocol.OpNodeSettingsGet: true, protocol.OpNodeSettingsSet: true,
-	"settings_write": true, "settings_undo": true, "settings_owner_read": true, protocol.OpChangesOwnerFind: true, protocol.OpChangesOwnerReport: true,
+	"settings_write": true, "settings_owner_read": true, protocol.OpChangesOwnerFind: true, protocol.OpChangesOwnerReport: true,
 	protocol.OpPermissionApply: true,
 	protocol.OpFrictionFind:    true,
 	protocol.OpFrictionMark:    true,
@@ -580,17 +580,6 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		}
 		q.By = "owner"
 		res, err = d.call(ctx, "settings.write", q)
-	case "settings_undo":
-		var q protocol.SettingsUndo
-		if json.Unmarshal(raw, &q) != nil {
-			return nil, true, errors.New("bad settings undo")
-		}
-		q.By = "owner"
-		// The CTO's lands here too; it is not the owner.
-		if ctoActor(ctx) != "" {
-			q.By = ctoSettingsActor(ctx)
-		}
-		res, err = d.call(ctx, "settings.undo", q)
 	case protocol.OpPermissionApply:
 		// Strict: a field the op does not have is refused by name, so a call
 		// can only grant what it names. The gateway requires owner_words.

@@ -207,14 +207,14 @@ func TestPipelineReviewRiskSetting(t *testing.T) {
 		t.Fatal(err)
 	}
 	review, _ := p.Find(StepRef{Step: StepReview})
-	if review.RequiredRisk != 3 {
-		t.Fatalf("repo loosened risk threshold: %+v", review)
+	if risk := snap.Int("delivery.pipeline.review.required_risk", settings.Where{Repo: "demo"}); risk != 4 || review.RequiredRisk != 0 {
+		t.Fatalf("repo risk threshold: resolved %d, pipeline %+v", risk, review)
 	}
 	c := testChange()
 	c.Risk = 3
 	for _, st := range p.Status(c, nil) {
-		if st.Step == StepReview && st.State == StepStateSkipped {
-			t.Fatal("risk 3 review skipped")
+		if st.Step == StepReview && st.State != StepStateSkipped {
+			t.Fatal("risk 3 review should be skipped")
 		}
 	}
 }

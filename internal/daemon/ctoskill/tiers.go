@@ -17,6 +17,8 @@ const (
 var tierKeys = map[string]int{
 
 	"delivery.handback_check": TierApplicable,
+	"machines.tags":           TierDefault,
+	"machines.reserved":       TierDefault,
 
 	"workers.sandbox_level": TierOwner,
 }

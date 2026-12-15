@@ -14,71 +14,7 @@ import (
 )
 
 func settingValue(s string) json.RawMessage { return json.RawMessage(s) }
-func TestSettingsWritesUndoAndHistory(t *testing.T) {
-	s, _ := newTestStore(t)
-	child := SettingsChange{Key: "delivery.merge_authority", Level: "repo", Scope: "alpha", Value: settingValue(`"full"`)}
-	first, err := s.WriteSettings([]SettingsChange{child}, "owner", "first")
-	if err != nil || first.Revision != 1 {
-		t.Fatalf("first: %+v %v", first, err)
-	}
-	parent := SettingsChange{Key: child.Key, Level: "network", Scope: "network", Value: settingValue(`"delegated"`)}
-	result, err := s.WriteSettings([]SettingsChange{parent}, "owner", "tighten")
-	if err != nil || len(result.Moved) != 1 || result.Moved[0].Scope != "alpha" {
-		t.Fatalf("move: %+v %v", result, err)
-	}
-	snap, err := s.SettingsSnapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	e, _ := snap.Resolve(child.Key, settings.Where{Repo: "alpha"})
-	if string(e.Value) != `"delegated"` {
-		t.Fatal(e)
-	}
-	child.Expect = settingValue(`"delegated"`)
-	if _, err = s.WriteSettings([]SettingsChange{child}, "owner", "loosen child"); err == nil {
-		t.Fatal("loose child accepted")
-	}
-	parent.Expect = settingValue(`"ask"`)
-	if _, err = s.WriteSettings([]SettingsChange{parent}, "owner", "stale"); err == nil {
-		t.Fatal("stale accepted")
-	}
-	parent.Expect = settingValue(`"delegated"`)
-	parent.Value = settingValue(`"full"`)
-	relax, err := s.WriteSettings([]SettingsChange{parent}, "owner", "relax")
-	if err != nil {
-		t.Fatal(err)
-	}
-	snap, _ = s.SettingsSnapshot()
-	e, _ = snap.Resolve(child.Key, settings.Where{Repo: "alpha"})
-	if string(e.Value) != `"delegated"` {
-		t.Fatal("relax rewrote child", e)
-	}
-	parent.Expect = parent.Value
-	noop, err := s.WriteSettings([]SettingsChange{parent}, "owner", "noop")
-	if err != nil || noop.Revision != relax.Revision {
-		t.Fatalf("noop %+v %v", noop, err)
-	}
-	child.Value = settingValue(`"delegated"`)
-	if _, err = s.WriteSettings([]SettingsChange{child}, "cto", "rule"); err != nil {
-		t.Fatalf("CTO rule: %v", err)
-	}
-	advice := SettingsChange{Key: "sessions.compaction_threshold_percent", Level: "network", Scope: "network", Value: settingValue(`70`)}
-	if _, err = s.WriteSettings([]SettingsChange{advice}, "cto", "advice"); err != nil {
-		t.Fatal(err)
-	}
-	undo, err := s.UndoSettings(relax.Revision, "owner")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.UndoSettings(undo.Revision, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range []string{"UPDATE setting_history SET reason='x'", "DELETE FROM setting_history"} {
-		if _, err = s.db.Exec(q); err == nil {
-			t.Fatal("history modified")
-		}
-	}
-}
+
 func TestSettingsMaturityRevision(t *testing.T) {
 	s, _ := newTestStore(t)
 	if err := s.AddArchitect("alpha", "owner"); err != nil {
@@ -245,77 +181,6 @@ func TestSettingsMaturityUndoRemove(t *testing.T) {
 	}
 }
 
-func TestSettingsUndoTightensAndMovesChildren(t *testing.T) {
-	s, _ := newTestStore(t)
-	network := SettingsChange{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: settingValue(`"delegated"`)}
-	if _, err := s.WriteSettings([]SettingsChange{network}, "owner", "tighten"); err != nil {
-		t.Fatal(err)
-	}
-	network.Expect, network.Value = settingValue(`"delegated"`), settingValue(`"full"`)
-	relaxed, err := s.WriteSettings([]SettingsChange{network}, "owner", "relax")
-	if err != nil {
-		t.Fatal(err)
-	}
-	child := SettingsChange{Key: network.Key, Level: "repo", Scope: "alpha", Value: settingValue(`"full"`)}
-	if _, err = s.WriteSettings([]SettingsChange{child}, "owner", "child"); err != nil {
-		t.Fatal(err)
-	}
-	undo, err := s.UndoSettings(relaxed.Revision, "cto")
-	if err != nil || len(undo.Moved) != 1 || !undo.Moved[0].Rewritten {
-		t.Fatalf("%+v %v", undo, err)
-	}
-	if _, err = s.UndoSettings(undo.Revision, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	snap, err := s.SettingsSnapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	e, err := snap.Resolve(network.Key, settings.Where{Repo: "alpha"})
-	if err != nil || string(e.Value) != `"full"` {
-		t.Fatalf("%+v %v", e, err)
-	}
-}
-
-func TestSettingsReportsMaturityChanges(t *testing.T) {
-	s, _ := newTestStore(t)
-	for _, node := range []string{"early", "critical"} {
-		if err := s.AddArchitect(node, "owner"); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.seedLegacyCharter(node, "maturity", node, "owner"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	result, err := s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: settingValue(`"delegated"`)}}, "owner", "tighten")
-	if err != nil || len(result.Moved) != 1 || result.Moved[0].Scope != "early" || result.Moved[0].Rewritten {
-		t.Fatalf("%+v %v", result, err)
-	}
-}
-
-func TestSettingsReportsReposWithoutMaturity(t *testing.T) {
-	s, _ := newTestStore(t)
-	if _, err := s.db.Exec(`INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by) VALUES('repo','empty-repo','purpose','a node kept by its charter',0,'owner')`); err != nil {
-		t.Fatal(err)
-	}
-	result, err := s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: settingValue(`"delegated"`)}}, "owner", "tighten")
-	if err != nil || len(result.Moved) != 1 || result.Moved[0].Scope != "empty-repo" {
-		t.Fatalf("%+v %v", result, err)
-	}
-}
-
-func TestSettingsTightenIgnoresBrokenChild(t *testing.T) {
-	s, _ := newTestStore(t)
-	_, err := s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('delivery.pipeline.merge.approver','repo','alpha','','42',0)`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: settingValue(`"delegated"`)}}, "owner", "tighten")
-	if err != nil || len(result.Moved) != 1 || result.Moved[0].Scope != "alpha" {
-		t.Fatalf("%+v %v", result, err)
-	}
-}
-
 func TestSettingsSnapshotConsistentTransaction(t *testing.T) {
 	s, _ := newTestStore(t)
 	if err := s.AddArchitect("alpha", "owner"); err != nil {
@@ -338,7 +203,7 @@ func TestSettingsSnapshotConsistentTransaction(t *testing.T) {
 				_, err = tx.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('workers.auto_continue','network','network','',?,?) ON CONFLICT(key,level,scope,item) DO UPDATE SET value=excluded.value,revision=excluded.revision`, value, i)
 			}
 			if err == nil {
-				_, err = tx.Exec(`INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,at) VALUES(?,1,'workers.auto_continue','network','network','',NULL,?,'owner','t','write',0)`, i, value)
+				_, err = tx.Exec(`INSERT INTO gateway_state(key,value) VALUES('settings_revision',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, i)
 			}
 			if err != nil {
 				tx.Rollback()
@@ -373,7 +238,7 @@ func TestSettingsSnapshotConsistentTransaction(t *testing.T) {
 	}
 }
 
-func TestSettingsWriteUndoFrames(t *testing.T) {
+func TestSettingsWriteFrames(t *testing.T) {
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	nc := &nodeConn{}
@@ -390,14 +255,12 @@ func TestSettingsWriteUndoFrames(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "current") {
 		t.Fatalf("stale write: %v", err)
 	}
-	if _, err = g.handle(context.Background(), nc, "settings.undo", []byte(`{"revision":1,"by":"cto"}`)); err != nil {
-		t.Fatalf("undo: %v", err)
-	}
+
 }
 
 func jsonContains(b []byte, want string) bool { return strings.Contains(string(b), want) }
 
-func TestSettingsFramesAtomicActorAndMoves(t *testing.T) {
+func TestSettingsFramesAtomicActor(t *testing.T) {
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	ctx := context.Background()
@@ -410,10 +273,7 @@ func TestSettingsFramesAtomicActorAndMoves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(got)
-	if !strings.Contains(string(raw), `"scope":"alpha"`) || !strings.Contains(string(raw), `"rewritten":true`) {
-		t.Fatalf("moves: %s", raw)
-	}
+	_ = got
 	bad := `{"changes":[{"key":"delivery.pipeline.review.independent","level":"network","scope":"network","value":"family"},{"key":"delivery.merge_authority","level":"network","scope":"network","value":"ask","expect":"full"}],"by":"owner"}`
 	if _, err = g.handle(ctx, &nodeConn{}, "settings.write", []byte(bad)); err == nil || !strings.Contains(err.Error(), `current "delegated"`) {
 		t.Fatalf("conflict: %v", err)
@@ -426,9 +286,7 @@ func TestSettingsFramesAtomicActorAndMoves(t *testing.T) {
 	if string(e.Value) != `"none"` {
 		t.Fatal("partial batch applied")
 	}
-	if _, err = g.handle(ctx, &nodeConn{}, "settings.undo", []byte(`{"revision":2,"by":"cto"}`)); err != nil {
-		t.Fatal(err)
-	}
+
 }
 
 func TestSettingsBotReadPublicValues(t *testing.T) {
@@ -443,7 +301,7 @@ func TestSettingsBotReadPublicValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(out)
-	for _, want := range []string{`"source":"network"`, `"actor":"cto"`, `"reason":"test"`} {
+	for _, want := range []string{`"source":"network"`} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("missing %s: %s", want, raw)
 		}
@@ -527,10 +385,7 @@ func TestSettingsValidationIsTransactionalAndSilent(t *testing.T) {
 	if err != nil || snap.Revision != 0 || len(snap.Values) != 0 || pushes != 0 {
 		t.Fatalf("validation changed state: %+v pushes=%d err=%v", snap, pushes, err)
 	}
-	hist, err := s.SettingsHistory("", 0, true)
-	if err != nil || len(hist) != 0 {
-		t.Fatalf("validation wrote history: %+v %v", hist, err)
-	}
+
 }
 
 func TestSettingsFramesAllowOnlyNamedActors(t *testing.T) {
@@ -544,11 +399,7 @@ func TestSettingsFramesAllowOnlyNamedActors(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rev := result.(SettingsResult).Revision
-			undo, _ := json.Marshal(protocol.SettingsUndo{Revision: rev, By: actor})
-			if _, err = g.handle(context.Background(), &nodeConn{}, "settings.undo", undo); err != nil {
-				t.Fatal(err)
-			}
+			_ = result
 			rule := protocol.SettingsWrite{By: actor, Changes: []SettingsChange{{Key: "delivery.pipeline.review.independent", Level: "network", Scope: "network", Value: settingValue(`"family"`)}}}
 			raw, _ = json.Marshal(rule)
 			_, err = g.handle(context.Background(), &nodeConn{}, "settings.write", raw)

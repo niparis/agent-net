@@ -99,7 +99,6 @@ var ctoActionSpecs = func() []CTOActionSpec {
 	add("mcp_change", "enable", "mcp_enable", []string{"name", "enabled"}, "name", "enabled")
 
 	add("settings_change", "values_write", "settings_values_write", []string{"changes"}, "changes")
-	add("settings_change", "values_undo", "settings_values_undo", []string{"revision"}, "revision")
 	add("settings_change", "operator", "owner_operation", []string{"method", "arguments"}, "method", "arguments")
 	out[len(out)-1].Hidden = true
 	add("settings_change", "worker_profile_add", "worker_profile_add", []string{"name", "harness", "model", "effort"})
