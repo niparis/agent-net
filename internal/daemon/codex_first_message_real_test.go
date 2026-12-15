@@ -238,3 +238,31 @@ func readCodexRollout(home, native string) (file string, answers []string, text 
 	}
 	return file, answers, b.String()
 }
+
+func TestRealCodexMergerCharterDelivery(t *testing.T) {
+	n, g, codexHome, _, repo := realCodexFirstMessageNode(t)
+	r, err := n.d.sessionStart(context.Background(), protocol.SessionStartRequest{Project: repo, Harness: "codex", CTOProposal: true, FirstMessage: "Start work."})
+	if err != nil || r.Status != "started" {
+		t.Fatalf("start: %+v %v", r, err)
+	}
+	waitCodexRollout(t, codexHome, r.NativeID, func(a []string, _ string) bool { return len(a) > 0 })
+	sid := r.SessionID
+	project := filepath.Base(repo)
+	if err := g.gw.Store().SetMerger(protocol.MergerSetRequest{Project: project, NodeID: n.d.NodeID(), SessionID: sid}, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	n.d.charterEpoch.Add(1)
+	m := protocol.Message{ID: "merger-real-1", Body: "Review the change."}
+	a := n.d.adapters["codex"].(*codexAdapter)
+	result := a.Deliver(context.Background(), protocol.SessionInfo{Harness: "codex", NativeID: r.NativeID, SessionID: sid, Repo: protocol.RepoInfo{Project: project}}, m)
+	if !result.Delivered {
+		t.Fatalf("queue: %s", result.Detail)
+	}
+	_, _, text := waitCodexRollout(t, codexHome, r.NativeID, func(a []string, text string) bool {
+		return strings.Contains(text, m.Body) && strings.Contains(text, strings.Split(protocol.MergerBrief, "\n")[0])
+	})
+	if !strings.Contains(text, protocol.CharterChangedNotice) {
+		t.Fatal("missing charter change notice")
+	}
+	t.Log("step assign merger and deliver: Codex rollout contains the changed charter, merger brief and message; errors: none")
+}
