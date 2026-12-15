@@ -308,10 +308,14 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 			reply(map[string]any{"data": ids, "nextCursor": nil}, "")
 			continue
 		case "thread/read":
-			th := f.threads[p.ThreadID]
+			var th fakeThread
+			thread := f.threads[p.ThreadID]
+			if thread != nil {
+				th = *thread
+			}
 			f.reads++
 			f.mu.Unlock()
-			if th == nil {
+			if thread == nil {
 				reply(nil, "thread not loaded")
 				continue
 			}
