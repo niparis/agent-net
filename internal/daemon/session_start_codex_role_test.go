@@ -93,7 +93,7 @@ func TestCodexRoleManualResumeKeepsUnattendedPolicy(t *testing.T) {
 
 // Developer instructions outrank later user turns and cannot change while a
 // thread lives, so they must hold no charter: a charter edit reaches the thread
-// through its next turn instead (decision 0205).
+// through its next turn instead.
 func TestCodexStartAndResumeInstructionsCarryNoCharter(t *testing.T) {
 	n, g, f := codexRoleFixture(t)
 	repo := newRepo(t, "shop")

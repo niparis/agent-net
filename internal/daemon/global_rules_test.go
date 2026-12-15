@@ -245,10 +245,10 @@ func TestCodexMCPShimInstructionsCarryTheGlobalRule(t *testing.T) {
 	wantAll(t, "codex instructions", init.Instructions, "rules: "+globalLateDefectRule)
 }
 
-// The Codex app server takes no text per turn, but a thread that agent-net
-// starts or resumes for the owner gets the charter, with the global rules, as
-// developer instructions.
-func TestCodexOwnerThreadGetsTheCharterAsDeveloperInstructions(t *testing.T) {
+// The Codex app server takes no text per turn, so a thread that agent-net
+// starts gets the charter, with the global rules, in its first delivered turn,
+// and a global edit in the next one.
+func TestCodexOwnerThreadGetsTheCharterOnItsTurns(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	f := startFakeShared(t)
 	n := codexNode(t, g, f)
@@ -270,26 +270,93 @@ func TestCodexOwnerThreadGetsTheCharterAsDeveloperInstructions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.mu.Lock()
-	started := f.threads[r.NativeID].DeveloperInstructions
-	f.mu.Unlock()
-	wantAll(t, "thread/start", started, "repo house rule: plain English", globalLateDefectRule)
+	first := protocol.Message{ID: "first-turn", Body: "hi", From: "agent-a", FromName: "agent-a"}
+	codexDeliverTo(t, n, r.NativeID, "demo", first)
+	wantAll(t, "first turn", queuedText(f, first.ID), "repo house rule: plain English", globalLateDefectRule)
 
-	// Resuming it, as the owner does on every Enter, carries the current text.
 	if err := store.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "Plain words only."}, "owner", false); err != nil {
 		t.Fatal(err)
 	}
-	r2, err := n.d.prepareOwnerCodexThread(ctx, r, true)
-	if err != nil {
+	n.d.charterEpoch.Add(1)
+	next := protocol.Message{ID: "next-turn", Body: "again", From: "agent-a", FromName: "agent-a"}
+	codexDeliverTo(t, n, r.NativeID, "demo", next)
+	got := queuedText(f, next.ID)
+	wantAll(t, "next turn", got, "Plain words only.", "repo house rule: plain English")
+	if strings.Contains(got, globalLateDefectRule) {
+		t.Errorf("next turn still has the old rule:\n%s", got)
+	}
+}
+
+// An Agent on_request sits above the global workers_code (decision 0098). A
+// Codex thread that agent-net starts, resumes or repeats the charter to reads
+// the same work mode as the session's turns do.
+func TestCodexThreadReadsTheAgentWorkMode(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	f := startFakeShared(t)
+	bins := fakeBin(t, "codex")
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.CodexHome, c.CodexInterval, c.HarnessPaths = f.home, 20*time.Millisecond, bins
+	})
+	for _, repo := range []string{"shop", "chosen", "plain"} {
+		n.register(t, newRepo(t, repo))
+	}
+	store := g.gw.Store()
+	if err := store.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "work_mode", Value: protocol.WorkModeWorkersCode}, "owner", false); err != nil {
 		t.Fatal(err)
 	}
-	f.mu.Lock()
-	resumed := f.threads[r2.NativeID].DeveloperInstructions
-	f.mu.Unlock()
-	wantAll(t, "thread/resume", resumed, "Plain words only.", "repo house rule: plain English")
-	if strings.Contains(resumed, "agent_worker_rate") {
-		t.Errorf("thread/resume still has the old rule:\n%s", resumed)
+	if err := store.SetCharter("shop", "purpose", "Sells things", "owner"); err != nil {
+		t.Fatal(err)
 	}
+	for _, agent := range []string{"chosen", "shop"} {
+		if err := store.SetAgentCharter(agent, "work_mode", protocol.WorkModeOnRequest, "owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func(project, agent string) protocol.StartedSession {
+		t.Helper()
+		var r protocol.StartedSession
+		mustJSON(t, n.cli.mustCall("session_start", protocol.SessionStartRequest{Project: project, Harness: "codex", AgentID: agent, FirstMessage: "Inspect this project"}), &r)
+		return r
+	}
+	noLine := func(where, text string) {
+		t.Helper()
+		if line := protocol.WorkModeTextLine(text); line != "" {
+			t.Errorf("%s still has the global work mode line %q:\n%s", where, line, text)
+		}
+	}
+	globalLine := protocol.WorkModeLine(protocol.Charter{
+		WorkMode: protocol.WorkModeWorkersCode,
+		Sources:  &protocol.CharterSources{"work_mode": {{Level: "global", Value: protocol.WorkModeWorkersCode}}},
+	})
+
+	if err := store.SetCharter("plain", "purpose", "Plain purpose", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	var plainTurn protocol.PolicyResult
+	mustJSON(t, n.cli.mustCall(protocol.MethodPolicy, protocol.PolicyRequest{Harness: "codex", NativeID: start("plain", "").NativeID}), &plainTurn)
+	wantAll(t, "an Agent with no work mode", plainTurn.Charter, globalLine)
+	r := start("shop", "chosen")
+
+	var turn protocol.PolicyResult
+	mustJSON(t, n.cli.mustCall(protocol.MethodPolicy, protocol.PolicyRequest{Harness: "codex", NativeID: r.NativeID}), &turn)
+	noLine("the per-turn charter", turn.Charter)
+
+	n.d.noteCompacted("codex", r.NativeID, time.Now().Unix(), "codex")
+	m := protocol.Message{ID: "msg-after-compaction", Body: "next", From: "agent-a", FromName: "agent-a"}
+	codexDeliverTo(t, n.node, r.NativeID, "shop", m)
+	noLine("the block after a compaction", queuedText(f, m.ID))
+
+	f.remove(r.NativeID)
+	f.notify("thread/closed")
+	eventually(t, "the thread is closed", func() bool { return n.d.SessionID("codex", r.NativeID) == "" })
+	ctx, cancel := context.WithTimeout(context.Background(), scaled(20*time.Second))
+	defer cancel()
+	if err := n.d.wakeCodex(ctx, protocol.AgentView{SessionID: r.SessionID, NativeID: r.NativeID, Harness: "codex", Cwd: r.Path, NodeID: n.d.NodeID()}); err != nil {
+		t.Fatal(err)
+	}
+	resumedTurn := protocol.Message{ID: "msg-after-resume", Body: "back", From: "agent-a", FromName: "agent-a"}
+	codexDeliverTo(t, n.node, r.NativeID, "shop", resumedTurn)
+	noLine("a resumed thread", queuedText(f, resumedTurn.ID))
 }
 
 // A thread with no charter at all starts with no developer instructions.
