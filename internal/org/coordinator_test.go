@@ -306,56 +306,6 @@ func TestGraphRefsGateGraphViewGraphReadAndRelation(t *testing.T) {
 	}
 }
 
-func TestRunTreeCheckStopsOnContextAndDone(t *testing.T) {
-	s := newTestStore(t, StoreDeps{})
-	must(t, s.db.(interface{ Close() error }).Close())
-	for _, stop := range []string{"context", "done"} {
-		passes := make(chan string, 1)
-		var errs []string
-		done := make(chan struct{})
-		ctx, cancel := context.WithCancel(context.Background())
-		c := NewCoordinator(s, CoordDeps{
-			Done: func() <-chan struct{} { return done },
-			StartLoop: func(name string) func() {
-				return func() {
-					select {
-					case passes <- name:
-					default:
-					}
-				}
-			},
-			LogLine: func(event string, kv ...any) { errs = append(errs, fmt.Sprint(append([]any{event}, kv...)...)) },
-		})
-		returned := make(chan struct{})
-		go func() {
-			defer close(returned)
-			c.runTreeCheckEvery(ctx, 5*time.Millisecond)
-		}()
-		select {
-		case name := <-passes:
-			if name != "tree_check" {
-				t.Errorf("loop name = %q", name)
-			}
-		case <-time.After(2 * time.Second):
-			t.Fatal("no pass")
-		}
-		if stop == "context" {
-			cancel()
-		} else {
-			close(done)
-		}
-		select {
-		case <-returned:
-		case <-time.After(2 * time.Second):
-			t.Fatalf("still running after %s ended", stop)
-		}
-		cancel()
-		if len(errs) == 0 || !strings.Contains(errs[0], "tree check") {
-			t.Errorf("errors = %v, want the failed pass logged", errs)
-		}
-	}
-}
-
 func TestDispatchRoutingUnknownArgsAndRejections(t *testing.T) {
 	p, err := DecodeOperator[protocol.GraphNodeRequest]([]byte(`{"id":"1","type":"node.add","via":"x","by":"cto","name":"a"}`))
 	must(t, err)

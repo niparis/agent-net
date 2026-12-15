@@ -139,9 +139,6 @@ type Store struct {
 	// standalone (tests).
 	repoFolded    *atomic.Bool
 	ownRepoFolded atomic.Bool
-	// treeLog keeps the last tree.violation text per cause, so the minute
-	// self-check logs an unchanged cause once.
-	treeLog seenLog
 }
 
 // NewStore returns a store over db.

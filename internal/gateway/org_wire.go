@@ -280,9 +280,6 @@ func (g *Gateway) relationForDelivery(m protocol.Message) string {
 	return g.org().RelationForDelivery(m)
 }
 
-// RunTreeCheck runs the tree self-check once a minute until ctx ends.
-func (g *Gateway) RunTreeCheck(ctx context.Context) { g.org().RunTreeCheck(ctx) }
-
 func (s *Store) RepoAgentLimit(repo string) (protocol.RepoAgentLimit, error) {
 	out, err := s.org().RepoAgentLimit(repo)
 	return out, wrapOrgErr(err)
@@ -562,19 +559,6 @@ func sessionParent(s placeSession, g placeGraph) (parent, noParent string) {
 	)
 }
 
-// treeViolation is the gateway's short-named view of one self-check cause.
-type treeViolation struct {
-	rule, kind, id, text string
-}
-
-func toTreeViolations(in []org.TreeViolation) []treeViolation {
-	out := make([]treeViolation, 0, len(in))
-	for _, v := range in {
-		out = append(out, treeViolation{rule: v.Rule, kind: v.Kind, id: v.ID, text: v.Text})
-	}
-	return out
-}
-
 // Vars and constants borrowed from internal/org.
 
 var leadingAgentsSQL = org.LeadingAgentsSQL
@@ -669,16 +653,6 @@ func (s *Store) keepLeadOfSessionTx(q askDB, session string) error {
 
 func (s *Store) assignDefaultSessionAgentsQ(q askDB, where string, args ...any) error {
 	return wrapOrgErr(s.org().AssignDefaultSessionAgentsQ(q, where, args...))
-}
-
-func (s *Store) treeViolations(now time.Time) ([]treeViolation, error) {
-	found, err := s.org().TreeViolations(now)
-	return toTreeViolations(found), err
-}
-
-func (s *Store) checkTree() ([]treeViolation, error) {
-	found, err := s.org().CheckTree()
-	return toTreeViolations(found), err
 }
 
 func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (*org.PlaceIndex, error) {
