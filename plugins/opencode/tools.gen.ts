@@ -1329,7 +1329,6 @@ export const TOOL_CATALOG = [
             "accept",
             "review",
             "test",
-            "approve",
             "merge",
             "release",
             "deploy",
@@ -1342,7 +1341,7 @@ export const TOOL_CATALOG = [
             "merge",
             "deploy"
           ],
-          "description": "Approval target, for approve only."
+          "description": "Deprecated; unused."
         },
         "after_merge": {
           "type": "boolean",
@@ -1373,7 +1372,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_step_report",
-    "description": "Report a delivery step you own: pass, fail with findings, needs_owner, or close without merge (the caller may close at any step, with a note). Name the exact commit you checked. With owner_words, record the owner's approval of an approve step, quoting what he typed in any session. Send reports for several steps. The reply is short; agent_changes_find has the change.",
+    "description": "Report a delivery step you own: pass, fail with findings, needs_owner, or close without merge (the caller may close at any step, with a note). Name the exact commit you checked. Send reports for several steps. The reply is short; agent_changes_find has the change.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1387,7 +1386,6 @@ export const TOOL_CATALOG = [
             "accept",
             "review",
             "test",
-            "approve",
             "merge",
             "release",
             "deploy",
@@ -1401,7 +1399,7 @@ export const TOOL_CATALOG = [
             "merge",
             "deploy"
           ],
-          "description": "approve only: what the approval is for."
+          "description": "Deprecated; unused."
         },
         "after_merge": {
           "type": "boolean",
@@ -1435,11 +1433,7 @@ export const TOOL_CATALOG = [
         },
         "done_by": {
           "type": "string",
-          "description": "Session ID of a worker you started, or owner for direct approval in a delegated approval step. Default: you."
-        },
-        "owner_words": {
-          "type": "string",
-          "description": "approve only: record the owner's approval, or refusal with result fail, with a short quote of what the owner typed in any session. Leave done_by out."
+          "description": "Session ID of a worker you started. Default: you."
         },
         "note": {
           "type": "string",
@@ -1467,7 +1461,6 @@ export const TOOL_CATALOG = [
                   "accept",
                   "review",
                   "test",
-                  "approve",
                   "merge",
                   "release",
                   "deploy",
@@ -1481,7 +1474,7 @@ export const TOOL_CATALOG = [
                   "merge",
                   "deploy"
                 ],
-                "description": "approve only: what the approval is for."
+                "description": "Deprecated; unused."
               },
               "after_merge": {
                 "type": "boolean",
@@ -1515,11 +1508,7 @@ export const TOOL_CATALOG = [
               },
               "done_by": {
                 "type": "string",
-                "description": "Session ID of a worker you started, or owner for direct approval in a delegated approval step. Default: you."
-              },
-              "owner_words": {
-                "type": "string",
-                "description": "approve only: record the owner's approval, or refusal with result fail, with a short quote of what the owner typed in any session. Leave done_by out."
+                "description": "Session ID of a worker you started. Default: you."
               },
               "note": {
                 "type": "string",

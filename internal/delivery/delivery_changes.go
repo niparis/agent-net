@@ -414,26 +414,14 @@ func (s *Store) SubmitChange(machine string, q protocol.ChangeSubmitRequest) (pr
 }
 
 // ReportStep stores step.report from machine. The reporting session must be
-// on machine; done_by must be a worker it started or the person directly
-// approving a delegated step. With owner_words it records the owner's approval
-// of an approval step, after finding the quote in its own record. The gateway
+// on machine; done_by must be a worker it started. The gateway
 // fills the revision and who did the work with its model, then checks the
 // evidence with Pipeline.Accepts. A merge pass marks the change merged, and done
 // once every step after merge has passed; a close stops it.
 // Stored evidence never changes: a merger's pass that confirms a merge the
 // daemon saw from git is a newer report, and the pipeline reads that one.
 func (s *Store) ReportStep(machine string, q protocol.StepReportRequest) (protocol.StepReportResult, error) {
-	return s.reportStep(machine, q, false)
-}
-
-// ReportOwnerStep is the owner operation delivery_owner_answer: it completes an
-// @owner step or an owner merge approval on the owner's quoted words, with no
-// stored ask (decision 0196). The quote is checked by the daemon.
-func (s *Store) ReportOwnerStep(machine string, q protocol.StepReportRequest, ownerWords string) (protocol.StepReportResult, error) {
-	if strings.TrimSpace(ownerWords) == "" {
-		return protocol.StepReportResult{}, reject("owner_words is required: quote what the owner typed")
-	}
-	return s.reportStep(machine, q, true)
+	return s.reportStep(machine, q)
 }
 
 // reportStepWaiting accepts the "waiting" result a session reports when a step
@@ -469,9 +457,6 @@ func (s *Store) reportStepWaiting(machine string, q protocol.StepReportRequest) 
 	if (q.AfterMerge && c.State != protocol.ChangeMerged) || (!q.AfterMerge && c.State != protocol.ChangeOpen) || q.Commit != want {
 		return protocol.StepReportResult{}, reject("%s is not open on the requested commit", q.StepRef)
 	}
-	if err := s.checkApprovalTaskPolicy(tx, c, p, q.StepRef); err != nil {
-		return protocol.StepReportResult{}, err
-	}
 	if err := checkStepReady(tx, c, p, q.StepRef); err != nil {
 		return protocol.StepReportResult{}, err
 	}
@@ -487,7 +472,7 @@ func (s *Store) reportStepWaiting(machine string, q protocol.StepReportRequest) 
 	return protocol.StepReportResult{Evidence: ev, Change: v}, err
 }
 
-func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWordsApproval bool) (protocol.StepReportResult, error) {
+func (s *Store) reportStep(machine string, q protocol.StepReportRequest) (protocol.StepReportResult, error) {
 	if err := q.Validate(); err != nil {
 		return protocol.StepReportResult{}, reject("%s", err.Error())
 	}
@@ -500,20 +485,6 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 	}
 	if !ok || reporter.Node != machine {
 		return protocol.StepReportResult{}, reject("session %q is not on this machine", q.SessionID)
-	}
-	if q.OwnerWords != "" && reporter.WorkerOwner != "" {
-		return protocol.StepReportResult{}, reject("a worker cannot report owner_words")
-	}
-	wordsTypedIn := ""
-	if q.OwnerWords != "" {
-		found, err := s.deps.FindOwnerWords(q.OwnerWords)
-		if err != nil {
-			return protocol.StepReportResult{}, err
-		}
-		if !found.Found {
-			return protocol.StepReportResult{}, reject("owner_words were not found in what the owner typed in any session in the last %d hours, so nothing was recorded: quote his exact words", int(protocol.OwnerWordsWindow.Hours()))
-		}
-		wordsTypedIn, q.DoneBy, ownerWordsApproval = found.Session, protocol.EvidenceByOwner, true
 	}
 	by, doer, reportedBy := q.SessionID, reporter, ""
 	if q.Result == protocol.StepResultClose && q.DoneBy != "" {
@@ -576,20 +547,10 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 	// from the TUI and reports pass or fail as themselves, without being the
 	// caller or the step's owner.
 	ownerVerify := directOwner && reporter.Harness == "owner" && c.State == protocol.ChangeMerged && q.StepRef == (protocol.StepRef{Step: protocol.StepVerify, AfterMerge: true})
-	// The owner's quoted words stand where his written approval stood: matched
-	// above for a step report (decision 0213), and by the daemon for
-	// delivery_owner_answer (decision 0196).
-	ownerWordsApproval = ownerWordsApproval && directOwner
 	if !closeAnyStep {
-		if !ownerWordsApproval {
-			if err := s.checkApprovalTaskPolicy(tx, c, p, q.StepRef); err != nil {
-				return protocol.StepReportResult{}, err
-			}
-		}
 		if step, ok := p.Find(q.StepRef); ok {
-			if directOwner && !ownerVerify && (step.Owner.Kind != protocol.OwnerDelegate || step.Step != protocol.StepApprove) &&
-				!(ownerWordsApproval && step.Owner.Kind == protocol.OwnerPerson) {
-				return protocol.StepReportResult{}, reject("direct owner approval is only for a delegated approval step, an after-merge verify, or an @owner step with the owner's quoted words")
+			if directOwner && !ownerVerify {
+				return protocol.StepReportResult{}, reject("direct owner approval is only for an after-merge verify")
 			}
 			switch step.Owner.Kind {
 			case protocol.OwnerCaller:
@@ -603,18 +564,12 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 					}
 				}
 			case protocol.OwnerPerson:
-				if !ownerWordsApproval {
-					return protocol.StepReportResult{}, reject("%s is owned by the person: quote the owner's words to complete it", q.StepRef)
-				}
+				return protocol.StepReportResult{}, reject("%s is owned by the person", q.StepRef)
 			case protocol.OwnerGitHub:
 				return protocol.StepReportResult{}, reject("%s is owned by GitHub", q.StepRef)
-			case protocol.OwnerDelegate:
-				if q.DoneBy != "" && q.DoneBy != q.SessionID && !directOwner {
-					return protocol.StepReportResult{}, reject("a delegate reports its own approval")
-				}
 			}
 		} else if directOwner {
-			return protocol.StepReportResult{}, reject("the approval step is not in this pipeline")
+			return protocol.StepReportResult{}, reject("the step is not in this pipeline")
 		}
 	}
 	fields := map[string]string{}
@@ -622,9 +577,6 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 		fields[k] = v
 	}
 	family := doer.Family()
-	if wordsTypedIn != "" {
-		fields[protocol.FieldOwnerWordsSession] = wordsTypedIn
-	}
 	e := protocol.Evidence{ChangeID: c.ID, Revision: c.Revision, StepRef: q.StepRef, Result: q.Result, Commit: q.Commit, Fields: fields,
 		By: by, ReportedBy: reportedBy, ByModel: doer.Model, ByModelFamily: family, Note: q.Note, At: now}
 	// The daemon may have recorded this merge from git already. A merge pass
@@ -671,14 +623,6 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 		case ownerVerify:
 			// The owner check is reported on its own, not claimed as a task.
 			found = false
-		case ownerWordsApproval:
-			// The owner's words are the approval. An @owner step has no task;
-			// whoever held a delegated one has nothing left to do.
-			found = true
-			err = EndStepTasks(tx, `t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?`,
-				c.ID, c.Revision, q.Step, q.For, boolInt(q.AfterMerge))
-		case directOwner:
-			found, err = claimDirectOwnerApproval(tx, c, q.StepRef, q.SessionID, machine)
 		default:
 			if confirm {
 				// The daemon closed this merge task when it saw the merge.
@@ -695,7 +639,7 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 		if err != nil {
 			return protocol.StepReportResult{}, err
 		}
-		if step, ok := p.Find(q.StepRef); !found && ok && (step.Owner.Kind == protocol.OwnerNode || step.Owner.Kind == protocol.OwnerDelegate || step.Owner.Kind == protocol.OwnerMerger) {
+		if step, ok := p.Find(q.StepRef); !found && ok && (step.Owner.Kind == protocol.OwnerNode || step.Owner.Kind == protocol.OwnerMerger) {
 			return protocol.StepReportResult{}, missingTaskError(tx, c, q.StepRef, "%s has not reached its owner")
 		}
 	}
@@ -724,11 +668,6 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 	}
 	if err := s.deps.NoteReworkCauseTx(tx, c, e); err != nil {
 		return protocol.StepReportResult{}, err
-	}
-	if found && q.Step == protocol.StepApprove {
-		if err := dismissStepInbox(tx, c, q.StepRef, s.now().UnixNano()); err != nil {
-			return protocol.StepReportResult{}, err
-		}
 	}
 	next := c
 	switch {
@@ -1096,50 +1035,8 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool, da
 			startedSteps[st.StepRef] = true
 			continue
 		}
-		if st.Owner.Kind == protocol.OwnerDelegate && st.Step == protocol.StepApprove {
-			var claimed string
-			if data != nil {
-				claimed = findClaimedTask(data.owners[c.ID], st.StepRef)
-				err = nil
-			} else {
-				err = s.db.QueryRow(`SELECT claimed_by FROM delivery_step_tasks WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`,
-					c.ID, c.Revision, st.Step, st.For, boolInt(st.AfterMerge)).Scan(&claimed)
-			}
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return protocol.ChangeView{}, err
-			}
-			if claimed != "" {
-				st.State = protocol.StepStateRunning
-				st.Note = deliveryStatusNote(st.Note, "claimed by "+claimed)
-				startedSteps[st.StepRef] = true
-				continue
-			}
-			var online int
-			if data != nil {
-				task, _ := findTaskOwner(data.owners[c.ID], st.StepRef)
-				if task.delegateInvalid {
-					return protocol.ChangeView{}, errors.New("malformed JSON in delegates")
-				}
-				if task.delegateOnline {
-					online = 1
-				}
-				err = nil
-			} else {
-				err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t, json_each(t.delegates) d JOIN sessions s ON s.online=1 AND s.worker=''
-				WHERE t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?
-				AND (d.value=`+sessionRepoSQL+` OR d.value='agent:'||COALESCE(s.agent_id,'')) AND s.harness NOT IN ('owner','bot','cto'))`,
-					c.ID, c.Revision, st.Step, st.For, boolInt(st.AfterMerge)).Scan(&online)
-			}
-			if err != nil {
-				return protocol.ChangeView{}, err
-			}
-			if online != 0 {
-				st.Note = "waiting for a delegate or the owner"
-				continue
-			}
-		}
-		if st.Owner.Kind == protocol.OwnerPerson || (st.Owner.Kind == protocol.OwnerDelegate && st.Step == protocol.StepApprove) {
-			st.State, st.Note = protocol.StepStateNeedsOwner, "waiting for owner approval"
+		if st.Owner.Kind == protocol.OwnerPerson {
+			st.State, st.Note = protocol.StepStateNeedsOwner, "waiting for owner"
 			startedSteps[st.StepRef] = true
 			continue
 		}

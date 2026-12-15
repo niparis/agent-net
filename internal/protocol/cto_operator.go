@@ -10,9 +10,6 @@ const (
 	OpMergerGet         = "merger_get"
 	OpMergerRestore     = "merger_restore"
 	OpAppsPublicRestore = "apps.public.restore"
-	// OpDeliveryOwnerAnswer completes an @owner delivery step, or an owner
-	// merge approval, on the owner's quoted words (decision 0196).
-	OpDeliveryOwnerAnswer = "delivery_owner_answer"
 	// OpLoopResume restarts a paused loop on the owner's quoted words
 	// (decision 0196).
 	OpLoopResume = "loop_resume"
@@ -30,7 +27,7 @@ friction_find`
 const CTOOperatorChanges = `cto_enter cto_send session_enter session_pin gateway_backup
 session_agent_set hidden_set timezone_set
 worker_floors_set worker_floors_reset difficulty_set delivery_owner_set merger_set merger_restore changes_owner_report worker_defect
-permission_apply friction_mark delivery_owner_answer loop_resume`
+permission_apply friction_mark loop_resume`
 
 // CTOOperatorMethods is an explicit allowlist, shared by schema generation and
 // daemon dispatch. It never accepts arbitrary daemon methods or consent approval.

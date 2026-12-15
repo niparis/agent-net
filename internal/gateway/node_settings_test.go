@@ -15,17 +15,17 @@ func TestNodeSettingsOverridesAreStoredOnTheNode(t *testing.T) {
 	if err := s.seedLegacyMaturity("shop", "critical - money"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetNodeSetting("shop", protocol.SettingMergeAuthority, protocol.MergeAsk, "owner"); err != nil {
+	if err := s.SetNodeSetting("shop", protocol.SettingTestsBeforeMerge, protocol.TestsSuiteNewTests, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	res, err := s.NodeSettings("shop")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Overrides[protocol.SettingMergeAuthority] != protocol.MergeAsk {
+	if res.Overrides[protocol.SettingTestsBeforeMerge] != protocol.TestsSuiteNewTests {
 		t.Fatalf("overrides: %#v", res.Overrides)
 	}
-	if res.Defaults.MergeAuthority != protocol.MergeFull || res.Effective.MergeAuthority != protocol.MergeAsk || res.Effective.WorkerSandbox != protocol.WorkersSandboxed {
+	if res.Defaults.TestsBeforeMerge != protocol.TestsSuite || res.Effective.TestsBeforeMerge != protocol.TestsSuiteNewTests || res.Effective.WorkerSandbox != protocol.WorkersSandboxed {
 		t.Fatalf("defaults/effective: %#v / %#v", res.Defaults, res.Effective)
 	}
 	g, err := s.Graph()
@@ -36,7 +36,7 @@ func TestNodeSettingsOverridesAreStoredOnTheNode(t *testing.T) {
 	for _, n := range g.Nodes {
 		if n.Name == "shop" {
 			found = true
-			if n.Settings[protocol.SettingMergeAuthority] != protocol.MergeAsk {
+			if n.Settings[protocol.SettingTestsBeforeMerge] != protocol.TestsSuiteNewTests {
 				t.Fatalf("graph settings: %#v", n.Settings)
 			}
 		}
@@ -45,7 +45,7 @@ func TestNodeSettingsOverridesAreStoredOnTheNode(t *testing.T) {
 		t.Fatal("node missing")
 	}
 	// An empty value clears the override.
-	if err := s.SetNodeSetting("shop", protocol.SettingMergeAuthority, "", "owner"); err != nil {
+	if err := s.SetNodeSetting("shop", protocol.SettingTestsBeforeMerge, "", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if res, _ := s.NodeSettings("shop"); len(res.Overrides) != 0 {
@@ -54,10 +54,10 @@ func TestNodeSettingsOverridesAreStoredOnTheNode(t *testing.T) {
 	if err := s.SetNodeSetting("shop", "nonsense", "x", "owner"); err == nil {
 		t.Fatal("unknown setting accepted")
 	}
-	if err := s.SetNodeSetting("shop", protocol.SettingMergeAuthority, "sometimes", "owner"); err == nil {
+	if err := s.SetNodeSetting("shop", protocol.SettingTestsBeforeMerge, "sometimes", "owner"); err == nil {
 		t.Fatal("invalid value accepted")
 	}
-	if err := s.SetNodeSetting("ghost", protocol.SettingMergeAuthority, protocol.MergeAsk, "owner"); err == nil {
+	if err := s.SetNodeSetting("ghost", protocol.SettingTestsBeforeMerge, protocol.TestsSuiteNewTests, "owner"); err == nil {
 		t.Fatal("unknown node accepted")
 	}
 }
@@ -66,7 +66,7 @@ func TestNodeSettingsRemoval(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	projectNode(t, s, "shop")
-	if err := s.SetNodeSetting("shop", protocol.SettingDeployRule, protocol.DeployOwner, "owner"); err != nil {
+	if err := s.SetNodeSetting("shop", protocol.SettingTestsBeforeMerge, protocol.TestsSuiteNewTests, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RemoveNode("shop", "owner"); err != nil {

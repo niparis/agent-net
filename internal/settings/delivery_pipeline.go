@@ -17,61 +17,19 @@ type DeliveryAssignment struct {
 	Kind       string `json:"kind"`
 }
 
-func deliveryApproverShorthand(key string, raw json.RawMessage, repo string, assignments []DeliveryAssignment) json.RawMessage {
-	var current string
-	if json.Unmarshal(raw, &current) != nil {
-		return raw
-	}
-	wantKind, none, delegate, owner := "approves", "full", "delegated", "ask"
-	if key == "delivery.deploy_rule" {
-		wantKind, none, delegate, owner = "approves_deploy", "brief", "ask", "owner"
-	}
-	for _, a := range assignments {
-		if a.Project != repo || a.Kind != wantKind {
-			continue
-		}
-		if current == owner {
-			break
-		}
-		if current == delegate && a.Node != "/delivery/owner" {
-			break
-		}
-		switch a.Node {
-		case "/delivery/owner":
-			current = owner
-		case "/delivery/delegate":
-			current = delegate
-		case "/delivery/none":
-			current = none
-		default:
-			current = "custom"
-		}
-		break
-	}
-	b, _ := json.Marshal(current)
-	return b
-}
-
 // DeliveryCanonicalKey names the ordered pipeline component represented by a
 // legacy delivery shorthand. Empty means the setting is not a shorthand.
 func DeliveryCanonicalKey(key string) string {
-	switch key {
-	case "delivery.tests_before_merge":
+	if key == "delivery.tests_before_merge" {
 		return "delivery.pipeline.merge.requires"
-	case "delivery.merge_authority":
-		return "delivery.pipeline.merge.approver"
-	case "delivery.deploy_rule":
-		return "delivery.pipeline.deploy.approver"
 	}
 	return ""
 }
 
 // DeliveryShorthandKey is the legacy view of a canonical component.
 func DeliveryShorthandKey(key string) string {
-	for _, alias := range []string{"delivery.tests_before_merge", "delivery.merge_authority", "delivery.deploy_rule"} {
-		if DeliveryCanonicalKey(alias) == key {
-			return alias
-		}
+	if DeliveryCanonicalKey("delivery.tests_before_merge") == key {
+		return "delivery.tests_before_merge"
 	}
 	return ""
 }
@@ -101,18 +59,6 @@ func DeliveryCanonicalValue(key string, raw json.RawMessage) (json.RawMessage, e
 		}
 		sort.Strings(requires)
 		result = requires
-	case "delivery.merge_authority":
-		v := map[string]string{"full": "none", "delegated": "delegate", "ask": "owner"}[value]
-		if v == "" {
-			return nil, fmt.Errorf("invalid delivery shorthand %q", value)
-		}
-		result = v
-	case "delivery.deploy_rule":
-		v := map[string]string{"brief": "none", "ask": "delegate", "owner": "owner"}[value]
-		if v == "" {
-			return nil, fmt.Errorf("invalid delivery shorthand %q", value)
-		}
-		result = v
 	default:
 		return nil, fmt.Errorf("unknown delivery shorthand %q", key)
 	}
@@ -122,17 +68,10 @@ func DeliveryCanonicalValue(key string, raw json.RawMessage) (json.RawMessage, e
 // DeliveryShorthandValue reads a shorthand from one canonical pipeline rule.
 // A combination the shorthand cannot express is reported as custom.
 func DeliveryShorthandValue(key string, raw json.RawMessage) (json.RawMessage, error) {
-	var choices []string
-	switch key {
-	case "delivery.tests_before_merge":
-		choices = []string{"optional", "suite", "suite-new-tests", "suite-new-tests-review"}
-	case "delivery.merge_authority":
-		choices = []string{"full", "delegated", "ask"}
-	case "delivery.deploy_rule":
-		choices = []string{"brief", "ask", "owner"}
-	default:
+	if key != "delivery.tests_before_merge" {
 		return nil, fmt.Errorf("unknown delivery shorthand %q", key)
 	}
+	choices := []string{"optional", "suite", "suite-new-tests", "suite-new-tests-review"}
 	d, _ := DefinitionFor(DeliveryCanonicalKey(key))
 	canonical, err := d.Codec(raw)
 	if err != nil {

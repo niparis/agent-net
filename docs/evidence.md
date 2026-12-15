@@ -31,14 +31,13 @@ Evidence counts only for the revision it was reported on, and only on its exact 
 
 ## The steps and their owners
 
-A repo's pipeline names which steps run, who owns each one, and what must pass before the next one starts. The steps are `accept`, `review`, `test`, `approve`, `merge`, `release`, `deploy` and `verify`. Some run before the merge, and some run after it on the merged commit. A pipeline uses only the steps it needs.
+A repo's pipeline names which steps run, who owns each one, and what must pass before the next one starts. The steps are `accept`, `review`, `test`, `merge`, `release`, `deploy` and `verify`. Some run before the merge, and some run after it on the merged commit. A pipeline uses only the steps it needs.
 
 | Step | Usual owner | What the report carries | What it proves |
 |---|---|---|---|
 | accept | caller | pass or fail, with a note | The caller read the report and diff and says the work does what the brief asked. |
 | review | caller, or a node | pass; `findings_open` when the pipeline requires it | A second read. Required from difficulty hard. |
 | test | merger (train mode) or caller | `suite` (changed or full), `run`; `tested_commit` in train mode | Tests ran on this exact commit. |
-| approve for merge | none, a delegate, or the owner | the approver's pass | A human or a delegate allows the merge. Owner `none` leaves the step out. |
 | merge | merger or caller | pass with `merged_commit` | The change landed on the target branch. The change becomes merged. |
 | test after merge | merger or caller | `suite` full on the merged commit | CI ran on the commit that landed. |
 | release | merger or caller | `tag` | The release exists. Needs the after-merge full test on the same commit. |

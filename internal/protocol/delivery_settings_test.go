@@ -9,11 +9,9 @@ import (
 )
 
 func TestDeliveryUsesLiveRecipe(t *testing.T) {
-	snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{
-		{Key: "delivery.pipeline.merge.approver", Level: "network", Scope: "network", Value: json.RawMessage(`"owner"`)},
-	}}
+	snap := settings.Snapshot{Recipe: "current", DeliveryCutover: true, DeliveryPipelineCutover: true}
 	d := NodeRulesWithSettings(nil, snap, "repo")
-	if text := MergeRuleText(d.MergeAuthority, snap, "repo"); d.MergeAuthority != "ask" || text != MergeAskText {
+	if text := MergeRuleText(d.MergeAuthority, snap, "repo"); d.MergeAuthority != MergeFull || text != MergeFullText {
 		t.Fatalf("defaults: %+v %q", d, text)
 	}
 	if got := WorkerTaskBodyBrief("codex", WorkerBrief{Notes: "task"}, "/tmp/worktree", "branch", "", "", "", "sandboxed", "", snap, ""); !strings.Contains(got, "Commit your work there if the task asks for it.") {
@@ -42,9 +40,9 @@ func TestDeliveryBranchPrefixIsFixed(t *testing.T) {
 }
 
 func TestDeliveryContextUsesSnapshotText(t *testing.T) {
-	snap := settings.Snapshot{Recipe: "current", DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{{Key: "delivery.pipeline.deploy.approver", Level: "repo", Scope: "repo", Value: json.RawMessage(`"owner"`)}}}
+	snap := settings.Snapshot{Recipe: "current", DeliveryCutover: true, DeliveryPipelineCutover: true}
 	g := Graph{Nodes: []Node{{Name: "deployer"}, {Name: "repo"}}, Edges: []Edge{{From: "deployer", To: "repo", Kind: "deploys"}}}
-	if got := NodeContextWithSettings(g, "deployer", snap); !strings.Contains(got, "You deploy repo: ask the owner before deploying") {
+	if got := NodeContextWithSettings(g, "deployer", snap); !strings.Contains(got, "You deploy repo: deploy as the brief says.") {
 		t.Fatal(got)
 	}
 }
@@ -85,19 +83,8 @@ func TestWorkerSandboxCutoverFlag(t *testing.T) {
 	}
 }
 
-func TestDeliveryCustomDeployContextIncludesLegacyEdges(t *testing.T) {
-	snap := settings.Snapshot{DeliveryPipelineCutover: true, DeliveryAssignments: []settings.DeliveryAssignment{{Project: "app", Step: "approve", For: "deploy", AfterMerge: true, Node: "reviewer", Kind: "approves_deploy"}}}
-	for _, kind := range []string{"deploys", "delivery_deploys"} {
-		g := Graph{Nodes: []Node{{Name: "deployer"}, {Name: "app"}}, Edges: []Edge{{From: "deployer", To: "app", Kind: kind}}}
-		text := NodeContextWithSettings(g, "deployer", snap)
-		if !strings.Contains(text, "reviewer") {
-			t.Errorf("%s context: %q", kind, text)
-		}
-	}
-}
-
 func TestDeliveryNoneAssignmentIsNotAnOwner(t *testing.T) {
-	g := Graph{Edges: []Edge{{From: "/delivery/none", To: "app", Kind: "approves"}}}
+	g := Graph{Edges: []Edge{{From: "/delivery/none", To: "app", Kind: "accepts"}}}
 	if text := DeliveryProjectOwners(g, "app"); strings.Contains(text, "none") {
 		t.Fatal(text)
 	}

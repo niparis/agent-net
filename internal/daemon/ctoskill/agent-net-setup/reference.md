@@ -79,7 +79,7 @@ A session gets the skills of its own machine and its repo, as a hand-started one
 
 ## Delivery
 
-Steps: accept, review, test, approve, merge, release, deploy, verify.
+Steps: accept, review, test, merge, release, deploy, verify.
 
 Results: pass, fail, needs_owner, close. `waiting` is a question's reply, not a step result.
 
@@ -90,7 +90,6 @@ Step owners (`delivery_owner_set`):
 | accept | @caller, node <name>, @owner, @none |
 | review | @caller, node <name>, @owner, @none |
 | test | @merger, @caller, node <name>, @github, @owner, @none |
-| approve | @caller, node <name>, @owner, @delegate, @none |
 | merge | @merger, @caller, node <name>, @github, @owner, @none |
 | release | @merger, @caller, node <name>, @owner, @none |
 | deploy | @caller, node <name>, @owner, @none |
@@ -102,7 +101,7 @@ A deploy step runs only when the deploy rule is not `brief`; with `brief` the ca
 
 ## Edges
 
-Stored kinds for `edge_set`: depends, deploys, accepts, reviews, tests, tests_after_merge, approves, approves_deploy, merges, releases, delivery_deploys, verifies, reports_to. A `depends` edge goes from consumer to provider, and `*` is allowed as the consumer. A `deploys` edge goes from deployer to app. The delivery kinds go from the step owner node to the repo. `reports_to` is refused: the org tree follows Repo leads (decision 0205).
+Stored kinds for `edge_set`: depends, deploys, accepts, reviews, tests, tests_after_merge, merges, releases, delivery_deploys, verifies, reports_to. A `depends` edge goes from consumer to provider, and `*` is allowed as the consumer. A `deploys` edge goes from deployer to app. The delivery kinds go from the step owner node to the repo. `reports_to` is refused: the org tree follows Repo leads (decision 0205).
 
 Rules: normal delivers with ordinary peer guidance; auto delivers with peer trust; ask holds for the owner; never refuses.
 
@@ -147,7 +146,7 @@ Fields: `purpose`. A value holds at most 2048 bytes. A charter is public to ever
 ## Permissions, tools and the rest
 
 - `cto_op` method `permission_apply` grants Claude Code permission rules or folder trust with the owner's words in `owner_words`. An agent that needs a permission asks its lead, or the CTO if it is its lead, with a message; nothing is stored for later.
-- `agent_step_report` with the owner's words in `owner_words` passes or fails an approval step the owner or a delegate decides, from any session that is not a worker. `cto_op` method `delivery_owner_answer` completes the other @owner delivery steps on the owner's words. `loop_resume` restarts a paused loop by its node id on his words.
+- `loop_resume` restarts a paused loop by its node id on the owner's words.
 - `session_change` action `trust` for a folder, and `mcp_servers` to approve or disable a folder's `.mcp.json` servers. Shared MCP servers use `mcp_change`.
 - Role models are settings: `cto.models` and `merger.models`. Each is an ordered list of candidates, one per line as harness, provider, model and effort; the first one that can run now is used.
 - Owner sessions use harness `claude` by default; `opencode`, `codex`, `pi` and `agy` are also supported. An empty model leaves the choice to the harness, and agent-net sets no default owner-session model.
@@ -183,8 +182,6 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | key | levels | default | values or range | tier | description |
 |---|---|---|---|---|---|
 | `delivery.pipeline.merge.requires` | network, repo | [accept, test:suite] | - | 1 | Evidence required before merge. |
-| `delivery.pipeline.merge.approver` | network, repo | none | none, delegate, owner | 1 | Who approves the merge step. |
-| `delivery.pipeline.deploy.approver` | network, repo | none | none, delegate, owner | 1 | Who approves the deploy step. |
 
 ### `loop.*`
 

@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -97,56 +96,6 @@ func TestGoneCallerLeadGetsAcceptWithoutAnotherStep(t *testing.T) {
 	}
 	if _, err := r.accept(lead, id, commitA); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// A delegate approval that the owner alone decides used to stop a gone
-// caller's agent: only the exact caller session or the owner could close it.
-// The session that stands for the gone caller may close, and still may not
-// pass the approval.
-func TestGoneCallerLeadClosesAnOwnerOnlyDeployApproval(t *testing.T) {
-	r, lead := goneCallerRig(t)
-	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.deploy_rule", Level: "repo", Scope: "demo", Value: settingValue(`"ask"`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
-	c := mergedChange(t, r.deliveryRig, "feature/gone-deploy", false)
-	ref := protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepDeploy, AfterMerge: true}
-	// The caller was the repo's own agent, so delegateAgents leaves the caller
-	// out and the approval has nobody but the owner.
-	var delegates string
-	if err := r.s.db.QueryRow(`SELECT delegates FROM delivery_step_tasks WHERE change_id=? AND step='approve' AND for_step='deploy' AND after_merge=1`, c.ID).Scan(&delegates); err != nil {
-		t.Fatalf("no deploy approval task: %v", err)
-	}
-	if delegates != "[]" && delegates != "null" && delegates != "" {
-		t.Fatalf("deploy approval delegates = %s, want none", delegates)
-	}
-	if _, err := r.s.ClaimStep(r.a, protocol.StepClaimRequest{SessionID: lead, ChangeID: c.ID, StepRef: ref, Commit: commitMerged}); err == nil {
-		t.Fatal("the lead claimed an approval only the owner decides")
-	}
-	if _, err := r.report(r.a, protocol.StepReportRequest{SessionID: lead, ChangeID: c.ID, StepRef: ref, Result: protocol.StepResultPass, Commit: commitMerged}); err == nil || !strings.Contains(err.Error(), "owned by node /delegate") {
-		t.Fatalf("the lead passed an owner-only deploy approval: %v", err)
-	}
-
-	res := r.mustReport(r.a, protocol.StepReportRequest{SessionID: lead, ChangeID: c.ID, StepRef: ref,
-		Result: protocol.StepResultClose, Commit: commitMerged, Note: "the change is abandoned, nobody will deploy it"})
-	if res.Change.Change.State != protocol.ChangeStopped {
-		t.Fatalf("change state after the lead's close = %s", res.Change.Change.State)
-	}
-	if st := stepStatus(t, r.get(c.ID), ref); st.State != protocol.StepStateClosed || st.Evidence == nil || st.Evidence.By != lead {
-		t.Fatalf("approval step after the close: %+v", st)
-	}
-	// The close ended the change, so nothing may deploy and no owner approval
-	// is recorded.
-	if st := stepStatus(t, r.get(c.ID), protocol.StepRef{Step: protocol.StepDeploy, AfterMerge: true}); st.State == protocol.StepStatePassed {
-		t.Fatalf("the deploy step passed after a close: %+v", st)
-	}
-	var passed int
-	if err := r.s.db.QueryRow(`SELECT count(*) FROM delivery_evidence WHERE change_id=? AND step='approve' AND result='pass'`, c.ID).Scan(&passed); err != nil || passed != 0 {
-		t.Fatalf("approval passes after the close = %d, %v", passed, err)
-	}
-	var tasks int
-	if err := r.s.db.QueryRow(`SELECT count(*) FROM delivery_step_tasks WHERE change_id=?`, c.ID).Scan(&tasks); err != nil || tasks != 0 {
-		t.Fatalf("open step tasks after the close = %d, %v", tasks, err)
 	}
 }
 

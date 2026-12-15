@@ -7,22 +7,6 @@ settings:
     levels: [network, repo]
     default: [accept, 'test:suite']
     live: true
-  - key: delivery.pipeline.merge.approver
-    description: Who approves the merge step.
-    kind: rule
-    type: enum
-    values: [none, delegate, owner]
-    levels: [network, repo]
-    default: none
-    live: true
-  - key: delivery.pipeline.deploy.approver
-    description: Who approves the deploy step.
-    kind: rule
-    type: enum
-    values: [none, delegate, owner]
-    levels: [network, repo]
-    default: none
-    live: true
   - key: workers.sandbox_level
     description: How far a worker's permissions are limited.
     kind: rule

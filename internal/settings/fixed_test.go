@@ -14,7 +14,6 @@ func TestFixedValuesAreTheCutDefaults(t *testing.T) {
 		"delivery.cleanup_first_delay":           "\"1m\"",
 		"delivery.cleanup_interval":              "\"30m\"",
 		"delivery.contract.accept":               "\"When visual proof is present, compare its frames with the brief's expected visible outcome. Read the diff. Check it does what the brief and the owner's own words asked, and adds no limit or check the owner did not ask for. When the change is about something the owner sees, try the real behaviour read-only. Do not run test suites: the test step owns tests. Pass, or fail with concrete findings for the author.\"",
-		"delivery.contract.approve":              "\"Check the change and evidence against the owner's instructions. Pass, fail with concrete reasons, or needs_owner when the decision belongs to the owner.\"",
 		"delivery.contract.deploy":               "\"Deploy the released commit with the repository's deployment steps and record what was deployed.\"",
 		"delivery.contract.merge":                "\"Fast-forward the default branch to the exact commit that passed CI. Never force-push.\"",
 		"delivery.contract.release":              "\"Release the merged commit with the repository's release steps and record the tag.\"",
@@ -117,12 +116,12 @@ func TestFixedValuesAreTheCutDefaults(t *testing.T) {
 func TestFixedValuesIgnoreStoredRows(t *testing.T) {
 	snap := Snapshot{Values: []Value{
 		{Key: "delivery.cleanup_interval", Level: "network", Scope: "network", Value: json.RawMessage(`"1h"`)},
-		{Key: "delivery.pipeline.merge.approver", Level: "network", Scope: "network", Value: json.RawMessage(`"delegate"`)},
+		{Key: "charter.autonomy_mode", Level: "network", Scope: "network", Value: json.RawMessage(`"wake"`)},
 	}}
 	if got := snap.Duration("delivery.cleanup_interval", Where{}); got.String() != "30m0s" {
 		t.Fatalf("cut value read a stored row: %s", got)
 	}
-	if got := snap.String("delivery.pipeline.merge.approver", Where{}); got != "delegate" {
+	if got := snap.String("charter.autonomy_mode", Where{}); got != "wake" {
 		t.Fatalf("kept value did not read its row: %q", got)
 	}
 }

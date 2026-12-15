@@ -56,17 +56,6 @@ func (c *Coordinator) HandleFrame(ctx context.Context, nodeID, typ string, raw [
 			return nil, true, reject("bad %s", typ)
 		}
 		data, err = c.store.ReportStep(nodeID, q)
-	case protocol.FrameDeliveryOwnerAnswer:
-		p, derr := decode[protocol.DeliveryOwnerAnswerFrame](raw)
-		if derr != nil || validOwner == nil || !validOwner(p.Owner) {
-			return nil, true, reject("owner authority required")
-		}
-		if !p.WordsVerified {
-			return nil, true, reject("owner_words were not verified: the owner must have typed them")
-		}
-		q := protocol.StepReportRequest{SessionID: p.Session, ChangeID: p.Request.Change, StepRef: p.Request.StepRef,
-			Result: p.Request.Result, Commit: p.Request.Commit, Fields: p.Request.Fields, DoneBy: protocol.EvidenceByOwner, Note: p.Request.Note}
-		data, err = c.store.ReportOwnerStep(nodeID, q, p.Request.OwnerWords)
 	case protocol.FrameStepClaim:
 		q, derr := decode[protocol.StepClaimRequest](raw)
 		if derr != nil {
@@ -111,10 +100,10 @@ func (c *Coordinator) HandleFrame(ctx context.Context, nodeID, typ string, raw [
 	if err != nil {
 		return nil, true, err
 	}
-	if typ == protocol.FrameChangeSubmit || typ == protocol.FrameStepReport || typ == protocol.FrameDeliveryOwnerAnswer {
+	if typ == protocol.FrameChangeSubmit || typ == protocol.FrameStepReport {
 		c.RequestStepTasks()
 	}
-	if typ == protocol.FrameStepReport || typ == protocol.FrameDeliveryOwnerAnswer {
+	if typ == protocol.FrameStepReport {
 		result := data.(protocol.StepReportResult)
 		if c.deps.SessionNode != nil {
 			if node, err := c.deps.SessionNode(result.Change.Change.Caller); err == nil && node != "" && c.deps.DispatchPending != nil {

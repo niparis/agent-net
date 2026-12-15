@@ -27,15 +27,13 @@ Order of the answer: tier 1 table, then tier 2 lines that apply, then one line "
 ## The decisions, in order
 
 1. **Register / place** - project_change add (existing path) or create (new: name, path, node_id, harness, model, remote). Placement: projects_layout. Default harness claude, model claude-opus-5-5 unless a learned default.
-2. **Approvals** - delivery.pipeline.merge.approver and delivery.pipeline.deploy.approver: none (default) | delegate | owner, per repo with settings_change values_write. Raise one only when the owner asks for that gate.
-3. **Lead** - who is first contact and decides. The org is three levels (decision 0205): the CTO, each repo's lead, and the repo's other sessions under that lead. Options: the repo's own agent (default) or a separate lead agent (agent_create + session_agent_set + lead_set ref repo). Name the lead session "<repo> - lead". A supervisory lead needs its own agent node with a rule "coordinate only"; deploy/merge scopes stay on the doing agent. Known trap: routing picks any live session of the lead AGENT; a lead session moved to another agent must also be set as the repo lead.
+2. **Lead** - who is first contact and decides. The org is three levels (decision 0205): the CTO, each repo's lead, and the repo's other sessions under that lead. Options: the repo's own agent (default) or a separate lead agent (agent_create + session_agent_set + lead_set ref repo). Name the lead session "<repo> - lead". A supervisory lead needs its own agent node with a rule "coordinate only"; deploy/merge scopes stay on the doing agent. Known trap: routing picks any live session of the lead AGENT; a lead session moved to another agent must also be set as the repo lead.
 4. **Who writes code** - Per-session delegate policy: off | native (harness subagent) | workers (+ coder_model). Workers: picker chooses model unless owner names one (owner_words). Sandbox: sandboxed | no-network | read-only. Worker limit: workers.max_per_machine (11). Picker: picker.ceiling_rule.
 6. **Merge path** - pick one:
    - caller merges (merge_authority full, the default)
    - merge queue: merger_start (Sonnet is enough; it runs test + merge + release-after-merge) - best when several workers land in parallel
    - lead merges members' work: members hand their branch to the repo lead (the default for a repo with a lead)
-   - approval gate: merge_authority delegated (someone above holds merge) or ask (owner per merge)
-   Tests: tests_before_merge optional | suite | suite-new-tests | suite-new-tests-review. Evidence: delivery.pipeline.merge.requires (accept, test:suite by default; review is opt-in). Approvers: see (2).
+   Tests: tests_before_merge optional | suite | suite-new-tests | suite-new-tests-review. Evidence: delivery.pipeline.merge.requires (accept, test:suite by default; review is opt-in).
 7. **Review** - optional/manual step. The caller can name a reviewer session.
 8. **Release** - with a merger: merger releases after merge (delivery_owner_set step release, after_merge true, node @merger). Without: caller. Test-only trains do not release.
 9. **Deploy** - deploys edge from deployer (e.g. homelab-agent) to app; deploy_rule brief (deploy as briefed) | ask | owner. Deploy scope follows the edge.

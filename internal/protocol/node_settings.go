@@ -262,18 +262,9 @@ var (
 )
 
 // MergeRuleText is a merge authority in plain words, for the trust note of a
-// message and the per-turn text. A custom authority names the approver of the
-// repo's merge step.
-func MergeRuleText(authority string, snap settings.Snapshot, repo string) string {
+// message and the per-turn text.
+func MergeRuleText(authority string, snap settings.Snapshot, _ string) string {
 	if authority == ShorthandCustom {
-		if approve, ok := pipelineApproval(snap, repo, StepRef{Step: StepApprove, For: StepMerge}); ok {
-			switch approve.Owner.Kind {
-			case OwnerNode:
-				return "merge needs approval from " + approve.Owner.Node + " for the exact merge"
-			case OwnerCaller:
-				return "merge needs the caller's approval for the exact merge"
-			}
-		}
 		authority = MergeAsk
 	}
 	if authority != MergeDelegated && authority != MergeAsk {
@@ -283,35 +274,13 @@ func MergeRuleText(authority string, snap settings.Snapshot, repo string) string
 }
 
 // DeployRuleText is a deploy rule in plain words, for the node's own sessions
-// and for whoever deploys it. A custom rule names the approver of the repo's
-// deploy step.
-func DeployRuleText(rule string, snap settings.Snapshot, repo string) string {
+// and for whoever deploys it.
+func DeployRuleText(rule string, snap settings.Snapshot, _ string) string {
 	if rule == ShorthandCustom {
-		if approve, ok := pipelineApproval(snap, repo, StepRef{Step: StepApprove, For: StepDeploy, AfterMerge: true}); ok {
-			switch approve.Owner.Kind {
-			case OwnerNode:
-				return "deploy needs approval from " + approve.Owner.Node
-			case OwnerCaller:
-				return "deploy needs the caller's approval"
-			}
-		}
 		rule = DeployOwner
 	}
 	if rule != DeployAsk && rule != DeployOwner {
 		rule = DeployBrief
 	}
 	return snap.String("delivery.deploy_text_"+rule, settings.Where{})
-}
-
-// pipelineApproval finds one approval step of a repo's pipeline. Only a
-// snapshot past the pipeline cutover has one.
-func pipelineApproval(snap settings.Snapshot, repo string, ref StepRef) (PipelineStep, bool) {
-	if !snap.DeliveryPipelineCutover || repo == "" {
-		return PipelineStep{}, false
-	}
-	p, err := PipelineFromSettings(snap, repo)
-	if err != nil {
-		return PipelineStep{}, false
-	}
-	return p.Find(ref)
 }

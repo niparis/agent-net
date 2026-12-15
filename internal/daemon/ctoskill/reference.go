@@ -151,7 +151,7 @@ func Reference() string {
 
 	w("## Permissions, tools and the rest\n\n")
 	w("- `cto_op` method `permission_apply` grants Claude Code permission rules or folder trust with the owner's words in `owner_words`. An agent that needs a permission asks its lead, or the CTO if it is its lead, with a message; nothing is stored for later.\n")
-	w("- `agent_step_report` with the owner's words in `owner_words` passes or fails an approval step the owner or a delegate decides, from any session that is not a worker. `cto_op` method `delivery_owner_answer` completes the other @owner delivery steps on the owner's words. `loop_resume` restarts a paused loop by its node id on his words.\n")
+	w("- `loop_resume` restarts a paused loop by its node id on the owner's words.\n")
 	w("- `session_change` action `trust` for a folder, and `mcp_servers` to approve or disable a folder's `.mcp.json` servers. Shared MCP servers use `mcp_change`.\n")
 	w("- Role models are settings: `cto.models` and `merger.models`. Each is an ordered list of candidates, one per line as harness, provider, model and effort; the first one that can run now is used.\n")
 	w("- Owner sessions use harness `claude` by default; `opencode`, `codex`, `pi` and `agy` are also supported. An empty model leaves the choice to the harness, and agent-net sets no default owner-session model.\n")

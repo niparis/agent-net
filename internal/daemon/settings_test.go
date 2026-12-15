@@ -31,11 +31,11 @@ func TestSettingsSnapshotOfflineAndOrder(t *testing.T) {
 	if err = d.loadSettingsSnapshot(); err != nil {
 		t.Fatal(err)
 	}
-	e, err := d.SettingsSnapshot().Resolve("delivery.pipeline.merge.approver", settings.Where{})
-	if err != nil || string(e.Value) != `"none"` {
+	e, err := d.SettingsSnapshot().Resolve("charter.autonomy_mode", settings.Where{})
+	if err != nil || string(e.Value) != `"off"` {
 		t.Fatalf("default %+v %v", e, err)
 	}
-	frame := []byte(`{"revision":5,"recipe":"x","values":[{"key":"delivery.pipeline.merge.approver","level":"network","scope":"network","item":"","value":"delegate"},{"key":"future","level":"network","scope":"network","value":1}]}`)
+	frame := []byte(`{"revision":5,"recipe":"x","values":[{"key":"charter.autonomy_mode","level":"network","scope":"network","item":"","value":"wake"},{"key":"future","level":"network","scope":"network","value":1}]}`)
 	if err = d.acceptSettingsSnapshot(frame, true); err != nil {
 		t.Fatal(err)
 	}
@@ -43,9 +43,9 @@ func TestSettingsSnapshotOfflineAndOrder(t *testing.T) {
 	if len(snap.Values) != 1 {
 		t.Fatalf("unknown key not dropped: %+v", snap)
 	}
-	snap.Values[0].Value = json.RawMessage(`"none"`)
-	e, _ = d.SettingsSnapshot().Resolve("delivery.pipeline.merge.approver", settings.Where{})
-	if string(e.Value) != `"delegate"` {
+	snap.Values[0].Value = json.RawMessage(`"off"`)
+	e, _ = d.SettingsSnapshot().Resolve("charter.autonomy_mode", settings.Where{})
+	if string(e.Value) != `"wake"` {
 		t.Fatal("accessor was mutable")
 	}
 	if err = d.acceptSettingsSnapshot([]byte(`{"revision":4,"values":[]}`), false); err != nil {
@@ -77,23 +77,23 @@ func TestSettingsSnapshotOfflineAndOrder(t *testing.T) {
 
 func TestDeliveryPipelineCutoverSurvivesSnapshotValidation(t *testing.T) {
 	d := &Daemon{}
-	snap, err := d.cleanSettingsSnapshot([]byte(`{"revision":1,"delivery_cutover":true,"delivery_pipeline_cutover":true,"values":[{"key":"delivery.pipeline.merge.approver","level":"repo","scope":"demo","item":"","value":"owner"}]}`))
+	snap, err := d.cleanSettingsSnapshot([]byte(`{"revision":1,"delivery_cutover":true,"delivery_pipeline_cutover":true,"values":[{"key":"delivery.pipeline.merge.requires","level":"repo","scope":"demo","item":"","value":["accept","test:suite","test:tests_added"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := snap.String("delivery.merge_authority", settings.Where{Repo: "demo"}); got != "ask" {
+	if got := snap.String("delivery.tests_before_merge", settings.Where{Repo: "demo"}); got != "suite-new-tests" {
 		t.Fatalf("pipeline shorthand = %q", got)
 	}
 }
 
 func TestDeliveryAssignmentsSurviveSnapshotValidation(t *testing.T) {
 	d := &Daemon{}
-	snap, err := d.cleanSettingsSnapshot([]byte(`{"revision":1,"delivery_cutover":true,"delivery_pipeline_cutover":true,"delivery_assignments":[{"project":"demo","step":"approve","for":"merge","node":"reviewer","kind":"approves"}],"values":[]}`))
+	snap, err := d.cleanSettingsSnapshot([]byte(`{"revision":1,"delivery_cutover":true,"delivery_pipeline_cutover":true,"delivery_assignments":[{"project":"demo","step":"review","node":"reviewer","kind":"reviews"}],"values":[]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := snap.String("delivery.merge_authority", settings.Where{Repo: "demo"}); got != "custom" {
-		t.Fatalf("graph assignment shorthand = %q", got)
+	if len(snap.DeliveryAssignments) != 1 || snap.DeliveryAssignments[0].Node != "reviewer" {
+		t.Fatalf("graph assignments = %+v", snap.DeliveryAssignments)
 	}
 }
 
@@ -115,7 +115,7 @@ func TestSettingsSnapshotLinkIgnoresUnknownFrames(t *testing.T) {
 		defer ws.CloseNow()
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		for _, frame := range []string{`{"type":"settings.sync","revision":9,"values":[{"key":"delivery.pipeline.merge.approver","level":"network","scope":"network","value":"delegate"}]}`, `{"type":"future.unknown"}`, `{"type":"node.name","hostname":"fixture"}`} {
+		for _, frame := range []string{`{"type":"settings.sync","revision":9,"values":[{"key":"charter.autonomy_mode","level":"network","scope":"network","value":"wake"}]}`, `{"type":"future.unknown"}`, `{"type":"node.name","hostname":"fixture"}`} {
 			if err = ws.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
 				sent <- err
 				return
@@ -179,16 +179,16 @@ func TestSettingsCTOWriteAndRead(t *testing.T) {
 	if _, err := n.d.runCTOToolRaw(ctx, "settings_change", advice); err != nil {
 		t.Fatalf("advice: %v", err)
 	}
-	rule := json.RawMessage(`{"area":"values_write","changes":[{"key":"delivery.pipeline.merge.approver","level":"network","scope":"network","value":"owner"}],"reason":"test"}`)
+	rule := json.RawMessage(`{"area":"values_write","changes":[{"key":"charter.autonomy_mode","level":"network","scope":"network","value":"wake"}],"reason":"test"}`)
 	if _, err := n.d.runCTOToolRaw(ctx, "settings_change", rule); err != nil {
 		t.Fatalf("rule: %v", err)
 	}
 	snap, _ := g.gw.Store().SettingsSnapshot()
-	e, _ := snap.Resolve("delivery.pipeline.merge.approver", settings.Where{})
-	if string(e.Value) != `"owner"` {
+	e, _ := snap.Resolve("charter.autonomy_mode", settings.Where{})
+	if string(e.Value) != `"wake"` {
 		t.Fatalf("after the CTO write: %s", e.Value)
 	}
-	out, err := n.d.readCTOTool(ctx, "agent_settings_read", json.RawMessage(`{"key":"delivery.pipeline.merge.approver"}`))
+	out, err := n.d.readCTOTool(ctx, "agent_settings_read", json.RawMessage(`{"key":"charter.autonomy_mode"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestSettingsOwnerGate(t *testing.T) {
 	cli := cliClient(t, n)
 	agentNode := startNodeCfg(t, g, nodeOpts{cmdline: "/usr/bin/pi"}, nil)
 	agent, _ := helloPi(t, agentNode, "settings-reader", "/work/fixture", true)
-	write := map[string]any{"changes": []any{map[string]any{"key": "delivery.pipeline.merge.approver", "level": "network", "scope": "network", "value": "owner"}}, "by": "cto", "reason": "owner test"}
+	write := map[string]any{"changes": []any{map[string]any{"key": "charter.autonomy_mode", "level": "network", "scope": "network", "value": "wake"}}, "by": "cto", "reason": "owner test"}
 	if _, err := agent.call("settings_write", write); err == nil {
 		t.Fatal("ordinary agent wrote rule")
 	}
@@ -214,8 +214,8 @@ func TestSettingsOwnerGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := snap.Resolve("delivery.pipeline.merge.approver", settings.Where{})
-	if err != nil || string(e.Value) != `"owner"` {
+	e, err := snap.Resolve("charter.autonomy_mode", settings.Where{})
+	if err != nil || string(e.Value) != `"wake"` {
 		t.Fatalf("owner write: %+v %v", e, err)
 	}
 
@@ -226,13 +226,13 @@ func TestSettingsDeliveryRuleCTOAppliesAtOnce(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
 	ctx := context.Background()
-	raw := json.RawMessage(`{"area":"values_write","changes":[{"key":"delivery.merge_authority","level":"network","scope":"network","value":"ask"}],"reason":"approval"}`)
+	raw := json.RawMessage(`{"area":"values_write","changes":[{"key":"delivery.tests_before_merge","level":"network","scope":"network","value":"suite-new-tests"}],"reason":"tests"}`)
 	if _, err := n.d.runCTOToolRaw(ctx, "settings_change", raw); err != nil {
 		t.Fatal(err)
 	}
 	snap, _ := g.gw.Store().SettingsSnapshot()
-	e, _ := snap.Resolve("delivery.merge_authority", settings.Where{})
-	if string(e.Value) != `"ask"` {
+	e, _ := snap.Resolve("delivery.tests_before_merge", settings.Where{})
+	if string(e.Value) != `"suite-new-tests"` {
 		t.Fatalf("the CTO write did not apply: %s", e.Value)
 	}
 }
@@ -243,14 +243,14 @@ func TestSettingsCTORejectsInvalidChanges(t *testing.T) {
 	n := startNode(t, g, nodeOpts{})
 	ctx := context.Background()
 	invalid := []string{
-		`[{"key":"delivery.merge_authority","level":"repo","scope":"","value":"ask"}]`,
-		`[{"key":"delivery.merge_authority","level":"network","scope":"other","value":"ask"}]`,
+		`[{"key":"delivery.tests_before_merge","level":"repo","scope":"","value":"suite-new-tests"}]`,
+		`[{"key":"delivery.tests_before_merge","level":"network","scope":"other","value":"suite-new-tests"}]`,
 		`[{"key":"max_agents","level":"session","scope":"alpha","value":2}]`,
-		`[{"key":"delivery.merge_authority","level":"network","scope":"network","item":"x","value":"ask"}]`,
-		`[{"key":"delivery.merge_authority","level":"network","scope":"network","delete":true,"value":"ask"}]`,
-		`[{"key":"delivery.merge_authority","level":"network","scope":"network"}]`,
-		`[{"key":"delivery.merge_authority","level":"network","scope":"network","value":"ask","expect":true}]`,
-		`[{"key":"delivery.merge_authority","level":"network","scope":"network","value":"ask"},{"key":"delivery.merge_authority","level":"network","scope":"network","value":"full"}]`,
+		`[{"key":"delivery.tests_before_merge","level":"network","scope":"network","item":"x","value":"suite-new-tests"}]`,
+		`[{"key":"delivery.tests_before_merge","level":"network","scope":"network","delete":true,"value":"suite-new-tests"}]`,
+		`[{"key":"delivery.tests_before_merge","level":"network","scope":"network"}]`,
+		`[{"key":"delivery.tests_before_merge","level":"network","scope":"network","value":"suite-new-tests","expect":true}]`,
+		`[{"key":"delivery.tests_before_merge","level":"network","scope":"network","value":"suite-new-tests"},{"key":"delivery.tests_before_merge","level":"network","scope":"network","value":"suite"}]`,
 		`[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":70,"expect":true}]`,
 	}
 	for _, changes := range invalid {
@@ -263,7 +263,7 @@ func TestSettingsCTORejectsInvalidChanges(t *testing.T) {
 	if err != nil || snap.Revision != 0 {
 		t.Fatalf("validation changed settings: %+v %v", snap, err)
 	}
-	valid := json.RawMessage(`{"area":"values_write","changes":[{"key":"delivery.pipeline.merge.approver","level":"network","scope":"network","value":"owner","expect":null}]}`)
+	valid := json.RawMessage(`{"area":"values_write","changes":[{"key":"charter.autonomy_mode","level":"network","scope":"network","value":"wake","expect":null}]}`)
 	if _, err := n.d.runCTOToolRaw(ctx, "settings_change", valid); err != nil {
 		t.Fatalf("null expected absent: %v", err)
 	}
@@ -282,10 +282,10 @@ func TestSettingsNamedTargetReadAndCTOParity(t *testing.T) {
 	if _, err := st.UpsertSession(n.cfg.NodeID, protocol.SessionInfo{Harness: "pi", NativeID: "named-target", Repo: protocol.RepoInfo{Project: "shop"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.WriteSettings([]gateway.SettingsChange{{Key: "delivery.pipeline.merge.approver", Level: "repo", Scope: "shop", Value: json.RawMessage(`"delegate"`)}}, "owner", "fixture"); err != nil {
+	if _, err := st.WriteSettings([]gateway.SettingsChange{{Key: "charter.autonomy_mode", Level: "repo", Scope: "shop", Value: json.RawMessage(`"wake"`)}}, "owner", "fixture"); err != nil {
 		t.Fatal(err)
 	}
-	request := protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver", Target: &protocol.SettingsTarget{Level: "repo", Name: "shop"}}
+	request := protocol.SettingsReadRequest{Key: "charter.autonomy_mode", Target: &protocol.SettingsTarget{Level: "repo", Name: "shop"}}
 	rawArgs, _ := json.Marshal(request)
 	value, err := n.d.runCTOToolRaw(ctx, "agent_settings_read", rawArgs)
 	if err != nil {
@@ -299,7 +299,7 @@ func TestSettingsNamedTargetReadAndCTOParity(t *testing.T) {
 		t.Fatalf("CTO named read: %s %v", encoded, err)
 	}
 	row := out.Settings[0]
-	if string(row.Value) != `"delegate"` || string(row.Explicit) != `"delegate"` || row.Source != "repo shop" || row.SourceLevel != "repo" {
+	if string(row.Value) != `"wake"` || string(row.Explicit) != `"wake"` || row.Source != "repo shop" || row.SourceLevel != "repo" {
 		t.Fatalf("repo target fields: %+v", row)
 	}
 	if row.SourceRef == nil || row.SourceRef.Kind != "repo" || row.SourceRef.ID != "shop" || row.SourceRef.Name != "shop" {
@@ -322,7 +322,7 @@ func TestSettingsNamedTargetReadAndCTOParity(t *testing.T) {
 		t.Fatalf("public and CTO reads differ:\n%s\n%s", ordinaryJSON, ctoJSON)
 	}
 
-	agent, err := n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver", Target: &protocol.SettingsTarget{Level: "agent", Name: "shop"}}, false)
+	agent, err := n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "charter.autonomy_mode", Target: &protocol.SettingsTarget{Level: "agent", Name: "shop"}}, false)
 	if err != nil || len(agent) != 1 {
 		t.Fatalf("agent namesake: %+v %v", agent, err)
 	}
@@ -330,15 +330,15 @@ func TestSettingsNamedTargetReadAndCTOParity(t *testing.T) {
 		t.Fatalf("agent namesake read: %+v", agent[0])
 	}
 
-	legacy, err := n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver", Repo: "shop"}, false)
-	if err != nil || len(legacy) != 1 || string(legacy[0].Value) != `"delegate"` || string(legacy[0].Explicit) != `"delegate"` || legacy[0].Target != nil {
+	legacy, err := n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "charter.autonomy_mode", Repo: "shop"}, false)
+	if err != nil || len(legacy) != 1 || string(legacy[0].Value) != `"wake"` || string(legacy[0].Explicit) != `"wake"` || legacy[0].Target != nil {
 		t.Fatalf("legacy repo read changed: %+v %v", legacy, err)
 	}
 
-	if _, err = n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver", Repo: "shop", Target: request.Target}, false); err == nil {
+	if _, err = n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "charter.autonomy_mode", Repo: "shop", Target: request.Target}, false); err == nil {
 		t.Fatal("target and repo accepted together")
 	}
-	if _, err = n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.merge.approver", Target: &protocol.SettingsTarget{Level: "repo", Name: "missing"}}, false); err == nil {
+	if _, err = n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "charter.autonomy_mode", Target: &protocol.SettingsTarget{Level: "repo", Name: "missing"}}, false); err == nil {
 		t.Fatal("unknown target read")
 	}
 }

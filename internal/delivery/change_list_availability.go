@@ -96,7 +96,7 @@ func (s *Store) changeListNodeOnline(pipelines map[string]protocol.Pipeline, own
 	}
 	for _, tasks := range owners {
 		for _, task := range tasks {
-			if task.owner != callerTaskOwner && task.owner != mergerTaskOwner && task.owner != delegateTaskOwner {
+			if task.owner != callerTaskOwner && task.owner != mergerTaskOwner {
 				names[task.owner] = true
 			}
 		}

@@ -19,11 +19,6 @@ type SettingsResult struct {
 }
 type settingAddress struct{ key, level, scope, item string }
 
-type settingGraphChange struct {
-	address settingAddress
-	edge    protocol.Edge
-}
-
 func address(c SettingsChange) settingAddress { return settingAddress{c.Key, c.Level, c.Scope, c.Item} }
 
 // settingsNotify runs only after commit. The hook is installed by the gateway.
@@ -149,7 +144,7 @@ func (s *Store) settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 	if err != nil {
 		return out, err
 	}
-	rows, err = tx.Query(`SELECT target,kind,source FROM graph_edges WHERE kind IN ('accepts','reviews','tests','tests_after_merge','approves','approves_deploy','merges','releases','deploys','delivery_deploys','verifies') ORDER BY target,kind,source`)
+	rows, err = tx.Query(`SELECT target,kind,source FROM graph_edges WHERE kind IN ('accepts','reviews','tests','tests_after_merge','merges','releases','deploys','delivery_deploys','verifies') ORDER BY target,kind,source`)
 	if err != nil {
 		return out, err
 	}
@@ -167,35 +162,6 @@ func (s *Store) settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 	rows.Close()
 	if err != nil {
 		return out, err
-	}
-	// Older daemons cannot express a node approver. Project the resulting
-	// shorthand to them, using the stricter owner rule for custom approvers.
-	for _, a := range out.DeliveryAssignments {
-		alias, fallback := "", ""
-		switch a.Kind {
-		case "approves":
-			alias, fallback = "delivery.merge_authority", "ask"
-		case "approves_deploy":
-			alias, fallback = "delivery.deploy_rule", "owner"
-		default:
-			continue
-		}
-		value := out.String(alias, settings.Where{Repo: a.Project})
-		if value == "custom" {
-			value = fallback
-		}
-		encoded, _ := json.Marshal(value)
-		found := false
-		for i := range out.Values {
-			v := &out.Values[i]
-			if v.Key == alias && v.Level == "repo" && v.Scope == a.Project && v.Item == "" {
-				v.Value = encoded
-				found = true
-			}
-		}
-		if !found {
-			out.Values = append(out.Values, settings.Value{Key: alias, Level: "repo", Scope: a.Project, Value: encoded})
-		}
 	}
 	return out, nil
 }
@@ -373,41 +339,6 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor stri
 			staged[a] = v
 		}
 	}
-	var graphChanges []settingGraphChange
-	for _, c := range changes {
-		alias := aliases[address(c)]
-		if c.Level != "repo" || (alias != "delivery.merge_authority" && alias != "delivery.deploy_rule") {
-			continue
-		}
-		// Preserve explicit assignments when the underlying approver rule is unchanged.
-		oldRule, oldErr := before.Resolve(c.Key, settings.Where{Repo: c.Scope})
-		newSnap := settings.Snapshot{DeliveryPipelineCutover: true}
-		for a, v := range staged {
-			newSnap.Values = append(newSnap.Values, settings.Value{Key: a.key, Level: a.level, Scope: a.scope, Item: a.item, Value: v})
-		}
-		newRule, newErr := newSnap.Resolve(c.Key, settings.Where{Repo: c.Scope})
-		kind := "approves"
-		if alias == "delivery.deploy_rule" {
-			kind = "approves_deploy"
-		}
-		var e protocol.Edge
-		e.To, e.Kind = c.Scope, kind
-		err := tx.QueryRow(`SELECT source,mode,rule FROM graph_edges WHERE target=? AND kind=?`, c.Scope, kind).Scan(&e.From, &e.Mode, &e.Rule)
-		if err != nil && err != sql.ErrNoRows {
-			return result, err
-		}
-		if err == nil && oldErr == nil && newErr == nil && bytes.Equal(oldRule.Value, newRule.Value) {
-			if current[address(c)] == nil {
-				delete(staged, address(c))
-			} else {
-				staged[address(c)] = current[address(c)]
-			}
-			continue
-		}
-		if err == nil {
-			graphChanges = append(graphChanges, settingGraphChange{address: address(c), edge: e})
-		}
-	}
 	all := map[settingAddress]bool{}
 	for a := range staged {
 		all[a] = true
@@ -419,11 +350,6 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor stri
 	for a := range all {
 		if !bytes.Equal(staged[a], current[a]) {
 			changed = append(changed, a)
-		}
-	}
-	for _, graph := range graphChanges {
-		if !containsAddress(changed, graph.address) {
-			changed = append(changed, graph.address)
 		}
 	}
 	if len(changed) == 0 {
@@ -458,23 +384,9 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor stri
 		}
 
 	}
-	for _, graph := range graphChanges {
-		e := graph.edge
-		if _, err := tx.Exec(`DELETE FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind); err != nil {
-			return result, err
-		}
-	}
 	return result, nil
 }
 
-func containsAddress(all []settingAddress, want settingAddress) bool {
-	for _, a := range all {
-		if a == want {
-			return true
-		}
-	}
-	return false
-}
 func hasLevel(levels []string, level string) bool {
 	for _, l := range levels {
 		if l == level {

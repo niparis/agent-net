@@ -81,14 +81,14 @@ func TestSettingsSnapshotSyncLink(t *testing.T) {
 	if first.Revision != 0 {
 		t.Fatal(first.Revision)
 	}
-	_, err = g.handle(ctx, &nodeConn{}, "settings.write", []byte(`{"changes":[{"key":"delivery.pipeline.merge.approver","level":"network","scope":"network","value":"owner"}],"reason":"test","by":"owner"}`))
+	_, err = g.handle(ctx, &nodeConn{}, "settings.write", []byte(`{"changes":[{"key":"charter.autonomy_mode","level":"network","scope":"network","value":"wake"}],"reason":"test","by":"owner"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	next := readSync()
 	canonical := false
 	for _, v := range next.Values {
-		if v.Key == "delivery.pipeline.merge.approver" && string(v.Value) == `"owner"` {
+		if v.Key == "charter.autonomy_mode" && string(v.Value) == `"wake"` {
 			canonical = true
 		}
 	}
@@ -205,7 +205,7 @@ func TestSettingsWriteFrames(t *testing.T) {
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	nc := &nodeConn{}
-	write := `{"changes":[{"key":"delivery.pipeline.merge.approver","level":"network","scope":"network","value":"delegate"}],"reason":"test","by":"cto"}`
+	write := `{"changes":[{"key":"charter.autonomy_mode","level":"network","scope":"network","value":"wake"}],"reason":"test","by":"cto"}`
 	result, err := g.handle(context.Background(), nc, "settings.write", []byte(write))
 	if err != nil {
 		t.Fatalf("write: %v", err)
@@ -227,26 +227,26 @@ func TestSettingsFramesAtomicActor(t *testing.T) {
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	ctx := context.Background()
-	child := `{"changes":[{"key":"delivery.merge_authority","level":"repo","scope":"alpha","value":"full"}],"by":"owner"}`
+	child := `{"changes":[{"key":"delivery.tests_before_merge","level":"repo","scope":"alpha","value":"suite"}],"by":"owner"}`
 	if _, err := g.handle(ctx, &nodeConn{}, "settings.write", []byte(child)); err != nil {
 		t.Fatal(err)
 	}
-	cto := `{"changes":[{"key":"delivery.merge_authority","level":"network","scope":"network","value":"delegated"}],"by":"cto"}`
+	cto := `{"changes":[{"key":"delivery.tests_before_merge","level":"network","scope":"network","value":"suite-new-tests"}],"by":"cto"}`
 	got, err := g.handle(ctx, &nodeConn{}, "settings.write", []byte(cto))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = got
-	bad := `{"changes":[{"key":"delivery.pipeline.deploy.approver","level":"network","scope":"network","value":"delegate"},{"key":"delivery.merge_authority","level":"network","scope":"network","value":"ask","expect":"full"}],"by":"owner"}`
-	if _, err = g.handle(ctx, &nodeConn{}, "settings.write", []byte(bad)); err == nil || !strings.Contains(err.Error(), `current "delegated"`) {
+	bad := `{"changes":[{"key":"charter.wake_on_message","level":"network","scope":"network","value":"off"},{"key":"delivery.tests_before_merge","level":"network","scope":"network","value":"optional","expect":"suite"}],"by":"owner"}`
+	if _, err = g.handle(ctx, &nodeConn{}, "settings.write", []byte(bad)); err == nil || !strings.Contains(err.Error(), `current "suite-new-tests"`) {
 		t.Fatalf("conflict: %v", err)
 	}
 	snap, _ := s.SettingsSnapshot()
 	if snap.Revision != 2 {
 		t.Fatalf("partial batch: %+v", snap)
 	}
-	e, _ := snap.Resolve("delivery.pipeline.deploy.approver", settings.Where{})
-	if string(e.Value) != `"none"` {
+	e, _ := snap.Resolve("charter.wake_on_message", settings.Where{})
+	if string(e.Value) != `"on"` {
 		t.Fatal("partial batch applied")
 	}
 
@@ -255,11 +255,11 @@ func TestSettingsFramesAtomicActor(t *testing.T) {
 func TestSettingsBotReadPublicValues(t *testing.T) {
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
-	_, err := s.WriteSettings([]SettingsChange{{Key: "delivery.pipeline.merge.approver", Level: "network", Scope: "network", Value: settingValue(`"delegate"`)}}, "cto", "test")
+	_, err := s.WriteSettings([]SettingsChange{{Key: "charter.autonomy_mode", Level: "network", Scope: "network", Value: settingValue(`"wake"`)}}, "cto", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := g.botToolCall(context.Background(), "s_bot", "agent_settings_read", map[string]any{"key": "delivery.pipeline.merge.approver"})
+	out, err := g.botToolCall(context.Background(), "s_bot", "agent_settings_read", map[string]any{"key": "charter.autonomy_mode"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,14 +273,14 @@ func TestSettingsBotReadPublicValues(t *testing.T) {
 
 func TestSettingsConflictNamesUnsetValue(t *testing.T) {
 	s, _ := newTestStore(t)
-	_, err := s.WriteSettings([]SettingsChange{{Key: "delivery.pipeline.merge.approver", Level: "network", Scope: "network", Value: settingValue(`"delegate"`), Expect: settingValue(`"owner"`)}}, "owner", "test")
+	_, err := s.WriteSettings([]SettingsChange{{Key: "charter.autonomy_mode", Level: "network", Scope: "network", Value: settingValue(`"wake"`), Expect: settingValue(`"off"`)}}, "owner", "test")
 	if err == nil || !strings.Contains(err.Error(), "current not set") {
 		t.Fatalf("conflict: %v", err)
 	}
 }
 
 func TestSettingsFramesRejectUnknownActors(t *testing.T) {
-	for _, tc := range []struct{ key, value string }{{"delivery.pipeline.merge.approver", `"owner"`}, {"sessions.compaction_threshold_percent", `50`}} {
+	for _, tc := range []struct{ key, value string }{{"charter.autonomy_mode", `"wake"`}, {"sessions.compaction_threshold_percent", `50`}} {
 		for _, actor := range []string{"", "agent", "CTO", "agent-net cutover", "owner (CTO proposal p_1)", "owner (CTO proposal p_bad)", protocol.CTOOwnerWordsActor + " extra"} {
 			t.Run(tc.key+"/"+actor, func(t *testing.T) {
 				s, _ := newTestStore(t)
@@ -315,11 +315,11 @@ func TestSettingsExpectNullMeansUnset(t *testing.T) {
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	ctx := context.Background()
-	frame := `{"by":"owner","changes":[{"key":"delivery.pipeline.merge.approver","level":"network","scope":"network","value":"delegate","expect":null}]}`
+	frame := `{"by":"owner","changes":[{"key":"charter.autonomy_mode","level":"network","scope":"network","value":"wake","expect":null}]}`
 	if _, err := g.handle(ctx, &nodeConn{}, "settings.write", []byte(frame)); err != nil {
 		t.Fatalf("null expected absent: %v", err)
 	}
-	if _, err := g.handle(ctx, &nodeConn{}, "settings.write", []byte(frame)); err == nil || !strings.Contains(err.Error(), "current \"delegate\"") {
+	if _, err := g.handle(ctx, &nodeConn{}, "settings.write", []byte(frame)); err == nil || !strings.Contains(err.Error(), "current \"wake\"") {
 		t.Fatalf("null must conflict with a stored value: %v", err)
 	}
 }
@@ -350,7 +350,7 @@ func TestSettingsValidationIsTransactionalAndSilent(t *testing.T) {
 	s, _ := newTestStore(t)
 	pushes := 0
 	s.settingsHook = func() { pushes++ }
-	change := SettingsChange{Key: "delivery.pipeline.merge.approver", Level: "network", Scope: "network", Value: settingValue(`"delegate"`)}
+	change := SettingsChange{Key: "charter.autonomy_mode", Level: "network", Scope: "network", Value: settingValue(`"wake"`)}
 	if err := s.ValidateSettings([]SettingsChange{change}, "owner"); err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +373,7 @@ func TestSettingsFramesAllowOnlyNamedActors(t *testing.T) {
 				t.Fatal(err)
 			}
 			_ = result
-			rule := protocol.SettingsWrite{By: actor, Changes: []SettingsChange{{Key: "delivery.pipeline.merge.approver", Level: "network", Scope: "network", Value: settingValue(`"delegate"`)}}}
+			rule := protocol.SettingsWrite{By: actor, Changes: []SettingsChange{{Key: "charter.autonomy_mode", Level: "network", Scope: "network", Value: settingValue(`"wake"`)}}}
 			raw, _ = json.Marshal(rule)
 			_, err = g.handle(context.Background(), &nodeConn{}, "settings.write", raw)
 			if (strings.HasPrefix(actor, "owner") || actor == "cto") && err != nil {

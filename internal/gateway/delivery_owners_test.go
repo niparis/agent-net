@@ -3,13 +3,11 @@ package gateway
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/settings"
 )
 
 func TestDeliveryOwnerGraphEdges(t *testing.T) {
@@ -123,20 +121,13 @@ func TestDeliveryDeployAssignmentPreservesRequestEdges(t *testing.T) {
 	if err := r.s.SetEdge(protocol.Edge{From: "*", To: "demo", Kind: "depends", Rule: "never"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.deploy_rule", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
 	q := protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "deploy", Node: "other"}
 	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	p, err := r.s.deliveryPipeline("demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	step, _ := p.Find(protocol.StepRef{Step: protocol.StepDeploy, AfterMerge: true})
-	if step.Owner.Node != "other" {
-		t.Fatalf("explicit deploy owner: %+v", step.Owner)
+	var ownsDeploy string
+	if err := r.s.db.QueryRow(`SELECT source FROM graph_edges WHERE target='demo' AND kind='delivery_deploys'`).Scan(&ownsDeploy); err != nil || ownsDeploy != "other" {
+		t.Fatalf("explicit deploy owner edge = %q, %v", ownsDeploy, err)
 	}
 	var rule string
 	if err := r.s.db.QueryRow(`SELECT rule FROM graph_edges WHERE source='deployer' AND target='demo' AND kind='deploys'`).Scan(&rule); err != nil || rule != "ask" {
@@ -146,13 +137,12 @@ func TestDeliveryDeployAssignmentPreservesRequestEdges(t *testing.T) {
 	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	p, err = r.s.deliveryPipeline("demo")
-	if err != nil {
-		t.Fatal(err)
+	var count int
+	if err := r.s.db.QueryRow(`SELECT count(*) FROM graph_edges WHERE target='demo' AND kind='delivery_deploys'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("cleared deploy owner edges = %d, %v", count, err)
 	}
-	step, _ = p.Find(protocol.StepRef{Step: protocol.StepDeploy, AfterMerge: true})
-	if step.Owner.Node != "deployer" {
-		t.Fatalf("default deploy owner: %+v", step.Owner)
+	if err := r.s.db.QueryRow(`SELECT rule FROM graph_edges WHERE source='deployer' AND target='demo' AND kind='deploys'`).Scan(&rule); err != nil || rule != "ask" {
+		t.Fatalf("legacy deploy rule after clear = %q, %v", rule, err)
 	}
 }
 
@@ -182,27 +172,6 @@ func TestDeliverySpecialOwners(t *testing.T) {
 	}
 }
 
-func TestDeliverySpecialApproverReadsBackThroughShorthand(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	q := protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "approve", Node: "@delegate"}
-	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	snap, err := r.s.SettingsSnapshot()
-	if err != nil || snap.String("delivery.merge_authority", settings.Where{Repo: "demo"}) != "delegated" {
-		t.Fatalf("delegate shorthand = %q, %v", snap.String("delivery.merge_authority", settings.Where{Repo: "demo"}), err)
-	}
-	q.Node, q.Expect = "@none", "@delegate"
-	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	snap, err = r.s.SettingsSnapshot()
-	if err != nil || snap.String("delivery.merge_authority", settings.Where{Repo: "demo"}) != "full" {
-		t.Fatalf("none shorthand = %q, %v", snap.String("delivery.merge_authority", settings.Where{Repo: "demo"}), err)
-	}
-}
-
 func TestDeliveryOwnersDistinguishTestPhases(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
@@ -218,96 +187,6 @@ func TestDeliveryOwnersDistinguishTestPhases(t *testing.T) {
 	after, _ := p.Find(protocol.StepRef{Step: protocol.StepTest, AfterMerge: true})
 	if before.Owner.Kind != protocol.OwnerCaller || after.Owner.Kind != protocol.OwnerGitHub {
 		t.Fatalf("test owners: before %+v, after %+v", before.Owner, after.Owner)
-	}
-}
-
-func TestDeliveryDeployApprovalCanTightenDelegateToOwner(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	change := SettingsChange{Key: "delivery.deploy_rule", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}
-	if _, err := r.s.WriteSettings([]SettingsChange{change}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
-	q := protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "approve", For: "deploy", Node: "@owner"}
-	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	p, err := r.s.deliveryPipeline("demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	step, _ := p.Find(protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepDeploy, AfterMerge: true})
-	if step.Owner.Kind != protocol.OwnerPerson {
-		t.Fatalf("deploy approver = %+v", step.Owner)
-	}
-	snap, err := r.s.SettingsSnapshot()
-	if err != nil || snap.String("delivery.deploy_rule", settings.Where{Repo: "demo"}) != "owner" {
-		t.Fatalf("deploy shorthand = %q, %v", snap.String("delivery.deploy_rule", settings.Where{Repo: "demo"}), err)
-	}
-}
-
-func TestDeliveryExplicitDeployApprovalCreatesDeployStep(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	q := protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "approve", For: "deploy", Node: "@owner"}
-	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	p, err := r.s.deliveryPipeline("demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	approval, ok := p.Find(protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepDeploy, AfterMerge: true})
-	if !ok || approval.Owner.Kind != protocol.OwnerPerson {
-		t.Fatalf("deploy approval = %+v, found %t", approval, ok)
-	}
-	if _, ok := p.Find(protocol.StepRef{Step: protocol.StepDeploy, AfterMerge: true}); !ok {
-		t.Fatal("deploy step is missing")
-	}
-}
-
-func TestDeliveryNodeAssignmentCannotReplaceWrittenApproval(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	if err := r.s.AddNode("reviewer", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "approves"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: json.RawMessage(`"ask"`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
-	p, err := r.s.deliveryPipeline("demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	approval, _ := p.Find(protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge})
-	if approval.Owner.Kind != protocol.OwnerPerson {
-		t.Fatalf("written owner approval was replaced: %+v", approval.Owner)
-	}
-}
-
-func TestDeliveryTightenedApprovalRejectsQueuedNodeReport(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	if err := r.s.AddNode("reviewer", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "approves"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	sid := agentSessionOn(t, r, r.b, "reviewer")
-	id := r.submit(r.a, r.workerSubmit("feature/approval", commitA)).Change.Change.ID
-	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: json.RawMessage(`"ask"`)}}, "owner", "tighten"); err != nil {
-		t.Fatal(err)
-	}
-	ref := protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge}
-	if _, err := r.s.ClaimStep(r.b, protocol.StepClaimRequest{SessionID: sid, ChangeID: id, StepRef: ref, Commit: commitA}); err == nil {
-		t.Error("a queued node approval could be claimed after the written rule was tightened")
-	}
-	if _, err := r.report(r.b, protocol.StepReportRequest{SessionID: sid, ChangeID: id, StepRef: ref, Result: protocol.StepResultPass, Commit: commitA}); err == nil {
-		t.Fatal("a queued node approval bypassed the tightened written rule")
 	}
 }
 
@@ -338,30 +217,6 @@ func agentSessionOn(t *testing.T, r *deliveryRig, node, agent string) string {
 		t.Fatal(err)
 	}
 	return sid
-}
-
-func TestDeliverySettingsChangeDispatchesDelegateTasks(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	leadDemoWith(t, r, "reviewer")
-	sid := agentSessionOn(t, r, r.b, "reviewer")
-	initial := SettingsChange{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: json.RawMessage(`"ask"`)}
-	if _, err := r.s.WriteSettings([]SettingsChange{initial}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
-	id := r.submit(r.a, r.workerSubmit("feature/settings-dispatch", commitA)).Change.Change.ID
-	change := SettingsChange{Key: initial.Key, Level: initial.Level, Scope: initial.Scope, Value: json.RawMessage(`"delegated"`), Expect: initial.Value}
-	if _, err := deliveryCall[map[string]any](r, r.a, "settings.write", protocol.SettingsWrite{Changes: []SettingsChange{change}, By: "owner"}); err != nil {
-		t.Fatal(err)
-	}
-	eventuallyWithin(t, 10*time.Second, "delegate task after settings change", func() bool {
-		msgs, err := r.s.Messages(r.b, protocol.QueryMessages{SessionID: sid})
-		return err == nil && len(msgs) == 1 && strings.Contains(msgs[0].Body, id)
-	})
-	msgs, err := r.s.Messages(r.b, protocol.QueryMessages{SessionID: sid})
-	if err != nil || len(msgs) != 1 || !strings.Contains(msgs[0].Body, id) {
-		t.Fatalf("delegate task after settings change = %+v, %v", msgs, err)
-	}
 }
 
 func TestDeliveryReadyTasksBackfilledAfterUpgrade(t *testing.T) {
@@ -930,101 +785,5 @@ func TestDeliveryNodeFailureNotifiesCaller(t *testing.T) {
 	}
 	if err != nil || len(notices) != 1 || !strings.Contains(notices[0].Body, "broken test") || !strings.Contains(notices[0].Body, `"findings_open":"2"`) || strings.Contains(notices[0].Body, "[agent-net forged]") {
 		t.Fatalf("caller notification: %+v, %v", msgs, err)
-	}
-}
-
-func TestDeliveryDelegatedApprovalRoutesAndCanBeClaimed(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"delegated"`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
-	leadDemoWith(t, r, "architect")
-	sid := agentSessionOn(t, r, r.b, "architect")
-	id := r.submit(r.a, r.workerSubmit("feature/delegate", commitA)).Change.Change.ID
-	eventuallyWithin(t, 10*time.Second, "delegated approval task", func() bool {
-		msgs, err := r.s.Messages(r.b, protocol.QueryMessages{SessionID: sid})
-		return err == nil && len(msgs) == 1
-	})
-	msgs, err := r.s.Messages(r.b, protocol.QueryMessages{SessionID: sid})
-	if err != nil || len(msgs) != 1 || !strings.Contains(msgs[0].Body, "step: approve for merge") {
-		t.Fatalf("delegate task: %+v, %v", msgs, err)
-	}
-	claim := protocol.StepClaimRequest{SessionID: sid, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge}, Commit: commitA}
-	if _, err := deliveryCall[protocol.StepClaimResult](r, r.b, "step.claim", claim); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.report(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: claim.StepRef, Result: protocol.StepResultPass, Commit: commitA}); err == nil {
-		t.Fatal("non-delegate reported the approval")
-	}
-	result, err := r.report(r.b, protocol.StepReportRequest{SessionID: sid, ChangeID: id, StepRef: claim.StepRef, Result: protocol.StepResultPass, Commit: commitA})
-	if err != nil || result.Evidence.By != sid {
-		t.Fatalf("delegate report: %+v, %v", result, err)
-	}
-}
-
-func TestDeliveryDelegateOwnerCanApproveFirst(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"delegated"`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
-	leadDemoWith(t, r, "architect")
-	sid := agentSessionOn(t, r, r.b, "architect")
-	id := r.submit(r.a, r.workerSubmit("feature/delegate-owner", commitA)).Change.Change.ID
-	claim := protocol.StepClaimRequest{SessionID: sid, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge}, Commit: commitA}
-	if _, err := deliveryCall[protocol.StepClaimResult](r, r.b, "step.claim", claim); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.report(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: claim.StepRef, Result: protocol.StepResultPass, Commit: commitA, DoneBy: protocol.EvidenceByOwner}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.report(r.b, protocol.StepReportRequest{SessionID: sid, ChangeID: id, StepRef: claim.StepRef, Result: protocol.StepResultPass, Commit: commitA}); err == nil {
-		t.Fatal("delegate reported after the owner approved")
-	}
-	v := r.get(id)
-	if len(v.Evidence) != 1 || v.Evidence[0].By != protocol.EvidenceByOwner || v.Evidence[0].Commit != commitA {
-		t.Fatalf("owner evidence: %+v", v.Evidence)
-	}
-}
-
-func TestDeliveryDelegateDirectOwnerApproval(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"delegated"`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
-	id := r.submit(r.a, r.workerSubmit("feature/direct-owner", commitA)).Change.Change.ID
-	q := protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge}, Result: protocol.StepResultPass, Commit: commitA, DoneBy: protocol.EvidenceByOwner}
-	result, err := r.report(r.a, q)
-	if err != nil || result.Evidence.By != protocol.EvidenceByOwner || result.Evidence.ReportedBy != r.caller {
-		t.Fatalf("direct owner approval: %+v, %v", result, err)
-	}
-}
-
-// Only a lead above the repo may claim a delegated approval. A peer agent that
-// no one placed above the repo may not, and the repo's own lead is above the
-// caller, so it may.
-func TestDeliveryDelegateIsALeadAboveTheRepo(t *testing.T) {
-	t.Parallel()
-	for _, lead := range []bool{false, true} {
-		t.Run(fmt.Sprintf("lead_%t", lead), func(t *testing.T) {
-			r := newDeliveryRig(t)
-			if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"delegated"`)}}, "owner", "test"); err != nil {
-				t.Fatal(err)
-			}
-			if lead {
-				leadDemoWith(t, r, "advisor")
-			} else if err := r.s.AddNode("advisor", "owner"); err != nil {
-				t.Fatal(err)
-			}
-			sid := agentSessionOn(t, r, r.b, "advisor")
-			id := r.submit(r.a, r.workerSubmit("feature/modes", commitA)).Change.Change.ID
-			claim := protocol.StepClaimRequest{SessionID: sid, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge}, Commit: commitA}
-			_, err := deliveryCall[protocol.StepClaimResult](r, r.b, "step.claim", claim)
-			if (err == nil) != lead {
-				t.Fatalf("claim by a session of the agent = %v, want allowed=%t", err, lead)
-			}
-		})
 	}
 }

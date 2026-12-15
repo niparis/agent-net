@@ -165,11 +165,6 @@ func TestCTOOpOwnerAnswersNeedOwnerWords(t *testing.T) {
 		args []string
 		good string
 	}{
-		{"delivery_owner_answer", []string{
-			`{"change":"ch_1","step":"approve","for":"merge","commit":"0123456789012345678901234567890123456789","result":"pass"}`,
-			`{"change":"ch_1","step":"approve","for":"merge","result":"pass","owner_words":"go"}`,
-			`{"change":"ch_1","step":"approve","for":"merge","commit":"0123456789012345678901234567890123456789","result":"pass","owner_words":"go","bogus":1}`},
-			`{"change":"ch_1","step":"approve","for":"merge","commit":"0123456789012345678901234567890123456789","result":"pass","owner_words":"go on"}`},
 		{"loop_resume", []string{`{"node":"demo"}`, `{"node":"demo","owner_words":"resume","bogus":1}`},
 			`{"node":"demo","owner_words":"resume it"}`},
 	}

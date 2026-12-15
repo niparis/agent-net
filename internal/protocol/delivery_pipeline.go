@@ -30,14 +30,13 @@ const (
 	StepAccept  = "accept"
 	StepReview  = "review"
 	StepTest    = "test"
-	StepApprove = "approve"
 	StepMerge   = "merge"
 	StepRelease = "release"
 	StepDeploy  = "deploy"
 	StepVerify  = "verify"
 )
 
-var stepOrder = []string{StepAccept, StepReview, StepTest, StepApprove, StepMerge, StepRelease, StepDeploy, StepVerify}
+var stepOrder = []string{StepAccept, StepReview, StepTest, StepMerge, StepRelease, StepDeploy, StepVerify}
 
 // StepNames lists every step agent-net knows how to route, in their usual
 // order.
@@ -62,8 +61,6 @@ func DeliveryEdgeStep(kind string) string {
 		return StepReview
 	case "tests", "tests_after_merge":
 		return StepTest
-	case "approves", "approves_deploy":
-		return StepApprove
 	case "merges":
 		return StepMerge
 	case "releases":
@@ -82,10 +79,6 @@ func DeliveryEdgeRef(kind string) StepRef {
 	switch kind {
 	case "tests_after_merge", "releases", "deploys", "delivery_deploys", "verifies":
 		r.AfterMerge = true
-	case "approves":
-		r.For = StepMerge
-	case "approves_deploy":
-		r.For, r.AfterMerge = StepDeploy, true
 	}
 	return r
 }
@@ -98,14 +91,6 @@ func DeliveryRefEdge(step, target string, after bool) string {
 			return "tests_after_merge"
 		}
 		return "tests"
-	case StepApprove:
-		if target == StepDeploy {
-			return "approves_deploy"
-		}
-		if target == "" || target == StepMerge {
-			return "approves"
-		}
-		return ""
 	default:
 		return DeliveryStepEdge(step)
 	}
@@ -113,7 +98,7 @@ func DeliveryRefEdge(step, target string, after bool) string {
 
 // DeliveryStepEdge is the graph assignment for a step.
 func DeliveryStepEdge(step string) string {
-	for _, kind := range []string{"accepts", "reviews", "tests", "approves", "merges", "releases", "delivery_deploys", "verifies"} {
+	for _, kind := range []string{"accepts", "reviews", "tests", "merges", "releases", "delivery_deploys", "verifies"} {
 		if DeliveryEdgeStep(kind) == step {
 			return kind
 		}
@@ -145,18 +130,15 @@ const (
 // Kinds of step owner. A step owner is a graph node (OwnerNode, a repo or an
 // agent): one of its sessions does the work, never a worker.
 // OwnerPerson is the owner of the network: the step becomes an Inbox item.
-// OwnerDelegate is only for approve: anyone above the node in the tree who
-// holds merge (its repo lead), or the owner, resolved when the step starts.
 // OwnerNone leaves the step out, whatever its kind; a step owner "none" is
 // skipped.
 const (
-	OwnerMerger   = "merger"
-	OwnerCaller   = "caller"
-	OwnerNode     = "node"
-	OwnerGitHub   = "github"
-	OwnerPerson   = "owner"
-	OwnerDelegate = "delegate"
-	OwnerNone     = "none"
+	OwnerMerger = "merger"
+	OwnerCaller = "caller"
+	OwnerNode   = "node"
+	OwnerGitHub = "github"
+	OwnerPerson = "owner"
+	OwnerNone   = "none"
 )
 
 // Where a failed step sends the change. Empty means OnFailCaller. Only the
@@ -180,10 +162,6 @@ const (
 	FieldTag          = "tag"           // release: the tag
 	FieldFlake        = "flake"         // test fail: yes when the merger marks the failure as a known flake
 	FieldSeverity     = "severity"      // verify fail: 1 to 4, the severity of the defect agent-net records
-
-	// FieldOwnerWordsSession is the session the owner typed the approval in,
-	// set by agent-net. The words themselves are not stored.
-	FieldOwnerWordsSession = "owner_words_session"
 )
 
 // Field values. FieldAny is for requirements only: the field must be set, to
@@ -273,12 +251,8 @@ func (r StepRef) Validate() error {
 	if !ValidStep(r.Step) {
 		return fmt.Errorf("unknown step %q; steps are %s", r.Step, strings.Join(stepOrder, ", "))
 	}
-	if r.Step == StepApprove {
-		if r.For != StepMerge && r.For != StepDeploy {
-			return errors.New("approve needs for: merge or deploy")
-		}
-	} else if r.For != "" {
-		return fmt.Errorf("%s takes no for; only approve does", r.Step)
+	if r.For != "" {
+		return fmt.Errorf("%s takes no for", r.Step)
 	}
 	return nil
 }
@@ -299,7 +273,7 @@ func DeliveryOwnerSource(value, step string) (string, error) {
 	if value == "" {
 		return "", nil
 	}
-	for _, kind := range []string{OwnerMerger, OwnerCaller, OwnerGitHub, OwnerPerson, OwnerDelegate, OwnerNone} {
+	for _, kind := range []string{OwnerMerger, OwnerCaller, OwnerGitHub, OwnerPerson, OwnerNone} {
 		if value == "@"+kind {
 			if err := (StepOwner{Kind: kind}).validateFor(step); err != nil {
 				return "", err
@@ -351,13 +325,9 @@ func (o StepOwner) validateFor(step string) error {
 			}
 			return fmt.Errorf("owner %s is only for test, merge and release, not %s", o.Kind, step)
 		}
-	case OwnerDelegate:
-		if step != StepApprove {
-			return fmt.Errorf("owner %s is only for approve, not %s", o.Kind, step)
-		}
 	case OwnerNone:
 	default:
-		return fmt.Errorf("unknown owner kind %q; kinds are caller, node, merger, github, owner, delegate, none", o.Kind)
+		return fmt.Errorf("unknown owner kind %q; kinds are caller, node, merger, github, owner, none", o.Kind)
 	}
 	if o.Node != "" {
 		return fmt.Errorf("owner %s takes no node name", o.Kind)
@@ -686,7 +656,7 @@ func validFields(fields map[string]string) error {
 var StepResults = []string{StepResultPass, StepResultFail, StepResultNeedsOwner, StepResultClose}
 
 // StepOwnerKinds lists every kind of delivery step owner.
-var StepOwnerKinds = []string{OwnerMerger, OwnerCaller, OwnerNode, OwnerGitHub, OwnerPerson, OwnerDelegate, OwnerNone}
+var StepOwnerKinds = []string{OwnerMerger, OwnerCaller, OwnerNode, OwnerGitHub, OwnerPerson, OwnerNone}
 
 // ValidStepOwnerKind reports whether kind may own step. A node name is
 // required for OwnerNode and is checked when a step is assigned.
@@ -883,15 +853,13 @@ func (p Pipeline) Find(ref StepRef) (PipelineStep, bool) {
 }
 
 // Validate checks a pipeline: known steps, each at most once on each side of
-// merge and approve once for each For, valid owners and rule values,
-// requirements only on earlier steps, after_merge exactly for the steps listed
-// after merge, and each approve required by every step it approves.
+// merge, valid owners and rule values, requirements only on earlier steps, and
+// after_merge exactly for the steps listed after merge.
 func (p Pipeline) Validate() error {
 	if len(p.Steps) == 0 {
 		return errors.New("pipeline has no steps")
 	}
 	seen := map[StepRef]bool{}
-	approves := map[string]bool{}
 	hasMerge := false
 	for _, s := range p.Steps {
 		hasMerge = hasMerge || s.Step == StepMerge
@@ -903,12 +871,6 @@ func (p Pipeline) Validate() error {
 		}
 		if seen[s.StepRef] {
 			return fmt.Errorf("%s appears twice", s.StepRef)
-		}
-		if s.Step == StepApprove {
-			if approves[s.For] {
-				return fmt.Errorf("approve for %s appears twice: approve runs once for each for", s.For)
-			}
-			approves[s.For] = true
 		}
 		if err := s.Owner.validateFor(s.Step); err != nil {
 			return fmt.Errorf("%s: %w", s.StepRef, err)
@@ -944,37 +906,6 @@ func (p Pipeline) Validate() error {
 			return fmt.Errorf("%s comes after merge, so it needs after_merge", s.StepRef)
 		}
 		seen[s.StepRef] = true
-	}
-	for _, target := range []string{StepMerge, StepDeploy} {
-		if !approves[target] {
-			continue
-		}
-		var approve StepRef
-		found := false
-		for _, s := range p.Steps {
-			if s.Step == StepApprove && s.For == target {
-				approve = s.StepRef
-			}
-			if s.Step != target {
-				continue
-			}
-			found = true
-		}
-		if !found {
-			return fmt.Errorf("approve for %s needs a %s step", target, target)
-		}
-		for _, s := range p.Steps {
-			if s.Step != target {
-				continue
-			}
-			required := false
-			for _, r := range s.Requires {
-				required = required || r.StepRef == approve
-			}
-			if !required {
-				return fmt.Errorf("%s must require %s", s.StepRef, approve)
-			}
-		}
 	}
 	return nil
 }
@@ -1261,12 +1192,14 @@ func (p Pipeline) ReportFields(ref StepRef) []string {
 // and deploy require and who approves; the steps after merge (CI, release,
 // verify) come from a repo's recipe, as in PipelineToday.
 func PipelineFromShorthand(tests, merge, deploy string) (Pipeline, error) {
-	approver := map[string]string{MergeFull: OwnerNone, MergeDelegated: OwnerDelegate, MergeAsk: OwnerPerson}
-	deployApprover := map[string]string{DeployBrief: OwnerNone, DeployAsk: OwnerDelegate, DeployOwner: OwnerPerson}
-	if approver[merge] == "" {
+	switch merge {
+	case MergeFull, MergeDelegated, MergeAsk:
+	default:
 		return Pipeline{}, fmt.Errorf("merge_authority must be full, delegated or ask, not %q", merge)
 	}
-	if deployApprover[deploy] == "" {
+	switch deploy {
+	case DeployBrief, DeployAsk, DeployOwner:
+	default:
 		return Pipeline{}, fmt.Errorf("deploy_rule must be brief, ask or owner, not %q", deploy)
 	}
 	caller := StepOwner{Kind: OwnerCaller}
@@ -1286,7 +1219,6 @@ func PipelineFromShorthand(tests, merge, deploy string) (Pipeline, error) {
 	default:
 		return Pipeline{}, fmt.Errorf("tests_before_merge must be optional, suite, suite-new-tests or suite-new-tests-review, not %q", tests)
 	}
-	approveMerge := StepRef{Step: StepApprove, For: StepMerge}
 	requires := []Requirement{{StepRef: StepRef{Step: StepAccept}}}
 	if reviewReq != nil {
 		requires = append(requires, *reviewReq)
@@ -1294,19 +1226,15 @@ func PipelineFromShorthand(tests, merge, deploy string) (Pipeline, error) {
 	if testReq != nil {
 		requires = append(requires, *testReq)
 	}
-	requires = append(requires, Requirement{StepRef: approveMerge})
 	p := Pipeline{Steps: []PipelineStep{
 		{StepRef: StepRef{Step: StepAccept}, Owner: caller},
 		{StepRef: StepRef{Step: StepTest}, Owner: caller, Requires: []Requirement{{StepRef: StepRef{Step: StepAccept}}}},
 		review,
-		{StepRef: approveMerge, Owner: StepOwner{Kind: approver[merge]}},
 		{StepRef: StepRef{Step: StepMerge}, Owner: caller, Requires: requires},
 	}}
 	if deploy != DeployBrief {
-		approveDeploy := StepRef{Step: StepApprove, For: StepDeploy, AfterMerge: true}
 		p.Steps = append(p.Steps,
-			PipelineStep{StepRef: approveDeploy, Owner: StepOwner{Kind: deployApprover[deploy]}},
-			PipelineStep{StepRef: StepRef{Step: StepDeploy, AfterMerge: true}, Owner: caller, Requires: []Requirement{{StepRef: approveDeploy}}})
+			PipelineStep{StepRef: StepRef{Step: StepDeploy, AfterMerge: true}, Owner: caller})
 	}
 	return p, nil
 }
@@ -1336,31 +1264,16 @@ func PipelineToday() Pipeline {
 
 // Shorthand reads the three step 6 delivery settings back from a pipeline:
 // each is the value whose part of the pipeline matches exactly, or
-// ShorthandCustom. No approve step reads as no approval (full, brief).
+// ShorthandCustom. Without approval gates, merge reads as full and deploy as
+// brief.
 func (p Pipeline) Shorthand() (tests, merge, deploy string) {
-	tests, merge, deploy = ShorthandCustom, ShorthandCustom, ShorthandCustom
+	tests, merge, deploy = ShorthandCustom, MergeFull, DeployBrief
 	part := testsPart(p)
 	for _, v := range []string{TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview} {
 		q, _ := PipelineFromShorthand(v, MergeFull, DeployBrief)
 		if testsPart(q) == part {
 			tests = v
 		}
-	}
-	switch approverKind(p, StepMerge) {
-	case OwnerNone:
-		merge = MergeFull
-	case OwnerDelegate:
-		merge = MergeDelegated
-	case OwnerPerson:
-		merge = MergeAsk
-	}
-	switch approverKind(p, StepDeploy) {
-	case OwnerNone:
-		deploy = DeployBrief
-	case OwnerDelegate:
-		deploy = DeployAsk
-	case OwnerPerson:
-		deploy = DeployOwner
 	}
 	return tests, merge, deploy
 }
@@ -1385,17 +1298,6 @@ func testsPart(p Pipeline) string {
 	return test + " | " + review
 }
 
-// approverKind is the owner kind of the approve step for target: none when
-// there is no such step.
-func approverKind(p Pipeline, target string) string {
-	for _, s := range p.Steps {
-		if s.Step == StepApprove && s.For == target {
-			return s.Owner.Kind
-		}
-	}
-	return OwnerNone
-}
-
 func sortedKeys(m map[string]string) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -1417,10 +1319,6 @@ const (
 	FrameStepClaim         = "step.claim"
 	FrameStepReport        = "step.report"
 	FrameDeliveryNeedsPush = "delivery.needs_push"
-	// FrameDeliveryOwnerAnswer carries the CTO's owner answer for an @owner
-	// step (decision 0196). It is separate from step.report so that only the
-	// owner operation path can stand in for the owner's written approval.
-	FrameDeliveryOwnerAnswer = "delivery.owner_answer"
 )
 
 type DeliveryNeedsPushRequest struct {
@@ -1632,9 +1530,6 @@ type StepReportRequest struct {
 	DoneBy string            `json:"done_by,omitempty"`
 	Note   string            `json:"note,omitempty"`
 	Until  string            `json:"until,omitempty"`
-	// OwnerWords quotes the owner's approval of an approval step. The gateway
-	// looks for it in its own record of what the owner typed (decision 0213).
-	OwnerWords string `json:"owner_words,omitempty"`
 	// Friction lists what slowed this step down (decision 0170). Empty means
 	// nothing to report.
 	Friction []FrictionEntry `json:"friction,omitempty"`
@@ -1677,20 +1572,6 @@ func (q StepReportRequest) Validate() error {
 	}
 	if !ValidCommit(q.Commit) {
 		return errors.New("commit must be the full hash of the exact commit you checked")
-	}
-	if _, set := q.Fields[FieldOwnerWordsSession]; set {
-		return errors.New("owner_words_session is set by agent-net, not by the reporter")
-	}
-	if q.OwnerWords != "" {
-		if q.Step != StepApprove {
-			return errors.New("owner_words is only for an approval step")
-		}
-		if q.Result != StepResultPass && q.Result != StepResultFail {
-			return errors.New("owner_words needs result pass or fail")
-		}
-		if q.DoneBy != "" && q.DoneBy != EvidenceByOwner {
-			return errors.New("leave done_by out with owner_words: the owner did the approval")
-		}
 	}
 	if err := validFields(q.Fields); err != nil {
 		return err

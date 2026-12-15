@@ -7,90 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/niparis/agent-net/internal/gateway"
-	"github.com/niparis/agent-net/internal/protocol"
 )
-
-// approvalRig is a change that waits for the owner's approval to merge: its
-// caller and a peer session are on one machine and a merger is on another.
-type approvalRig struct {
-	g             *testGateway
-	n             *node
-	peerID        string
-	local, merger *localClient
-	mergerID      string
-	change, head  string
-}
-
-func newApprovalRig(t *testing.T) approvalRig {
-	t.Helper()
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{cmdline: "pi"})
-	other := startNode(t, g, nodeOpts{cmdline: "pi"})
-	// Network level: a repo setting applies only once the gateway has charted
-	// the repository, which this rig does not wait for.
-	if _, err := g.gw.Store().WriteSettings([]gateway.SettingsChange{{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: json.RawMessage(`"ask"`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
-	_, wt := deliveryWorktree(t)
-	caller, _ := helloDelivery(t, n, "caller", wt, "claude-opus-5-5")
-	var submitted protocol.ChangeSubmitResult
-	if err := json.Unmarshal(caller.mustCall(protocol.OpChangeSubmit, protocol.ChangeSubmitArgs{Branch: "feat/x", TargetBranch: "main"}), &submitted); err != nil {
-		t.Fatal(err)
-	}
-	_, peerID := helloDelivery(t, n, "peer", t.TempDir(), "claude-opus-5-5")
-	local, _ := helloDelivery(t, n, "local-merger", t.TempDir(), "gpt-5.5")
-	merger, mergerID := helloDelivery(t, other, "merger", t.TempDir(), "gpt-5.5")
-	return approvalRig{g: g, n: n, peerID: peerID, local: local, merger: merger, mergerID: mergerID,
-		change: submitted.Change.Change.ID, head: submitted.Change.Change.HeadCommit}
-}
-
-// approve is agent_step_report on the owner approval step with a quote.
-func (r approvalRig) approve(lc *localClient, words string) error {
-	_, err := lc.call(protocol.OpStepReport, map[string]any{"change": r.change, "step": protocol.StepApprove, "for": protocol.StepMerge,
-		"commit": r.head, "result": protocol.StepResultPass, "owner_words": words})
-	return err
-}
-
-// The owner approves in another session's chat. A merger on another machine records
-// the approval with that quote: the evidence is the owner's, and it names the
-// merger that reported and the chat where the words were typed.
-func TestOwnerApprovalTypedToAPeerPassesTheApproveStep(t *testing.T) {
-	r := newApprovalRig(t)
-	words := "yes, merge the login fix now"
-	r.n.d.rememberOwnerPrompt(r.peerID, words)
-	eventually(t, "the gateway has the words", func() bool {
-		found, err := r.g.gw.Store().FindOwnerWords(words)
-		return err == nil && found.Found
-	})
-	if err := r.approve(r.merger, words); err != nil {
-		t.Fatalf("approval with the owner's words: %v", err)
-	}
-	got := findChanges(t, r.merger, protocol.ChangesFindArgs{Change: r.change})
-	var evidence []protocol.Evidence
-	for _, st := range got.Items[0].Steps {
-		if st.Step == protocol.StepApprove && st.State == protocol.StepStatePassed {
-			evidence = append(evidence, *st.Evidence)
-		}
-	}
-	if len(evidence) != 1 || evidence[0].By != protocol.EvidenceByOwner || evidence[0].ReportedBy != r.mergerID ||
-		evidence[0].Fields[protocol.FieldOwnerWordsSession] != r.peerID {
-		t.Fatalf("approval evidence: %+v", evidence)
-	}
-}
-
-// Words this daemon reads only when they are needed, such as text typed while a
-// turn ran, reach the gateway before the report that quotes them.
-func TestStepReportSendsTheOwnerWordsAheadOfTheReport(t *testing.T) {
-	r := newApprovalRig(t)
-	words := "yes, merge the login fix now"
-	now := r.n.d.ownerPromptNow()
-	r.n.d.keepOwnerPrompt(r.peerID, ownerPrompt{at: now, text: words}, now)
-	if err := r.approve(r.local, words); err != nil {
-		t.Fatalf("approval with words only this machine has: %v", err)
-	}
-}
 
 // Words the owner typed to a peer pass the gates that once looked only in
 // the CTO chat.
@@ -132,29 +49,5 @@ func TestCTOOwnerWordsSayWhenTheGatewayCannotBeAsked(t *testing.T) {
 	_, err := r.d.claimedOwnerWords(context.Background(), "forge cleanup rule")
 	if err == nil || !strings.Contains(err.Error(), "gateway could not be asked") || strings.Contains(err.Error(), "was not found in what the owner typed") {
 		t.Fatalf("want the gateway error, got %v", err)
-	}
-}
-
-// A worker cannot approve its own change, and cannot use a step report to test
-// for the owner's words.
-func TestStepReportOwnerWordsRefusedForWorkers(t *testing.T) {
-	t.Parallel()
-	n, f := startDeliveryNode(t)
-	lc, sid := helloDelivery(t, n, "np-worker", t.TempDir(), "claude-opus-5-5")
-	n.d.rememberOwnerPrompt(sid, "yes, merge the login fix now")
-	n.d.mu.Lock()
-	for _, ls := range n.d.sessions {
-		if ls.sessionID == sid {
-			ls.info.Worker = &protocol.WorkerInfo{ID: "w_1", Owner: "s_caller"}
-		}
-	}
-	n.d.mu.Unlock()
-	_, err := lc.call(protocol.OpStepReport, map[string]any{"change": "ch_1", "step": protocol.StepApprove, "for": protocol.StepMerge,
-		"commit": strings.Repeat("a", 40), "result": protocol.StepResultPass, "owner_words": "merge the login fix"})
-	if err == nil || !strings.Contains(err.Error(), "worker") {
-		t.Fatalf("a worker's owner approval: %v", err)
-	}
-	if got := f.frames(protocol.FrameStepReport); len(got) != 0 {
-		t.Fatalf("a worker's report reached the gateway: %s", got)
 	}
 }

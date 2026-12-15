@@ -621,8 +621,7 @@ func (m Model) loadSettingValues() tea.Cmd {
 func deliveryOwnerViews(graph protocol.Graph, repo string) []protocol.SettingView {
 	var rows []protocol.SettingView
 	refs := []protocol.StepRef{{Step: protocol.StepAccept}, {Step: protocol.StepReview}, {Step: protocol.StepTest},
-		{Step: protocol.StepTest, AfterMerge: true}, {Step: protocol.StepApprove, For: protocol.StepMerge},
-		{Step: protocol.StepApprove, For: protocol.StepDeploy, AfterMerge: true}, {Step: protocol.StepMerge},
+		{Step: protocol.StepTest, AfterMerge: true}, {Step: protocol.StepMerge},
 		{Step: protocol.StepRelease, AfterMerge: true}, {Step: protocol.StepDeploy, AfterMerge: true}, {Step: protocol.StepVerify, AfterMerge: true}}
 	for _, ref := range refs {
 		step := ref.Step
@@ -640,27 +639,20 @@ func deliveryOwnerViews(graph protocol.Graph, repo string) []protocol.SettingVie
 			}
 		}
 		source := "caller by default"
-		if step == protocol.StepApprove {
-			source = "approval rule by default"
-		} else if defaultDeploy != "" {
+		if defaultDeploy != "" {
 			source = "default deployer " + defaultDeploy
 		}
 		if owner != "" {
 			source = "graph assignment"
 		}
 		value, _ := json.Marshal(owner)
-		description := "Enter a node name or @caller, @owner, @github, @merger, @delegate or @none as a JSON string; empty uses the default."
+		description := "Enter a node name or @caller, @owner, @github, @merger or @none as a JSON string; empty uses the default."
 		if step == protocol.StepDeploy {
 			description += " Takes effect when the pipeline has a deploy step."
-		}
-		if step == protocol.StepApprove {
-			description += " A written or delegated approval rule keeps its approver."
 		}
 		key := "delivery.owner." + step
 		if step == protocol.StepTest && ref.AfterMerge {
 			key += ".after_merge"
-		} else if step == protocol.StepApprove && ref.For == protocol.StepDeploy {
-			key += ".deploy"
 		}
 		rows = append(rows, protocol.SettingView{Key: key, Type: "delivery_owner", Kind: "rule", Live: true, DeliveryStep: &ref,
 			Description: description,

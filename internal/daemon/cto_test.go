@@ -197,7 +197,7 @@ func TestCTOToolsThroughCodexMCP(t *testing.T) {
 	call("graph_change", map[string]any{"action": "node_remove", "name": "component", "owner_words": words})
 	call("agent_machines_find", map[string]any{})
 	call("agent_projects_find", map[string]any{})
-	call("graph_change", map[string]any{"action": "settings_set", "node": "architecture", "setting": "merge_authority", "value": "ask"})
+	call("graph_change", map[string]any{"action": "settings_set", "node": "architecture", "setting": "tests_before_merge", "value": "suite-new-tests"})
 	call("agent_mcp_servers_find", map[string]any{})
 	call("agent_sessions_find", map[string]any{})
 	var agents protocol.AgentsResult

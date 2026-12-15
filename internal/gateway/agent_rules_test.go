@@ -13,7 +13,7 @@ func TestAgentGetShowsItsNodeRules(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	_, id := sessionWithDescription(t, s, "a shop")
-	if err := s.SetNodeSetting("p", protocol.SettingDeployRule, protocol.DeployOwner, "owner"); err != nil {
+	if err := s.SetNodeSetting("p", protocol.SettingTestsBeforeMerge, protocol.TestsSuiteNewTests, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetNodeSetting("p", protocol.SettingWorkerSandbox, protocol.WorkersSandboxed, "owner"); err != nil {
@@ -25,10 +25,10 @@ func TestAgentGetShowsItsNodeRules(t *testing.T) {
 		got[r.Name] = r.Value
 	}
 	for name, want := range map[string]string{
-		protocol.SettingDeployRule:       protocol.DeployOwner,
+		protocol.SettingDeployRule:       protocol.DeployBrief,
 		protocol.SettingWorkerSandbox:    protocol.WorkersSandboxed,
 		protocol.SettingMergeAuthority:   protocol.MergeFull,
-		protocol.SettingTestsBeforeMerge: protocol.TestsSuite,
+		protocol.SettingTestsBeforeMerge: protocol.TestsSuiteNewTests,
 		protocol.SettingAutonomy:         protocol.AutonomyOff,
 	} {
 		if got[name] != want {

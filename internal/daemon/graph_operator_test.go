@@ -81,15 +81,15 @@ func TestNodeSettingsOwnerOnly(t *testing.T) {
 	}
 	cli := cliClient(t, n)
 	cli.mustCall("charter_set", map[string]any{"node": "shop", "attr": "purpose", "value": "Sells things."})
-	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingDeployRule, "value": protocol.DeployOwner})
+	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingTestsBeforeMerge, "value": protocol.TestsSuiteNewTests})
 	var got protocol.NodeSettingsResult
 	if err := json.Unmarshal(cli.mustCall("node_settings_get", map[string]any{"node": "shop"}), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Overrides[protocol.SettingDeployRule] != protocol.DeployOwner || got.Effective.DeployRule != protocol.DeployOwner {
+	if got.Overrides[protocol.SettingTestsBeforeMerge] != protocol.TestsSuiteNewTests || got.Effective.TestsBeforeMerge != protocol.TestsSuiteNewTests {
 		t.Fatalf("settings: %+v", got)
 	}
-	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingDeployRule, "value": ""})
+	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingTestsBeforeMerge, "value": ""})
 	got = protocol.NodeSettingsResult{}
 	json.Unmarshal(cli.mustCall("node_settings_get", map[string]any{"node": "shop"}), &got)
 	if len(got.Overrides) != 0 {
