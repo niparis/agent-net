@@ -1911,6 +1911,14 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if p.IdempotencyKey == "" {
 			p.IdempotencyKey = protocol.NewID("k")
 		}
+		ownerNote, err := st.validateMessageOwnerWords(p)
+		if err != nil {
+			return nil, err
+		}
+		if p.OwnerWords != "" {
+			p.FromCTO = false
+			p.OwnerApproved = false
+		}
 		// Only the worker's node, or a relay for a start the gateway tracked,
 		// can mark a task. A peer's marker cannot change message routing.
 		if p.WorkerTask {
@@ -1941,7 +1949,8 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			}
 			return nil, err
 		}
-		m, created, route, err := st.StoreLeadMessage(p)
+		var route string
+		m, created, err := st.storeMessage(p, &route, &ownerNote)
 		if err != nil {
 			var rj Rejection
 			if errors.As(err, &rj) {

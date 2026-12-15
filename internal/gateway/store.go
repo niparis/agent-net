@@ -2128,17 +2128,49 @@ func (s *Store) allow(sender string) bool {
 // StoreMessage applies every rule and commits the message. created is false
 // when the idempotency key was seen before and the first message is returned.
 func (s *Store) StoreMessage(p protocol.MsgSend) (protocol.Message, bool, error) {
-	return s.storeMessage(p, nil)
+	return s.storeMessage(p, nil, nil)
 }
 
 // StoreLeadMessage applies lead routing only to user-originated message sends.
 func (s *Store) StoreLeadMessage(p protocol.MsgSend) (protocol.Message, bool, string, error) {
 	var route string
-	m, created, err := s.storeMessage(p, &route)
+	m, created, err := s.storeMessage(p, &route, nil)
 	return m, created, route, err
 }
 
-func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Message, created bool, err error) {
+func (s *Store) validateMessageOwnerWords(p protocol.MsgSend) (string, error) {
+	var approvalNote string
+	if p.OwnerWords != "" {
+		if p.Ack || p.Type == protocol.TypeAck {
+			return "", reject("owner_words cannot be used with ack")
+		}
+		var harness, worker string
+		if err := s.db.QueryRow(`SELECT harness,worker FROM sessions WHERE id=?`, p.Sender).Scan(&harness, &worker); err != nil {
+			return "", err
+		}
+		if harness == "bot" || worker != "" {
+			return "", reject("owner_words is not available to workers or bots")
+		}
+		var err error
+		approvalNote, err = s.messageOwnerNote(p.Sender, p.OwnerWords)
+		if err != nil {
+			return "", err
+		}
+	}
+	return approvalNote, nil
+}
+
+func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string) (msg protocol.Message, created bool, err error) {
+	var approvalNote string
+	if verified != nil {
+		approvalNote = *verified
+	} else if approvalNote, err = s.validateMessageOwnerWords(p); err != nil {
+		return msg, false, err
+	}
+	if p.OwnerWords != "" {
+		p.OwnerApproved = false
+		p.FromCTO = false
+	}
 	p.ReplyOutcome, err = protocol.CleanOutcome(p.ReplyOutcome)
 	if err != nil {
 		return msg, false, reject("%v", err)
@@ -2266,7 +2298,8 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 		ID: protocol.NewID("m"), From: p.Sender, To: p.Recipient, Type: p.Type, Body: p.Body,
 		IdempotencyKey: p.IdempotencyKey, CreatedAt: now.UTC(), ExpiresAt: now.Add(protocol.DefaultTTL).UTC(),
 		State: protocol.StateStored, FromCTO: p.FromCTO, OwnerApproved: p.OwnerApproved && p.FromCTO, WorkerTask: &workerTask,
-		Urgent: p.Urgent,
+		Urgent:       p.Urgent,
+		ApprovalNote: approvalNote,
 	}
 	if p.Ack || m.To == agentNetSender {
 		// An ack is history only: it is never queued for delivery. A reply to
@@ -2525,9 +2558,9 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 		return msg, false, err
 	}
 	_, err = tx.Exec(`INSERT INTO messages (id, conversation_id, parent_id, sender, recipient, type, body, hop,
-		idem_key, created_at, expires_at, state, sender_cto, owner_approved, worker_task, is_order, urgent, hold_kind, hold_until, files, progress, progress_until) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		idem_key, created_at, expires_at, state, sender_cto, owner_approved, worker_task, is_order, urgent, hold_kind, hold_until, files, progress, progress_until, approval_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body, m.Hop,
-		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State, m.FromCTO, m.OwnerApproved, workerTask, m.IsOrder, m.Urgent, "", int64(0), filesJSON, progress, progressUntil)
+		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State, m.FromCTO, m.OwnerApproved, workerTask, m.IsOrder, m.Urgent, "", int64(0), filesJSON, progress, progressUntil, m.ApprovalNote)
 	if err != nil {
 		return msg, false, err
 	}

@@ -667,6 +667,7 @@ type (
 	}
 	MsgSend struct {
 		ReplyOutcome
+		OwnerWords string `json:"owner_words,omitempty"`
 		// WorkerTask is set only by the daemon that builds a worker brief.
 		WorkerTask bool `json:"worker_task,omitempty"`
 		// WorkerIdleNotice marks the worker's idle-without-hand-back notice.

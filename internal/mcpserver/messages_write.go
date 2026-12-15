@@ -26,13 +26,14 @@ type messageSetIn struct {
 }
 
 type messageSendIn struct {
-	To      string        `json:"to,omitempty"`
-	ToSet   *messageSetIn `json:"to_set,omitempty"`
-	Body    string        `json:"body"`
-	Type    string        `json:"type,omitempty"`
-	AsOwner bool          `json:"as_owner,omitempty"`
-	Order   bool          `json:"order,omitempty"`
-	Urgent  bool          `json:"urgent,omitempty"`
+	To         string        `json:"to,omitempty"`
+	ToSet      *messageSetIn `json:"to_set,omitempty"`
+	Body       string        `json:"body"`
+	Type       string        `json:"type,omitempty"`
+	AsOwner    bool          `json:"as_owner,omitempty"`
+	Order      bool          `json:"order,omitempty"`
+	Urgent     bool          `json:"urgent,omitempty"`
+	OwnerWords string        `json:"owner_words,omitempty"`
 	// FollowUpAt is an RFC 3339 time or a duration such as 45m.
 	FollowUpAt string `json:"follow_up_at,omitempty"`
 }
@@ -47,6 +48,7 @@ type messageReplyIn struct {
 	Reason         string `json:"reason,omitempty"`
 	RedirectTo     string `json:"redirect_to,omitempty"`
 	Recommendation string `json:"recommendation,omitempty"`
+	OwnerWords     string `json:"owner_words,omitempty"`
 }
 
 // addMessageWriteTools registers agent_message_send and agent_message_reply.
@@ -97,7 +99,7 @@ func addMessageWriteTools(s *mcp.Server, run func(context.Context, string, any) 
 			}
 			set["online_only"] = online
 		}
-		out, err := sendCall(ctx, run, in.To, set, in.Body, in.Type, in.AsOwner, in.Order, in.Urgent, in.FollowUpAt, true)
+		out, err := sendCall(ctx, run, in.To, set, in.Body, in.Type, in.AsOwner, in.Order, in.Urgent, in.FollowUpAt, in.OwnerWords, true)
 		if err != nil {
 			return toolError(err)
 		}
