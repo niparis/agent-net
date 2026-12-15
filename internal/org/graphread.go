@@ -140,30 +140,6 @@ func ChartedProject(g protocol.Graph, project string) string {
 	return ""
 }
 
-// MergeAuthorityForSession resolves the receiving node's effective setting.
-func (s *Store) MergeAuthorityForSession(session string) (string, error) {
-	authority, _, err := s.MergeRuleForSession(session)
-	return authority, err
-}
-
-// MergeRuleForSession resolves authority and its text from one snapshot.
-func (s *Store) MergeRuleForSession(session string) (string, string, error) {
-	a, ok, err := s.agent(session)
-	if err != nil || !ok {
-		return protocol.MergeAsk, "", err
-	}
-	c, err := s.resolveSessionContext(a.SessionID)
-	if err != nil {
-		return "", "", err
-	}
-	project, snap := c.Repo, c.Settings
-	authority, err := DeliveryValue(snap, "delivery.merge_authority", project)
-	if err != nil {
-		return "", "", err
-	}
-	return authority, protocol.MergeRuleText(authority, snap, project), nil
-}
-
 // SameNameNodes returns the typed agent nodes that share a name with the repo
 // the untyped read returns. It is empty before the typed graph is on.
 func (s *Store) SameNameNodes(name string) ([]protocol.Node, error) {

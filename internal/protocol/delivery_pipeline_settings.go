@@ -11,13 +11,11 @@ import (
 func PipelineFromSettings(snap settings.Snapshot, repo string) (Pipeline, error) {
 	where := settings.Where{Repo: repo}
 	tests := snap.String("delivery.tests_before_merge", where)
-	merge := snap.String("delivery.merge_authority", where)
-	deploy := snap.String("delivery.deploy_rule", where)
 	customTests := tests == ShorthandCustom
 	if customTests {
 		tests = TestsSuite
 	}
-	p, err := PipelineFromShorthand(tests, merge, deploy)
+	p, err := PipelineFromShorthand(tests)
 	if err != nil {
 		return Pipeline{}, err
 	}

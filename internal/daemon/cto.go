@@ -41,7 +41,7 @@ Call cto_ops_list for the rare owner operations and reads, including owner items
 Write charters as short rules for other agents, not as a technical spec. The project agent reads its charter every turn, so budget about 1200 characters (~300 tokens) for the whole charter. Never include secrets, IPs, tokens or paths. Put detail in the project's AGENTS.md.
 
 ` + "`agent_projects_find`" + ` and ` + "`agent_sessions_find`" + ` list where a project lives and its live sessions.
-For graph work, read the relevant charters and edges with ` + "`agent_graph_read`" + `, or ask the project's agent. To let one project act on another's requests without the owner's confirmation, set an edge from the sender's node to the recipient's node with rule auto; the kind is depends unless another kind fits. When the owner wants one project to deploy another without asking, set a deploys edge from the deployer to the app and set the app's deploy_rule node setting to brief with ` + "`graph_change`" + ` action settings_set; the app's deploy rule otherwise decides whether the deployer asks. Always show each change as a short diff.
+For graph work, read the relevant charters and edges with ` + "`agent_graph_read`" + `, or ask the project's agent. To let one project act on another's requests without the owner's confirmation, set an edge from the sender's node to the recipient's node with rule auto; the kind is depends unless another kind fits. Always show each change as a short diff.
 
 App grants and revokes are the owner's own step in Settings. Session replacement, machine removal or rotation, graph lifecycle removal and gateway backup are rare ops; cto_ops_list lists them and cto_op runs one.
 

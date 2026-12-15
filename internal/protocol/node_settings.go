@@ -10,9 +10,8 @@ import (
 )
 
 // Node settings (decision 0022). A node's rules come from the network settings:
-// tests before merge, merge authority, the worker sandbox level, and the deploy
-// rule. A node may override any one of them with a node setting stored beside
-// its charter.
+// tests before merge and the worker sandbox level. A node may override either
+// of them with a node setting stored beside its charter.
 
 // Values of the node rules. They are stable names, not display text.
 const (
@@ -20,23 +19,13 @@ const (
 	TestsSuite               = "suite"
 	TestsSuiteNewTests       = "suite-new-tests"
 	TestsSuiteNewTestsReview = "suite-new-tests-review"
-
-	MergeFull      = "full"
-	MergeDelegated = "delegated"
-	MergeAsk       = "ask"
-
-	DeployBrief = "brief"
-	DeployAsk   = "ask"
-	DeployOwner = "owner"
 )
 
 // Node setting names. They are charter-adjacent: stored in the graph beside the
 // charter, with an owner-only method to read and set them.
 const (
 	SettingTestsBeforeMerge = "tests_before_merge"
-	SettingMergeAuthority   = "merge_authority"
 	SettingWorkerSandbox    = "worker_sandbox"
-	SettingDeployRule       = "deploy_rule"
 	// SettingAutonomy is whether agent-net may wake an idle agent that still
 	// has work (decision 0036). It is a public rule, so every agent can read
 	// it. The default is off.
@@ -72,9 +61,7 @@ const (
 // NodeRules is the set of controls a node's settings resolve to.
 type NodeRules struct {
 	TestsBeforeMerge string `json:"tests_before_merge"`
-	MergeAuthority   string `json:"merge_authority"`
 	WorkerSandbox    string `json:"worker_sandbox"`
-	DeployRule       string `json:"deploy_rule"`
 }
 
 // NodeSettingsResult answers node_settings_get and node_settings_set: the
@@ -124,7 +111,7 @@ func nodeRules(overrides map[string]string, snap settings.Snapshot, repo string,
 		repo = "repo"
 	}
 	snap = snap.Clone()
-	keys := map[string]string{SettingTestsBeforeMerge: "delivery.tests_before_merge", SettingMergeAuthority: "delivery.merge_authority", SettingDeployRule: "delivery.deploy_rule"}
+	keys := map[string]string{SettingTestsBeforeMerge: "delivery.tests_before_merge"}
 	if carry && !snap.DeliveryCutover {
 		// A pre-cutover snapshot may contain shadow values which were not in
 		// force on that gateway. Its graph remains authoritative for them.
@@ -157,7 +144,7 @@ func nodeRules(overrides map[string]string, snap settings.Snapshot, repo string,
 		snap.Values = append(snap.Values, settings.Value{Key: key, Level: "repo", Scope: repo, Value: b})
 	}
 	where := settings.Where{Repo: repo}
-	d := NodeRules{TestsBeforeMerge: snap.String("delivery.tests_before_merge", where), MergeAuthority: snap.String("delivery.merge_authority", where), DeployRule: snap.String("delivery.deploy_rule", where), WorkerSandbox: WorkersSandboxed}
+	d := NodeRules{TestsBeforeMerge: snap.String("delivery.tests_before_merge", where), WorkerSandbox: WorkersSandboxed}
 	if carry && snap.WorkerSandboxCutover {
 		d.WorkerSandbox = WorkerPermissionsOrDefault(snap.String("workers.sandbox_level", where))
 	} else if v := overrides[SettingWorkerSandbox]; v != "" && ValidateNodeSetting(SettingWorkerSandbox, v) == nil {
@@ -168,7 +155,7 @@ func nodeRules(overrides map[string]string, snap settings.Snapshot, repo string,
 
 // NodeSettingNames lists the settings an owner may override.
 func NodeSettingNames() []string {
-	return []string{SettingTestsBeforeMerge, SettingMergeAuthority, SettingWorkerSandbox, SettingDeployRule, SettingAutonomy, SettingWakeOnMessage}
+	return []string{SettingTestsBeforeMerge, SettingWorkerSandbox, SettingAutonomy, SettingWakeOnMessage}
 }
 
 // NodeAutonomy returns the node's effective autonomy rule. The default is off,
@@ -233,10 +220,6 @@ func ValidateNodeSetting(setting, value string) error {
 		allowed = []string{WorkersSandboxed}
 	} else if setting == SettingTestsBeforeMerge {
 		allowed = []string{TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview}
-	} else if setting == SettingMergeAuthority {
-		allowed = []string{MergeFull, MergeDelegated, MergeAsk}
-	} else if setting == SettingDeployRule {
-		allowed = []string{DeployBrief, DeployAsk, DeployOwner}
 	} else if key, ok := keys[setting]; ok {
 		d, _ := settings.DefinitionFor(key)
 		allowed = d.Values
@@ -252,35 +235,4 @@ func ValidateNodeSetting(setting, value string) error {
 		}
 	}
 	return fmt.Errorf("%s must be one of %s", setting, strings.Join(allowed, ", "))
-}
-
-// The merge rules in plain words. The TS adapters carry the same text.
-var (
-	MergeFullText      = MergeRuleText(MergeFull, settings.Snapshot{}, "")
-	MergeDelegatedText = MergeRuleText(MergeDelegated, settings.Snapshot{}, "")
-	MergeAskText       = MergeRuleText(MergeAsk, settings.Snapshot{}, "")
-)
-
-// MergeRuleText is a merge authority in plain words, for the trust note of a
-// message and the per-turn text.
-func MergeRuleText(authority string, snap settings.Snapshot, _ string) string {
-	if authority == ShorthandCustom {
-		authority = MergeAsk
-	}
-	if authority != MergeDelegated && authority != MergeAsk {
-		authority = MergeFull
-	}
-	return snap.String("delivery.merge_text_"+authority, settings.Where{})
-}
-
-// DeployRuleText is a deploy rule in plain words, for the node's own sessions
-// and for whoever deploys it.
-func DeployRuleText(rule string, snap settings.Snapshot, _ string) string {
-	if rule == ShorthandCustom {
-		rule = DeployOwner
-	}
-	if rule != DeployAsk && rule != DeployOwner {
-		rule = DeployBrief
-	}
-	return snap.String("delivery.deploy_text_"+rule, settings.Where{})
 }

@@ -107,17 +107,6 @@ func TestDeliverCodexReminder(t *testing.T) {
 	}
 }
 
-func TestCodexDeliveryMergeTextFromGateway(t *testing.T) {
-	m := protocol.Message{Type: protocol.TypeRequest, Body: "request", RecipientTrust: true, RecipientMergeAuthority: "ask", RecipientMergeText: "custom rule", RecipientMergeTextSet: true}
-	if got := codexFrame(m); strings.Count(got, "custom rule") != 1 || strings.Contains(got, protocol.MergeAskText) {
-		t.Fatal(got)
-	}
-	m.RecipientMergeText = ""
-	if got := codexFrame(m); strings.Contains(got, protocol.MergeAskText) {
-		t.Fatal(got)
-	}
-}
-
 func TestCodexWorkerTaskFieldDistinguishesQuotedBrief(t *testing.T) {
 	var quoted, brief protocol.Message
 	if err := json.Unmarshal([]byte(`{"worker_task":false}`), &quoted); err != nil {

@@ -12,7 +12,7 @@ import (
 func TestStepContractSettingsAreFixed(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	for _, step := range []string{"accept", "review", "test", "merge", "release", "deploy", "verify"} {
+	for _, step := range []string{"accept", "review", "test", "merge", "release", "verify"} {
 		got := s.stepContract("alpha", step)
 		if !strings.HasPrefix(got, "contract:\n  ") || len(got) < 40 {
 			t.Fatalf("%s: %q", step, got)
@@ -63,7 +63,7 @@ func TestStepTaskContracts(t *testing.T) {
 		if _, err := r.s.db.Exec(`DELETE FROM delivery_step_tasks WHERE change_id=?`, c.ID); err != nil {
 			t.Fatal(err)
 		}
-		for _, step := range []string{"accept", "review", "test", "merge", "release", "deploy", "verify"} {
+		for _, step := range []string{"accept", "review", "test", "merge", "release", "verify"} {
 			if _, err := r.s.db.Exec(`INSERT INTO delivery_step_tasks(change_id,revision,step,for_step,after_merge,owner_node,created_at) VALUES(?,1,?,'',0,'/caller',0)`, c.ID, step); err != nil {
 				t.Fatal(err)
 			}

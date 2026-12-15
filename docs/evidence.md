@@ -41,7 +41,6 @@ A repo's pipeline names which steps run, who owns each one, and what must pass b
 | merge | merger or caller | pass with `merged_commit` | The change landed on the target branch. The change becomes merged. |
 | test after merge | merger or caller | `suite` full on the merged commit | CI ran on the commit that landed. |
 | release | merger or caller | `tag` | The release exists. Needs the after-merge full test on the same commit. |
-| deploy | the node with a `deploys` edge | `target` | Only when the pipeline has a deploy step. |
 | verify | caller or owner | pass with a note on what was checked; `severity` on a fail | The result holds on the real setup after release. |
 
 The gateway also refuses reports that break the rules, before they are stored:
@@ -110,11 +109,11 @@ The picker's score reads defects, failed steps and the judge's difficulty result
 
 ## What the owner sees
 
-Approvals and decisions that the pipeline needs from the owner go to the CTO as messages. The CTO asks him. His answer, quoted to the CTO, records the owner's evidence. A change's steps and what is waiting are on the Changes screen and in `agent_changes_find`.
+A change's steps and what is waiting are on the Changes screen and in `agent_changes_find`.
 
 The owner can also report a verify step himself, on a merged change. The gateway takes that as a direct owner report.
 
-**Where:** `answerDeliveryApproval` in `internal/gateway/delivery_approval.go`; `ownerVerify` in `ReportStep`.
+**Where:** `ownerVerify` in `ReportStep`.
 
 ## Why this makes a swarm safe to supervise by exception
 

@@ -565,7 +565,7 @@ func codexFrame(m protocol.Message) string {
 		foot = fmt.Sprintf("[agent-net] batch of %d held messages, newest from %s (%s, session %s)%s; each message keeps its own id.",
 			len(m.Batch), who, firstNonEmpty(m.FromHarness, "unknown harness"), m.From, conv)
 		if m.Type == protocol.TypeRequest && !m.OwnerApproved {
-			foot += " " + protocol.AuthorityNoteWithRule(m.RecipientTrust, m.FromWorker, m.RecipientMergeAuthority, protocol.MessageMergeText(m))
+			foot += " " + protocol.AuthorityNote(m.RecipientTrust, m.FromWorker)
 		}
 	case m.FromCTO && m.FromHarness == "cto":
 		foot = fmt.Sprintf("[agent-net] message %s %s Answer with agent_message_reply (message_id=%q).", m.ID, protocol.CTONote, m.ID)
@@ -587,7 +587,7 @@ func codexFrame(m protocol.Message) string {
 		// Only agent-net writes the note about authority, after the body
 		// (decision 0013): a trusted session may act on the request.
 		if !m.OwnerApproved {
-			foot += " " + protocol.AuthorityNoteWithRule(m.RecipientTrust, m.FromWorker, m.RecipientMergeAuthority, protocol.MessageMergeText(m))
+			foot += " " + protocol.AuthorityNote(m.RecipientTrust, m.FromWorker)
 		}
 	}
 	if (m.OwnerApproved || len(m.Batch) > 0 || m.FromHarness == "cto") && m.Type == protocol.TypeReply && m.FromWorker && m.FromHarness != protocol.OwnerHarness {

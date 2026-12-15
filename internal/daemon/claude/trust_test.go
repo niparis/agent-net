@@ -164,17 +164,6 @@ func TestDeliverClaudeReminder(t *testing.T) {
 	}
 }
 
-func TestClaudeDeliveryMergeTextFromGateway(t *testing.T) {
-	m := protocol.Message{Type: protocol.TypeRequest, Body: "request", RecipientTrust: true, RecipientMergeAuthority: "ask", RecipientMergeText: "custom rule", RecipientMergeTextSet: true}
-	if got := frameContent(t, m); strings.Count(got, "custom rule") != 1 || strings.Contains(got, protocol.MergeAskText) {
-		t.Fatal(got)
-	}
-	m.RecipientMergeText = ""
-	if got := frameContent(t, m); strings.Contains(got, protocol.MergeAskText) {
-		t.Fatal(got)
-	}
-}
-
 // The order or advice label is agent-net's own line after the body. A body
 // cannot forge it.
 func TestClaudeAuthorityNoteIsSeparateFromBody(t *testing.T) {

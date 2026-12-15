@@ -32,11 +32,10 @@ const (
 	StepTest    = "test"
 	StepMerge   = "merge"
 	StepRelease = "release"
-	StepDeploy  = "deploy"
 	StepVerify  = "verify"
 )
 
-var stepOrder = []string{StepAccept, StepReview, StepTest, StepMerge, StepRelease, StepDeploy, StepVerify}
+var stepOrder = []string{StepAccept, StepReview, StepTest, StepMerge, StepRelease, StepVerify}
 
 // StepNames lists every step agent-net knows how to route, in their usual
 // order.
@@ -65,8 +64,6 @@ func DeliveryEdgeStep(kind string) string {
 		return StepMerge
 	case "releases":
 		return StepRelease
-	case "deploys", "delivery_deploys":
-		return StepDeploy
 	case "verifies":
 		return StepVerify
 	}
@@ -77,7 +74,7 @@ func DeliveryEdgeStep(kind string) string {
 func DeliveryEdgeRef(kind string) StepRef {
 	r := StepRef{Step: DeliveryEdgeStep(kind)}
 	switch kind {
-	case "tests_after_merge", "releases", "deploys", "delivery_deploys", "verifies":
+	case "tests_after_merge", "releases", "verifies":
 		r.AfterMerge = true
 	}
 	return r
@@ -98,7 +95,7 @@ func DeliveryRefEdge(step, target string, after bool) string {
 
 // DeliveryStepEdge is the graph assignment for a step.
 func DeliveryStepEdge(step string) string {
-	for _, kind := range []string{"accepts", "reviews", "tests", "merges", "releases", "delivery_deploys", "verifies"} {
+	for _, kind := range []string{"accepts", "reviews", "tests", "merges", "releases", "verifies"} {
 		if DeliveryEdgeStep(kind) == step {
 			return kind
 		}
@@ -1182,26 +1179,13 @@ func (p Pipeline) ReportFields(ref StepRef) []string {
 	return sortedKeys(set)
 }
 
-// PipelineFromShorthand builds the pipeline the three step 6 delivery settings
-// describe (the mapping table in the design), every step owned by the caller:
-// accept, test, review, approve for merge, merge. Review is left out (owner
-// none) unless the tests choice is suite-new-tests-review, which asks for a
-// clean review. Deploy rule ask or owner adds approve for deploy and deploy
-// after merge; brief adds no deploy step, because a deploy step
-// exists only when the repo's recipe has one. The settings say only what merge
-// and deploy require and who approves; the steps after merge (CI, release,
-// verify) come from a repo's recipe, as in PipelineToday.
-func PipelineFromShorthand(tests, merge, deploy string) (Pipeline, error) {
-	switch merge {
-	case MergeFull, MergeDelegated, MergeAsk:
-	default:
-		return Pipeline{}, fmt.Errorf("merge_authority must be full, delegated or ask, not %q", merge)
-	}
-	switch deploy {
-	case DeployBrief, DeployAsk, DeployOwner:
-	default:
-		return Pipeline{}, fmt.Errorf("deploy_rule must be brief, ask or owner, not %q", deploy)
-	}
+// PipelineFromShorthand builds the pipeline the tests before merge setting
+// describes (the mapping table in the design), every step owned by the caller:
+// accept, test, review, merge. Review is left out (owner none) unless the tests
+// choice is suite-new-tests-review, which asks for a clean review. The setting
+// says only what merge requires; the steps after merge (CI, release, verify)
+// come from a repo's recipe, as in PipelineToday.
+func PipelineFromShorthand(tests string) (Pipeline, error) {
 	caller := StepOwner{Kind: OwnerCaller}
 	review := PipelineStep{StepRef: StepRef{Step: StepReview}, Owner: StepOwner{Kind: OwnerNone}}
 	var reviewReq *Requirement
@@ -1232,10 +1216,6 @@ func PipelineFromShorthand(tests, merge, deploy string) (Pipeline, error) {
 		review,
 		{StepRef: StepRef{Step: StepMerge}, Owner: caller, Requires: requires},
 	}}
-	if deploy != DeployBrief {
-		p.Steps = append(p.Steps,
-			PipelineStep{StepRef: StepRef{Step: StepDeploy, AfterMerge: true}, Owner: caller})
-	}
 	return p, nil
 }
 
@@ -1245,10 +1225,9 @@ func PipelineFromShorthand(tests, merge, deploy string) (Pipeline, error) {
 // suite; release, which needs that test on that exact commit (fast-forward
 // main, tag, release workflow, install); verify. Review stays in the pipeline
 // as a skipped step, so a repo or a claim can still ask for one. Its shorthand
-// reads suite, full, brief: the network defaults. Each call returns a fresh
-// copy.
+// reads suite: the network default. Each call returns a fresh copy.
 func PipelineToday() Pipeline {
-	p, err := PipelineFromShorthand(TestsSuite, MergeFull, DeployBrief)
+	p, err := PipelineFromShorthand(TestsSuite)
 	if err != nil {
 		panic("protocol: today's pipeline: " + err.Error())
 	}
@@ -1262,20 +1241,18 @@ func PipelineToday() Pipeline {
 	return p
 }
 
-// Shorthand reads the three step 6 delivery settings back from a pipeline:
-// each is the value whose part of the pipeline matches exactly, or
-// ShorthandCustom. Without approval gates, merge reads as full and deploy as
-// brief.
-func (p Pipeline) Shorthand() (tests, merge, deploy string) {
-	tests, merge, deploy = ShorthandCustom, MergeFull, DeployBrief
+// Shorthand reads the tests before merge setting back from a pipeline: the
+// value whose part of the pipeline matches exactly, or ShorthandCustom.
+func (p Pipeline) Shorthand() (tests string) {
+	tests = ShorthandCustom
 	part := testsPart(p)
 	for _, v := range []string{TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview} {
-		q, _ := PipelineFromShorthand(v, MergeFull, DeployBrief)
+		q, _ := PipelineFromShorthand(v)
 		if testsPart(q) == part {
 			tests = v
 		}
 	}
-	return tests, merge, deploy
+	return tests
 }
 
 // testsPart is the part of a pipeline tests_before_merge speaks about: what

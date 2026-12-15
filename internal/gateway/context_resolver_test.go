@@ -113,8 +113,8 @@ func TestResolverPolicyDeliveryCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacyText := protocol.NodeContextWithSettings(legacyGraph, "demo", snap)
-	resolvedText := protocol.NodeContextWithSettings(resolved.Graph, resolved.Repo, resolved.Settings)
+	legacyText := protocol.NodeContext(legacyGraph, "demo")
+	resolvedText := protocol.NodeContext(resolved.Graph, resolved.Repo)
 	if legacyText != resolvedText {
 		t.Fatalf("charter context changed:\n%q\n%q", legacyText, resolvedText)
 	}

@@ -80,8 +80,6 @@ func TestAgentGraphReadsEveryCharterAndEdge(t *testing.T) {
 	for name, want := range map[string]string{
 		protocol.SettingTestsBeforeMerge: protocol.TestsSuiteNewTests,
 		protocol.SettingWorkerSandbox:    protocol.WorkersSandboxed,
-		protocol.SettingMergeAuthority:   protocol.MergeFull,
-		protocol.SettingDeployRule:       protocol.DeployBrief,
 		protocol.SettingAutonomy:         protocol.AutonomyOff,
 	} {
 		if rules[name] != want {
@@ -271,9 +269,7 @@ func TestAgentGetShowsSessionNodeRules(t *testing.T) {
 		rules[r.Name] = r.Value
 	}
 	for name, want := range map[string]string{
-		protocol.SettingDeployRule:       protocol.DeployBrief,
 		protocol.SettingWorkerSandbox:    protocol.WorkersSandboxed,
-		protocol.SettingMergeAuthority:   protocol.MergeFull,
 		protocol.SettingTestsBeforeMerge: protocol.TestsSuiteNewTests,
 		protocol.SettingAutonomy:         protocol.AutonomyWake,
 	} {

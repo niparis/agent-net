@@ -84,7 +84,7 @@ func (d *Daemon) charterContext(ctx context.Context, project string) string {
 	if !ok {
 		return ""
 	}
-	return protocol.NodeContextWithSettings(g, project, d.SettingsSnapshot())
+	return protocol.NodeContext(g, project)
 }
 
 // newSessionCharter is charterContext for a session that does not exist yet.
@@ -101,7 +101,7 @@ func (d *Daemon) newSessionCharter(ctx context.Context, project, agent string) s
 	if err != nil || json.Unmarshal(raw, &got) != nil {
 		return d.charterContext(ctx, project)
 	}
-	return protocol.NodeContextWithSettings(got.Graph, project, d.SettingsSnapshot())
+	return protocol.NodeContext(got.Graph, project)
 }
 
 // sessionContext reads a session charter. When the gateway cannot answer,
@@ -118,7 +118,7 @@ func (d *Daemon) sessionContext(ctx context.Context, sid, project string) (chart
 	if !ok {
 		return "", false
 	}
-	return protocol.NodeContextWithSettings(g, project, d.SettingsSnapshot()), true
+	return protocol.NodeContext(g, project), true
 }
 
 // charterBrief is the charter section of a worker's brief. Empty when the
@@ -135,6 +135,6 @@ func (d *Daemon) charterBrief(ctx context.Context, project string) string {
 			break
 		}
 	}
-	brief := strings.TrimSpace(charter + "\n" + protocol.DeliveryProjectOwners(g, project) + "\n" + protocol.WorkerDeployApprovalRulesWithSettings(g, project, d.SettingsSnapshot()))
+	brief := strings.TrimSpace(charter + "\n" + protocol.DeliveryProjectOwners(g, project))
 	return brief
 }

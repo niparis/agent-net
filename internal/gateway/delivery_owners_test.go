@@ -103,49 +103,6 @@ func TestDeliveryAssignmentQueuesAlreadyReadyStep(t *testing.T) {
 	}
 }
 
-func TestDeliveryDeployAssignmentPreservesRequestEdges(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	if err := r.s.AddNode("deployer", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.SetEdge(protocol.Edge{From: "deployer", To: "demo", Kind: "deploys", Rule: "ask"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.AddNode("other", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.s.db.Exec(`UPDATE sessions SET repo_project='other' WHERE id=?`, r.deepseek); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.SetEdge(protocol.Edge{From: "*", To: "demo", Kind: "depends", Rule: "never"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	q := protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "deploy", Node: "other"}
-	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	var ownsDeploy string
-	if err := r.s.db.QueryRow(`SELECT source FROM graph_edges WHERE target='demo' AND kind='delivery_deploys'`).Scan(&ownsDeploy); err != nil || ownsDeploy != "other" {
-		t.Fatalf("explicit deploy owner edge = %q, %v", ownsDeploy, err)
-	}
-	var rule string
-	if err := r.s.db.QueryRow(`SELECT rule FROM graph_edges WHERE source='deployer' AND target='demo' AND kind='deploys'`).Scan(&rule); err != nil || rule != "ask" {
-		t.Fatalf("legacy deploy rule = %q, %v", rule, err)
-	}
-	q.Node, q.Expect = "", "other"
-	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	var count int
-	if err := r.s.db.QueryRow(`SELECT count(*) FROM graph_edges WHERE target='demo' AND kind='delivery_deploys'`).Scan(&count); err != nil || count != 0 {
-		t.Fatalf("cleared deploy owner edges = %d, %v", count, err)
-	}
-	if err := r.s.db.QueryRow(`SELECT rule FROM graph_edges WHERE source='deployer' AND target='demo' AND kind='deploys'`).Scan(&rule); err != nil || rule != "ask" {
-		t.Fatalf("legacy deploy rule after clear = %q, %v", rule, err)
-	}
-}
-
 func TestDeliverySpecialOwners(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
@@ -445,24 +402,6 @@ func TestDeliveryOwnerEdgeDoesNotChangeRequestPermission(t *testing.T) {
 	step, _ := p.Find(protocol.StepRef{Step: protocol.StepMerge})
 	if step.Owner != (protocol.StepOwner{Kind: protocol.OwnerNode, Node: "merger"}) {
 		t.Fatalf("merge owner changed: %+v", step.Owner)
-	}
-}
-
-func TestDeliveryDeployOwnerCannotChangeInCTOWindow(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	if err := r.s.AddNode("deployer", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	e := protocol.Edge{From: "deployer", To: "demo", Kind: "deploys"}
-	if err := r.s.SetEdge(e, "CTO (owner window)"); err == nil {
-		t.Fatal("CTO window changed the deploy step owner")
-	}
-	if err := r.s.SetEdge(e, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.RemoveEdge(e, "CTO (owner window)"); err == nil {
-		t.Fatal("CTO window removed the deploy step owner")
 	}
 }
 

@@ -41,11 +41,10 @@ var (
 	refMerge     = StepRef{Step: StepMerge}
 	refRelease   = StepRef{Step: StepRelease, AfterMerge: true}
 	refVerify    = StepRef{Step: StepVerify, AfterMerge: true}
-	refDeploy    = StepRef{Step: StepDeploy, AfterMerge: true}
 )
 
 func TestStepNamesInOrder(t *testing.T) {
-	want := []string{"accept", "review", "test", "merge", "release", "deploy", "verify"}
+	want := []string{"accept", "review", "test", "merge", "release", "verify"}
 	if got := StepNames(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("StepNames = %v, want %v", got, want)
 	}
@@ -104,9 +103,9 @@ func TestPipelineValidate(t *testing.T) {
 		{"requires later", []PipelineStep{step(refMerge, caller, req(refTest)), step(refTest, caller)}, "merge requires test, which is not earlier in the pipeline"},
 		{"requires the other test", []PipelineStep{step(refTest, caller), step(refMerge, caller), step(refRelease, caller, req(refTestAfter))}, "release after merge requires test after merge, which is not earlier"},
 		{"requires itself", []PipelineStep{step(refMerge, caller, req(refMerge))}, "merge requires itself"},
-		{"after merge without merge", []PipelineStep{step(refDeploy, caller)}, "deploy after merge: the pipeline has no merge step"},
+		{"after merge without merge", []PipelineStep{step(refRelease, caller)}, "release after merge: the pipeline has no merge step"},
 		{"merge after merge", []PipelineStep{step(StepRef{Step: StepMerge, AfterMerge: true}, caller)}, "merge cannot run after merge"},
-		{"step after merge not marked", []PipelineStep{step(refMerge, caller), step(StepRef{Step: StepDeploy}, caller)}, "deploy comes after merge, so it needs after_merge"},
+		{"step after merge not marked", []PipelineStep{step(refMerge, caller), step(StepRef{Step: StepRelease}, caller)}, "release comes after merge, so it needs after_merge"},
 		{"after merge before merge", []PipelineStep{step(refTestAfter, caller), step(refMerge, caller)}, "test after merge is listed before merge"},
 		{"bad on_fail", []PipelineStep{{StepRef: refReview, Owner: caller, OnFail: "drop"}}, "on_fail must be caller or author"},
 		{"bad field name", []PipelineStep{step(refTest, caller), step(refMerge, caller, Requirement{StepRef: refTest, Fields: map[string]string{"Suite": "full"}})}, `field name "Suite"`},
@@ -138,7 +137,7 @@ func TestPipelineValidate(t *testing.T) {
 // counts only on the exact head commit and current revision, with the right
 // fields, and the latest result of a step wins.
 func TestReadyNeedsEvidenceOnTheExactCommit(t *testing.T) {
-	p, err := PipelineFromShorthand(TestsSuiteNewTestsReview, MergeFull, DeployBrief)
+	p, err := PipelineFromShorthand(TestsSuiteNewTestsReview)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +188,7 @@ func TestReadyNeedsEvidenceOnTheExactCommit(t *testing.T) {
 
 // suite=* holds for any suite the test step names, but not for none.
 func TestAnySuite(t *testing.T) {
-	p, _ := PipelineFromShorthand(TestsSuite, MergeFull, DeployBrief)
+	p, _ := PipelineFromShorthand(TestsSuite)
 	c := testChange()
 	acc := pass(c, refAccept, 1, nil)
 	if ok, missing := p.Ready(refMerge, c, []Evidence{acc, pass(c, refTest, 2, nil)}); ok || !strings.Contains(strings.Join(missing, "; "), "suite is not set, needs any value") {
@@ -329,7 +328,7 @@ func TestReviewIsOffByDefaultAndOptIn(t *testing.T) {
 		}
 	}
 
-	p, err := PipelineFromShorthand(TestsSuiteNewTestsReview, MergeFull, DeployBrief)
+	p, err := PipelineFromShorthand(TestsSuiteNewTestsReview)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,30 +386,24 @@ func TestModelFamilyIsTheMaker(t *testing.T) {
 }
 
 // Each shorthand pipeline reads back as the settings it came from, and today's
-// pipeline reads as the network defaults.
+// pipeline reads as the network default.
 func TestShorthandPipelinesReadBack(t *testing.T) {
-	for _, d := range []NodeRules{
-		{TestsBeforeMerge: TestsOptional, MergeAuthority: MergeFull, DeployRule: DeployBrief},
-		{TestsBeforeMerge: TestsSuite, MergeAuthority: MergeFull, DeployRule: DeployBrief},
-		{TestsBeforeMerge: TestsSuiteNewTests, MergeAuthority: MergeFull, DeployRule: DeployBrief},
-		{TestsBeforeMerge: TestsSuiteNewTestsReview, MergeAuthority: MergeFull, DeployRule: DeployBrief},
-	} {
-		p, err := PipelineFromShorthand(d.TestsBeforeMerge, d.MergeAuthority, d.DeployRule)
+	for _, tests := range []string{TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview} {
+		p, err := PipelineFromShorthand(tests)
 		if err != nil {
-			t.Fatalf("%+v: %v", d, err)
+			t.Fatalf("%s: %v", tests, err)
 		}
 		if err := p.Validate(); err != nil {
-			t.Fatalf("%+v: %v", d, err)
+			t.Fatalf("%s: %v", tests, err)
 		}
-		tests, merge, deploy := p.Shorthand()
-		if tests != d.TestsBeforeMerge || merge != d.MergeAuthority || deploy != d.DeployRule {
-			t.Errorf("reads %s/%s/%s, settings are %s/%s/%s", tests, merge, deploy, d.TestsBeforeMerge, d.MergeAuthority, d.DeployRule)
+		if got := p.Shorthand(); got != tests {
+			t.Errorf("reads %s, setting is %s", got, tests)
 		}
 	}
 	today := PipelineToday()
 	d := DefaultNodeRules()
-	if tests, merge, deploy := today.Shorthand(); tests != d.TestsBeforeMerge || merge != d.MergeAuthority || deploy != d.DeployRule {
-		t.Errorf("today's pipeline reads %s/%s/%s", tests, merge, deploy)
+	if got := today.Shorthand(); got != d.TestsBeforeMerge {
+		t.Errorf("today's pipeline reads %s", got)
 	}
 	var refs []StepRef
 	for _, s := range today.Steps {
@@ -446,16 +439,16 @@ func TestShorthandTable(t *testing.T) {
 	}
 	owner := func(p Pipeline, ref StepRef) string { s, _ := p.Find(ref); return s.Owner.Kind }
 	cases := []struct {
-		tests, merge, deploy string
-		requires             string
+		tests    string
+		requires string
 	}{
-		{TestsOptional, MergeFull, DeployBrief, "accept"},
-		{TestsSuite, MergeDelegated, DeployAsk, "accept, test(suite=*)"},
-		{TestsSuiteNewTests, MergeAsk, DeployOwner, "accept, test(suite=*, tests_added=yes)"},
-		{TestsSuiteNewTestsReview, MergeFull, DeployBrief, "accept, review(findings_open=0), test(suite=*, tests_added=yes)"},
+		{TestsOptional, "accept"},
+		{TestsSuite, "accept, test(suite=*)"},
+		{TestsSuiteNewTests, "accept, test(suite=*, tests_added=yes)"},
+		{TestsSuiteNewTestsReview, "accept, review(findings_open=0), test(suite=*, tests_added=yes)"},
 	}
 	for _, tc := range cases {
-		p, err := PipelineFromShorthand(tc.tests, tc.merge, tc.deploy)
+		p, err := PipelineFromShorthand(tc.tests)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -469,53 +462,29 @@ func TestShorthandTable(t *testing.T) {
 		if got := owner(p, refReview); got != wantReview {
 			t.Errorf("%s: review owner %s, want %s", tc.tests, got, wantReview)
 		}
-		// Deploy brief cannot add a deploy step by itself.
-		if _, has := p.Find(refDeploy); has != (tc.deploy != DeployBrief) {
-			t.Errorf("%s: deploy step present = %v", tc.deploy, has)
+		if err := p.Validate(); err != nil {
+			t.Fatalf("%s: %v", tc.tests, err)
+		}
+		if got := p.Shorthand(); got != tc.tests {
+			t.Errorf("%s reads back tests=%s", tc.tests, got)
 		}
 	}
-	for _, tests := range []string{TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview} {
-		for _, merge := range []string{MergeFull, MergeDelegated, MergeAsk} {
-			for _, deploy := range []string{DeployBrief, DeployAsk, DeployOwner} {
-				p, err := PipelineFromShorthand(tests, merge, deploy)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := p.Validate(); err != nil {
-					t.Fatalf("%s/%s/%s: %v", tests, merge, deploy, err)
-				}
-				gt, _, _ := p.Shorthand()
-				if gt != tests {
-					t.Errorf("%s/%s/%s reads back tests=%s", tests, merge, deploy, gt)
-				}
-			}
-		}
-	}
-	for _, bad := range [][3]string{{"some", MergeFull, DeployBrief}, {TestsSuite, "maybe", DeployBrief}, {TestsSuite, MergeFull, "later"}} {
-		if _, err := PipelineFromShorthand(bad[0], bad[1], bad[2]); err == nil {
-			t.Errorf("%v accepted", bad)
+	for _, bad := range []string{"some", "maybe", "later"} {
+		if _, err := PipelineFromShorthand(bad); err == nil {
+			t.Errorf("%s accepted", bad)
 		}
 	}
 
 	// What a shorthand cannot say reads as custom.
 	p := PipelineToday()
 	p.Steps[3].Requires[1].Fields[FieldSuite] = SuiteFull
-	if tests, merge, deploy := p.Shorthand(); tests != ShorthandCustom || merge != MergeFull || deploy != DeployBrief {
-		t.Errorf("suite=full reads %s/%s/%s", tests, merge, deploy)
-	}
-	// voicemechs: a deploy step with no approval is deploy rule brief.
-	p = PipelineToday()
-	p.Steps = append(p.Steps, PipelineStep{StepRef: refDeploy, Owner: StepOwner{Kind: OwnerCaller}})
-	if err := p.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, deploy := p.Shorthand(); deploy != DeployBrief {
-		t.Errorf("deploy without approval reads %s", deploy)
+	if tests := p.Shorthand(); tests != ShorthandCustom {
+		t.Errorf("suite=full reads %s", tests)
 	}
 }
 
 func TestReportFields(t *testing.T) {
-	p, _ := PipelineFromShorthand(TestsSuiteNewTestsReview, MergeFull, DeployBrief)
+	p, _ := PipelineFromShorthand(TestsSuiteNewTestsReview)
 	for _, tc := range []struct {
 		p    Pipeline
 		ref  StepRef
@@ -549,7 +518,7 @@ func TestAcceptsChecksTheHead(t *testing.T) {
 		{"old commit", func(_ *Change, e *Evidence) { e.Commit = commitB }, "is not the head of change ch_1 (head aaaaaaaaaaaa, revision 1)"},
 		{"old revision", func(c *Change, e *Evidence) { c.Revision = 2 }, "revision 1 is not the current revision 2"},
 		{"other change", func(_ *Change, e *Evidence) { e.ChangeID = "ch_2" }, "is for change ch_2"},
-		{"not in pipeline", func(_ *Change, e *Evidence) { e.StepRef = refDeploy }, "has no step deploy after merge"},
+		{"not in pipeline", func(_ *Change, e *Evidence) { e.StepRef = StepRef{Step: StepRelease} }, "has no step release"},
 		{"left out", func(_ *Change, e *Evidence) { e.StepRef = refReview }, "review is left out"},
 		{"after merge too early", func(_ *Change, e *Evidence) { e.StepRef = refTestAfter }, "test after merge runs on the merged commit, and change ch_1 is not merged"},
 		{"merge without commit", func(_ *Change, e *Evidence) { e.StepRef = refMerge }, "a merge pass needs merged_commit"},
@@ -752,15 +721,13 @@ func TestDeliveryJSONNames(t *testing.T) {
 
 func TestDeliveryPreMergeTestRequiresAccept(t *testing.T) {
 	for _, tests := range []string{TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview} {
-		for _, merge := range []string{MergeFull, MergeDelegated, MergeAsk} {
-			p, err := PipelineFromShorthand(tests, merge, DeployBrief)
-			if err != nil {
-				t.Fatal(err)
-			}
-			step, ok := p.Find(StepRef{Step: StepTest})
-			if !ok || len(step.Requires) != 1 || step.Requires[0].Step != StepAccept {
-				t.Errorf("tests=%s merge=%s: test requirements=%+v", tests, merge, step.Requires)
-			}
+		p, err := PipelineFromShorthand(tests)
+		if err != nil {
+			t.Fatal(err)
+		}
+		step, ok := p.Find(StepRef{Step: StepTest})
+		if !ok || len(step.Requires) != 1 || step.Requires[0].Step != StepAccept {
+			t.Errorf("tests=%s: test requirements=%+v", tests, step.Requires)
 		}
 	}
 }

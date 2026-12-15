@@ -14,8 +14,7 @@ func deliveryFixture() []byte {
 	out := map[string]any{}
 	choices := map[string][]string{
 		"none": {""}, SettingTestsBeforeMerge: {"optional", "suite", "suite-new-tests", "suite-new-tests-review"},
-		SettingMergeAuthority: {"full", "delegated", "ask"}, SettingWorkerSandbox: {"sandboxed"},
-		SettingDeployRule: {"brief", "ask", "owner"}, SettingAutonomy: {"off", "wake"},
+		SettingWorkerSandbox: {"sandboxed"}, SettingAutonomy: {"off", "wake"},
 	}
 	for key, values := range choices {
 		for _, value := range values {
@@ -23,9 +22,7 @@ func deliveryFixture() []byte {
 			if key != "none" {
 				overrides[key] = value
 			}
-			d := NodeRulesFor(overrides)
-			g := Graph{Nodes: []Node{{Name: "repo", Lead: &GraphRef{Kind: "agent", ID: "lead"}, Settings: overrides}}}
-			out[key+"/"+value] = map[string]any{"trust": AuthorityNote(true, false, d.MergeAuthority), "brief": WorkerTaskBodyBrief("codex", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", "", "sandboxed", "", settings.Snapshot{}, ""), "autonomy": NodeAutonomy(overrides), "brief-claude": WorkerTaskBodyBrief("claude", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", "", "sandboxed", "", settings.Snapshot{}, ""), "brief-agy": WorkerTaskBodyBrief("agy", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", "", "sandboxed", "", settings.Snapshot{}, ""), "brief-opencode": WorkerTaskBodyBrief("opencode", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", "", "sandboxed", "", settings.Snapshot{}, ""), "worker-deploy": WorkerDeployApprovalRulesWithSettings(Graph{Nodes: g.Nodes, Edges: []Edge{{From: "deployer", To: "repo", Kind: "deploys"}}}, "deployer", settings.Snapshot{})}
+			out[key+"/"+value] = map[string]any{"trust": AuthorityNote(true, false), "brief": WorkerTaskBodyBrief("codex", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", "", "sandboxed", "", settings.Snapshot{}, ""), "autonomy": NodeAutonomy(overrides), "brief-claude": WorkerTaskBodyBrief("claude", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", "", "sandboxed", "", settings.Snapshot{}, ""), "brief-agy": WorkerTaskBodyBrief("agy", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", "", "sandboxed", "", settings.Snapshot{}, ""), "brief-opencode": WorkerTaskBodyBrief("opencode", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", "", "sandboxed", "", settings.Snapshot{}, "")}
 		}
 	}
 	out["checklist-worktree"] = noticeChecklist("/tmp/worktree")

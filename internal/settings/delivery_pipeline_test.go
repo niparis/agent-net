@@ -7,18 +7,23 @@ import (
 	. "github.com/niparis/agent-net/internal/settings"
 )
 
+// Wave 4B-1a removed the merge authority and deploy rule shorthands. Older
+// values in a stored snapshot must not bring them back.
 func TestDeliveryPipelineShorthandReadsCanonicalRules(t *testing.T) {
 	s := Snapshot{DeliveryPipelineCutover: true, Values: []Value{
 		{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["review:findings_open=0"]`)},
 	}}
 	for _, tc := range []struct{ key, want string }{
-		{"delivery.merge_authority", `"full"`},
 		{"delivery.tests_before_merge", `"custom"`},
-		{"delivery.deploy_rule", `"brief"`},
 	} {
 		got, err := s.Resolve(tc.key, Where{Repo: "demo"})
 		if err != nil || string(got.Value) != tc.want {
 			t.Fatalf("%s = %s, %v; want %s", tc.key, got.Value, err, tc.want)
+		}
+	}
+	for _, gone := range []string{"delivery.merge_authority", "delivery.deploy_rule", "delivery.merge_text_full", "delivery.deploy_text_brief"} {
+		if _, err := s.Resolve(gone, Where{Repo: "demo"}); err == nil {
+			t.Errorf("%s is still a setting", gone)
 		}
 	}
 }

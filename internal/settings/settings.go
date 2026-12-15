@@ -60,8 +60,6 @@ var standard = func() *Recipe {
 // rows for an older daemon. Writes go to their pipeline component.
 var foldedAliases = map[string]bool{
 	"delivery.tests_before_merge": true,
-	"delivery.merge_authority":    true,
-	"delivery.deploy_rule":        true,
 }
 
 func fixedRow(values []Value, key, level, scope string) json.RawMessage {
@@ -562,7 +560,7 @@ func (s Snapshot) Resolve(key string, w Where) (Effective, error) {
 		// read, so a stale row cannot bring an old value back.
 		e := Effective{Value: json.RawMessage(raw), Source: "network default", SourceLevel: "recipe", Revision: s.Revision}
 		if foldedAliases[key] {
-			// The three folded delivery shorthands keep the rows the gateway
+			// The folded delivery shorthand keeps the rows the gateway
 			// projects for an older daemon. Writes still go to the pipeline.
 			if v := fixedRow(s.Values, key, "network", "network"); v != nil {
 				e.Value = v

@@ -3,8 +3,6 @@ package protocol
 import (
 	"fmt"
 	"strings"
-
-	"github.com/niparis/agent-net/internal/settings"
 )
 
 // Charter context (decision 0022). A session speaks for the node of its
@@ -38,20 +36,17 @@ func nodeNamed(g Graph, name string) *Node {
 // NodeContext is the short text a session of the node gets every turn. It is
 // empty when the node is unknown or has no charter.
 func NodeContext(g Graph, name string) string {
-	return NodeContextWithSettings(g, name, settings.Snapshot{})
-}
-func NodeContextWithSettings(g Graph, name string, snap settings.Snapshot) string {
-	return NodeContextForMember(g, name, snap, "")
+	return NodeContextForMember(g, name, "")
 }
 
-// NodeContextForMember is NodeContextWithSettings for a session that is a
-// member of a repo with a lead: memberOf names that lead, and the steps tell
-// the session to hand its branch to that lead, who merges.
+// NodeContextForMember is NodeContext for a session that is a member of a repo
+// with a lead: memberOf names that lead, and the steps tell the session to hand
+// its branch to that lead, who merges.
 //
 // The text is short on purpose: the charter on one line, the
 // work mode and the steps. Neighbours stay out of every turn;
 // agent_graph_read gives them when they are needed.
-func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf string) string {
+func NodeContextForMember(g Graph, name, memberOf string) string {
 	node := nodeNamed(g, name)
 	if node == nil {
 		return ""
@@ -61,29 +56,10 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 		lines = append(lines, "Charter: purpose: "+node.Charter.Purpose)
 	}
 	var steps []string
-	// Only a rule that needs an approval is named: an agent that merges or
-	// deploys without it goes around the owner's gate. The default rules stay
-	// out of every turn.
-	rules := NodeRulesWithSettings(node.Settings, snap, node.Name)
 	if memberOf != "" {
 		steps = append(steps, "Hand your branch to your lead, "+memberOf+", who merges.")
-	} else if rules.MergeAuthority != MergeFull {
-		steps = append(steps, sentence(MergeRuleText(rules.MergeAuthority, snap, node.Name)))
-	}
-	if rules.DeployRule != DeployBrief {
-		steps = append(steps, sentence(DeployRuleText(rules.DeployRule, snap, node.Name)))
 	}
 	steps = append(steps, DeliveryAssignmentRules(g, name)...)
-	// A deployer applies the target's rule, not its own (0022).
-	for _, e := range g.Edges {
-		if (e.Kind != "deploys" && e.Kind != "delivery_deploys") || e.From != name {
-			continue
-		}
-		if target := nodeNamed(g, e.To); target != nil {
-			rule := NodeRulesWithSettings(target.Settings, snap, target.Name).DeployRule
-			steps = append(steps, fmt.Sprintf("You deploy %s: %s.", target.Name, DeployRuleText(rule, snap, target.Name)))
-		}
-	}
 	if len(steps) > 0 {
 		lines = append(lines, "Steps: "+strings.Join(steps, " "))
 	}
@@ -91,14 +67,6 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 		return ""
 	}
 	return fmt.Sprintf("[agent-net] Your charter for %s, from agent-net:\n", node.Name) + strings.Join(lines, "\n")
-}
-
-// sentence makes a rule text a sentence of its own.
-func sentence(text string) string {
-	if text == "" {
-		return ""
-	}
-	return strings.ToUpper(text[:1]) + text[1:] + "."
 }
 
 // DeliveryProjectOwners describes the assigned owners of a project's steps.
@@ -145,7 +113,7 @@ func groupDeliverySteps(g Graph, keyOf func(Edge) (string, bool)) []deliveryGrou
 	index := map[string]int{}
 	for _, edge := range g.Edges {
 		step := DeliveryEdgeStep(edge.Kind)
-		if step == "" || edge.Kind == "deploys" {
+		if step == "" {
 			continue
 		}
 		key, ok := keyOf(edge)
@@ -203,22 +171,4 @@ func RelationText(g Graph, from, to string) string {
 		}
 	}
 	return fmt.Sprintf("[agent-net] Relationship: no graph relation between %s and your node %s.", from, to)
-}
-
-func WorkerDeployApprovalRulesWithSettings(g Graph, name string, snap settings.Snapshot) string {
-	var lines []string
-	for _, edge := range g.Edges {
-		if (edge.Kind != "deploys" && edge.Kind != "delivery_deploys") || edge.From != name {
-			continue
-		}
-		target := nodeNamed(g, edge.To)
-		if target == nil {
-			continue
-		}
-		rule := NodeRulesWithSettings(target.Settings, snap, target.Name).DeployRule
-		if rule == DeployOwner || rule == ShorthandCustom {
-			lines = append(lines, fmt.Sprintf("You deploy %s: %s.", target.Name, DeployRuleText(rule, snap, target.Name)))
-		}
-	}
-	return strings.Join(lines, "\n")
 }

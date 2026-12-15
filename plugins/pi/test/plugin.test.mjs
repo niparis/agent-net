@@ -869,28 +869,11 @@ await test("without a connection the turn is not blocked and no policy is invent
 
 
 
-await test("receiver supplied merge text", async () => {
-  const text = await delivered({ ...peer, recipient_peer_trust: true, recipient_merge_authority: "ask", recipient_merge_text: "custom approval rule", recipient_merge_text_set: true });
-  if (text.split("custom approval rule").length !== 2 || text.includes("merge always needs the owner's written approval")) throw new Error(text);
+await test("trusted request names the merge scope", async () => {
+  const text = await delivered({ ...peer, recipient_peer_trust: true });
+  if (text.split("merge and push to the default branch").length !== 2 || text.includes("merge always needs the owner's written approval")) throw new Error(text);
 });
 
-await test("empty receiver merge text stays empty", async () => {
-  const text = await delivered({ ...peer, recipient_peer_trust: true, recipient_merge_authority: "ask", recipient_merge_text_set: true });
-  if (text.includes("merge always needs the owner's written approval") || text.split("allowed within charter ()").length !== 2) throw new Error(text);
-});
-
-for (const [authority, rule] of [
-  ["full", "merge and push to the default branch"],
-  ["delegated", "merge needs an approval for the exact merge from anyone above you in the tree who holds merge"],
-  ["ask", "merge always needs the owner's written approval for the exact action"],
-]) {
-  await test(`receiver merge rule: ${authority}`, async () => {
-    const text = await delivered({ ...peer, recipient_peer_trust: true, recipient_merge_authority: authority });
-    if (text.split(rule).length !== 2) throw new Error("trust and owner notes must carry the same receiver rule: " + text);
-    if (text.includes("or merging a pull request into the default branch")) throw new Error(text);
-    if (authority === "delegated" && (!text.includes("your lead approves") || !text.includes("through the CTO") || !text.includes("agent_message_send"))) throw new Error(text);
-  });
-}
 await test("in-process RPC helpers never register or take foreground deliveries", async () => {
   const start = hellos.length;
   const foreground = makePi();

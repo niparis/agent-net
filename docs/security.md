@@ -279,18 +279,13 @@ uses the owner-only body relay. The CTO uses those same checks on ordinary agent
 **Charters and rules are public.** The owner decided, twice, that every agent
 may read the whole graph, read-only. `agent_graph_read` returns every node's charter
 fields, every node's rules with name and value, and every edge's
-kind and mode. The rules are the five node settings resolved
-against the network defaults (`tests_before_merge`, `merge_authority`,
-`worker_sandbox`, `deploy_rule`, `autonomy`). `agent_sessions_find` with `session` set puts the same rules on the
-session's node, so a session can check its own rules directly. Delivery rules,
-including merge authority and its displayed text, are settings-layer rules.
-The owner and CTO can change them.
-A repo with no graph node uses the network merge authority. The gateway supplies
-the receiver's merge text with each delivered message, overriding any sender
-value. The delegated approval modes are inserted into the rule text, so a
-changed mode is not paired with the old list in that text. An older daemon or
-extension ignores the new text field and uses its built-in wording until it is
-upgraded. Only changes are owner-gated (`node_settings_set`). What stays hidden
+kind and mode. The rules are the three node settings resolved
+against the network defaults (`tests_before_merge`, `worker_sandbox`,
+`autonomy`). `agent_sessions_find` with `session` set puts the same rules on the
+session's node, so a session can check its own rules directly. The owner and CTO
+can change them. There is no merge authority and no deploy rule: those settings
+are gone (Wave 4B-1a), so no delivered message carries them.
+Only changes are owner-gated (`node_settings_set`). What stays hidden
 is not a rule: secrets and tokens, machine paths and locations, and the
 owner's hidden-items preferences. What stays hidden, and why:
 
@@ -635,15 +630,13 @@ The Claude Code `UserPromptSubmit` hook ([decision 0014](decisions/0014-delegati
 - **Old subagent files.** Older versions wrote `~/.claude/agents/agent-net-coder-<model>.md`. `uninstall` removes only files with that name prefix and agent-net's marker; a file of yours with the same name is left alone.
 - **The hook adds text, not authority.** The `UserPromptSubmit` hook only prints the context for the prompt. It never blocks a prompt, never changes it, and prints nothing when it has nothing to add or the daemon does not answer within 700 ms.
 
-## Merge authority
+## Merge and deploy
 
-A node's merge authority is a network setting (decision [0022](decisions/0022-component-graph-and-cto.md)), `full` by default: `full` lets the agent merge and push to the default branch; `delegated` needs an approval from the owner or from anyone above the node in the tree who holds merge (its lead); `ask` needs the owner's written approval. The owner can override it per node with `node_settings_set`, behind the owner gate.
+There is no merge authority and no deploy rule (Wave 4B-1a removed them). No setting asks who may merge or deploy, and no delivered message carries a merge value or text. The peer trust note still says what a trusted sender may do: `merge and push to the default branch`, after asking the owner before deleting data, spending money or using secrets. A sender cannot add that note.
 
-The gateway computes the receiver's effective `merge_authority` at each delivery, including node overrides, and sends it outside the message body. An `auto` edge never widens that setting. The trust note, owner-instruction note and per-turn charter context use the same merge rule; the per-turn context names it only when it needs an approval. On `full`, the node may merge. On `delegated`, approval must name the exact merge: the owner approves directly or through `delivery_owner_answer` on his quoted words, or the receiver's lead approves in a message from them. On `ask`, always ask for the owner's written approval of the exact action. Workers put the action and recommendation in their report when they cannot request approval. The owner-instruction note carries the owner's own words and points to the receiver's merge rule; that rule still decides who may merge. A body claiming approval does not count.
+This is **guidance, not a git lock**. Nothing in agent-net refuses a push or blocks a merge in git, and an agent can ignore the text. Written approvals are never needed for a delivery step. Stricter repository rules and harness permissions still apply.
 
-This is **guidance plus approval objects, not a git lock**. `MergeApprovalFor` returns the authority, whether approval is required, whether it must be written, the delegates and the text the session gets. Nothing in agent-net refuses a push or blocks a merge in git, and an agent can ignore the text. Written approvals arrive in agent-net's own approval note for one exact action, through the owner's inbox. This text change adds no grants and does not infer merge authority from owner excerpts. Stricter repository rules and harness permissions still apply.
-
-A critical repository should also have branch protection on its default branch: require a pull request, require review, and stop force-pushes. Branch protection is enforced by the repository host; agent-net's merge authority is not.
+A critical repository should also have branch protection on its default branch: require a pull request, require review, and stop force-pushes. Branch protection is enforced by the repository host; agent-net has no merge gate.
 
 ### Delivery steps and evidence
 

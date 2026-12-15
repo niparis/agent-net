@@ -34,9 +34,12 @@ func TestSettingsSnapshotIgnoresLegacyMaturity(t *testing.T) {
 	if err != nil || snap.Revision != 0 || pushes != 0 {
 		t.Fatalf("revision %d pushes %d: %v", snap.Revision, pushes, err)
 	}
-	for key, want := range map[string]string{"delivery.merge_authority": protocol.MergeFull, "delivery.deploy_rule": protocol.DeployBrief, "delivery.tests_before_merge": protocol.TestsSuite} {
-		if got := snap.String(key, settings.Where{Repo: "alpha"}); got != want {
-			t.Errorf("%s = %q, want %q", key, got, want)
+	if got := snap.String("delivery.tests_before_merge", settings.Where{Repo: "alpha"}); got != protocol.TestsSuite {
+		t.Errorf("delivery.tests_before_merge = %q, want %q", got, protocol.TestsSuite)
+	}
+	for _, gone := range []string{"delivery.merge_authority", "delivery.deploy_rule"} {
+		if got := snap.String(gone, settings.Where{Repo: "alpha"}); got != "" {
+			t.Errorf("%s = %q, want empty", gone, got)
 		}
 	}
 	raw, _ := json.Marshal(snap)

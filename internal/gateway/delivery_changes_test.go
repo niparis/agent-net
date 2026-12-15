@@ -250,7 +250,7 @@ func TestChangePipelineFollowsDeliverySettings(t *testing.T) {
 	web.Project = "web"
 	webID := r.submit(r.a, web).Change.Change.ID
 
-	want, err := protocol.PipelineFromShorthand(protocol.TestsSuiteNewTestsReview, protocol.MergeFull, protocol.DeployBrief)
+	want, err := protocol.PipelineFromShorthand(protocol.TestsSuiteNewTestsReview)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,10 +263,10 @@ func TestChangePipelineFollowsDeliverySettings(t *testing.T) {
 	if a, b := string(mustJSON(t, got)), string(mustJSON(t, want)); a != b {
 		t.Fatalf("demo pipeline\n got %s\nwant %s", a, b)
 	}
-	if tests, merge, deploy := got.Shorthand(); tests != protocol.TestsSuiteNewTestsReview || merge != protocol.MergeFull || deploy != protocol.DeployBrief {
-		t.Fatalf("shorthand %s %s %s", tests, merge, deploy)
+	if tests := got.Shorthand(); tests != protocol.TestsSuiteNewTestsReview {
+		t.Fatalf("shorthand %s", tests)
 	}
-	if tests, _, _ := r.get(webID).Pipeline.Shorthand(); tests != protocol.TestsSuiteNewTests {
+	if tests := r.get(webID).Pipeline.Shorthand(); tests != protocol.TestsSuiteNewTests {
 		t.Fatalf("web tests shorthand = %s, want suite-new-tests", tests)
 	}
 }

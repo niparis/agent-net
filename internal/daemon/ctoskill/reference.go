@@ -34,9 +34,7 @@ func Reference() string {
 		def    string
 	}{
 		{protocol.SettingTestsBeforeMerge, codeList([]string{protocol.TestsOptional, protocol.TestsSuite, protocol.TestsSuiteNewTests, protocol.TestsSuiteNewTestsReview}), defaults.TestsBeforeMerge},
-		{protocol.SettingMergeAuthority, codeList([]string{protocol.MergeFull, protocol.MergeDelegated, protocol.MergeAsk}), defaults.MergeAuthority},
 		{protocol.SettingWorkerSandbox, strings.Join(protocol.WorkersLevels, ", "), defaults.WorkerSandbox},
-		{protocol.SettingDeployRule, codeList([]string{protocol.DeployBrief, protocol.DeployAsk, protocol.DeployOwner}), defaults.DeployRule},
 		{protocol.SettingAutonomy, strings.Join([]string{protocol.AutonomyOff, protocol.AutonomyWake}, ", "), protocol.NodeAutonomy(nil)},
 		{protocol.SettingWakeOnMessage, strings.Join([]string{protocol.WakeOnMessageOn, protocol.WakeOnMessageOff}, ", "), protocol.NodeWakeOnMessage(nil)},
 	} {
@@ -119,7 +117,6 @@ func Reference() string {
 	}
 	w("\n")
 	w("`session_change` action `merger_start` starts the project's merger and assigns it the test and merge steps; `merger_stop` ends the merger session and its running tests, gives the steps it claimed back to the queue, and returns the steps to the caller. A new `merger_start` ends the old merger the same way, so a project never has two. A release after merge can also be assigned to `@merger` with `delivery_owner_set` step `release`, `after_merge` true.\n\n")
-	w("A deploy step runs only when the deploy rule is not `brief`; with `brief` the caller deploys as briefed.\n\n")
 
 	w("## Edges\n\n")
 	w("Stored kinds for `edge_set`: %s. A `depends` edge goes from consumer to provider, and `*` is allowed as the consumer. A `deploys` edge goes from deployer to app. The delivery kinds go from the step owner node to the repo. `%s` is refused: the org tree follows Repo leads (decision 0205).\n\n", strings.Join(protocol.EdgeKinds, ", "), protocol.EdgeReportsTo)

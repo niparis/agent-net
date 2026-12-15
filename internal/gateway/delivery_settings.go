@@ -11,8 +11,6 @@ import (
 var deliveryNodeKeys = map[string]string{
 	protocol.SettingWorkerSandbox:    "workers.sandbox_level",
 	protocol.SettingTestsBeforeMerge: "delivery.tests_before_merge",
-	protocol.SettingMergeAuthority:   "delivery.merge_authority",
-	protocol.SettingDeployRule:       "delivery.deploy_rule",
 	protocol.SettingAutonomy:         "charter.autonomy_mode",
 	protocol.SettingWakeOnMessage:    "charter.wake_on_message",
 	protocol.SettingLoopEvery:        "loop.every",

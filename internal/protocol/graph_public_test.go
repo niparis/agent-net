@@ -18,9 +18,7 @@ func publicGraphFixture() Graph {
 				},
 				Settings: map[string]string{
 					SettingTestsBeforeMerge: TestsSuiteNewTests,
-					SettingMergeAuthority:   MergeDelegated,
 					SettingWorkerSandbox:    WorkersSandboxed,
-					SettingDeployRule:       DeployOwner,
 					SettingAutonomy:         AutonomyWake,
 					"unknown_setting":       "OWNER_ONLY_NODE_SETTING_CANARY",
 				},
@@ -93,15 +91,12 @@ func TestPublicGraphDetailReturnsTheFullCharter(t *testing.T) {
 	}
 }
 
-// Every rule an agent must follow is public, with name and value: the five node
-// settings, resolved against the network defaults, plus the delegation policy the
-// owner set for the node's project on a machine.
+// Every rule an agent must follow is public, with name and value: the node
+// settings, resolved against the network defaults.
 func TestPublicGraphReturnsNodeRules(t *testing.T) {
 	want := map[string]string{
 		SettingTestsBeforeMerge: TestsSuiteNewTests,
-		SettingMergeAuthority:   MergeDelegated,
 		SettingWorkerSandbox:    WorkersSandboxed,
-		SettingDeployRule:       DeployOwner,
 		SettingAutonomy:         AutonomyWake,
 	}
 	for _, q := range []PublicGraphQuery{{}, {Node: "shop"}} {
@@ -144,8 +139,8 @@ func TestPublicGraphNeverReturnsSecretsOrPaths(t *testing.T) {
 				t.Fatalf("query %+v leaked %q: %s", q, hidden, text)
 			}
 		}
-		if !strings.Contains(text, SettingDeployRule) || !strings.Contains(text, DeployOwner) {
-			t.Fatalf("query %+v hid the deploy rule: %s", q, text)
+		if !strings.Contains(text, SettingWorkerSandbox) || !strings.Contains(text, WorkersSandboxed) {
+			t.Fatalf("query %+v hid the worker sandbox rule: %s", q, text)
 		}
 	}
 }
