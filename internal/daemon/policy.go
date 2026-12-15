@@ -94,10 +94,11 @@ func (d *Daemon) policyOf(ctx context.Context, sid string) (protocol.PolicyGot, 
 		// asks once per turn (decision 0022).
 		charter, notes, ok := d.sessionContext(ctx, sid, got.Project)
 		if !ok {
-			if have && now.Sub(e.at) < policyStale {
-				return e.got, true
+			got.Charter, got.Notes = "", ""
+			if have {
+				got.Charter, got.Notes = e.got.Charter, e.got.Notes
 			}
-			return protocol.PolicyGot{}, false
+			return got, true
 		}
 		got.Charter = joinCharter(charter, got.Charter)
 		got.Notes = notes

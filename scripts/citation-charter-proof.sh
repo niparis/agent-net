@@ -19,7 +19,7 @@ printf 'build: %s\n' "$build"
 printf '%s\n' 'scenario: simulated session, actual gateway and Claude adapter content, locale C, UTC'
 go test ./internal/gateway -run '^TestDeliveryCitationToParticipantUsesHeader$' -v
 go test ./internal/daemon/claude -run '^TestCitationDeliveryProofFrame$' -v
-go test ./internal/daemon -run '^(TestPolicyContextFailureDoesNotSendPartialCharter|TestCharterSendIgnoresOnlyNeighbourChanges)$' -v
+go test ./internal/daemon -run '^(TestPolicyContextFailureDoesNotSendPartialCharter|TestPolicyContextFailurePreservesDecisions|TestProjectlessPolicyContextFailurePreservesDecisions|TestCharterSendIgnoresOnlyNeighbourChanges)$' -v
 cat > "$proof_tmp/show.sh" <<'SHOW'
 #!/bin/sh
 cat "$1"

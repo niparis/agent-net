@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // policyCounter is a daemon whose gateway counts policy.get calls.
@@ -90,8 +92,8 @@ func TestPolicyContextFailureDoesNotSendPartialCharter(t *testing.T) {
 		return nil, false, nil
 	}}}
 	ctx := context.Background()
-	if got, ok := d.policyOf(ctx, "s_one"); ok {
-		t.Fatalf("partial policy: %+v", got)
+	if got, ok := d.policyOf(ctx, "s_one"); !ok || got.Charter != "" {
+		t.Fatalf("partial policy: %+v, ok=%v", got, ok)
 	}
 	if len(d.policy.cache) != 0 {
 		t.Fatal("cached partial policy")
@@ -168,5 +170,106 @@ func TestPolicyContextFailureKeepsLastCompleteCharter(t *testing.T) {
 	}
 	if d.policy.cache["s"].got.Charter != first.Charter {
 		t.Fatal("partial policy replaced cache")
+	}
+}
+
+func testPolicyContextFailureReturnsDecisions(t *testing.T, project string) {
+	t.Helper()
+	failed := true
+	d := &Daemon{cfg: Config{testGatewayCall: func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
+		switch typ {
+		case "policy.get":
+			raw, err := json.Marshal(protocol.PolicyGot{Harness: "claude", Project: project, Charter: "Delegated authority: merge", ScopeRepos: map[string][]string{"agent": {"repo"}}})
+			return raw, true, err
+		case "context.get":
+			if !failed {
+				return json.RawMessage(`{"charter":"Charter: rules","notes":"Notes: saved"}`), true, nil
+			}
+			return nil, true, errors.New("offline")
+		case "graph.read":
+			return nil, true, errors.New("offline")
+		}
+		return nil, false, nil
+	}}}
+	ctx := context.Background()
+	got, ok := d.policyOf(ctx, "s")
+	if !ok || got.Harness != "claude" || got.Project != project || len(got.ScopeRepos["agent"]) != 1 {
+		t.Fatalf("policy decisions lost: %+v, ok=%v", got, ok)
+	}
+	if got.Charter != "" || got.Notes != "" || len(d.policy.cache) != 0 {
+		t.Fatalf("partial context returned or cached: %+v", got)
+	}
+	t.Logf("step: context unavailable, project=%q; policy harness=%s, scope repos=%v, charter=%q", project, got.Harness, got.ScopeRepos, got.Charter)
+	if sent := d.charterBlockForTurn("s", got.Charter); sent != "" {
+		t.Fatalf("partial charter sent: %q", sent)
+	}
+	plan := d.charterSends.planSend("s", got.Charter, got.Notes)
+	d.charterSends.record(plan)()
+	if plan.text != "" {
+		t.Fatalf("partial charter planned: %q", plan.text)
+	}
+	failed = false
+	got, ok = d.policyOf(ctx, "s")
+	if !ok || got.Charter != "Charter: rules\nDelegated authority: merge" {
+		t.Fatalf("recovery: %+v, ok=%v", got, ok)
+	}
+	if sent := d.charterBlockForTurn("s", got.Charter); sent != got.Charter {
+		t.Fatalf("recovered charter: %q", sent)
+	}
+	if sent := d.charterBlockForTurn("s", got.Charter); sent != "" {
+		t.Fatalf("charter sent twice: %q", sent)
+	}
+}
+
+func TestPolicyContextFailurePreservesDecisions(t *testing.T) {
+	testPolicyContextFailureReturnsDecisions(t, "demo")
+}
+func TestProjectlessPolicyContextFailurePreservesDecisions(t *testing.T) {
+	testPolicyContextFailureReturnsDecisions(t, "")
+}
+
+func TestPolicyContextFailureUsesFreshDecisionsWithCachedContext(t *testing.T) {
+	d, _, _ := policyCounter(t)
+	ctx := context.Background()
+	original, ok := d.policyOf(ctx, "s")
+	if !ok {
+		t.Fatal("initial policy unavailable")
+	}
+	entry := d.policy.cache["s"]
+	entry.got.Notes = "Notes: saved"
+	d.policy.cache["s"] = entry
+	original.Notes = entry.got.Notes
+	d.charterEpoch.Add(1)
+	d.cfg.testGatewayCall = func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
+		if typ == "policy.get" {
+			return json.RawMessage(`{"project":"demo","harness":"new","charter":"partial"}`), true, nil
+		}
+		return nil, true, errors.New("offline")
+	}
+	got, ok := d.policyOf(ctx, "s")
+	if !ok || got.Harness != "new" || got.Charter != original.Charter || got.Notes != original.Notes {
+		t.Fatalf("policy: %+v, ok=%v", got, ok)
+	}
+	if d.policy.cache["s"].got.Harness == "new" {
+		t.Fatal("cached incomplete policy")
+	}
+}
+
+func TestEmptyCharterDoesNotReplaceSentState(t *testing.T) {
+	var d Daemon
+	const charter = "Charter: rules"
+	d.charterBlockForTurn("claude", charter)
+	if sent := d.charterBlockForTurn("claude", ""); sent != "" {
+		t.Fatalf("empty charter sent: %q", sent)
+	}
+	if sent := d.charterBlockForTurn("claude", charter); sent != "" {
+		t.Fatalf("charter sent again: %q", sent)
+	}
+	first := d.charterSends.planSend("agy", charter, "")
+	d.charterSends.record(first)()
+	empty := d.charterSends.planSend("agy", "", "Notes: updated")
+	d.charterSends.record(empty)()
+	if next := d.charterSends.planSend("agy", charter, "Notes: updated"); next.text != "" {
+		t.Fatalf("charter planned again: %q", next.text)
 	}
 }
