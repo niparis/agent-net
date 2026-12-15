@@ -1337,7 +1337,11 @@ func FormatWorkerNoticeWithSettings(n WorkerNotice, report string, snap settings
 		b.WriteString(frictionDroppedLine(n.FrictionDropped) + "\n")
 	}
 	if n.Worktree != "" {
-		b.WriteString("worktree: " + n.Worktree + " (branch " + n.Branch + ")\n")
+		b.WriteString("worktree: " + n.Worktree)
+		if n.Branch != "" {
+			b.WriteString(" (branch " + n.Branch + ")")
+		}
+		b.WriteString("\n")
 		if n.Head != "" {
 			b.WriteString("head: " + n.Head + "\n")
 		}
@@ -1375,11 +1379,11 @@ func FormatWorkerNoticeWithSettings(n WorkerNotice, report string, snap settings
 	if strings.TrimSpace(report) != "" {
 		b.WriteString("\n" + ReportMarker + "\n" + strings.TrimSpace(report) + "\n")
 	}
-	review := n.Worktree
 	if n.ReviewDiff != "" {
-		review = n.ReviewDiff
+		b.WriteString("\n" + noticeChecklistForReview(n.ReviewDiff, snap, acceptReportLine(n, snap)))
+	} else {
+		b.WriteString("\n" + noticeChecklistWithSettings(n.Worktree, snap, acceptReportLine(n, snap)))
 	}
-	b.WriteString("\n" + noticeChecklistWithSettings(review, snap, acceptReportLine(n, snap)))
 	if snap.DeliveryPipelineCutover && n.Project != "" {
 		if p, err := PipelineFromSettings(snap, n.Project); err == nil {
 			if merge, ok := p.Find(StepRef{Step: StepMerge}); ok && merge.Owner.Kind != OwnerCaller {
@@ -1426,6 +1430,10 @@ func noticeChecklistWithSettings(worktree string, snap settings.Snapshot, extra 
 	if worktree != "" {
 		where = "the diff in " + worktree
 	}
+	return noticeChecklistForReview(where, snap, extra...)
+}
+
+func noticeChecklistForReview(where string, snap settings.Snapshot, extra ...string) string {
 	line := ChecklistMarker + " " + strings.ReplaceAll(snap.String("delivery.caller_review_and_merge", settings.Where{}), "{{where}}", NeutralizeMarkers(where))
 	for _, e := range extra {
 		if e != "" {
