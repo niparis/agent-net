@@ -43,7 +43,10 @@ accepted by its lead (0208).
 The merger brief now travels in the session charter for both merger roles and
 repo merger pins. The existing charter hash sends an updated brief once to a
 live merger, and the compaction hook restores it. The first message points to
-the charter so startup does not repeat the brief.
+the charter so startup does not repeat the brief. Only the daemon's
+`merger_start` action sends that first message. Assigning a hand-started
+session as merger does not send it, and restarting the daemon does not replay
+it. The charter covers those sessions too.
 
 ## Not done
 

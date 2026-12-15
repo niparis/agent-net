@@ -176,10 +176,8 @@ INSERT INTO charter_sent VALUES('s_old', 'old-hash')`); err != nil {
 
 func TestMergerBriefRestoredAfterCompaction(t *testing.T) {
 	g, n, cli, nativeID := claudeCharterSession(t)
+	assignCharterMerger(t, g, n, nativeID)
 	sid := n.adapter.host.SessionID("claude", nativeID)
-	if err := g.gw.Store().SetMerger(protocol.MergerSetRequest{Project: "demo", NodeID: n.d.cfg.NodeID, SessionID: sid, Configure: true}, "owner"); err != nil {
-		t.Fatal(err)
-	}
 	first := claudePrompt(t, cli, nativeID, "first").Charter
 	if !strings.Contains(first, protocol.MergerBrief) {
 		t.Fatalf("missing merger brief: %s", first)
@@ -200,5 +198,29 @@ func TestMergerBriefRestoredAfterCompaction(t *testing.T) {
 		t.Fatalf("missing restored brief: %s", got)
 	} else {
 		t.Logf("step: compact merger; frame: %s", got)
+	}
+}
+
+func TestExternallyStartedMergerGetsBriefAfterDaemonRestart(t *testing.T) {
+	g, n, cli, nativeID := claudeCharterSession(t)
+	if got := claudePrompt(t, cli, nativeID, "ordinary session").Charter; strings.Contains(got, protocol.MergerBrief) {
+		t.Fatal("ordinary session received merger brief")
+	}
+	// Discovery and assignment bypass merger_start, just as a hand-started session does.
+	assignCharterMerger(t, g, n, nativeID)
+	restartClaude(t, n, nativeID)
+	cli = cliClient(t, n)
+	got := claudePrompt(t, cli, nativeID, "reused merger").Charter
+	if !strings.Contains(got, protocol.MergerBrief) || !strings.Contains(got, protocol.CharterChangedNotice) {
+		t.Fatalf("reused external merger did not get its changed charter: %s", got)
+	}
+	t.Logf("step: reuse hand-started merger after daemon restart; frame: %s", got)
+}
+
+func assignCharterMerger(t *testing.T, g *testGateway, n *node, nativeID string) {
+	t.Helper()
+	sid := n.adapter.host.SessionID("claude", nativeID)
+	if err := g.gw.Store().SetMerger(protocol.MergerSetRequest{Project: "demo", NodeID: n.d.cfg.NodeID, SessionID: sid}, "owner"); err != nil {
+		t.Fatal(err)
 	}
 }
