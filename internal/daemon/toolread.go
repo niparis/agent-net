@@ -37,14 +37,6 @@ func (lc *localConn) dispatchToolRead(ctx context.Context, client, method string
 		p.Caller = lc.toolReadCaller()
 		return lc.forwardToolRead(ctx, "query.sessions_find", p)
 
-	case "session_get":
-		var p protocol.SessionGetRequest
-		if json.Unmarshal(raw, &p) != nil || strings.TrimSpace(p.Session) == "" {
-			return nil, true, errBadToolRead("session_get")
-		}
-		p.Caller = lc.toolReadCaller()
-		return lc.forwardToolRead(ctx, "query.session_get", p)
-
 	case "machines_find":
 		var p protocol.MachinesFindRequest
 		if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
@@ -52,17 +44,6 @@ func (lc *localConn) dispatchToolRead(ctx context.Context, client, method string
 		}
 		p.Caller = lc.toolReadCaller()
 		return lc.forwardToolRead(ctx, "query.machines_find", p)
-
-	case "machine_get":
-		var p protocol.MachineGetRequest
-		if json.Unmarshal(raw, &p) != nil || strings.TrimSpace(p.Machine) == "" {
-			return nil, true, errBadToolRead("machine_get")
-		}
-		if len(p.Include) > 1 {
-			return nil, true, errors.New("machine_get takes at most one include category, because the cursor pages that category. Example: {\"machine\":\"research\",\"include\":[\"models\"]}")
-		}
-		p.Caller = lc.toolReadCaller()
-		return lc.forwardToolRead(ctx, "query.machine_get", p)
 
 	case "machine_log":
 		var p protocol.MachineLogRequest

@@ -51,8 +51,8 @@ func checkInputRoot(t *testing.T, name string, raw json.RawMessage) {
 }
 
 func TestInputSchemaShape(t *testing.T) {
-	if len(Tools) != 47 {
-		t.Errorf("catalog has %d tools, want 47", len(Tools))
+	if len(Tools) != 44 {
+		t.Errorf("catalog has %d tools, want 44", len(Tools))
 	}
 	for _, tool := range Tools {
 		checkInputRoot(t, tool.Name, tool.InputSchema)
@@ -266,7 +266,7 @@ func TestSizeReport(t *testing.T) {
 }
 
 func TestBotRole(t *testing.T) {
-	want := []string{"agent_graph_read", "agent_machine_get", "agent_machines_find", "agent_message_get", "agent_message_reply", "agent_message_send", "agent_messages_find", "agent_projects_find", "agent_session_get", "agent_sessions_find", "agent_settings_read"}
+	want := []string{"agent_graph_read", "agent_machines_find", "agent_message_reply", "agent_message_send", "agent_messages_find", "agent_projects_find", "agent_sessions_find", "agent_settings_read"}
 	if got := names(ForRole(RoleBot)); !reflect.DeepEqual(got, want) {
 		t.Fatalf("bot tools = %v, want %v", got, want)
 	}

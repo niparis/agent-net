@@ -187,7 +187,7 @@ func TestGraphReadRootIsOneSubtree(t *testing.T) {
 	}
 }
 
-// agent_session_get says whom a session reports to and who else it answers
+// agent_sessions_find says whom a session reports to and who else it answers
 // to: its parent in the Sessions tree (decision 0193) and the scopes.
 func TestSessionGetShowsWhoTheSessionReportsTo(t *testing.T) {
 	t.Parallel()

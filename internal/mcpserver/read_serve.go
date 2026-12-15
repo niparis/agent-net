@@ -8,11 +8,11 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// The four read tools that filter, page or fetch (agent_messages_find,
-// agent_message_get, agent_workers_find, agent_mcp_servers_find) run in the
-// daemon, once, so that every harness gets the same answer (principle 18).
-// The MCP handlers only forward their input to the daemon method; a native
-// plugin sends the same input to the same method.
+// The three read tools that filter, page or fetch (agent_messages_find,
+// agent_workers_find, agent_mcp_servers_find) run in the daemon, once, so that
+// every harness gets the same answer (principle 18). The MCP handlers only
+// forward their input to the daemon method; a native plugin sends the same
+// input to the same method.
 
 // ReadGraph and ReadWorkerProfiles name the two other shared reads that
 // ServeRead answers. They are not daemon methods: an ordinary agent's MCP
@@ -35,12 +35,6 @@ func ServeRead(ctx context.Context, method string, raw json.RawMessage, who Read
 		}
 		in.Detail = roDetailDefault(in.Detail)
 		return roFindMessages(ctx, call, in)
-	case protocol.MethodMessageGet:
-		var in roMessageGetIn
-		if err := decodeReadInput(raw, &in); err != nil {
-			return nil, err
-		}
-		return roGetMessage(ctx, call, in)
 	case protocol.MethodWorkersFind:
 		var in roWorkersFindIn
 		if err := decodeReadInput(raw, &in); err != nil {

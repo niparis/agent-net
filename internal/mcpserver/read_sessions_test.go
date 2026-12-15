@@ -59,10 +59,8 @@ func sameJSON(t *testing.T, what string, a, b any) bool {
 
 var readToolOutputs = map[string]string{
 	"sessions_find": `{"items":[{"id":"s_1","name":"s01","kind":"agent","machine":"research","project":"housing","harness":"claude","model":"standard","online":true,"status":"idle","task":"work on s01","last_seen":"2026-01-01T12:00:00Z","task_started":"2026-01-01T11:00:00Z"}],"total":1}`,
-	"session_get":   `{"session":{"id":"s_1","name":"s01","kind":"agent","machine":"research","project":"housing","harness":"claude","model":"standard","online":true,"status":"idle","task":"work on s01","last_seen":"2026-01-01T12:00:00Z","task_started":null}}`,
 	"machines_find": `{"items":[{"id":"n_1","name":"research","online":true,"version":"v0.3.2","harnesses":[{"name":"claude","version":"1.0"}],"sessions_online":3,"workers_running":1}],"total":1}`,
 	"machine_log":   `{"machine":"research","log":"daemon","since":"2026-01-01T11:00:00Z","lines":["safe"],"truncated":false}`,
-	"machine_get":   `{"machine":{"id":"n_1","name":"research","online":true,"version":"v0.3.2","harnesses":[{"name":"claude","version":"1.0"}],"sessions_online":3,"workers_running":1},"models":{"items":[{"harness":"claude","id":"claude-a"}],"total":1}}`,
 	"projects_find": `{"items":[{"name":"housing","display_name":"","machine":"research","folder":"/work/housing","sessions_online":1,"sessions_total":1,"source":"seen"}],"total":1}`,
 }
 
@@ -251,7 +249,6 @@ func TestSessionReadKeepsFieldsTheGatewaySets(t *testing.T) {
 	row := `{"id":"s_1","name":"s01","kind":"agent","machine":"research","project":"housing","harness":"claude","model":"standard","online":true,"status":"busy","task":"work on s01","last_seen":"2026-01-01T12:00:00Z","task_started":null,"busy_for":"23m","tools":"disconnected","loop":{"every":"4h","ticks_today":1,"progress_today":0,"last_result":"sent"}}`
 	for _, tc := range []struct{ tool, raw string }{
 		{"agent_sessions_find", `{"items":[` + row + `],"total":1}`},
-		{"agent_session_get", `{"session":` + row + `}`},
 	} {
 		res, err := catalogResult(tc.tool, json.RawMessage(tc.raw))
 		if err != nil {

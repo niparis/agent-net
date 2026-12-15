@@ -13,7 +13,7 @@ The database runs in WAL mode, and one background goroutine checkpoints it, so n
 - **Shown in** names the TUI screen, the agent tool (`tool`), or the CTO operation (`CTO op`, an operation of the CTO tool) that shows or changes the rows.
 - **Kept** says how long rows stay, and what removes them.
 
-Bots keep three read tools that agents no longer have: `agent_session_get`, `agent_machine_get` and `agent_message_get`. The names on this page are the agent tools, so a row lists the find tool even where a bot reads the same row with the get tool.
+Bots and every other role share the same read tools. A bot reads one session, machine or message through `agent_sessions_find`, `agent_machines_find` or `agent_messages_find`, as an agent does, so a row lists the find tool.
 
 Rows are not counted here. Counts change with use.
 

@@ -19,12 +19,12 @@ func TestMachineHealthHelloAndOldDaemon(t *testing.T) {
 	nc := &nodeConn{id: id}
 	read := func() map[string]any {
 		t.Helper()
-		out, err := g.MachineGet(context.Background(), protocol.MachineGetRequest{Machine: "box"})
+		page, err := g.FindMachines(protocol.MachinesFindRequest{Machine: "box"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkOutput(t, "agent_machine_get", out)
-		b, _ := json.Marshal(out)
+		checkOutput(t, "agent_machines_find", page)
+		b, _ := json.Marshal(page)
 		var m map[string]any
 		if err := json.Unmarshal(b, &m); err != nil {
 			t.Fatal(err)
@@ -59,15 +59,15 @@ func TestMachineGetUsageOfflineNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := &Gateway{store: s, conns: map[string]*nodeConn{}}
-	out, err := g.MachineGet(context.Background(), protocol.MachineGetRequest{Machine: "box"})
+	page, err := g.FindMachines(protocol.MachinesFindRequest{Machine: "box"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Usage == nil || out.Usage.Status != protocol.MachineUsageOffline || !strings.Contains(out.Usage.Note, "offline") || len(out.Usage.Top) != 0 {
-		t.Fatalf("usage = %+v", out.Usage)
+	if page.Usage == nil || page.Usage.Status != protocol.MachineUsageOffline || !strings.Contains(page.Usage.Note, "offline") || len(page.Usage.Top) != 0 {
+		t.Fatalf("usage = %+v", page.Usage)
 	}
-	checkOutput(t, "agent_machine_get", out)
-	cat, err := g.MachineGet(context.Background(), protocol.MachineGetRequest{Machine: "box", Include: []string{"track_record"}})
+	checkOutput(t, "agent_machines_find", page)
+	cat, err := g.FindMachines(protocol.MachinesFindRequest{Machine: "box", Include: []string{"track_record"}})
 	if err != nil || cat.Usage != nil {
 		t.Fatalf("category call: err=%v usage=%+v", err, cat.Usage)
 	}

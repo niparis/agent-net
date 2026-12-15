@@ -79,7 +79,7 @@ func TestClientErrorsAreBounded(t *testing.T) {
 }
 
 // The client.error frame bumps the counter under the origin the frame carries,
-// and agent_machine_get shows it next to the request counters.
+// and agent_machines_find shows it next to the request counters.
 func TestClientErrorFrameShowsInMachineGet(t *testing.T) {
 	s, _ := newTestStore(t)
 	id, _, err := s.CreateNode("box", "linux")
@@ -98,15 +98,15 @@ func TestClientErrorFrameShowsInMachineGet(t *testing.T) {
 	if !parallelFrames[protocol.FrameClientError] {
 		t.Fatal("client.error must not wait in the write lane")
 	}
-	out, err := g.MachineGet(context.Background(), protocol.MachineGetRequest{Machine: "box"})
+	page, err := g.FindMachines(protocol.MachinesFindRequest{Machine: "box"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkOutput(t, "agent_machine_get", out)
-	if out.Requests == nil || out.Requests.ClientErrors == nil {
-		t.Fatalf("no client error block: %+v", out.Requests)
+	checkOutput(t, "agent_machines_find", page)
+	if page.Requests == nil || page.Requests.ClientErrors == nil {
+		t.Fatalf("no client error block: %+v", page.Requests)
 	}
-	row := clientErrorFor(t, out.Requests.ClientErrors.Since, "cto_settings", "tui")
+	row := clientErrorFor(t, page.Requests.ClientErrors.Since, "cto_settings", "tui")
 	if row.Errors != 1 || row.Timeouts != 1 || row.MaxMs != 5001 {
 		t.Fatalf("row = %+v", row)
 	}

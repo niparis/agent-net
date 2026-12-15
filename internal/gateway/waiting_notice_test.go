@@ -67,13 +67,13 @@ func TestSessionRowsSayWaitingForItsUser(t *testing.T) {
 		row.Waiting.Kind != protocol.WaitingQuestion || row.Waiting.Since != "2026-10-28T12:00:00Z" {
 		t.Fatalf("waiting row: %+v %+v", row, row.Waiting)
 	}
-	full, err := s.GetSession(protocol.SessionGetRequest{Session: b})
+	full, err := s.FindSessions(protocol.SessionsFindRequest{Session: b})
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkOutput(t, "agent_session_get", full)
-	if full.Session.Status != protocol.StatusWaitingForUser || full.Session.Waiting == nil {
-		t.Fatalf("full row: %+v", full.Session)
+	checkOutput(t, "agent_sessions_find", full)
+	if len(full.Items) != 1 || full.Items[0].Status != protocol.StatusWaitingForUser || full.Items[0].Waiting == nil {
+		t.Fatalf("full row: %+v", full.Items)
 	}
 	// The question is for the owner only.
 	for _, v := range []any{page, full} {
@@ -88,11 +88,11 @@ func TestSessionRowsSayWaitingForItsUser(t *testing.T) {
 		t.Fatalf("owner read: %+v %v %v", tui.Waiting, ok, err)
 	}
 	setWait(t, s, b, nil)
-	full, err = s.GetSession(protocol.SessionGetRequest{Session: b})
+	after, err := s.GetSession(protocol.SessionGetRequest{Session: b})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if full.Session.Status == protocol.StatusWaitingForUser || full.Session.Waiting != nil {
-		t.Fatalf("row after the wait: %+v", full.Session)
+	if after.Session.Status == protocol.StatusWaitingForUser || after.Session.Waiting != nil {
+		t.Fatalf("row after the wait: %+v", after.Session)
 	}
 }

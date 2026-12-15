@@ -48,7 +48,7 @@ func downState(dropped, asleepFrom, asleepTo, silentAt int64) (string, int64) {
 }
 
 // machineState is the one place a machine's state is decided, so the nodes
-// list, agent_machine_get, agent_machines_find and the TUI agree. A live link
+// list, agent_machines_find, agent_machines_find and the TUI agree. A live link
 // makes a machine online, and it stays online while frames of any kind arrive
 // on that link, including keepalive pings. Only a link that is open but has
 // carried no frame for silentAfter reads "silent". With no link, the recorded

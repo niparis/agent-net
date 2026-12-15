@@ -48,7 +48,7 @@ func TestSoloRepoLeadReportsToTheCTO(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Session.ReportsTo != "cto" {
-		t.Fatalf("agent_session_get says the solo repo lead reports to %q, want cto", got.Session.ReportsTo)
+		t.Fatalf("agent_sessions_find says the solo repo lead reports to %q, want cto", got.Session.ReportsTo)
 	}
 	g, err := s.GraphForRef(nil)
 	if err != nil {

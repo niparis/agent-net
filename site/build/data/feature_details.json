@@ -41,7 +41,7 @@
   "Each daemon samples CPU, memory, load and processes every 5 s, keeps 5 minutes, and reports a summary to the gateway every 10 s. The gateway keeps only the newest report per machine, in memory.",
   "The daemon also reports health facts: where helpers like herdr, claude, codex, git, gh are found, its PATH and restart time.",
   "Sleep is found by a jump of the wall clock against the monotonic clock, then the exact span is read from the OS (pmset on macOS, journal on Linux). A machine silent for 15 minutes without a sleep report raises a CTO intake entry, not an owner ask.",
-  "The process list (agent_machine_get with processes) is read on request, with command lines redacted."
+  "The process list (agent_machines_find with machine and the processes category) is read on request, with command lines redacted."
  ],
  "files": ["internal/daemon/machine_health.go", "internal/daemon/usage.go", "internal/daemon/sleep.go", "internal/gateway/nodes_sleep.go"],
  "decisions": ["0152"],
@@ -52,7 +52,7 @@
   "Lets the CTO and agents read machine logs, and counts failures the screens see.",
   "agent_machine_log reads the daemon or gateway log of one online machine (journalctl on Linux, log files on macOS). Lines are redacted before filtering; a private key block is masked even across lines.",
   "The gateway writes one line per event: ts=... event=... key=value. Message bodies are never logged.",
-  "When the TUI or web console has a request fail or time out on its side, it reports it. The daemon writes one log line and sends a client.error frame. The gateway counts per method and origin, in memory only, and shows it in agent_machine_get.",
+  "When the TUI or web console has a request fail or time out on its side, it reports it. The daemon writes one log line and sends a client.error frame. The gateway counts per method and origin, in memory only, and shows it in agent_machines_find.",
   "Every error the TUI shows must reach the daemon log (decision 0168)."
  ],
  "files": ["internal/daemon/machine_log.go", "internal/daemon/client_error.go", "internal/gateway/client_errors.go"],

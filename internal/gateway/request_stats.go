@@ -17,7 +17,7 @@ import (
 //
 // The counters live in memory only: no database write, no log line, no limit
 // on any request. A record is a few atomic adds and takes no lock. They are
-// read through agent_machine_get (Requests), as totals since the gateway
+// read through agent_machines_find (Requests), as totals since the gateway
 // started and as the last ten minutes, kept in ten buckets of one minute.
 
 const (

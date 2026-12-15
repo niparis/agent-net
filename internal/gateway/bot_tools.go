@@ -144,33 +144,31 @@ func botDecode(in map[string]any, dst any) error {
 func (g *Gateway) botToolCall(ctx context.Context, sid, name string, in map[string]any) (any, error) {
 	switch name {
 	case "agent_sessions_find":
-		var p protocol.SessionsFindRequest
+		var p struct {
+			ID string `json:"id"`
+			protocol.SessionsFindRequest
+		}
 		if err := botDecode(in, &p); err != nil {
 			return nil, err
 		}
-		p.Caller = sid
-		return g.store.FindSessions(p)
-	case "agent_session_get":
-		var p protocol.SessionGetRequest
-		if err := botDecode(in, &p); err != nil {
-			return nil, err
+		if p.Session == "" {
+			p.Session = p.ID
 		}
 		p.Caller = sid
-		return g.store.GetSession(p)
+		return g.store.FindSessions(p.SessionsFindRequest)
 	case "agent_machines_find":
-		var p protocol.MachinesFindRequest
+		var p struct {
+			ID string `json:"id"`
+			protocol.MachinesFindRequest
+		}
 		if err := botDecode(in, &p); err != nil {
 			return nil, err
 		}
-		p.Caller = sid
-		return g.FindMachines(p)
-	case "agent_machine_get":
-		var p protocol.MachineGetRequest
-		if err := botDecode(in, &p); err != nil {
-			return nil, err
+		if p.Machine == "" {
+			p.Machine = p.ID
 		}
 		p.Caller = sid
-		return g.MachineGet(context.Background(), p)
+		return g.FindMachines(p.MachinesFindRequest)
 	case "agent_projects_find":
 		var p protocol.ProjectsFindRequest
 		if err := botDecode(in, &p); err != nil {
@@ -210,8 +208,6 @@ func (g *Gateway) botToolCall(ctx context.Context, sid, name string, in map[stri
 		return g.botGraph(sid, in)
 	case "agent_messages_find":
 		return g.botMessages(sid, in)
-	case "agent_message_get":
-		return g.botMessageGet(sid, in)
 	case "agent_message_send", "agent_message_reply":
 		return g.botMessageSend(ctx, sid, name, in)
 	}
@@ -402,6 +398,12 @@ func (g *Gateway) botMarkRead(sid, id string) error {
 }
 func (g *Gateway) botMessages(sid string, in map[string]any) (any, error) {
 	var p struct {
+		ID           string `json:"id"`
+		Message      string `json:"message"`
+		BodyCursor   string `json:"body_cursor"`
+		MaxBytes     int    `json:"max_bytes"`
+		File         string `json:"file"`
+		FileCursor   string `json:"file_cursor"`
 		Conversation string `json:"conversation"`
 		With         string `json:"with"`
 		Direction    string `json:"direction"`
@@ -412,6 +414,12 @@ func (g *Gateway) botMessages(sid string, in map[string]any) (any, error) {
 	}
 	if err := botDecode(in, &p); err != nil {
 		return nil, err
+	}
+	if p.Message == "" {
+		p.Message = p.ID
+	}
+	if p.Message != "" || p.BodyCursor != "" || p.File != "" || p.FileCursor != "" {
+		return g.botMessageRead(sid, p.Message, p.BodyCursor, p.MaxBytes, p.File, p.FileCursor)
 	}
 	var since time.Time
 	var err error
@@ -469,36 +477,29 @@ func (s *Store) MessagesPageForBot(sid, conv string, offset int) ([]protocol.Mes
 	}
 	return s.MessagesPage(node, protocol.QueryMessages{SessionID: sid, ConversationID: conv, Limit: 200, Offset: offset})
 }
-func (g *Gateway) botMessageGet(sid string, in map[string]any) (any, error) {
-	var p struct {
-		Message    string `json:"message"`
-		BodyCursor string `json:"body_cursor"`
-		MaxBytes   int    `json:"max_bytes"`
-		File       string `json:"file"`
-		FileCursor string `json:"file_cursor"`
-	}
-	if err := botDecode(in, &p); err != nil {
-		return nil, err
-	}
-	// Files are in the inbox of a daemon's machine; a bot has none.
-	if p.File != "" || p.FileCursor != "" {
+
+// botMessageRead reads one message for a bot, with the same body chunking as
+// the shared agent_messages_find read. A bot has no inbox, so attachments are
+// refused.
+func (g *Gateway) botMessageRead(sid, message, bodyCursor string, maxBytes int, file, fileCursor string) (any, error) {
+	if file != "" || fileCursor != "" {
 		return nil, errors.New("a bot cannot read message attachments: it has no inbox folder")
 	}
-	m, ok, err := g.store.Message(p.Message)
+	if message == "" {
+		return nil, fmt.Errorf("message is required. Example: {\"message\":\"m_1234\"}")
+	}
+	m, ok, err := g.store.Message(message)
 	if err != nil {
 		return nil, err
 	}
 	if !ok || m.From != sid && m.To != sid {
-		return nil, fmt.Errorf("unknown message %q", p.Message)
+		return nil, fmt.Errorf("unknown message %q", message)
 	}
-	if p.MaxBytes == 0 {
-		p.MaxBytes = 8192
+	if maxBytes == 0 {
+		maxBytes = 8192
 	}
-	query := readQueryHash(struct {
-		ID, Version string
-		MaxBytes    int
-	}{m.ID, m.CreatedAt.UTC().Format(time.RFC3339Nano), p.MaxBytes})
-	paging, err := newReadPaging(sid, p.BodyCursor, query, p.MaxBytes)
+	query := readQueryHash(struct{ ID, Version string }{m.ID, m.CreatedAt.UTC().Format(time.RFC3339Nano)})
+	paging, err := newReadPaging(sid, bodyCursor, query, maxBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +508,7 @@ func (g *Gateway) botMessageGet(sid string, in map[string]any) (any, error) {
 	if offset > len(m.Body) || offset < len(m.Body) && !utf8.RuneStart(m.Body[offset]) {
 		return nil, fmt.Errorf("invalid body cursor")
 	}
-	chunk, truncated := botCut(m.Body[offset:], p.MaxBytes)
+	chunk, truncated := botCut(m.Body[offset:], maxBytes)
 	row := g.botMessageRow(m)
 	row["body"] = chunk
 	if m.To == sid {
@@ -515,7 +516,7 @@ func (g *Gateway) botMessageGet(sid string, in map[string]any) (any, error) {
 			return nil, err
 		}
 	}
-	out := map[string]any{"message": row, "body_truncated": truncated}
+	out := map[string]any{"items": []any{row}, "total": 1, "message": row, "body_truncated": truncated}
 	if truncated {
 		out["next_body_cursor"] = encodeReadCursor(readCursor{V: 1, Caller: sid, Query: paging.Query, Offset: offset + len(chunk)})
 	}

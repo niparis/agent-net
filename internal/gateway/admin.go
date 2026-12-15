@@ -92,7 +92,7 @@ func writeJSON(w http.ResponseWriter, v any, err error) {
 }
 
 // nodesWithState is the stored nodes with their connection state, and the one
-// place the machine state is read from, so the nodes list, agent_machine_get,
+// place the machine state is read from, so the nodes list, agent_machines_find,
 // agent_machines_find and the TUI always agree. A live connection makes a node
 // online and keeps it online while frames arrive on it; LastSeen is when the
 // last frame of any kind arrived. DownState names why a machine is away, or

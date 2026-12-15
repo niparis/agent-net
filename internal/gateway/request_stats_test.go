@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"context"
 	"strconv"
 	"sync"
 	"testing"
@@ -159,7 +158,7 @@ func BenchmarkRequestStatsRecordParallel(b *testing.B) {
 	})
 }
 
-// agent_machine_get shows the counters next to the usage reading, and a
+// agent_machines_find shows the counters next to the usage reading, and a
 // request frame that ends is counted under the origin it carries.
 func TestMachineGetShowsRequestCounters(t *testing.T) {
 	t.Parallel()
@@ -176,22 +175,22 @@ func TestMachineGetShowsRequestCounters(t *testing.T) {
 	g.finishRequest(protocol.Header{Type: "query.agents", Via: "tui"}, id, time.Now().Add(-3*time.Millisecond), &sent)
 	g.finishRequest(protocol.Header{Type: "query.agents"}, id, time.Now(), &sent)
 
-	out, err := g.MachineGet(context.Background(), protocol.MachineGetRequest{Machine: "box"})
+	page, err := g.FindMachines(protocol.MachinesFindRequest{Machine: "box"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkOutput(t, "agent_machine_get", out)
-	if out.Requests == nil {
+	checkOutput(t, "agent_machines_find", page)
+	if page.Requests == nil {
 		t.Fatal("no requests block")
 	}
-	tui := statFor(t, out.Requests.Since, "query.agents", "tui")
+	tui := statFor(t, page.Requests.Since, "query.agents", "tui")
 	if tui.Calls != 1 || tui.Bytes != 123 || tui.TotalMs < 3 {
 		t.Fatalf("tui row = %+v", tui)
 	}
-	if u := statFor(t, out.Requests.Last10Min, "query.agents", "unknown"); u.Calls != 1 {
+	if u := statFor(t, page.Requests.Last10Min, "query.agents", "unknown"); u.Calls != 1 {
 		t.Fatalf("unknown row = %+v", u)
 	}
-	cat, err := g.MachineGet(context.Background(), protocol.MachineGetRequest{Machine: "box", Include: []string{"track_record"}})
+	cat, err := g.FindMachines(protocol.MachinesFindRequest{Machine: "box", Include: []string{"track_record"}})
 	if err != nil || cat.Requests != nil {
 		t.Fatalf("category call: err=%v requests=%+v", err, cat.Requests)
 	}

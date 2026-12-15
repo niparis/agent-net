@@ -100,7 +100,7 @@ func TestClaudeSandboxGapIsLoggedOnce(t *testing.T) {
 	}
 }
 
-// agent_machine_get reads the machine's helpers: the missing sandbox tool is
+// agent_machines_find reads the machine's helpers: the missing sandbox tool is
 // listed there, so the owner and the CTO see it.
 func TestMachineHealthListsTheClaudeSandboxTools(t *testing.T) {
 	if runtime.GOOS != "linux" {

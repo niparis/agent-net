@@ -20,8 +20,6 @@ func TestAgentSessionsCarryCharter(t *testing.T) {
 		switch method {
 		case "sessions_find":
 			return json.RawMessage(`{"items":[` + row + `],"total":1}`), nil
-		case "session_get":
-			return json.RawMessage(`{"session":` + row + `}`), nil
 		}
 		return json.RawMessage(`{}`), nil
 	})

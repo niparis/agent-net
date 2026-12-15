@@ -126,7 +126,7 @@ func TestMessageFileRefusals(t *testing.T) {
 	}
 }
 
-// The CTO has no file tools: its agent_message_get reads attachments from its
+// The CTO has no file tools: its agent_messages_find reads attachments from its
 // own inbox, in pages that join to the exact bytes.
 func TestCTOMessageGetReadsAttachmentPages(t *testing.T) {
 	n := startFilesNet(t, filesNetOpts{})

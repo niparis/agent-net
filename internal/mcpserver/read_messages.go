@@ -1,7 +1,6 @@
 package mcpserver
 
-// The message read tools: agent_messages_find and agent_message_get (tool
-// redesign task 2b).
+// The message read tool: agent_messages_find (tool redesign task 2b).
 
 import (
 	"context"
@@ -59,7 +58,7 @@ type roMessagesFindOut struct {
 	File           *roFileChunk     `json:"file,omitempty"`
 }
 
-// roMessageDetail is the message_get row.
+// roMessageDetail is the single-message row of agent_messages_find.
 type roMessageDetail struct {
 	ID             string           `json:"id"`
 	Conversation   string           `json:"conversation"`
@@ -114,10 +113,6 @@ type roFileChunk struct {
 func addMessageReadTools(s *mcp.Server, call Caller) {
 	roAdd(s, "agent_messages_find", func(ctx context.Context, _ *mcp.CallToolRequest, in roMessagesFindIn) (*mcp.CallToolResult, roMessagesFindOut, error) {
 		out, err := roForward[roMessagesFindOut](ctx, call, protocol.MethodMessagesFind, in)
-		return nil, out, err
-	})
-	roAdd(s, "agent_message_get", func(ctx context.Context, _ *mcp.CallToolRequest, in roMessageGetIn) (*mcp.CallToolResult, roMessageGetOut, error) {
-		out, err := roForward[roMessageGetOut](ctx, call, protocol.MethodMessageGet, in)
 		return nil, out, err
 	})
 }
@@ -248,8 +243,8 @@ func roFindMessages(ctx context.Context, call Caller, in roMessagesFindIn) (roMe
 
 func roMessageKey(row roMessageRow) string { return row.key }
 
-// roLoadMessage is the one message read. agent_message_get and the
-// agent_message_get go through it.
+// roLoadMessage is the one message read. agent_messages_find goes through it
+// for a single message.
 func roLoadMessage(ctx context.Context, call Caller, id string) (protocol.MessageResult, error) {
 	raw, err := call(ctx, "message_status", map[string]any{"message_id": id})
 	if err != nil {
@@ -337,7 +332,7 @@ func roGetMessage(ctx context.Context, call Caller, in roMessageGetIn) (roMessag
 	}
 	version := message.CreatedAt.UTC().Format(time.RFC3339Nano)
 	filters := "message=" + message.ID + ";version=" + version
-	after, err := roDecodeCursor(in.BodyCursor, "agent_message_get", caller.SessionID, filters)
+	after, err := roDecodeCursor(in.BodyCursor, "agent_messages_find", caller.SessionID, filters)
 	if err != nil {
 		return roMessageGetOut{}, err
 	}
@@ -363,7 +358,7 @@ func roGetMessage(ctx context.Context, call Caller, in roMessageGetIn) (roMessag
 		BodyTruncated: next < len(message.Body),
 	}
 	if next < len(message.Body) {
-		out.NextBodyCursor = roEncodeCursor(roCursor{Tool: "agent_message_get", Caller: caller.SessionID, Filters: filters, After: strconv.Itoa(next)})
+		out.NextBodyCursor = roEncodeCursor(roCursor{Tool: "agent_messages_find", Caller: caller.SessionID, Filters: filters, After: strconv.Itoa(next)})
 	}
 	for _, f := range message.Files {
 		out.Files = append(out.Files, roFileInfo{Name: f.Name, Size: f.Size})
@@ -394,7 +389,7 @@ func roReadFile(ctx context.Context, call Caller, caller string, message protoco
 	}
 	// The hash in the cursor makes it stale if the file ever changes.
 	filters := "message=" + message.ID + ";file=" + entry.Name + ";sha256=" + entry.SHA256
-	after, err := roDecodeCursor(in.FileCursor, "agent_message_get", caller, filters)
+	after, err := roDecodeCursor(in.FileCursor, "agent_messages_find", caller, filters)
 	if err != nil {
 		return nil, err
 	}
@@ -414,7 +409,7 @@ func roReadFile(ctx context.Context, call Caller, caller string, message protoco
 	}
 	chunk := &roFileChunk{Name: page.Name, Size: page.Size, Type: page.Type, Text: page.Text}
 	if page.NextOffset > 0 {
-		chunk.NextFileCursor = roEncodeCursor(roCursor{Tool: "agent_message_get", Caller: caller, Filters: filters, After: strconv.FormatInt(page.NextOffset, 10)})
+		chunk.NextFileCursor = roEncodeCursor(roCursor{Tool: "agent_messages_find", Caller: caller, Filters: filters, After: strconv.FormatInt(page.NextOffset, 10)})
 	}
 	return chunk, nil
 }

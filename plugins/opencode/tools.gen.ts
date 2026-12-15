@@ -937,7 +937,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_messages_find",
-    "description": "Find messages by conversation, peer, direction or time, or read one message's full body and delivery state by message or id.",
+    "description": "Find messages by conversation, peer, direction or time, or read one message's full body and delivery state by message or id. Long bodies come in chunks: follow next_body_cursor until it is absent. Attachments are in files: pass file to read one as text, then follow next_file_cursor. A binary file gives name, size and type only.",
     "inputSchema": {
       "type": "object",
       "properties": {
