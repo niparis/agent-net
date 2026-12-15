@@ -17,7 +17,7 @@ import (
 // A trust in a start already covers the folder's own .mcp.json servers, so the
 // brief no longer sends the CTO to a separate mcp_servers step for one start.
 func TestCTOBriefBatchesTrustAndMCPApproval(t *testing.T) {
-	for _, want := range []string{"trusts the folder and approves the .mcp.json servers", "do not file a separate mcp_servers change"} {
+	for _, want := range []string{"trusts the folder and approves the .mcp.json servers", "session_change action mcp_servers changes a folder's MCP choice without starting a session"} {
 		if !strings.Contains(ctoBrief, want) {
 			t.Errorf("ctoBrief lacks %q", want)
 		}

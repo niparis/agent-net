@@ -16,7 +16,7 @@ Goal: give the owner a short, complete set of decisions for one repo/session, ea
 
 ## What matters: guide on tier 1, default the rest
 
-Never walk the owner through every option. Sort them:
+Sort the options:
 
 - **Tier 1 - always decide with the owner** (these shape who does what; a wrong value causes real trouble): maturity (2), lead and its role (3), who writes code (4), merge path (6), who releases and deploys (8, 9). Ask in one table, with a recommendation each.
 - **Tier 2 - raise only when it applies** (one line, recommended value): number of sessions (5), review independence for risky repos (7), edges to repos it calls or serves (10), scopes when a session must act without prompts (11), charter (12, write it yourself with graph_change charter_set), permissions/trust when a start fails or he says so (13).

@@ -733,13 +733,13 @@ func workerPreambleBar(harness string, snap settings.Snapshot, repo string, bar 
 		b += "\n- " + line(key)
 	}
 	for _, rule := range []string{
-		"Reuse the package's existing test helpers; add new test infrastructure only if none exists.",
+		"Reuse the package's existing test helpers.",
 		"Put shared setup in one helper, not copied into each test.",
 		"One test per behaviour; no cases for behaviour the task does not change.",
-		`Do not prove "nothing happened" with sleeps or short timeouts; assert on state.`,
-		"Comments say why, never restate the code.",
+		`Prove "nothing happened" by asserting on state, not with sleeps or short timeouts.`,
+		"Comments say why.",
 		"Put a check in one place, at the entry point, not repeated in every layer.",
-		"Report friction: add friction entries to your hand-back or step report, each with an area and one line. Areas: tooling, permissions, brief, review, ci, environment, skill. Write none when nothing did.",
+		"Report friction: add friction entries to your hand-back or step report, each with an area and one line. Areas: tooling, permissions, brief, review, ci, environment, skill.",
 	} {
 		b += "\n- " + rule
 	}
@@ -927,7 +927,7 @@ func WorkerBaseNote(base, worktree string, snap settings.Snapshot) string {
 	if !strings.HasPrefix(base, prefix+"w_") {
 		return ""
 	}
-	return "Your worktree already starts at the head of " + base + " (another worker's branch); edit and commit only in " + worktree + ", never in another worker's worktree."
+	return "Your worktree already starts at the head of " + base + " (another worker's branch); edit and commit in " + worktree + "."
 }
 
 // workerHarnesses are the harnesses a worker can run in, by the names the
@@ -1008,7 +1008,7 @@ func WorkerTaskBodyBriefBar(harness string, brief WorkerBrief, worktree, branch,
 	}
 	if worktree != "" {
 		b += "\n\nYou work in a git worktree of the project at " + worktree + " on the branch " + branch +
-			", not in the user's own checkout. Commit your work with `git add` and `git commit` as separate commands (not chained with other commands); do not push; agent-net pushes the branch on hand-back when it is needed."
+			", not in the user's own checkout. Commit your work with `git add` and `git commit` as separate commands (not chained with other commands); agent-net pushes the branch on hand-back when it is needed."
 		if harness != "agy" {
 			b += " " + snap.String("delivery.worker_branch_prep", settings.Where{})
 		}

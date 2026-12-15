@@ -1107,7 +1107,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_note_write",
-    "description": "Save a note that outlives this session, for your agent or project: name, one-line description, body. The same name in the same scope updates it. The answer lists up to 3 similar notes: merge instead of adding. One fact per note. Owner-wide notes are for the owner and the CTO.",
+    "description": "Save a note that outlives this session, for your agent or project: name, one-line description, body. The same name in the same scope updates it. The answer lists up to 3 similar notes. Owner-wide notes are for the owner and the CTO.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1233,7 +1233,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_project_add",
-    "description": "Register project folders on this machine, or scan a folder for repositories (use dry_run first). Only when the owner asked.",
+    "description": "Register project folders on this machine, or scan a folder for repositories (use dry_run first).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1806,7 +1806,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_worker_profile_add",
-    "description": "Register a worker harness and model when the owner asks. Reusing a profile name replaces its model or effort. The model is checked against the harness's live model list on each chosen machine; workers cannot use this tool.",
+    "description": "Register a worker harness and model. Reusing a profile name replaces its model or effort. The model is checked against the harness's live model list on each chosen machine; workers cannot use this tool.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1852,7 +1852,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_worker_profile_remove",
-    "description": "Remove a registered worker profile when the owner asks. Workers cannot use this tool.",
+    "description": "Remove a registered worker profile. Workers cannot use this tool.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1874,7 +1874,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_worker_profiles_find",
-    "description": "List worker profiles: harness, model, effort and the machines that can run them, or read one profile by id or name. Read before choosing a worker model.",
+    "description": "List worker profiles: harness, model, effort and the machines that can run them, or read one profile by id or name.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2009,7 +2009,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_worker_start_override",
-    "description": "The exceptional worker route: start a worker with a harness, model, provider, effort, family or machine you choose. Full freedom, but always needs your owner's approval: a matching owner_words quote lets it start at once; otherwise the start is refused: ask your lead, or the CTO if it is your lead, then start again with owner_words quoting what he typed. Prefer agent_worker_start so the picker chooses. problem and done required; evidence, hypothesis, scope optional; task: extra notes.",
+    "description": "The exceptional worker route: start a worker with a harness, model, provider, effort, family or machine you choose. Full freedom, but always needs your owner's approval: a matching owner_words quote lets it start at once; otherwise the start is refused: ask your lead, or the CTO if it is your lead, then start again with owner_words quoting what he typed. problem and done required; evidence, hypothesis, scope optional; task: extra notes.",
     "inputSchema": {
       "type": "object",
       "properties": {
