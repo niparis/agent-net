@@ -24,7 +24,7 @@ const (
 	changeListMax     = 100
 )
 
-const changeColumns = `id, project, machine, branch, target_branch, base_commit, head_commit, uncommitted, revision, origin, caller, title, difficulty, state, merged_commit, created_at, updated_at, risk, sensitive_path, done`
+const changeColumns = `id, project, machine, branch, target_branch, base_commit, head_commit, uncommitted, revision, origin, caller, title, difficulty, state, merged_commit, created_at, updated_at, done`
 
 // DeliveryNeedsPush reports whether a step owner runs on a different machine
 // than the worker's branch, so the branch must reach origin first. It exposes
@@ -297,7 +297,7 @@ func (s *Store) SubmitChange(machine string, q protocol.ChangeSubmitRequest) (pr
 	if !found {
 		c = protocol.Change{ID: protocol.NewID("ch"), Project: q.Project, Machine: machine, Branch: q.Branch, TargetBranch: q.TargetBranch,
 			BaseCommit: q.BaseCommit, HeadCommit: q.HeadCommit, Uncommitted: q.Uncommitted, Revision: 1, Origin: q.Origin, Caller: q.SessionID,
-			Title: q.Title, Difficulty: q.Difficulty, Risk: q.Risk, SensitivePath: q.SensitivePath, Done: q.Done, State: protocol.ChangeOpen, CreatedAt: now}
+			Title: q.Title, Difficulty: q.Difficulty, Done: q.Done, State: protocol.ChangeOpen, CreatedAt: now}
 		if err := c.Validate(); err != nil {
 			return protocol.ChangeSubmitResult{}, reject("%s", err.Error())
 		}
@@ -354,12 +354,6 @@ func (s *Store) SubmitChange(machine string, q protocol.ChangeSubmitRequest) (pr
 			next.Difficulty = q.Difficulty
 		}
 
-		// A missing field from an older daemon or a later plain submit must
-		// not erase a review requirement already recorded on this change.
-		next.Risk = max(next.Risk, q.Risk)
-		if q.SensitivePath != "" {
-			next.SensitivePath = q.SensitivePath
-		}
 		if len(q.Done) > 0 {
 			next.Done = q.Done
 		}
@@ -1314,7 +1308,7 @@ func ScanChange(row interface{ Scan(...any) error }) (protocol.Change, error) {
 	var origin, done string
 	var uncommitted int
 	if err := row.Scan(&c.ID, &c.Project, &c.Machine, &c.Branch, &c.TargetBranch, &c.BaseCommit, &c.HeadCommit, &uncommitted, &c.Revision,
-		&origin, &c.Caller, &c.Title, &c.Difficulty, &c.State, &c.MergedCommit, &c.CreatedAt, &c.UpdatedAt, &c.Risk, &c.SensitivePath, &done); err != nil {
+		&origin, &c.Caller, &c.Title, &c.Difficulty, &c.State, &c.MergedCommit, &c.CreatedAt, &c.UpdatedAt, &done); err != nil {
 		return c, err
 	}
 	c.Uncommitted = uncommitted != 0
@@ -1341,15 +1335,15 @@ func WriteChange(tx *sql.Tx, c protocol.Change, insert bool) error {
 		done = string(raw)
 	}
 	if insert {
-		_, err = tx.Exec(`INSERT INTO delivery_changes(`+changeColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		_, err = tx.Exec(`INSERT INTO delivery_changes(`+changeColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			c.ID, c.Project, c.Machine, c.Branch, c.TargetBranch, c.BaseCommit, c.HeadCommit, boolInt(c.Uncommitted), c.Revision,
-			string(origin), c.Caller, c.Title, c.Difficulty, c.State, c.MergedCommit, c.CreatedAt, c.UpdatedAt, c.Risk, c.SensitivePath, done)
+			string(origin), c.Caller, c.Title, c.Difficulty, c.State, c.MergedCommit, c.CreatedAt, c.UpdatedAt, done)
 		return err
 	}
 	_, err = tx.Exec(`UPDATE delivery_changes SET machine=?, branch=?, target_branch=?, base_commit=?, head_commit=?, uncommitted=?, revision=?,
-		origin=?, title=?, difficulty=?, state=?, merged_commit=?, updated_at=?, risk=?, sensitive_path=?, done=? WHERE id=?`,
+		origin=?, title=?, difficulty=?, state=?, merged_commit=?, updated_at=?, done=? WHERE id=?`,
 		c.Machine, c.Branch, c.TargetBranch, c.BaseCommit, c.HeadCommit, boolInt(c.Uncommitted), c.Revision,
-		string(origin), c.Title, c.Difficulty, c.State, c.MergedCommit, c.UpdatedAt, c.Risk, c.SensitivePath, done, c.ID)
+		string(origin), c.Title, c.Difficulty, c.State, c.MergedCommit, c.UpdatedAt, done, c.ID)
 	return err
 }
 

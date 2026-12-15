@@ -130,7 +130,7 @@ func TestSelfSubmitSendsTheSubmitterNoStepTask(t *testing.T) {
 	}
 	q := r.workerSubmit("feature/self", commitA)
 	q.Origin = protocol.ChangeOrigin{Kind: protocol.OriginSession, SessionID: r.caller}
-	q.Risk = 5 // review is ready together with accept
+	q.Difficulty = "hard" // review is ready together with accept
 
 	c := r.submit(r.a, q).Change.Change
 	r.g.dispatchStepTasks(context.Background())

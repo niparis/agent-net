@@ -36,7 +36,7 @@ A repo's pipeline names which steps run, who owns each one, and what must pass b
 | Step | Usual owner | What the report carries | What it proves |
 |---|---|---|---|
 | accept | caller | pass or fail, with a note | The caller read the report and diff and says the work does what the brief asked. |
-| review | caller, or a node | pass; `findings_open` when the pipeline requires it | A second read. Required from difficulty hard, or when a sensitive path changed. |
+| review | caller, or a node | pass; `findings_open` when the pipeline requires it | A second read. Required from difficulty hard. |
 | test | merger (train mode) or caller | `suite` (changed or full), `run`; `tested_commit` in train mode | Tests ran on this exact commit. |
 | approve for merge | none, a delegate, or the owner | the approver's pass | A human or a delegate allows the merge. Owner `none` leaves the step out. |
 | merge | merger or caller | pass with `merged_commit` | The change landed on the target branch. The change becomes merged. |

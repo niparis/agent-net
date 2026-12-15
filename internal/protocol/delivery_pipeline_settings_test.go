@@ -187,24 +187,26 @@ func TestMergeSuiteAndTestsAddedBothRequired(t *testing.T) {
 	}
 }
 
-func TestPipelineReviewRiskSetting(t *testing.T) {
+// Wave 4A-2a: a pipeline has no risk threshold, and a value an older settings
+// snapshot holds for the removed key changes nothing.
+func TestPipelineCarriesNoRequiredRisk(t *testing.T) {
 	snap := settings.Snapshot{DeliveryPipelineCutover: true, Values: []settings.Value{
-		{Key: "delivery.pipeline.review.required_risk", Level: "network", Scope: "network", Value: json.RawMessage(`3`)},
-		{Key: "delivery.pipeline.review.required_risk", Level: "repo", Scope: "demo", Value: json.RawMessage(`4`)},
+		{Key: "delivery.pipeline.review.required_risk", Level: "network", Scope: "network", Value: json.RawMessage(`1`)},
 	}}
 	p, err := PipelineFromSettings(snap, "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	review, _ := p.Find(StepRef{Step: StepReview})
-	if risk := snap.Int("delivery.pipeline.review.required_risk", settings.Where{Repo: "demo"}); risk != 4 || review.RequiredRisk != 0 {
-		t.Fatalf("repo risk threshold: resolved %d, pipeline %+v", risk, review)
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
 	}
-	c := testChange()
-	c.Risk = 3
-	for _, st := range p.Status(c, nil) {
+	if strings.Contains(string(raw), "required_risk") {
+		t.Fatalf("pipeline carries required_risk: %s", raw)
+	}
+	for _, st := range p.Status(testChange(), nil) {
 		if st.Step == StepReview && st.State != StepStateSkipped {
-			t.Fatal("risk 3 review should be skipped")
+			t.Fatalf("a normal change needs no review: %+v", st)
 		}
 	}
 }
