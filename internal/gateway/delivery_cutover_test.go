@@ -13,11 +13,11 @@ func TestDeliveryAdapterAndRemoval(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	projectNode(t, s, "alpha")
-	if err := s.SetNodeSetting("alpha", protocol.SettingMergeAuthority, "delegated", "owner"); err != nil {
+	if err := s.SetNodeSetting("alpha", protocol.SettingTestsBeforeMerge, "suite-new-tests", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.NodeSettings("alpha")
-	if err != nil || got.Effective.MergeAuthority != "delegated" || got.Overrides[protocol.SettingMergeAuthority] != "delegated" {
+	if err != nil || got.Effective.TestsBeforeMerge != "suite-new-tests" || got.Overrides[protocol.SettingTestsBeforeMerge] != "suite-new-tests" {
 		t.Fatalf("adapter: %+v %v", got, err)
 	}
 	if err = s.RemoveNode("alpha", "owner"); err != nil {
@@ -38,7 +38,6 @@ func TestDeliveryUnchartedSessionUsesNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	changes := []SettingsChange{
-		{Key: "delivery.merge_authority", Level: "repo", Scope: "ghost", Value: json.RawMessage(`"ask"`)},
 		{Key: "charter.autonomy_mode", Level: "repo", Scope: "ghost", Value: json.RawMessage(`"wake"`)},
 	}
 	if _, err := s.WriteSettings(changes, "owner", "test"); err != nil {
@@ -72,7 +71,6 @@ func TestDeliveryUnchartedSessionUsesNetwork(t *testing.T) {
 		t.Errorf("uncharted autonomy: %q %v", got, err)
 	}
 	more := []SettingsChange{
-		{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: json.RawMessage(`"delegated"`)},
 		{Key: "charter.autonomy_mode", Level: "network", Scope: "network", Value: json.RawMessage(`"wake"`)},
 		{Key: "charter.autonomy_mode", Level: "repo", Scope: "ghost", Value: json.RawMessage(`"off"`), Expect: json.RawMessage(`"wake"`)},
 	}
@@ -83,14 +81,14 @@ func TestDeliveryUnchartedSessionUsesNetwork(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal(err)
 	}
-	if got, err := s.MergeAuthorityForSession(ids["ghost"]); err != nil || got != protocol.MergeDelegated {
-		t.Errorf("network merge: %q %v", got, err)
+	if got, err := s.MergeAuthorityForSession(ids["ghost"]); err != nil || got != protocol.MergeFull {
+		t.Errorf("uncharted merge: %q %v", got, err)
 	}
 	if got, err := s.agentAutonomy(a); err != nil || got != protocol.AutonomyWake {
 		t.Errorf("network autonomy: %q %v", got, err)
 	}
 	for _, r := range a.Charter.Rules {
-		if r.Name == protocol.SettingMergeAuthority && r.Value != protocol.MergeDelegated || r.Name == protocol.SettingAutonomy && r.Value != protocol.AutonomyWake {
+		if r.Name == protocol.SettingAutonomy && r.Value != protocol.AutonomyWake {
 			t.Errorf("network charter: %+v", r)
 		}
 	}
@@ -118,14 +116,14 @@ func TestDeliveryAdapterRepairsInvalidMigratedValue(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	projectNode(t, s, "alpha")
-	if _, err := s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('delivery.merge_authority','repo','alpha','',?,0)`, `"broken"`); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('charter.autonomy_mode','repo','alpha','',?,0)`, `"broken"`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetNodeSetting("alpha", protocol.SettingMergeAuthority, "ask", "owner"); err != nil {
+	if err := s.SetNodeSetting("alpha", protocol.SettingAutonomy, "wake", "owner"); err != nil {
 		t.Fatalf("repair invalid value: %v", err)
 	}
 	got, err := s.NodeSettings("alpha")
-	if err != nil || got.Effective.MergeAuthority != "ask" {
+	if err != nil || got.Autonomy != "wake" {
 		t.Fatalf("repair: %+v %v", got, err)
 	}
 }
@@ -144,9 +142,7 @@ func TestDeliveryAdaptersMatchFixtures(t *testing.T) {
 	projectNode(t, s, "repo")
 	choices := map[string][]string{
 		protocol.SettingTestsBeforeMerge: {"optional", "suite", "suite-new-tests", "suite-new-tests-review"},
-		protocol.SettingMergeAuthority:   {"full", "delegated", "ask"},
 		protocol.SettingWorkerSandbox:    {"sandboxed"},
-		protocol.SettingDeployRule:       {"brief", "ask", "owner"},
 		protocol.SettingAutonomy:         {"off", "wake"},
 	}
 	for key, values := range choices {
@@ -187,7 +183,7 @@ func TestDeliveryCutoverActorCannotWriteOrUndo(t *testing.T) {
 		}
 	}
 	s, _ := newTestStore(t)
-	change := SettingsChange{Key: "delivery.pipeline.merge.approver", Level: "network", Scope: "network", Value: json.RawMessage(`"delegate"`)}
+	change := SettingsChange{Key: "delivery.pipeline.merge.requires", Level: "network", Scope: "network", Value: json.RawMessage(`["accept","review","test:suite"]`)}
 	if _, err := s.WriteSettings([]SettingsChange{change}, cutoverActor, "spoofed cutover"); err == nil {
 		t.Fatal("cutover actor wrote through settings API")
 	}

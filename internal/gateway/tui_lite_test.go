@@ -93,7 +93,7 @@ func changeBytes(t *testing.T) (*deliveryRig, string) {
 	r := newDeliveryRig(t)
 	res := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA))
 	id := res.Change.Change.ID
-	steps := []string{"accept", "review", "test", "approve", "merge", "verify", "release", "deploy"}
+	steps := []string{"accept", "review", "test", "merge", "verify", "release", "deploy"}
 	note := strings.Repeat("detail ", 700) // about 4.9 KB
 	for _, step := range steps {
 		if _, err := r.s.db.Exec(`INSERT INTO delivery_evidence(change_id,revision,step,for_step,after_merge,result,commit_hash,fields,by_session,by_model,note,at)

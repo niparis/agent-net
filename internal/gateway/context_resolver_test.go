@@ -75,9 +75,6 @@ func TestResolverPolicyDeliveryCompatibility(t *testing.T) {
 	if err := r.s.SetCharter("demo", "purpose", "Repo purpose", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: []byte(`"ask"`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
 	if err := r.s.SetMerger(protocol.MergerSetRequest{Project: "demo", NodeID: r.a, SessionID: r.sonnet, Configure: true}, "owner"); err != nil {
 		t.Fatal(err)
 	}

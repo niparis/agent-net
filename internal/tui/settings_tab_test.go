@@ -331,13 +331,13 @@ func TestSettingsRepoEditUsesRepoAddress(t *testing.T) {
 	src := &settingsValuesTestSource{fakeSource: &fakeSource{snap: fakeSnapshot()}}
 	m := New(src)
 	m.settingRepo = "alpha"
-	m.settingValues = []protocol.SettingView{{Key: "delivery.pipeline.merge.approver", Levels: []string{"network", "repo"}, Value: json.RawMessage(`"owner"`), Source: "repo alpha", Explicit: json.RawMessage(`"owner"`)}}
+	m.settingValues = []protocol.SettingView{{Key: "charter.autonomy_mode", Levels: []string{"network", "repo"}, Value: json.RawMessage(`"wake"`), Source: "repo alpha", Explicit: json.RawMessage(`"wake"`)}}
 	m, _ = m.startSettingValueEdit(0)
-	m.rename.SetValue(`"none"`)
+	m.rename.SetValue(`"off"`)
 	_, cmd := m.settingValueKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	_ = cmd()
 	change := src.write.Changes[0]
-	if change.Level != "repo" || change.Scope != "alpha" || string(change.Expect) != `"owner"` {
+	if change.Level != "repo" || change.Scope != "alpha" || string(change.Expect) != `"wake"` {
 		t.Fatalf("repo write %+v", change)
 	}
 }

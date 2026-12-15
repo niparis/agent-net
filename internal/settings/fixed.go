@@ -9,7 +9,6 @@ const (
 	FixedDeliveryCleanupFirstDelay          = "\"1m\""
 	FixedDeliveryCleanupInterval            = "\"30m\""
 	FixedDeliveryContractAccept             = "\"When visual proof is present, compare its frames with the brief's expected visible outcome. Read the diff. Check it does what the brief and the owner's own words asked, and adds no limit or check the owner did not ask for. When the change is about something the owner sees, try the real behaviour read-only. Do not run test suites: the test step owns tests. Pass, or fail with concrete findings for the author.\""
-	FixedDeliveryContractApprove            = "\"Check the change and evidence against the owner's instructions. Pass, fail with concrete reasons, or needs_owner when the decision belongs to the owner.\""
 	FixedDeliveryContractDeploy             = "\"Deploy the released commit with the repository's deployment steps and record what was deployed.\""
 	FixedDeliveryContractMerge              = "\"Fast-forward the default branch to the exact commit that passed CI. Never force-push.\""
 	FixedDeliveryContractRelease            = "\"Release the merged commit with the repository's release steps and record the tag.\""
@@ -94,7 +93,6 @@ var fixedValues = map[string]string{
 	"delivery.cleanup_first_delay":           FixedDeliveryCleanupFirstDelay,
 	"delivery.cleanup_interval":              FixedDeliveryCleanupInterval,
 	"delivery.contract.accept":               FixedDeliveryContractAccept,
-	"delivery.contract.approve":              FixedDeliveryContractApprove,
 	"delivery.contract.deploy":               FixedDeliveryContractDeploy,
 	"delivery.contract.merge":                FixedDeliveryContractMerge,
 	"delivery.contract.release":              FixedDeliveryContractRelease,

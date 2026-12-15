@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/settings"
 )
 
 func TestDeliveryOwnerGraphEdges(t *testing.T) {
@@ -122,20 +121,13 @@ func TestDeliveryDeployAssignmentPreservesRequestEdges(t *testing.T) {
 	if err := r.s.SetEdge(protocol.Edge{From: "*", To: "demo", Kind: "depends", Rule: "never"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.deploy_rule", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
 	q := protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "deploy", Node: "other"}
 	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	p, err := r.s.deliveryPipeline("demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	step, _ := p.Find(protocol.StepRef{Step: protocol.StepDeploy, AfterMerge: true})
-	if step.Owner.Node != "other" {
-		t.Fatalf("explicit deploy owner: %+v", step.Owner)
+	var ownsDeploy string
+	if err := r.s.db.QueryRow(`SELECT source FROM graph_edges WHERE target='demo' AND kind='delivery_deploys'`).Scan(&ownsDeploy); err != nil || ownsDeploy != "other" {
+		t.Fatalf("explicit deploy owner edge = %q, %v", ownsDeploy, err)
 	}
 	var rule string
 	if err := r.s.db.QueryRow(`SELECT rule FROM graph_edges WHERE source='deployer' AND target='demo' AND kind='deploys'`).Scan(&rule); err != nil || rule != "ask" {
@@ -145,13 +137,12 @@ func TestDeliveryDeployAssignmentPreservesRequestEdges(t *testing.T) {
 	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	p, err = r.s.deliveryPipeline("demo")
-	if err != nil {
-		t.Fatal(err)
+	var count int
+	if err := r.s.db.QueryRow(`SELECT count(*) FROM graph_edges WHERE target='demo' AND kind='delivery_deploys'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("cleared deploy owner edges = %d, %v", count, err)
 	}
-	step, _ = p.Find(protocol.StepRef{Step: protocol.StepDeploy, AfterMerge: true})
-	if step.Owner.Node != "deployer" {
-		t.Fatalf("default deploy owner: %+v", step.Owner)
+	if err := r.s.db.QueryRow(`SELECT rule FROM graph_edges WHERE source='deployer' AND target='demo' AND kind='deploys'`).Scan(&rule); err != nil || rule != "ask" {
+		t.Fatalf("legacy deploy rule after clear = %q, %v", rule, err)
 	}
 }
 
@@ -178,27 +169,6 @@ func TestDeliverySpecialOwners(t *testing.T) {
 	}
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "accept", Node: "@github", Expect: "@owner"}, "owner"); err == nil {
 		t.Fatal("GitHub was accepted as accept owner")
-	}
-}
-
-func TestDeliverySpecialApproverReadsBackThroughShorthand(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	q := protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "approve", Node: "@delegate"}
-	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	snap, err := r.s.SettingsSnapshot()
-	if err != nil || snap.String("delivery.merge_authority", settings.Where{Repo: "demo"}) != "delegated" {
-		t.Fatalf("delegate shorthand = %q, %v", snap.String("delivery.merge_authority", settings.Where{Repo: "demo"}), err)
-	}
-	q.Node, q.Expect = "@none", "@delegate"
-	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	snap, err = r.s.SettingsSnapshot()
-	if err != nil || snap.String("delivery.merge_authority", settings.Where{Repo: "demo"}) != "full" {
-		t.Fatalf("none shorthand = %q, %v", snap.String("delivery.merge_authority", settings.Where{Repo: "demo"}), err)
 	}
 }
 

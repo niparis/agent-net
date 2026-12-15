@@ -74,7 +74,7 @@ func TestReadCacheShowsWritesAtOnce(t *testing.T) {
 	// A settings write shows in the snapshot.
 	before, _ := s.SettingsSnapshot()
 	before, _ = s.SettingsSnapshot()
-	if _, err := s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "alpha", Value: settingValue(`"full"`)}}, "owner", "t"); err != nil {
+	if _, err := s.WriteSettings([]SettingsChange{{Key: "charter.autonomy_mode", Level: "repo", Scope: "alpha", Value: settingValue(`"wake"`)}}, "owner", "t"); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := s.SettingsSnapshot()
