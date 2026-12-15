@@ -58,15 +58,17 @@ func TestGraphNodeAddArchitectIsGone(t *testing.T) {
 	}
 }
 
-func TestCharterSetWarnsAboutDetailedValueAndStillSucceeds(t *testing.T) {
+// A save prints its result and nothing else. An older gateway may still put
+// advisory warnings in the result; the command ignores them.
+func TestCharterSetPrintsOnlyOK(t *testing.T) {
 	f := &graphFake{}
 	var out bytes.Buffer
-	err := runGraphCommand(context.Background(), f, &out, "charter", []string{"set", "p", "needs", "Read", "/home/project/private/config"})
+	err := runGraphCommand(context.Background(), f, &out, "charter", []string{"set", "p", "rules", "Read", "/home/project/private/config"})
 	if err != nil {
 		t.Fatalf("charter set failed: %v", err)
 	}
-	if !strings.Contains(out.String(), "too long/too detailed for a charter: keep it to names and pointers; put detail in AGENTS.md") {
-		t.Fatalf("charter set did not print the warning: %q", out.String())
+	if got := out.String(); got != "ok\n" {
+		t.Fatalf("output = %q, want ok only", got)
 	}
 }
 

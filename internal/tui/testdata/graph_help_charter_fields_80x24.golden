@@ -5,7 +5,6 @@ Keys · Graph ──────────────────────
   escalate         your agent reads it every turn, and a worker's brief
   purpose          your agent reads it every turn, and a worker's brief
   rules            free text at every level; read by agents
-  sources          the level and scope of each effective field
   feature_requests your agent reads it every turn, and a worker's brief
 
  Global keys
@@ -20,5 +19,6 @@ Keys · Graph ──────────────────────
   R                      refresh
   c                      open the CTO session
   ?                      help
-  more below
+  q, ctrl+c              quit
+
 up/down scroll  ? all screens  esc close

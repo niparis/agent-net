@@ -248,16 +248,7 @@ func (c *Coordinator) serve(ctx context.Context, nodeID, typ string, raw []byte)
 			return nil, err
 		}
 		c.dispatchStepTasks(ctx)
-		result := protocol.CharterSetResult{OK: true}
-		if graph, err := st.Graph(); err == nil {
-			for _, node := range graph.Nodes {
-				if node.Name == p.Node {
-					result.Warnings = protocol.CharterWarnings(node.Charter)
-					break
-				}
-			}
-		}
-		return result, nil
+		return protocol.CharterSetResult{OK: true}, nil
 	case "lead.set":
 		p, err := DecodeOperator[protocol.LeadSetRequest](raw)
 		if err != nil {

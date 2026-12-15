@@ -15,6 +15,6 @@ AGENT_NET_CONFIG_DIR="$proof_root/config" AGENT_NET_STATE_DIR="$proof_root/state
 AGENT_NET_SOCKET="$proof_root/agent-net.sock" AGENT_NET_GATEWAY_DATA="$proof_root/gateway" \
 AGENT_NET_CLAUDE_SESSIONS_DIR="$proof_root/claude-sessions" \
 AGENT_NET_PROOF_DIR="$proof_root/frames" AGENT_NET_PROOF_BUILD="$commit" LC_ALL=C \
-go test -count=1 -v -run '^TestCharterBureaucracyRemovedProofScenario$' ./internal/tui
+go test -count=1 -v -run '^TestCharterBureaucracyRemovedProofScenario$|^TestCharterProvenanceRemovedProofScenario$' ./internal/tui
 cat "$proof_root"/frames/*.txt
 printf 'errors seen: none\n'

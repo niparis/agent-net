@@ -26,7 +26,4 @@ func TestRulesUnionAcrossLevels(t *testing.T) {
 	if c.Rules != want {
 		t.Fatalf("rules = %q, want %q", c.Rules, want)
 	}
-	if c.Sources == nil || len((*c.Sources)["rules"]) != 2 {
-		t.Fatalf("rule sources: %+v", c.Sources)
-	}
 }

@@ -303,8 +303,7 @@ owner's hidden-items preferences. What stays hidden, and why:
 
 The public read projects the graph onto those fields: it never copies
 `locations` or `sessions`, it reads only the five known setting names, and
-`NodeDefaults` and `NodeAutonomy` drop an invalid value. The charter warnings advise against secrets, IP
-addresses, tokens and paths in a charter. The CTO's `graph` view calls the same
+`NodeDefaults` and `NodeAutonomy` drop an invalid value. The CTO's `graph` view calls the same
 read with the CTO caller.
 
 A parity test pins every data view to its ordinary source and rejects a view

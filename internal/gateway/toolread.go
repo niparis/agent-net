@@ -271,7 +271,6 @@ func sessionRow(a protocol.AgentView, full bool, now time.Time, name func(string
 	if c := a.Charter.Effective; c != nil {
 		row.Charter.Rules = c.Rules
 		row.Charter.Escalate = c.Escalate
-		row.Charter.Sources = c.Sources
 	}
 	if len(a.Charter.Rules) > 0 {
 		row.Rules = map[string]string{}

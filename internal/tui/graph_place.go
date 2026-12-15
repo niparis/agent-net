@@ -108,23 +108,3 @@ func placeLines(p protocol.NodePlace, w int) []string {
 	}
 	return out
 }
-
-// charterSourceSuffix names the levels that set one effective charter field.
-func charterSourceSuffix(c protocol.Charter, attr string) string {
-	if c.Sources == nil {
-		return ""
-	}
-	var levels []string
-	seen := map[string]bool{}
-	for _, s := range (*c.Sources)[attr] {
-		if s.Level == "" || seen[s.Level] {
-			continue
-		}
-		seen[s.Level] = true
-		levels = append(levels, s.Level)
-	}
-	if len(levels) == 0 {
-		return ""
-	}
-	return " (" + strings.Join(levels, ", ") + ")"
-}

@@ -179,7 +179,6 @@ func WithAgentCharter(g protocol.Graph, project string, agent protocol.Charter) 
 		c.Purpose = agent.Purpose
 		c.Rules, c.FeatureRequests, c.Accepts = agent.Rules, agent.FeatureRequests, agent.Accepts
 		c.Refuses, c.Escalate = agent.Refuses, agent.Escalate
-		c.Sources = agent.Sources
 	}
 	return g
 }

@@ -348,7 +348,7 @@ func (g *Gateway) botGraph(sid string, in map[string]any) (any, error) {
 		if n.Charter != nil {
 			c := n.Charter
 			row["purpose"] = c.Purpose
-			row["charter"] = protocol.ReadCharter{Rules: c.Rules, Escalate: c.Escalate, Sources: c.Sources, Purpose: c.Purpose, Accepts: charterList(c.Accepts), Refuses: charterList(c.Refuses), FeatureRequests: c.FeatureRequests}
+			row["charter"] = protocol.ReadCharter{Rules: c.Rules, Escalate: c.Escalate, Purpose: c.Purpose, Accepts: charterList(c.Accepts), Refuses: charterList(c.Refuses), FeatureRequests: c.FeatureRequests}
 		}
 		nodes = append(nodes, row)
 	}

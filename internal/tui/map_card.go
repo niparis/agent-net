@@ -163,7 +163,7 @@ func mapCharterFields(c protocol.Charter) []mapCharterField {
 		{"rules", c.Rules},
 	} {
 		if strings.TrimSpace(f.value) != "" {
-			f.value = strings.TrimSpace(sanitize(f.value + charterSourceSuffix(c, f.name)))
+			f.value = strings.TrimSpace(sanitize(f.value))
 			out = append(out, f)
 		}
 	}
@@ -302,7 +302,6 @@ func mapLegendLines(w int) []string {
 	out = append(out, mapLegendEntry("escalate", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
 	out = append(out, mapLegendEntry("purpose", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
 	out = append(out, mapLegendEntry("rules", 16, "free text at every level; read by agents", sDim, w)...)
-	out = append(out, mapLegendEntry("sources", 16, "the level and scope of each effective field", sDim, w)...)
 	out = append(out, mapLegendEntry("feature_requests", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
 	return out
 }
@@ -396,7 +395,7 @@ func (m Model) mapFocusView(w, h int) []string {
 	if h < 16 {
 		purposeRows = 2
 	}
-	head = append(head, mapPurposeLines(node.Charter.Purpose+charterSourceSuffix(node.Charter, "purpose"), w, purposeRows)...)
+	head = append(head, mapPurposeLines(node.Charter.Purpose, w, purposeRows)...)
 	dots, busy := m.mapSessionDots(node.Name)
 	if n := len(dots); n == 0 {
 		head = append(head, sDim.Render("○ no live sessions"))
