@@ -80,7 +80,7 @@ func TestNodeSettingsOwnerOnly(t *testing.T) {
 		}
 	}
 	cli := cliClient(t, n)
-	cli.mustCall("charter_set", map[string]any{"node": "shop", "attr": "maturity", "value": "mature"})
+	cli.mustCall("charter_set", map[string]any{"node": "shop", "attr": "purpose", "value": "Sells things."})
 	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingDeployRule, "value": protocol.DeployOwner})
 	var got protocol.NodeSettingsResult
 	if err := json.Unmarshal(cli.mustCall("node_settings_get", map[string]any{"node": "shop"}), &got); err != nil {

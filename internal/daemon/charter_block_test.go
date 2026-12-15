@@ -35,7 +35,7 @@ func claudeCharterSession(t *testing.T) (*testGateway, *node, *localClient, stri
 	eventually(t, "Claude session registered", func() bool {
 		return adapter.host.SessionID("claude", charterBlockNativeID) != ""
 	})
-	if err := g.gw.Store().SetCharter("demo", "maturity", "mature", "owner"); err != nil {
+	if err := g.gw.Store().SetCharter("demo", "purpose", "First purpose.", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	return g, n, cliClient(t, n), charterBlockNativeID
@@ -51,7 +51,7 @@ func TestClaudeCharterBlockOncePerSession(t *testing.T) {
 	_, _, cli, nativeID := claudeCharterSession(t)
 	for turn := 1; turn <= 3; turn++ {
 		got := claudePrompt(t, cli, nativeID, "turn "+string(rune('0'+turn)))
-		has := strings.Contains(got.Charter, "maturity mature")
+		has := strings.Contains(got.Charter, "First purpose.")
 		if turn == 1 && !has {
 			t.Fatalf("the first prompt has no charter block:\n%s", got.Charter)
 		}
@@ -66,10 +66,10 @@ func TestClaudeCharterBlockAgainAfterChange(t *testing.T) {
 	g, n, cli, nativeID := claudeCharterSession(t)
 	now := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	n.d.policy.now = func() time.Time { return now }
-	if got := claudePrompt(t, cli, nativeID, "first"); !strings.Contains(got.Charter, "maturity mature") {
+	if got := claudePrompt(t, cli, nativeID, "first"); !strings.Contains(got.Charter, "First purpose.") {
 		t.Fatalf("the first prompt has no charter block:\n%s", got.Charter)
 	}
-	if err := g.gw.Store().SetCharter("demo", "maturity", "early", "owner"); err != nil {
+	if err := g.gw.Store().SetCharter("demo", "purpose", "Second purpose.", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Minute)
@@ -77,10 +77,10 @@ func TestClaudeCharterBlockAgainAfterChange(t *testing.T) {
 	if !strings.Contains(changed.Charter, protocol.CharterChangedNotice) {
 		t.Fatalf("the changed charter has no change line:\n%s", changed.Charter)
 	}
-	if !strings.Contains(changed.Charter, "maturity early") {
+	if !strings.Contains(changed.Charter, "Second purpose.") {
 		t.Fatalf("the changed charter block is not the new text:\n%s", changed.Charter)
 	}
-	if again := claudePrompt(t, cli, nativeID, "third"); strings.Contains(again.Charter, "maturity") {
+	if again := claudePrompt(t, cli, nativeID, "third"); strings.Contains(again.Charter, "purpose:") {
 		t.Fatalf("the unchanged charter was sent again:\n%s", again.Charter)
 	}
 }
@@ -88,14 +88,14 @@ func TestClaudeCharterBlockAgainAfterChange(t *testing.T) {
 func TestClaudeCharterBlockAgainAfterCompaction(t *testing.T) {
 	t.Parallel()
 	_, _, cli, nativeID := claudeCharterSession(t)
-	if got := claudePrompt(t, cli, nativeID, "first"); !strings.Contains(got.Charter, "maturity mature") {
+	if got := claudePrompt(t, cli, nativeID, "first"); !strings.Contains(got.Charter, "First purpose.") {
 		t.Fatalf("the first prompt has no charter block:\n%s", got.Charter)
 	}
 	if got := claudePrompt(t, cli, nativeID, "second"); got.Charter != "" {
 		t.Fatalf("the second prompt repeated the charter block:\n%s", got.Charter)
 	}
 	cli.mustCall(protocol.MethodCompaction, protocol.CompactionRequest{Harness: "claude", NativeID: nativeID})
-	if got := claudePrompt(t, cli, nativeID, "third"); !strings.Contains(got.Charter, "maturity mature") {
+	if got := claudePrompt(t, cli, nativeID, "third"); !strings.Contains(got.Charter, "First purpose.") {
 		t.Fatalf("the prompt after a compaction has no charter block:\n%s", got.Charter)
 	}
 	if got := claudePrompt(t, cli, nativeID, "fourth"); got.Charter != "" {
@@ -108,21 +108,21 @@ func TestClaudeCharterBlockAgainAfterCompaction(t *testing.T) {
 func TestClaudeCharterBlockSurvivesDaemonRestart(t *testing.T) {
 	t.Parallel()
 	g, n, cli, nativeID := claudeCharterSession(t)
-	if got := claudePrompt(t, cli, nativeID, "first"); !strings.Contains(got.Charter, "maturity mature") {
+	if got := claudePrompt(t, cli, nativeID, "first"); !strings.Contains(got.Charter, "First purpose.") {
 		t.Fatalf("the first prompt has no charter block:\n%s", got.Charter)
 	}
 	restartClaude(t, n, nativeID)
 	cli = cliClient(t, n)
-	if got := claudePrompt(t, cli, nativeID, "after restart"); strings.Contains(got.Charter, "maturity") {
+	if got := claudePrompt(t, cli, nativeID, "after restart"); strings.Contains(got.Charter, "purpose:") {
 		t.Fatalf("the unchanged block was sent again after a restart:\n%s", got.Charter)
 	}
-	if err := g.gw.Store().SetCharter("demo", "maturity", "early", "owner"); err != nil {
+	if err := g.gw.Store().SetCharter("demo", "purpose", "Second purpose.", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().Add(time.Hour)
 	n.d.policy.now = func() time.Time { return now }
 	got := claudePrompt(t, cli, nativeID, "after change")
-	if !strings.Contains(got.Charter, "maturity early") || !strings.Contains(got.Charter, protocol.CharterChangedNotice) {
+	if !strings.Contains(got.Charter, "Second purpose.") || !strings.Contains(got.Charter, protocol.CharterChangedNotice) {
 		t.Fatalf("the changed block was not sent after a restart:\n%s", got.Charter)
 	}
 	restartClaude(t, n, nativeID)
@@ -130,7 +130,7 @@ func TestClaudeCharterBlockSurvivesDaemonRestart(t *testing.T) {
 	cli.mustCall(protocol.MethodCompaction, protocol.CompactionRequest{Harness: "claude", NativeID: nativeID})
 	restartClaude(t, n, nativeID)
 	cli = cliClient(t, n)
-	if got := claudePrompt(t, cli, nativeID, "after compaction and restart"); !strings.Contains(got.Charter, "maturity early") {
+	if got := claudePrompt(t, cli, nativeID, "after compaction and restart"); !strings.Contains(got.Charter, "Second purpose.") {
 		t.Fatalf("a compaction before a restart did not send the block again:\n%s", got.Charter)
 	}
 }

@@ -12,12 +12,10 @@ import (
 // owner sees on a value that holds connection detail.
 var charterSizeHints = map[string]string{
 	"purpose":          "one sentence, up to 160 characters",
-	"maturity":         "one line",
 	"accepts":          "at most 6 short items",
 	"refuses":          "at most 6 short items",
 	"feature_requests": "names and pointers",
 	"escalate":         "at most 6 short items",
-	"maturity_note":    "one line",
 	"rules":            "short free text",
 }
 
@@ -45,7 +43,7 @@ func CharterValueWarning(attr, value string) string {
 // CharterWarnings returns advisory warnings for the saved charter.
 func CharterWarnings(c Charter) []string {
 	fields := []struct{ name, value string }{
-		{"purpose", c.Purpose}, {"maturity", c.Maturity}, {"accepts", c.Accepts}, {"refuses", c.Refuses}, {"feature_requests", c.FeatureRequests}, {"escalate", c.Escalate}, {"maturity_note", c.MaturityNote}, {"rules", c.Rules},
+		{"purpose", c.Purpose}, {"accepts", c.Accepts}, {"refuses", c.Refuses}, {"feature_requests", c.FeatureRequests}, {"escalate", c.Escalate}, {"rules", c.Rules},
 	}
 	var warnings []string
 	total := 0

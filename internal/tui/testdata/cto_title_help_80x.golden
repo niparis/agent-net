@@ -84,13 +84,10 @@ Legend ────────────────────────�
   ──▶ deploys  deployer runs the app's deploys
   ──▶ calls    bot uses a shared MCP server it is granted
   Charter fields
-  maturity         sets the default rules; the only charter field with an
-                   enforced effect
   accepts          your agent reads it every turn, and a worker's brief
   refuses          same as accepts
   escalate         your agent reads it every turn, and a worker's brief
   purpose          your agent reads it every turn, and a worker's brief
-  maturity_note    explains the repo enum
   rules            free text at every level; read by agents
   sources          the level and scope of each effective field
   feature_requests your agent reads it every turn, and a worker's brief

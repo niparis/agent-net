@@ -110,16 +110,13 @@ func TestWorkerWithoutBaseOnUnbornHeadRefusesTheOwnersCheckout(t *testing.T) {
 	}
 }
 
-func TestWorkerSandboxFollowsTheNodesMaturity(t *testing.T) {
+func TestWorkerSandboxFollowsTheNodeSetting(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	w := startWorkerNode(t, g, shortSet, nil)
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
 	st := g.gw.Store()
-	if err := st.SetCharter("shop", "maturity", "mature", "owner"); err != nil {
-		t.Fatal(err)
-	}
 	if err := st.SetNodeSetting("shop", protocol.SettingWorkerSandbox, protocol.WorkersSandboxed, "owner"); err != nil {
 		t.Fatal(err)
 	}

@@ -154,11 +154,7 @@ func sourceLabel(e settings.Effective, target *protocol.SettingsRef) string {
 	if e.SourceLevel == "recipe" || e.SourceLevel == "network" {
 		return ref.Name
 	}
-	label := ref.Kind + " " + ref.Name
-	if e.SourceNote != "" {
-		label += ", " + e.SourceNote
-	}
-	return label
+	return ref.Kind + " " + ref.Name
 }
 
 func containsSource(sources []string, source string) bool {

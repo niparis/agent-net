@@ -1,5 +1,5 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 7 nodes, 7 edges     14:05
-tenebrae  mature  autonomy: wake  component
+tenebrae  autonomy: wake  component
 Research platform that turns papers, figures and strategies into a searchable
 library for the trading desk, with citations kept for every claim.
 ● 1 session, 1 busy
@@ -9,7 +9,7 @@ IN 3                                     OUT 2
 all projects ──▶ depends                 ──▶ cogforge depends
 homelab ──▶ deploys                      ──▶ homelab depends
 wbg-architect ──▶ deploys
-Card 1-11/18  ctrl+u/d scroll ──────────────────────────────────────────────────
+Card 1-11/17  ctrl+u/d scroll ──────────────────────────────────────────────────
 Charter ────────────────────────────────────────────────────────────────────────
 accepts          New document sources, retrieval fixes, and schema changes that
                  keep old ids working.
@@ -17,8 +17,8 @@ refuses          Anything that writes to the trading accounts; one-off client
                  reports.
 feature_requests Open an issue in the repo; the architect triages them every
                  Monday.
-maturity_note    stable since spring
 escalate         Data loss, or a change of the public ids.
 rules            Consumers: cogforge, shop, the nightly report job. Needs: MCP:
-                 tenebrae-library; a GPU box for embeddings. Notes: ... (ctrl+d)
+                 tenebrae-library; a GPU box for embeddings. Notes: Deploys go
+                 through homelab. Keep the library read only on laptops.
 enter sessions  esc Graph  ctrl+u/ctrl+d scroll  n new  ? help  q quit

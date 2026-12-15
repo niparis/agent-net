@@ -10,10 +10,9 @@ import (
 func TestNodeSettingsOverridesAreStoredOnTheNode(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if err := s.AddNode("shop", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.seedLegacyCharter("shop", "maturity", "critical - money", "owner"); err != nil {
+	projectNode(t, s, "shop")
+	// An older gateway's maturity row selects nothing now.
+	if err := s.seedLegacyMaturity("shop", "critical - money"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetNodeSetting("shop", protocol.SettingMergeAuthority, protocol.MergeAsk, "owner"); err != nil {
@@ -26,7 +25,7 @@ func TestNodeSettingsOverridesAreStoredOnTheNode(t *testing.T) {
 	if res.Overrides[protocol.SettingMergeAuthority] != protocol.MergeAsk {
 		t.Fatalf("overrides: %#v", res.Overrides)
 	}
-	if res.Defaults.MergeAuthority != protocol.MergeAsk || res.Effective.WorkerSandbox != protocol.WorkersSandboxed {
+	if res.Defaults.MergeAuthority != protocol.MergeFull || res.Effective.MergeAuthority != protocol.MergeAsk || res.Effective.WorkerSandbox != protocol.WorkersSandboxed {
 		t.Fatalf("defaults/effective: %#v / %#v", res.Defaults, res.Effective)
 	}
 	g, err := s.Graph()
@@ -75,18 +74,13 @@ func TestNodeSettingsRemoval(t *testing.T) {
 	}
 }
 
-func TestWorkerPermissionsUseTheNodesMaturityUntilAProjectOverride(t *testing.T) {
+func TestWorkerPermissionsUseTheNetworkDefaultUntilAProjectOverride(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if err := s.AddNode("shop", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.seedLegacyCharter("shop", "maturity", "critical", "owner"); err != nil {
-		t.Fatal(err)
-	}
+	projectNode(t, s, "shop")
 	got, err := s.WorkerPermissions("n_test", "shop")
 	if err != nil || got != protocol.WorkersSandboxed {
-		t.Fatalf("critical maturity: %q %v", got, err)
+		t.Fatalf("network default: %q %v", got, err)
 	}
 	if err := s.SetNodeSetting("shop", protocol.SettingWorkerSandbox, protocol.WorkersSandboxed, "owner"); err != nil {
 		t.Fatal(err)
@@ -111,9 +105,9 @@ func TestWorkerPermissionsUseTheNodesMaturityUntilAProjectOverride(t *testing.T)
 	if got, _ := s.WorkerPermissions(nodeID, "shop"); got != protocol.WorkersSandboxed {
 		t.Fatalf("project setting: %q", got)
 	}
-	// A node with no maturity keeps today's default.
+	// A project with no node keeps today's default.
 	if got, _ := s.WorkerPermissions("n_test", "other"); got != protocol.WorkersSandboxed {
-		t.Fatalf("no maturity: %q", got)
+		t.Fatalf("no node: %q", got)
 	}
 }
 

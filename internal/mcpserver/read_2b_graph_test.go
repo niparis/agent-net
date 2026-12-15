@@ -13,7 +13,7 @@ func TestGraphReadPagesNodesAndReadsOneNode(t *testing.T) {
 	f := &roFakeDaemon{}
 	for i := 0; i < 60; i++ {
 		f.graph.Nodes = append(f.graph.Nodes, protocol.PublicGraphNode{
-			Name: fmt.Sprintf("n_%02d", i), Kind: "component", Maturity: "mature",
+			Name: fmt.Sprintf("n_%02d", i), Kind: "component",
 			Charter: &protocol.Charter{Purpose: "Own " + fmt.Sprintf("n_%02d", i)},
 		})
 	}
@@ -60,7 +60,7 @@ func TestGraphReadPagesNodesAndReadsOneNode(t *testing.T) {
 
 func TestGraphReadCarriesCharterAndKeepsConciseRowsShort(t *testing.T) {
 	f := &roFakeDaemon{graph: protocol.PublicGraphPage{
-		Nodes: []protocol.PublicGraphNode{{Name: "shop", Kind: "component", Maturity: "mature", Charter: &protocol.Charter{
+		Nodes: []protocol.PublicGraphNode{{Name: "shop", Kind: "component", Charter: &protocol.Charter{
 			Purpose: "Sells things", Accepts: "bug fixes; new pages", Refuses: "payment changes", FeatureRequests: "ask the owner",
 		}}},
 	}}
@@ -72,7 +72,7 @@ func TestGraphReadCarriesCharterAndKeepsConciseRowsShort(t *testing.T) {
 		t.Fatalf("graph charter: %+v", nodes[0])
 	}
 	listFake := &roFakeDaemon{graph: protocol.PublicGraphPage{
-		Nodes: []protocol.PublicGraphNode{{Name: "shop", Kind: "component", Maturity: "mature"}},
+		Nodes: []protocol.PublicGraphNode{{Name: "shop", Kind: "component"}},
 	}}
 	listCS := connect(t, listFake.call)
 	concise := roCall(t, listCS, "agent_graph_read", map[string]any{})

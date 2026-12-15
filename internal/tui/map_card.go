@@ -151,15 +151,15 @@ func (m Model) mapEdgeColumns(node string, w, room int) []string {
 	return lines
 }
 
-// mapCharterField is one set charter field in display order. Purpose and
-// maturity are left out: the card header shows them already.
+// mapCharterField is one set charter field in display order. Purpose is left
+// out: the card shows it already.
 type mapCharterField struct{ name, value string }
 
 func mapCharterFields(c protocol.Charter) []mapCharterField {
 	var out []mapCharterField
 	for _, f := range []mapCharterField{
 		{"accepts", c.Accepts}, {"refuses", c.Refuses},
-		{"feature_requests", c.FeatureRequests}, {"maturity_note", c.MaturityNote}, {"escalate", c.Escalate},
+		{"feature_requests", c.FeatureRequests}, {"escalate", c.Escalate},
 		{"rules", c.Rules},
 	} {
 		if strings.TrimSpace(f.value) != "" {
@@ -215,18 +215,14 @@ func mapPurposeLines(purpose string, w, rows int) []string {
 // mapRuleLine is one effective rule of a node, with where its value comes from.
 type mapRuleLine struct{ name, value, source string }
 
-// mapRuleValues reads the node's rules the way agent_graph_read does: the five
-// maturity defaults, each replaced by a valid owner setting, and autonomy,
-// which has no maturity default. The source says which one won.
+// mapRuleValues reads the node's rules the way agent_graph_read does: the
+// network defaults, each replaced by a valid owner setting. The source says
+// which one won.
 func mapRuleValues(node protocol.Node) []mapRuleLine {
-	hasMaturity := maturityLevel(node.Charter.Maturity) != "-"
-	rules := protocol.RulesFor(node.Charter.Maturity, node.Settings)
+	rules := protocol.RulesFor(node.Settings)
 	out := make([]mapRuleLine, 0, len(rules))
 	for _, r := range rules {
-		source := "maturity default"
-		if !hasMaturity {
-			source = "default"
-		}
+		source := "default"
 		if r.Name == protocol.SettingAutonomy {
 			source = "default"
 			if protocol.NodeAutonomy(node.Settings) == protocol.AutonomyWake {
@@ -245,19 +241,13 @@ func mapRuleValues(node protocol.Node) []mapRuleLine {
 
 // mapRuleMark is the short or long note beside a rule value.
 func mapRuleMark(source string, narrow bool) string {
-	switch {
-	case source == "owner override":
-		if narrow {
-			return "owner"
-		}
-		return "owner override"
-	case source == "maturity default":
-		if narrow {
-			return "maturity"
-		}
-		return "maturity default"
+	if source != "owner override" {
+		return "default"
 	}
-	return "default"
+	if narrow {
+		return "owner"
+	}
+	return "owner override"
 }
 
 // mapRulesLines draws the effective rules under the card's Rules heading.
@@ -294,7 +284,7 @@ func mapLegendEntry(label string, labelW int, text string, style lipgloss.Style,
 // mapLegendLines explains the edges and the charter fields. The claims about
 // the charter follow the code: the agent's own turn carries every set field
 // (NodeContextForMember), a worker's brief carries the whole charter
-// (CharterBriefWithSettings).
+// (CharterBrief).
 func mapLegendLines(w int) []string {
 	out := []string{section(panelLegend, w)}
 	out = append(out, sBold.Render("  Edges"))
@@ -307,12 +297,10 @@ func mapLegendLines(w int) []string {
 		out = append(out, mapLegendEntry(label, 12, e.text, lipgloss.NewStyle(), w)...)
 	}
 	out = append(out, sBold.Render("  Charter fields"))
-	out = append(out, mapLegendEntry("maturity", 16, "sets the default rules; the only charter field with an enforced effect", sDim, w)...)
 	out = append(out, mapLegendEntry("accepts", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
 	out = append(out, mapLegendEntry("refuses", 16, "same as accepts", sDim, w)...)
 	out = append(out, mapLegendEntry("escalate", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
 	out = append(out, mapLegendEntry("purpose", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
-	out = append(out, mapLegendEntry("maturity_note", 16, "explains the repo enum", sDim, w)...)
 	out = append(out, mapLegendEntry("rules", 16, "free text at every level; read by agents", sDim, w)...)
 	out = append(out, mapLegendEntry("sources", 16, "the level and scope of each effective field", sDim, w)...)
 	out = append(out, mapLegendEntry("feature_requests", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
@@ -378,9 +366,6 @@ func (m Model) mapFocusView(w, h int) []string {
 	}
 	node, _ := m.mapNode(m.mp.selected)
 	title := sBold.Render(clip(m.graphName(node.Name), max(w-24, 8)))
-	if level := maturityLevel(node.Charter.Maturity); level != "-" {
-		title += "  " + mapLevelStyle(level).Render(level) + charterSourceSuffix(node.Charter, "maturity")
-	}
 	if node.Ref == nil || node.Ref.Kind == "repo" {
 		title += "  " + sDim.Render("autonomy: "+protocol.NodeAutonomy(node.Settings))
 	}

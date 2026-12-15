@@ -1439,8 +1439,8 @@ func PipelineFromShorthand(tests, merge, deploy string) (Pipeline, error) {
 // difficulty hard, an independent review; merge into the release branch; then
 // on the merged commit the CI test of the full suite; release, which needs that
 // test on that exact commit (fast-forward main, tag, release workflow,
-// install); verify. Its shorthand reads suite, full, brief: the default
-// maturity's values. Each call returns a fresh copy.
+// install); verify. Its shorthand reads suite, full, brief: the network
+// defaults. Each call returns a fresh copy.
 func PipelineToday() Pipeline {
 	p, err := PipelineFromShorthand(TestsSuite, MergeFull, DeployBrief)
 	if err != nil {

@@ -9,7 +9,7 @@ import (
 )
 
 // This fixture records delivery output before the settings cutover. Each node
-// override is exercised at each maturity, including an unset maturity.
+// override is exercised once, and once with no override.
 func deliveryFixture() []byte {
 	out := map[string]any{}
 	choices := map[string][]string{
@@ -17,17 +17,15 @@ func deliveryFixture() []byte {
 		SettingMergeAuthority: {"full", "delegated", "ask"}, SettingWorkerSandbox: {"sandboxed"},
 		SettingDeployRule: {"brief", "ask", "owner"}, SettingAutonomy: {"off", "wake"},
 	}
-	for _, maturity := range []string{"", "early", "growing", "mature", "critical"} {
-		for key, values := range choices {
-			for _, value := range values {
-				overrides := map[string]string{}
-				if key != "none" {
-					overrides[key] = value
-				}
-				d := NodeDefaults(maturity, overrides)
-				g := Graph{Nodes: []Node{{Name: "repo", Lead: &GraphRef{Kind: "agent", ID: "lead"}, Charter: Charter{Maturity: maturity}, Settings: overrides}}}
-				out[maturity+"/"+key+"/"+value] = map[string]any{"rules": d.RulesText(), "trust": AuthorityNote(true, false, d.MergeAuthority), "brief": WorkerTaskBodyBrief("codex", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, ""), "autonomy": NodeAutonomy(overrides), "brief-claude": WorkerTaskBodyBrief("claude", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, ""), "brief-agy": WorkerTaskBodyBrief("agy", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, ""), "brief-opencode": WorkerTaskBodyBrief("opencode", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, ""), "worker-deploy": WorkerDeployApprovalRulesWithSettings(Graph{Nodes: g.Nodes, Edges: []Edge{{From: "deployer", To: "repo", Kind: "deploys"}}}, "deployer", settings.Snapshot{})}
+	for key, values := range choices {
+		for _, value := range values {
+			overrides := map[string]string{}
+			if key != "none" {
+				overrides[key] = value
 			}
+			d := NodeRulesFor(overrides)
+			g := Graph{Nodes: []Node{{Name: "repo", Lead: &GraphRef{Kind: "agent", ID: "lead"}, Settings: overrides}}}
+			out[key+"/"+value] = map[string]any{"trust": AuthorityNote(true, false, d.MergeAuthority), "brief": WorkerTaskBodyBrief("codex", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", "", "sandboxed", "", settings.Snapshot{}, ""), "autonomy": NodeAutonomy(overrides), "brief-claude": WorkerTaskBodyBrief("claude", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", "", "sandboxed", "", settings.Snapshot{}, ""), "brief-agy": WorkerTaskBodyBrief("agy", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", "", "sandboxed", "", settings.Snapshot{}, ""), "brief-opencode": WorkerTaskBodyBrief("opencode", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", "", "sandboxed", "", settings.Snapshot{}, ""), "worker-deploy": WorkerDeployApprovalRulesWithSettings(Graph{Nodes: g.Nodes, Edges: []Edge{{From: "deployer", To: "repo", Kind: "deploys"}}}, "deployer", settings.Snapshot{})}
 		}
 	}
 	out["checklist-worktree"] = noticeChecklist("/tmp/worktree")

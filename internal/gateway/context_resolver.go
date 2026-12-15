@@ -110,7 +110,7 @@ func (s *Store) resolveContext(session, callerOverride string, isRun bool) (reso
 
 func (c resolvedContext) agentText() string {
 	var b strings.Builder
-	for _, a := range []struct{ key, value string }{{"purpose", c.AgentCharter.Purpose}, {"maturity", c.AgentCharter.Maturity}, {"accepts", c.AgentCharter.Accepts}, {"refuses", c.AgentCharter.Refuses}, {"feature_requests", c.AgentCharter.FeatureRequests}, {"escalate", c.AgentCharter.Escalate}, {"maturity_note", c.AgentCharter.MaturityNote}, {"rules", c.AgentCharter.Rules}} {
+	for _, a := range []struct{ key, value string }{{"purpose", c.AgentCharter.Purpose}, {"accepts", c.AgentCharter.Accepts}, {"refuses", c.AgentCharter.Refuses}, {"feature_requests", c.AgentCharter.FeatureRequests}, {"escalate", c.AgentCharter.Escalate}, {"rules", c.AgentCharter.Rules}} {
 		if a.value != "" {
 			fmt.Fprintf(&b, "%s: %s\n", a.key, a.value)
 		}

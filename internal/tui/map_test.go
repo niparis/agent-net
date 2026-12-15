@@ -18,10 +18,9 @@ import (
 func fakeGraph() protocol.GraphView {
 	return protocol.GraphView{
 		Nodes: []protocol.Node{
-			{Name: "api-architect", Kind: "agent", Charter: protocol.Charter{Purpose: "API design across projects.", Maturity: "early"}},
+			{Name: "api-architect", Kind: "agent", Charter: protocol.Charter{Purpose: "API design across projects."}},
 			{Name: "cogforge", Kind: "component", Charter: protocol.Charter{
 				Purpose:   "Document and evidence API.",
-				Maturity:  "early - prototype",
 				Accepts:   "Generic endpoints and bug fixes.",
 				Refuses:   "Client-specific endpoints.",
 				Consumers: "tenebrae, shop",
@@ -29,11 +28,11 @@ func fakeGraph() protocol.GraphView {
 				Needs:     "MCP: tenebrae-library",
 				Notes:     "Deploy through homelab.",
 			}},
-			{Name: "homelab", Kind: "component", Charter: protocol.Charter{Purpose: "Infrastructure.", Maturity: "growing"}},
-			{Name: "shop", Kind: "component", Charter: protocol.Charter{Purpose: "Storefront.", Maturity: "mature"}},
-			{Name: "tenebrae", Kind: "component", Charter: protocol.Charter{Purpose: "Consumer of cogforge.", Maturity: "growing"}},
-			{Name: "trading-architect", Kind: "agent", Charter: protocol.Charter{Purpose: "Looks after the trading system.", Maturity: "mature - stable"}},
-			{Name: "wbg-architect", Kind: "agent", Charter: protocol.Charter{Purpose: "WBG data platform.", Maturity: "growing"}},
+			{Name: "homelab", Kind: "component", Charter: protocol.Charter{Purpose: "Infrastructure."}},
+			{Name: "shop", Kind: "component", Charter: protocol.Charter{Purpose: "Storefront."}},
+			{Name: "tenebrae", Kind: "component", Charter: protocol.Charter{Purpose: "Consumer of cogforge."}},
+			{Name: "trading-architect", Kind: "agent", Charter: protocol.Charter{Purpose: "Looks after the trading system."}},
+			{Name: "wbg-architect", Kind: "agent", Charter: protocol.Charter{Purpose: "WBG data platform."}},
 		},
 		Edges: []protocol.Edge{
 			{From: "trading-architect", To: "cogforge", Kind: "deploys", Rule: "normal"},
@@ -138,11 +137,6 @@ func TestFocusCountsAppearOnlyOnTabBar(t *testing.T) {
 	}
 	if strings.Contains(v, "Map (read only)") || strings.Count(v, "updated ") != 1 {
 		t.Fatalf("duplicate header: %s", v)
-	}
-}
-func TestMatureUsesDistinctBlue(t *testing.T) {
-	if mapLevelStyle("mature").GetForeground() != roleMature || roleMature == roleAccent {
-		t.Fatal("mature should use blue")
 	}
 }
 func TestMapInitialFocusPrefersConnectedNode(t *testing.T) {

@@ -35,7 +35,7 @@ func (s *Store) ApplyAgentChartersWith(agents []protocol.AgentView, short bool, 
 // applyAgentChartersWith takes the graph and snapshot the caller already read.
 // A short view does not use them.
 func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, in agentViewInputs) error {
-	rows, err := s.db.Query(`SELECT scope,attr,value FROM charter_values WHERE level='repo' AND attr IN ('purpose','maturity','accepts','refuses','feature_requests')`)
+	rows, err := s.db.Query(`SELECT scope,attr,value FROM charter_values WHERE level='repo' AND attr IN ('purpose','accepts','refuses','feature_requests')`)
 	if err != nil {
 		return err
 	}
@@ -50,8 +50,6 @@ func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, 
 		switch attr {
 		case "purpose":
 			c.Purpose = value
-		case "maturity":
-			c.Maturity = value
 		case "accepts":
 			c.Accepts = value
 		case "refuses":
@@ -90,9 +88,9 @@ func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, 
 			project := ProjectOfSession(a)
 			charted := ChartedProject(in.graph, project)
 			if charted == "" {
-				settingsByNode[project] = NodeEffectiveSettings(snap, "", "", nil)
+				settingsByNode[project] = NodeEffectiveSettings(snap, "", nil)
 			} else {
-				settingsByNode[project] = NodeEffectiveSettings(snap, charted, byNode[charted].Maturity, settingsByNode[charted])
+				settingsByNode[project] = NodeEffectiveSettings(snap, charted, settingsByNode[charted])
 			}
 		}
 	}
@@ -126,21 +124,20 @@ func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, 
 		if err != nil {
 			return err
 		}
-		c.Purpose, c.Maturity, c.Accepts, c.Refuses, c.FeatureRequests = effective.Purpose, effective.Maturity, effective.Accepts, effective.Refuses, effective.FeatureRequests
+		c.Purpose, c.Accepts, c.Refuses, c.FeatureRequests = effective.Purpose, effective.Accepts, effective.Refuses, effective.FeatureRequests
 		c.Effective = &effective
 		if c.Purpose == "" && a.Repo.Description != "" {
 			c.Purpose = a.Repo.Description
 			c.PurposeFallback = true
 		}
 		c.Purpose = cut(c.Purpose)
-		c.Maturity = cut(c.Maturity)
 		c.Accepts = cut(c.Accepts)
 		c.Refuses = cut(c.Refuses)
 		c.FeatureRequests = cut(c.FeatureRequests)
 		if !short {
 			// A single agent's view carries its node's rules, so a session can
 			// check its own rules. A list stays compact.
-			c.Rules = protocol.RulesFor(c.Maturity, settingsByNode[project])
+			c.Rules = protocol.RulesFor(settingsByNode[project])
 			if c.Rules == nil {
 				c.Rules = []protocol.PublicRule{}
 			}

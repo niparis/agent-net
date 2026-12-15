@@ -15,7 +15,6 @@ func publicGraphFixture() Graph {
 				Kind: "component",
 				Charter: Charter{
 					Purpose:         "Sells things",
-					Maturity:        "mature - stable",
 					Accepts:         "bug fixes; new product pages",
 					Refuses:         "payment changes",
 					FeatureRequests: "ask the owner first",
@@ -34,8 +33,8 @@ func publicGraphFixture() Graph {
 				},
 				Locations: []GraphLocation{{Machine: "m1", Path: "/home/owner/PRIVATE_PATH_CANARY"}},
 			},
-			{Name: "billing", Kind: "component", Charter: Charter{Purpose: "Takes money", Maturity: "growing"}},
-			{Name: "architect", Kind: "agent", Charter: Charter{Purpose: "Owns the design", Maturity: "early"}},
+			{Name: "billing", Kind: "component", Charter: Charter{Purpose: "Takes money"}},
+			{Name: "architect", Kind: "agent", Charter: Charter{Purpose: "Owns the design"}},
 		},
 		Edges: []Edge{
 			{From: "shop", To: "billing", Kind: "depends", Rule: "ask"},
@@ -57,7 +56,7 @@ func TestPublicGraphReturnsEveryCharterAndEdge(t *testing.T) {
 		}
 	}
 	shop := byName["shop"]
-	if shop.Maturity != "mature - stable" || !strings.Contains(shop.Line, "Sells things") {
+	if !strings.Contains(shop.Line, "Sells things") {
 		t.Fatalf("shop list line: %+v", shop)
 	}
 	if len(page.Edges) != 2 || page.EdgeTotal != 2 {
@@ -105,7 +104,7 @@ func TestPublicGraphDetailReturnsTheFullCharter(t *testing.T) {
 }
 
 // Every rule an agent must follow is public, with name and value: the five node
-// settings, resolved against the node's maturity, plus the delegation policy the
+// settings, resolved against the network defaults, plus the delegation policy the
 // owner set for the node's project on a machine.
 func TestPublicGraphReturnsNodeRules(t *testing.T) {
 	want := map[string]string{
@@ -161,7 +160,7 @@ func TestPublicGraphNeverReturnsSecretsOrPaths(t *testing.T) {
 	}
 }
 
-// A rule value the validator refuses is not a rule. The node gets its maturity
+// A rule value the validator refuses is not a rule. The node gets the network
 // default instead, and the refused value never reaches an agent.
 func TestPublicGraphNeverReturnsAnInvalidRuleValue(t *testing.T) {
 	marker := "INVALID_RULE_VALUE_CANARY"
@@ -176,7 +175,7 @@ func TestPublicGraphNeverReturnsAnInvalidRuleValue(t *testing.T) {
 			t.Fatalf("invalid rule value leaked: %+v", page.Nodes[0].Rules)
 		}
 		if r.Name == SettingWorkerSandbox && r.Value != WorkersSandboxed {
-			t.Fatalf("worker_sandbox = %q, want the maturity default %q", r.Value, WorkersSandboxed)
+			t.Fatalf("worker_sandbox = %q, want the network default %q", r.Value, WorkersSandboxed)
 		}
 	}
 	raw, err := json.Marshal(page)

@@ -153,7 +153,7 @@ func TestCTOMinorChangeLogsOwnerWords(t *testing.T) {
 	n := startNode(t, g, nodeOpts{})
 	cliClient(t, n).mustCall("node_add", map[string]string{"name": "first"})
 	ctoOwnerSays(t, n.d, "please mature the first node")
-	if _, err := n.d.runCTOToolRaw(context.Background(), "graph_change", ctoGraphArgs("charter_set", `{"node":"first","attr":"maturity","value":"mature","owner_words":"mature the first node"}`)); err != nil {
+	if _, err := n.d.runCTOToolRaw(context.Background(), "graph_change", ctoGraphArgs("charter_set", `{"node":"first","attr":"purpose","value":"Sells things.","owner_words":"mature the first node"}`)); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(n.logs.String(), "mature the first node") {

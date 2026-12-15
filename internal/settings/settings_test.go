@@ -18,13 +18,11 @@ func TestStandardAndParity(t *testing.T) {
 	if len(r.Definitions) < 24 {
 		t.Fatalf("definitions: %d", len(r.Definitions))
 	}
-	for _, m := range []string{"", "unknown", "early", "growing", "mature", "critical", "critical - "} {
-		s := Snapshot{Maturity: map[string]string{"r": m}}
-		for _, tc := range []struct{ key, want string }{{"workers.sandbox_level", protocol.DefaultsForMaturity(m).WorkerSandbox}, {"delivery.merge_authority", protocol.DefaultsForMaturity(m).MergeAuthority}} {
-			got, err := s.Resolve(tc.key, Where{Repo: "r"})
-			if err != nil || string(got.Value) != fmt.Sprintf("%q", tc.want) {
-				t.Fatalf("%s %s: %s %v", m, tc.key, got.Value, err)
-			}
+	defaults := protocol.DefaultNodeRules()
+	for _, tc := range []struct{ key, want string }{{"workers.sandbox_level", defaults.WorkerSandbox}, {"delivery.merge_authority", defaults.MergeAuthority}} {
+		got, err := (Snapshot{}).Resolve(tc.key, Where{Repo: "r"})
+		if err != nil || string(got.Value) != fmt.Sprintf("%q", tc.want) {
+			t.Fatalf("%s: %s %v", tc.key, got.Value, err)
 		}
 	}
 	for k, want := range map[string]string{"workers.auto_continue": fmt.Sprint(protocol.AutoContinueEnabled(nil)), "workers.auto_continue_max": fmt.Sprint(protocol.DefaultAutoContinues)} {
@@ -71,10 +69,10 @@ func TestLoaderStrict(t *testing.T) {
 		"bad level type":       strings.Replace(base, "levels: [network, repo]", "levels: [true, repo]", 1),
 		"bad description type": strings.Replace(base, "description: How far a worker's permissions are limited.", "description: true", 1),
 		"duplicate definition": strings.Replace(base, "key: loop.mode", "key: workers.sandbox_level", 1),
-		"bad maturity":         strings.Replace(base, "critical: owner", "critical: 12", 1),
+		"by_maturity field":    strings.Replace(base, "    default: sandboxed\n", "    default: sandboxed\n    by_maturity: {critical: sandboxed}\n", 1),
 		"duplicate":            strings.Replace(base, "format: 1", "format: 1\nformat: 1", 1),
 		"type":                 strings.Replace(base, "default: sandboxed", "default: true", 1),
-		"rows field":           strings.Replace(base, "  - key: delivery.handback_check\n", "  - key: delivery.handback_check\n    rows: [1]\n", 1),
+		"rows field":           strings.Replace(base, "  - key: workers.sandbox_level\n", "  - key: workers.sandbox_level\n    rows: [1]\n", 1),
 		"ledger field":         base + "\nledger:\n  - {row: 1, code: \"retired guidance\"}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -111,7 +109,7 @@ func TestCodec(t *testing.T) {
 	}
 }
 func TestResolveSources(t *testing.T) {
-	s := Snapshot{Revision: 4, Maturity: map[string]string{"r": "critical"}}
+	s := Snapshot{Revision: 4}
 	e, _ := s.Resolve("workers.sandbox_level", Where{Repo: "r"})
 	if string(e.Value) != `"sandboxed"` || e.Source != "network default" {
 		t.Fatal(e)
@@ -126,9 +124,9 @@ func TestResolveSources(t *testing.T) {
 	if string(e.Value) != `"sandboxed"` || e.Source != "network default" {
 		t.Fatal(e)
 	}
-	s.Values = []Value{{Key: "delivery.handback_check", Level: "network", Scope: "network", Value: raw(`"owner text"`)}}
-	e, _ = s.Resolve("delivery.handback_check", Where{})
-	if string(e.Value) != `"owner text"` || e.Source != "network" {
+	s.Values = []Value{{Key: "sessions.compaction_threshold_percent", Level: "network", Scope: "network", Value: raw(`50`)}}
+	e, _ = s.Resolve("sessions.compaction_threshold_percent", Where{})
+	if string(e.Value) != `50` || e.Source != "network" {
 		t.Fatal(e)
 	}
 }
@@ -173,7 +171,7 @@ func TestAgentScopeResolution(t *testing.T) {
 }
 
 func TestAgentScopeAbsentPreservesAllSources(t *testing.T) {
-	s := Snapshot{Revision: 4, Maturity: map[string]string{"r": "critical"}}
+	s := Snapshot{Revision: 4}
 	for _, d := range Standard().Definitions {
 		before, e1 := s.Resolve(d.Key, Where{Repo: "r"})
 		after, e2 := s.Resolve(d.Key, Where{Repo: "r", Agent: "a"})

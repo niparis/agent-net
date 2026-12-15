@@ -9,7 +9,7 @@ import (
 
 // WorkerPermissions is the permission level of workers started in a project
 // (decision 0020): the owner's repo setting workers.sandbox_level, else the
-// node's worker sandbox default from its maturity (decision 0022).
+// network default (decision 0022).
 func (s *Store) WorkerPermissions(_ string, project string) (string, error) {
 	r, err := s.workerPermissionReader()
 	if err != nil {

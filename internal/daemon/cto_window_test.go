@@ -28,7 +28,7 @@ func TestCTOGraphAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ action, args string }{
-		{"charter_set", `{"node":"first","attr":"maturity","value":"mature"}`},
+		{"charter_set", `{"node":"first","attr":"purpose","value":"Sells things."}`},
 		{"charter_set", `{"node":"first","attr":"refuses","value":"deployments"}`},
 		{"edge_set", `{"from":"first","to":"second","kind":"depends","rule":"auto"}`},
 	} {

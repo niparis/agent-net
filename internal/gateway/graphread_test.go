@@ -33,7 +33,7 @@ func TestGraphForAProjectHasItsCharterAndTheEdgesThatTouchIt(t *testing.T) {
 	if err := s.AddNode("wbg-architect", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetCharter("cogforge", "maturity", "mature", "owner"); err != nil {
+	if err := s.SetCharter("cogforge", "purpose", "Generic API", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range []protocol.Edge{
@@ -63,7 +63,7 @@ func TestGraphForAProjectHasItsCharterAndTheEdgesThatTouchIt(t *testing.T) {
 		}
 	}
 	for _, n := range g.Nodes {
-		if n.Name == "cogforge" && n.Charter.Maturity != "mature" {
+		if n.Name == "cogforge" && n.Charter.Purpose != "Generic API" {
 			t.Errorf("charter: %+v", n.Charter)
 		}
 	}

@@ -30,7 +30,6 @@ type roGraphNode struct {
 	Role       string                `json:"role,omitempty"`
 	Name       string                `json:"name"`
 	Kind       string                `json:"kind"`
-	Maturity   string                `json:"maturity"`
 	Purpose    string                `json:"purpose"`
 	Charter    *protocol.ReadCharter `json:"charter,omitempty"`
 	Rules      map[string]string     `json:"rules"`
@@ -152,15 +151,11 @@ func roAllGraphNodes(ctx context.Context, call Caller, typed bool, root string) 
 func roGraphNodes(nodes []protocol.PublicGraphNode) []roGraphNode {
 	out := make([]roGraphNode, 0, len(nodes))
 	for _, node := range nodes {
-		purpose, maturity := "", node.Maturity
+		purpose := ""
 		var charter *protocol.ReadCharter
 		if node.Charter != nil {
 			purpose = node.Charter.Purpose
-			if node.Charter.Maturity != "" {
-				maturity = node.Charter.Maturity
-			}
 			charter = &protocol.ReadCharter{
-				Maturity: node.Charter.Maturity, MaturityNote: node.Charter.MaturityNote,
 				Escalate: node.Charter.Escalate, Rules: node.Charter.Rules, Sources: node.Charter.Sources,
 				Purpose:         node.Charter.Purpose,
 				Accepts:         roCharterList(node.Charter.Accepts),
@@ -172,7 +167,7 @@ func roGraphNodes(nodes []protocol.PublicGraphNode) []roGraphNode {
 		for _, rule := range node.Rules {
 			rules[rule.Name] = rule.Value
 		}
-		out = append(out, roGraphNode{Active: node.Active, Ref: node.Ref, Owner: node.Owner, Lead: node.Lead, AgentCount: node.AgentCount, Role: node.Role, Name: node.Name, Kind: node.Kind, Maturity: maturity, Purpose: purpose, Charter: charter, Rules: rules,
+		out = append(out, roGraphNode{Active: node.Active, Ref: node.Ref, Owner: node.Owner, Lead: node.Lead, AgentCount: node.AgentCount, Role: node.Role, Name: node.Name, Kind: node.Kind, Purpose: purpose, Charter: charter, Rules: rules,
 			ReportsTo: node.ReportsTo, LeadSession: node.LeadSession, Sessions: node.Sessions, Scopes: node.Scopes})
 	}
 	return out

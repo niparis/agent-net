@@ -43,7 +43,7 @@ type PublicRule struct {
 }
 
 // PublicGraphNode is one node in the public read. A list line carries Name,
-// Kind, Maturity, Line and Rules. A detail carries the full Charter and the
+// Kind, Line and Rules. A detail carries the full Charter and the
 // node's delegation policies as well.
 type PublicGraphNode struct {
 	Active     *bool        `json:"active,omitempty"`
@@ -54,7 +54,6 @@ type PublicGraphNode struct {
 	Role       string       `json:"role,omitempty"`
 	Name       string       `json:"name"`
 	Kind       string       `json:"kind,omitempty"`
-	Maturity   string       `json:"maturity,omitempty"`
 	Line       string       `json:"line,omitempty"`
 	Rules      []PublicRule `json:"rules,omitempty"`
 	Charter    *Charter     `json:"charter,omitempty"`
@@ -177,32 +176,31 @@ func PublicGraph(g Graph, q PublicGraphQuery) PublicGraphPage {
 func publicNode(n Node) PublicGraphNode {
 	return PublicGraphNode{
 		Ref: n.Ref, Owner: n.Owner, Lead: n.Lead, AgentCount: n.AgentCount, Role: n.Role, Active: n.Active,
-		Name:     n.Name,
-		Kind:     n.Kind,
-		Maturity: n.Charter.Maturity,
-		Line:     publicNodeLine(n),
-		Rules:    publicRules(n),
-		Loop:     n.Loop,
+		Name:  n.Name,
+		Kind:  n.Kind,
+		Line:  publicNodeLine(n),
+		Rules: publicRules(n),
+		Loop:  n.Loop,
 
 		ReportsTo: n.ReportsTo, LeadSession: n.LeadSession, Sessions: n.Sessions, Scopes: n.Scopes,
 	}
 }
 
 // publicRules returns the node's effective rules as name/value pairs. Only the
-// five known setting names are read, and only through NodeDefaults and
+// five known setting names are read, and only through NodeRulesFor and
 // NodeAutonomy, which ignore an unknown name or an invalid value. A secret or
 // path stored under any other setting name therefore never reaches an agent.
 func publicRules(n Node) []PublicRule {
 	if n.Kind == "agent" {
 		return nil
 	}
-	return RulesFor(n.Charter.Maturity, n.Settings)
+	return RulesFor(n.Settings)
 }
 
 // RulesFor returns a node's effective rules as public name/value pairs. It is
 // also what agent_sessions_find puts on a session's node.
-func RulesFor(maturity string, settings map[string]string) []PublicRule {
-	d := NodeDefaults(maturity, settings)
+func RulesFor(settings map[string]string) []PublicRule {
+	d := NodeRulesFor(settings)
 	return []PublicRule{
 		{Name: SettingTestsBeforeMerge, Value: d.TestsBeforeMerge},
 		{Name: SettingMergeAuthority, Value: d.MergeAuthority},
@@ -212,15 +210,12 @@ func RulesFor(maturity string, settings map[string]string) []PublicRule {
 	}
 }
 
-// publicNodeLine is the compact list row: name, kind, maturity, purpose, and
+// publicNodeLine is the compact list row: name, kind, purpose, and
 // the first part of accepts and refuses.
 func publicNodeLine(n Node) string {
 	parts := []string{n.Name}
 	if n.Kind != "" {
 		parts = append(parts, "("+n.Kind+")")
-	}
-	if n.Charter.Maturity != "" {
-		parts = append(parts, "["+n.Charter.Maturity+"]")
 	}
 	if n.Charter.Purpose != "" {
 		parts = append(parts, flattenCharter(n.Charter.Purpose))

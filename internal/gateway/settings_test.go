@@ -15,26 +15,33 @@ import (
 
 func settingValue(s string) json.RawMessage { return json.RawMessage(s) }
 
-func TestSettingsMaturityRevision(t *testing.T) {
+// A stored maturity row from an older gateway stays in the database, but it
+// no longer selects any setting, and a charter write is not a settings change.
+func TestSettingsSnapshotIgnoresLegacyMaturity(t *testing.T) {
 	s, _ := newTestStore(t)
 	if err := s.AddNode("alpha", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := s.SettingsSnapshot()
-	if err := s.seedLegacyCharter("alpha", "maturity", "critical", "owner"); err != nil {
+	if err := s.seedLegacyMaturity("alpha", "critical"); err != nil {
 		t.Fatal(err)
-	}
-	after, err := s.SettingsSnapshot()
-	if err != nil || after.Revision != before.Revision+1 || after.Maturity["alpha"] != "critical" {
-		t.Fatalf("%+v %v", after, err)
 	}
 	pushes := 0
 	s.settingsHook = func() { pushes++ }
-	if err := s.seedLegacyCharter("alpha", "maturity", "critical", "owner"); err != nil {
+	if err := s.SetCharter("alpha", "purpose", "Sells things.", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if pushes != 0 {
-		t.Fatal("unchanged maturity triggered a push")
+	snap, err := s.SettingsSnapshot()
+	if err != nil || snap.Revision != 0 || pushes != 0 {
+		t.Fatalf("revision %d pushes %d: %v", snap.Revision, pushes, err)
+	}
+	for key, want := range map[string]string{"delivery.merge_authority": protocol.MergeFull, "delivery.deploy_rule": protocol.DeployBrief, "delivery.tests_before_merge": protocol.TestsSuite} {
+		if got := snap.String(key, settings.Where{Repo: "alpha"}); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+	raw, _ := json.Marshal(snap)
+	if strings.Contains(string(raw), "maturity") {
+		t.Fatalf("snapshot carries maturity: %s", raw)
 	}
 }
 
@@ -86,16 +93,6 @@ func TestSettingsSnapshotSyncLink(t *testing.T) {
 		}
 	}
 	if next.Revision != 1 || !canonical {
-		t.Fatal(next)
-	}
-	if err = g.store.AddNode("alpha", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err = g.store.seedLegacyCharter("alpha", "maturity", "critical", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	next = readSync()
-	if next.Revision != 2 || next.Maturity["alpha"] != "critical" {
 		t.Fatal(next)
 	}
 }
@@ -150,26 +147,6 @@ func TestSettingsSyncLegacyPeer(t *testing.T) {
 		}
 	}
 }
-func TestSettingsMaturityRemove(t *testing.T) {
-	s, _ := newTestStore(t)
-	if err := s.AddNode("alpha", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.seedLegacyCharter("alpha", "maturity", "critical", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetCharter("alpha", "maturity", "mature", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.RemoveNode("alpha", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	snap, _ := s.SettingsSnapshot()
-	if snap.Revision != 3 || snap.Maturity["alpha"] != "" {
-		t.Fatal(snap)
-	}
-}
-
 func TestSettingsSnapshotConsistentTransaction(t *testing.T) {
 	s, _ := newTestStore(t)
 	if err := s.AddNode("alpha", "owner"); err != nil {
@@ -183,14 +160,11 @@ func TestSettingsSnapshotConsistentTransaction(t *testing.T) {
 				done <- err
 				return
 			}
-			maturity, value := "growing", "true"
+			value := "true"
 			if i%2 != 0 {
-				maturity, value = "critical", "false"
+				value = "false"
 			}
-			_, err = tx.Exec(`INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by) VALUES('repo','alpha','maturity',?,0,'owner') ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value`, maturity)
-			if err == nil {
-				_, err = tx.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('workers.auto_continue','network','network','',?,?) ON CONFLICT(key,level,scope,item) DO UPDATE SET value=excluded.value,revision=excluded.revision`, value, i)
-			}
+			_, err = tx.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('workers.auto_continue','network','network','',?,?) ON CONFLICT(key,level,scope,item) DO UPDATE SET value=excluded.value,revision=excluded.revision`, value, i)
 			if err == nil {
 				_, err = tx.Exec(`INSERT INTO gateway_state(key,value) VALUES('settings_revision',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, i)
 			}
@@ -214,11 +188,11 @@ func TestSettingsSnapshotConsistentTransaction(t *testing.T) {
 		if snap.Revision == 0 {
 			continue
 		}
-		wantMaturity, wantValue := "growing", "true"
+		wantValue := "true"
 		if snap.Revision%2 != 0 {
-			wantMaturity, wantValue = "critical", "false"
+			wantValue = "false"
 		}
-		if snap.Maturity["alpha"] != wantMaturity || len(snap.Values) != 1 || string(snap.Values[0].Value) != wantValue {
+		if len(snap.Values) != 1 || string(snap.Values[0].Value) != wantValue {
 			t.Fatalf("mixed snapshot: %+v", snap)
 		}
 	}
@@ -306,7 +280,7 @@ func TestSettingsConflictNamesUnsetValue(t *testing.T) {
 }
 
 func TestSettingsFramesRejectUnknownActors(t *testing.T) {
-	for _, tc := range []struct{ key, value string }{{"delivery.pipeline.merge.approver", `"owner"`}, {"delivery.handback_check", `"hello"`}} {
+	for _, tc := range []struct{ key, value string }{{"delivery.pipeline.merge.approver", `"owner"`}, {"sessions.compaction_threshold_percent", `50`}} {
 		for _, actor := range []string{"", "agent", "CTO", "agent-net cutover", "owner (CTO proposal p_1)", "owner (CTO proposal p_bad)", protocol.CTOOwnerWordsActor + " extra"} {
 			t.Run(tc.key+"/"+actor, func(t *testing.T) {
 				s, _ := newTestStore(t)
@@ -352,13 +326,23 @@ func TestSettingsExpectNullMeansUnset(t *testing.T) {
 
 func TestSettingsCTORejectsGuidanceMarkers(t *testing.T) {
 	s, _ := newTestStore(t)
+	if err := s.AddNode("alpha", "owner"); err != nil {
+		t.Fatal(err)
+	}
 	g := &Gateway{store: s}
+	write := func(text string) error {
+		val, _ := json.Marshal(text)
+		frame, _ := json.Marshal(protocol.SettingsWrite{By: "cto", Changes: []protocol.SettingsChange{{Key: "loop.prompt", Level: "repo", Scope: "alpha", Value: val}}})
+		_, err := g.handle(context.Background(), &nodeConn{}, "settings.write", frame)
+		return err
+	}
 	for _, marker := range []string{"<!-- agent-net:begin -->", "<!-- agent-net:end -->", "[agent-net]", "[agent-net worker notice]", "[ AGENT-NET]"} {
-		val, _ := json.Marshal("Help. " + marker)
-		frame, _ := json.Marshal(protocol.SettingsWrite{By: "cto", Changes: []protocol.SettingsChange{{Key: "delivery.handback_check", Level: "network", Scope: "network", Value: val}}})
-		if _, err := g.handle(context.Background(), &nodeConn{}, "settings.write", frame); err == nil {
+		if err := write("Help. " + marker); err == nil {
 			t.Errorf("accepted %q", marker)
 		}
+	}
+	if err := write("Help."); err != nil {
+		t.Fatalf("plain text refused: %v", err)
 	}
 }
 

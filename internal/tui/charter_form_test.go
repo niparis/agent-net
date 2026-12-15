@@ -14,12 +14,12 @@ func TestCharterFormLevelAndFields(t *testing.T) {
 		t.Fatal(m.charterForm.level)
 	}
 	view := strings.Join(m.charterFormView(100, 24), "\n")
-	for _, want := range []string{"repo", "maturity_note", "rules"} {
+	for _, want := range []string{"repo", "purpose", "rules"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("missing %s: %s", want, view)
 		}
 	}
-	for _, old := range []string{"consumers", "needs", "notes"} {
+	for _, old := range []string{"consumers", "needs", "notes", "maturity"} {
 		if strings.Contains(view, old) {
 			t.Fatalf("dropped field %s", old)
 		}

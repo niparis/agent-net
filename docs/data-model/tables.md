@@ -266,7 +266,7 @@ One repo (project) node of the org tree, with its display name, its single lead 
 
 ### `setting_history`
 
-One row per settings change: revision, key, level, scope, old and new value, who changed it, why and what it undoes. The newest revision is the current settings revision. A change that is not a setting (a delivery owner, a maturity) adds a marker row at seq 0.
+One row per settings change: revision, key, level, scope, old and new value, who changed it, why and what it undoes. The newest revision is the current settings revision. A change that is not a setting (a delivery owner) adds a marker row at seq 0.
 
 - **Columns:** `revision`, `seq`, `key`, `level`, `scope`, `item`, `old_value`, `new_value`, `actor`, `reason`, `cause`, `undo_of`, `at`
 - **Rows on 2026-11-22:** 33

@@ -8,22 +8,20 @@ The screens, panels, keys and tools are named in docs/feature-map.md of the agen
 
 Set with `graph_change` action `settings_set`, or `settings_change` area `values_write`, on a node.
 
-| setting | values | default (growing) | differs by maturity |
-|---|---|---|---|
-| tests_before_merge | `optional`, `suite`, `suite-new-tests`, `suite-new-tests-review` | suite | experimental optional; early optional; mature suite-new-tests; critical suite-new-tests-review |
-| merge_authority | `full`, `delegated`, `ask` | full | mature delegated; critical ask |
-| worker_sandbox | sandboxed | sandboxed | same at every maturity |
-| deploy_rule | `brief`, `ask`, `owner` | brief | mature ask; critical owner |
-| autonomy | off, wake | off | same at every maturity |
-| wake_on_message | on, off | on | same at every maturity |
-| loop_every | a duration above zero, such as 4h | empty (no loop) | same at every maturity |
-| loop_prompt | text sent on each tick | empty | same at every maturity |
-| loop_mode | always, on_change | empty (always) | same at every maturity |
-| loop_plan | a path inside the session folder, such as PLAN.md | empty | same at every maturity |
+| setting | values | default |
+|---|---|---|
+| tests_before_merge | `optional`, `suite`, `suite-new-tests`, `suite-new-tests-review` | suite |
+| merge_authority | `full`, `delegated`, `ask` | full |
+| worker_sandbox | sandboxed | sandboxed |
+| deploy_rule | `brief`, `ask`, `owner` | brief |
+| autonomy | off, wake | off |
+| wake_on_message | on, off | on |
+| loop_every | a duration above zero, such as 4h | empty (no loop) |
+| loop_prompt | text sent on each tick | empty |
+| loop_mode | always, on_change | empty (always) |
+| loop_plan | a path inside the session folder, such as PLAN.md | empty |
 
-Maturity levels: experimental, early, growing, mature, critical.
-
-A stored value may carry an explanation after ` - ` when it is read. `charter_set` takes the bare level and stores the explanation in `maturity_note`. The maturity defaults above come from the settings recipe, so they change with it.
+The defaults above come from the network settings, so they change with them.
 
 ## Other repo settings
 
@@ -146,7 +144,7 @@ The answer from the scope check is allow or no decision, never block: a call out
 
 ## Charter
 
-Fields: `purpose`, `maturity`, `accepts`, `refuses`, `feature_requests`, `escalate`, `maturity_note`, `rules`. A value holds at most 2048 bytes. Budget about 1200 characters for the whole charter because the project's agent reads it every turn. `purpose` is one sentence up to 160 characters. `accepts`, `refuses` and `escalate` hold at most 6 items. A value that looks like an IP address, a token or an absolute path gets a warning; never put secrets in a charter. Put detail in the project's AGENTS.md.
+Fields: `purpose`, `accepts`, `refuses`, `feature_requests`, `escalate`, `rules`. A value holds at most 2048 bytes. Budget about 1200 characters for the whole charter because the project's agent reads it every turn. `purpose` is one sentence up to 160 characters. `accepts`, `refuses` and `escalate` hold at most 6 items. A value that looks like an IP address, a token or an absolute path gets a warning; never put secrets in a charter. Put detail in the project's AGENTS.md.
 
 ## Permissions, tools and the rest
 
@@ -193,7 +191,6 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | `delivery.pipeline.merge.requires` | network, repo | [accept, review, test:suite] | - | 1 | Evidence required before merge. |
 | `delivery.pipeline.merge.approver` | network, repo | none | none, delegate, owner | 1 | Who approves the merge step. |
 | `delivery.pipeline.deploy.approver` | network, repo | none | none, delegate, owner | 1 | Who approves the deploy step. |
-| `delivery.handback_check` | network, repo | empty | - | 2 | Retired (decision 0164). The daemon no longer runs a hand-back check; the merge queue's CI is the single test gate. The value stays readable for old projects. |
 
 ### `loop.*`
 

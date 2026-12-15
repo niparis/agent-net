@@ -2,21 +2,19 @@ package daemon
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// setHandbackCheck writes the retired pre-hand-back check settings, so the
-// test proves a configured project is not checked any more.
-func setHandbackCheck(t *testing.T, g *testGateway, project, command, timeout string) {
+// refuseHandbackCheck proves the retired pre-hand-back check setting is gone:
+// a project cannot configure it any more.
+func refuseHandbackCheck(t *testing.T, g *testGateway, project, command string) {
 	t.Helper()
 	changes := []protocol.SettingsChange{{Key: "delivery.handback_check", Level: "repo", Scope: project, Value: mustRawJSON(command)}}
-	if _, err := g.gw.Store().WriteSettings(changes, "owner", "test hand-back check"); err != nil {
-		t.Fatal(err)
+	if _, err := g.gw.Store().WriteSettings(changes, "owner", "test hand-back check"); err == nil || !strings.Contains(err.Error(), "unknown setting") {
+		t.Fatalf("the retired hand-back check setting was not refused: %v", err)
 	}
 }
 
@@ -57,17 +55,13 @@ func TestHandbackRecordsChangeWithoutRunningTheCheck(t *testing.T) {
 	w := startWorkerNode(t, g, queueSet, withLoad(&fakeLoad{l: roomyLoad()}))
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
-	ran := filepath.Join(t.TempDir(), "ran")
-	setHandbackCheck(t, g, "shop", "echo ran > "+ran+"\nexit 1\n", "")
+	refuseHandbackCheck(t, g, "shop", "exit 1")
 
 	w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1",
 		Task: "FAKE:handback FAKE:edit", Isolation: protocol.IsolationWorktree})
 	n := w.waitNotice(t, 1)[0]
 	if strings.Contains(n.Body, "hand-back check:") {
 		t.Fatalf("the notice still carries a hand-back check line:\n%s", n.Body)
-	}
-	if _, err := os.Stat(ran); err == nil {
-		t.Fatal("the daemon ran the retired hand-back check")
 	}
 	view := changeView(t, g, noticeChangeID(t, n.Body))
 	if view.HandbackCheck != nil {

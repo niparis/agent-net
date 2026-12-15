@@ -367,7 +367,7 @@ func TestDispatchRoutingUnknownArgsAndRejections(t *testing.T) {
 	must(t, err)
 	_, err = call("edge.remove", edge)
 	must(t, err)
-	got, err := call("charter.set", `"node":"alpha","attr":"maturity","value":"growing"`)
+	got, err := call("charter.set", `"node":"alpha","attr":"purpose","value":"Sells things."`)
 	must(t, err)
 	if !got.(protocol.CharterSetResult).OK {
 		t.Errorf("charter.set = %+v", got)

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/niparis/agent-net/internal/markers"
+	"github.com/niparis/agent-net/internal/settings"
 )
 
 // Peer trust (decision 0012). The owner can allow one session to act on
@@ -36,13 +37,13 @@ const TrustNoteSuffix = ". The agent that gave you a task limit can lift or chan
 var TrustNote = TrustNotePrefix + MergeFullText + TrustNoteSuffix
 
 // mergeRule selects the receiver's effective rule. An absent value keeps the
-// growing default used by nodes without maturity or settings.
+// network default.
 func mergeRule(authority []string) string {
 	value := MergeFull
 	if len(authority) > 0 && authority[0] != "" {
 		value = authority[0]
 	}
-	return (MaturityDefaults{MergeAuthority: value}).MergeText()
+	return MergeRuleText(value, settings.Snapshot{}, "")
 }
 
 // MessageMergeText keeps compatibility with older gateways that do not send

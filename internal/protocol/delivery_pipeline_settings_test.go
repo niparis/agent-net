@@ -32,10 +32,6 @@ func TestPipelineSettingsCustomRequirements(t *testing.T) {
 	if !review || !test {
 		t.Fatalf("custom merge requirements: %+v", merge.Requires)
 	}
-	text := NodeDefaultsWithSettings("", nil, snap, "demo").RulesText()
-	if !strings.Contains(text, "test") || !strings.Contains(text, "review") {
-		t.Fatalf("custom rule text = %q", text)
-	}
 }
 
 func TestPipelineSettingsPreserveDeliveryBaseline(t *testing.T) {
@@ -45,29 +41,27 @@ func TestPipelineSettingsPreserveDeliveryBaseline(t *testing.T) {
 		SettingDeployRule:       {DeployBrief, DeployAsk, DeployOwner},
 	}
 	aliases := map[string]string{SettingTestsBeforeMerge: "delivery.tests_before_merge", SettingMergeAuthority: "delivery.merge_authority", SettingDeployRule: "delivery.deploy_rule"}
-	for _, maturity := range []string{"", "early", "growing", "mature", "critical"} {
-		for name, values := range choices {
-			for _, value := range values {
-				alias := aliases[name]
-				raw, _ := json.Marshal(value)
-				canonical, err := settings.DeliveryCanonicalValue(alias, raw)
-				if err != nil {
-					t.Fatal(err)
-				}
-				snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Maturity: map[string]string{"demo": maturity}, Values: []settings.Value{{Key: settings.DeliveryCanonicalKey(alias), Level: "repo", Scope: "demo", Value: canonical}}}
-				legacy := NodeDefaults(maturity, map[string]string{name: value})
-				current := NodeDefaultsWithSettings(maturity, nil, snap, "demo")
-				if current.RulesText() != legacy.RulesText() || current.TestText() != legacy.TestText() || current.MergeText() != legacy.MergeText() || current.DeployText() != legacy.DeployText() {
-					t.Fatalf("%s %s=%s: current %+v %q, legacy %+v %q", maturity, name, value, current, current.RulesText(), legacy, legacy.RulesText())
-				}
-				p, err := PipelineFromSettings(snap, "demo")
-				if err != nil {
-					t.Fatal(err)
-				}
-				tests, merge, deploy := p.Shorthand()
-				if tests != current.TestsBeforeMerge || merge != current.MergeAuthority || deploy != current.DeployRule {
-					t.Fatalf("%s %s=%s: pipeline %s %s %s, rules %+v", maturity, name, value, tests, merge, deploy, current)
-				}
+	for name, values := range choices {
+		for _, value := range values {
+			alias := aliases[name]
+			raw, _ := json.Marshal(value)
+			canonical, err := settings.DeliveryCanonicalValue(alias, raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{{Key: settings.DeliveryCanonicalKey(alias), Level: "repo", Scope: "demo", Value: canonical}}}
+			legacy := NodeRulesFor(map[string]string{name: value})
+			current := NodeRulesWithSettings(nil, snap, "demo")
+			if current != legacy || MergeRuleText(current.MergeAuthority, snap, "demo") != MergeRuleText(legacy.MergeAuthority, settings.Snapshot{}, "") || DeployRuleText(current.DeployRule, snap, "demo") != DeployRuleText(legacy.DeployRule, settings.Snapshot{}, "") {
+				t.Fatalf("%s=%s: current %+v, legacy %+v", name, value, current, legacy)
+			}
+			p, err := PipelineFromSettings(snap, "demo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tests, merge, deploy := p.Shorthand()
+			if tests != current.TestsBeforeMerge || merge != current.MergeAuthority || deploy != current.DeployRule {
+				t.Fatalf("%s=%s: pipeline %s %s %s, rules %+v", name, value, tests, merge, deploy, current)
 			}
 		}
 	}
@@ -86,7 +80,7 @@ func TestPipelineSettingsRenderGraphApprovalOwner(t *testing.T) {
 	if got := snap.String("delivery.merge_authority", settings.Where{Repo: "demo"}); got != ShorthandCustom {
 		t.Fatalf("settings shorthand = %q", got)
 	}
-	text := NodeDefaultsWithSettings("", nil, snap, "demo").RulesText()
+	text := MergeRuleText(ShorthandCustom, snap, "demo")
 	if !strings.Contains(text, "reviewer") || !strings.Contains(text, "approval") {
 		t.Fatalf("approval rule text = %q", text)
 	}
@@ -142,7 +136,7 @@ func TestPipelineSettingsRenderCustomDeployApprover(t *testing.T) {
 	if got := snap.String("delivery.deploy_rule", settings.Where{Repo: "demo"}); got != ShorthandCustom {
 		t.Fatalf("deploy shorthand = %q", got)
 	}
-	text := NodeDefaultsWithSettings("", nil, snap, "demo").RulesText()
+	text := DeployRuleText(ShorthandCustom, snap, "demo")
 	if !strings.Contains(text, "release-lead") || !strings.Contains(text, "deploy") {
 		t.Fatalf("custom deploy rule text = %q", text)
 	}
@@ -161,10 +155,6 @@ func TestPipelineSettingsResolveReviewRules(t *testing.T) {
 	review, _ := p.Find(StepRef{Step: StepReview})
 	if review.RequiredFrom != "normal" || review.Independent != IndependentSession || len(review.Requires) != 1 || review.Requires[0].Step != StepTest {
 		t.Fatalf("review rules = %+v", review)
-	}
-	text := NodeDefaultsWithSettings("", nil, snap, "demo").RulesText()
-	if !strings.Contains(text, "normal") || !strings.Contains(text, "session") {
-		t.Fatalf("review rule text = %q", text)
 	}
 }
 

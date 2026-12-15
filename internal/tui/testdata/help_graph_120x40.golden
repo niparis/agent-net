@@ -33,8 +33,8 @@ Legend ────────────────────────�
   ──▶ deploys  deployer runs the app's deploys
   ──▶ calls    bot uses a shared MCP server it is granted
   Charter fields
-  maturity         sets the default rules; the only charter field with an enforced effect
   accepts          your agent reads it every turn, and a worker's brief
+  refuses          same as accepts
   more below
 
 up/down scroll  ? all screens  esc close

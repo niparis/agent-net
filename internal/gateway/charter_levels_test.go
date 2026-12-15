@@ -62,10 +62,10 @@ func TestCharterExplicitLevelFields(t *testing.T) {
 	t.Parallel()
 	s := typedStore(t)
 	for _, q := range []protocol.CharterSetRequest{
-		{Level: "agent", Node: "demo", Attr: "maturity", Value: "mature"},
+		{Level: "repo", Node: "demo", Attr: "maturity", Value: "mature"},
 		{Level: "agent", Node: "demo", Attr: "purpose", Value: "identity"},
 		{Level: "repo", Node: "demo", Attr: "accepts", Value: "fixes"},
-		{Level: "global", Attr: "maturity", Value: "mature"},
+		{Level: "global", Attr: "purpose", Value: "identity"},
 	} {
 		if err := s.SetLevelCharter(q, "owner", false); err == nil {
 			t.Fatalf("accepted %+v", q)

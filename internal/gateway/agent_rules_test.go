@@ -7,15 +7,12 @@ import (
 )
 
 // agent_get returns the session's node rules: the five settings resolved
-// against the node's maturity. The list view stays compact and does not carry
+// against the network defaults. The list view stays compact and does not carry
 // them.
 func TestAgentGetShowsItsNodeRules(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	_, id := sessionWithDescription(t, s, "a shop")
-	if err := s.SetCharter("p", "maturity", "mature", "owner"); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.SetNodeSetting("p", protocol.SettingDeployRule, protocol.DeployOwner, "owner"); err != nil {
 		t.Fatal(err)
 	}
@@ -30,8 +27,8 @@ func TestAgentGetShowsItsNodeRules(t *testing.T) {
 	for name, want := range map[string]string{
 		protocol.SettingDeployRule:       protocol.DeployOwner,
 		protocol.SettingWorkerSandbox:    protocol.WorkersSandboxed,
-		protocol.SettingMergeAuthority:   protocol.MergeDelegated,
-		protocol.SettingTestsBeforeMerge: protocol.TestsSuiteNewTests,
+		protocol.SettingMergeAuthority:   protocol.MergeFull,
+		protocol.SettingTestsBeforeMerge: protocol.TestsSuite,
 		protocol.SettingAutonomy:         protocol.AutonomyOff,
 	} {
 		if got[name] != want {
@@ -53,9 +50,6 @@ func TestAgentGetNeverReturnsUnknownSettings(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	_, id := sessionWithDescription(t, s, "a shop")
-	if err := s.SetCharter("p", "maturity", "mature", "owner"); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES(?,'repo',?,'',?,0)`,
 		"node_setting.unknown_setting", "p", `"OWNER_ONLY_NODE_SETTING_CANARY"`); err != nil {
 		t.Fatal(err)

@@ -637,11 +637,11 @@ func DeliveryValue(snap settings.Snapshot, key, repo string) (string, error) {
 
 // NodeEffectiveSettings overlays effective values so legacy graph consumers get
 // the same rules even when the source is now a network setting.
-func NodeEffectiveSettings(snap settings.Snapshot, name, maturity string, existing map[string]string) map[string]string {
+func NodeEffectiveSettings(snap settings.Snapshot, name string, existing map[string]string) map[string]string {
 	if existing == nil {
 		existing = map[string]string{}
 	}
-	defaults := protocol.DefaultsForMaturity(maturity)
+	defaults := protocol.DefaultNodeRules()
 	base := map[string]string{protocol.SettingTestsBeforeMerge: defaults.TestsBeforeMerge, protocol.SettingMergeAuthority: defaults.MergeAuthority, protocol.SettingDeployRule: defaults.DeployRule, protocol.SettingAutonomy: protocol.AutonomyOff, protocol.SettingWakeOnMessage: protocol.WakeOnMessageOn, protocol.SettingWorkerSandbox: defaults.WorkerSandbox, protocol.SettingLoopEvery: "0s", protocol.SettingLoopPrompt: "", protocol.SettingLoopMode: protocol.LoopModeAlways, protocol.SettingLoopPlan: ""}
 	for old, key := range deliveryNodeKeys {
 		e, err := snap.Resolve(key, settings.Where{Repo: name})

@@ -345,7 +345,7 @@ func (r *runner) mapPoint(summary setupSummary) setupPoint {
 }
 
 func hasCharter(c protocol.Charter) bool {
-	return strings.TrimSpace(c.Purpose+c.Maturity+c.Accepts+c.Refuses+c.FeatureRequests+c.Escalate+c.MaturityNote+c.Rules) != ""
+	return strings.TrimSpace(c.Purpose+c.Accepts+c.Refuses+c.FeatureRequests+c.Escalate+c.Rules) != ""
 }
 
 // workPoint says whether this joining machine takes workers, and which harnesses

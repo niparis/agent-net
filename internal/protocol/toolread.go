@@ -155,8 +155,6 @@ type WaitingRow struct {
 // ReadCharter is the agent-facing charter subset carried by full read rows.
 // Accepts and refuses are lists split on the charter's semicolon separators.
 type ReadCharter struct {
-	Maturity        string          `json:"maturity,omitempty"`
-	MaturityNote    string          `json:"maturity_note,omitempty"`
 	Escalate        string          `json:"escalate,omitempty"`
 	Rules           string          `json:"rules,omitempty"`
 	Sources         *CharterSources `json:"sources,omitempty"`

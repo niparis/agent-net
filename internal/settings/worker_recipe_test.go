@@ -61,17 +61,12 @@ func TestWorkerRecipeDefinitions(t *testing.T) {
 
 func TestOwnerScopedRuleTextRejectsRunAndSessionLevels(t *testing.T) {
 	source := string(StandardYAML())
-	start := strings.Index(source, "  - key: delivery.handback_check\n")
-	if start < 0 {
-		t.Fatal("missing definition")
+	if !strings.Contains(source, "\nsettings:\n") {
+		t.Fatal("missing settings list")
 	}
-	end := strings.Index(source[start+4:], "  - key:")
-	if end < 0 {
-		t.Fatal("missing following definition")
-	}
-	end += start + 4
 	for _, level := range []string{"run", "session"} {
-		changed := source[:start] + strings.Replace(source[start:end], "levels: [network, repo]", "levels: [network, "+level+"]", 1) + source[end:]
+		definition := "  - key: test.rule_text\n    description: Owner text.\n    kind: rule\n    type: text\n    levels: [network, " + level + "]\n    default: \"\"\n    live: true\n"
+		changed := strings.Replace(source, "\nsettings:\n", "\nsettings:\n"+definition, 1)
 		if _, err := Load([]byte(changed)); err == nil {
 			t.Errorf("accepted owner-controlled text at %s level", level)
 		}

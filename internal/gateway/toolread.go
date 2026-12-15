@@ -269,8 +269,6 @@ func sessionRow(a protocol.AgentView, full bool, now time.Time, name func(string
 		FeatureRequests: a.Charter.FeatureRequests,
 	}
 	if c := a.Charter.Effective; c != nil {
-		row.Charter.Maturity = c.Maturity
-		row.Charter.MaturityNote = c.MaturityNote
 		row.Charter.Rules = c.Rules
 		row.Charter.Escalate = c.Escalate
 		row.Charter.Sources = c.Sources

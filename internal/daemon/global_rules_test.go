@@ -65,7 +65,7 @@ func newRepoRulesRig(t *testing.T) *repoRulesRig {
 	n.d.policy.now = func() time.Time { return frozen }
 	n.d.graph.now = func() time.Time { return frozen }
 	store := g.gw.Store()
-	if err := store.SetCharter("demo", "maturity", "early", "owner"); err != nil {
+	if err := store.SetCharter("demo", "purpose", "Sells things.", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetCharter("demo", "rules", "repo house rule: plain English", "owner"); err != nil {
@@ -244,7 +244,7 @@ func TestCodexOwnerThreadGetsTheCharterOnItsTurns(t *testing.T) {
 	// A session in the repo makes demo a node of the graph.
 	helloPi(t, n, "pi-1", newRepo(t, "demo"), true)
 	store := g.gw.Store()
-	if err := store.SetCharter("demo", "maturity", "early", "owner"); err != nil {
+	if err := store.SetCharter("demo", "purpose", "Sells things.", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetCharter("demo", "rules", "repo house rule: plain English", "owner"); err != nil {

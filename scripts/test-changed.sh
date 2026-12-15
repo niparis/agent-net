@@ -640,9 +640,9 @@ sort -u "$work/runs" | merge_runs >"$work/runs.unique"
 mv "$work/runs.unique" "$work/runs"
 
 # go test gives each package binary 10 minutes by default. A slow package on a
-# busy machine then fails with a timeout panic and no failed assertion. The
-# daemon kills the whole check at delivery.handback_check_timeout (default 30
-# minutes), so every run gets what is left of test_budget. The runs together
+# busy machine then fails with a timeout panic and no failed assertion. A
+# caller may stop the whole run after 30 minutes, so every run gets what is
+# left of test_budget. The runs together
 # stay inside that limit, and go test names the test that was running.
 test_budget=1500
 

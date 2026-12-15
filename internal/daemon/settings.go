@@ -18,7 +18,7 @@ func (d *Daemon) SettingsSnapshot() settings.Snapshot {
 	if p := d.settingsSnapshot.Load(); p != nil {
 		return p.Clone()
 	}
-	return settings.Snapshot{Recipe: settings.RecipeHash(), Maturity: map[string]string{}}
+	return settings.Snapshot{Recipe: settings.RecipeHash()}
 }
 func (d *Daemon) loadSettingsSnapshot() error {
 	var raw string
@@ -48,7 +48,6 @@ func (d *Daemon) cleanSettingsSnapshot(raw []byte) (settings.Snapshot, error) {
 		DeliveryAssignments     []settings.DeliveryAssignment `json:"delivery_assignments"`
 		WorkerSandboxCutover    bool                          `json:"worker_sandbox_cutover"`
 		Values                  []settings.Value              `json:"values"`
-		Maturity                map[string]string             `json:"maturity"`
 		RepoAgents              map[string]string             `json:"repo_agents"`
 	}
 	if err := json.Unmarshal(raw, &wire); err != nil {
@@ -57,7 +56,7 @@ func (d *Daemon) cleanSettingsSnapshot(raw []byte) (settings.Snapshot, error) {
 	if wire.Revision == nil || *wire.Revision < 0 {
 		return settings.Snapshot{}, fmt.Errorf("invalid revision")
 	}
-	snap := settings.Snapshot{Revision: *wire.Revision, Recipe: wire.Recipe, DeliveryCutover: wire.DeliveryCutover, DeliveryPipelineCutover: wire.DeliveryPipelineCutover, WorkerSandboxCutover: wire.WorkerSandboxCutover, Values: []settings.Value{}, Maturity: wire.Maturity, RepoAgents: wire.RepoAgents}
+	snap := settings.Snapshot{Revision: *wire.Revision, Recipe: wire.Recipe, DeliveryCutover: wire.DeliveryCutover, DeliveryPipelineCutover: wire.DeliveryPipelineCutover, WorkerSandboxCutover: wire.WorkerSandboxCutover, Values: []settings.Value{}, RepoAgents: wire.RepoAgents}
 	for _, a := range wire.DeliveryAssignments {
 		ref := protocol.DeliveryEdgeRef(a.Kind)
 		if a.Project != "" && a.Node != "" && ref.Step == a.Step && ref.For == a.For && ref.AfterMerge == a.AfterMerge && a.Step != "" {

@@ -282,19 +282,6 @@ func (m Model) mapNode(name string) (protocol.Node, bool) {
 	return protocol.Node{}, false
 }
 
-// maturityLevel is the level word of a maturity value, or "-" when there is
-// none or it is not one this version knows.
-func maturityLevel(value string) string {
-	if strings.TrimSpace(value) == "" {
-		return "-"
-	}
-	level, _, err := protocol.ParseMaturity(value)
-	if err != nil {
-		return "-"
-	}
-	return level
-}
-
 func mapError(err error) string {
 	switch {
 	case isUnavailable(err):

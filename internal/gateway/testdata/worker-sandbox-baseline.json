@@ -1,18 +1,6 @@
 {
-  "critical//": "sandboxed",
-  "critical//sandboxed": "sandboxed",
-  "critical/sandboxed/": "sandboxed",
-  "critical/sandboxed/sandboxed": "sandboxed",
-  "early//": "sandboxed",
-  "early//sandboxed": "sandboxed",
-  "early/sandboxed/": "sandboxed",
-  "early/sandboxed/sandboxed": "sandboxed",
-  "growing//": "sandboxed",
-  "growing//sandboxed": "sandboxed",
-  "growing/sandboxed/": "sandboxed",
-  "growing/sandboxed/sandboxed": "sandboxed",
-  "mature//": "sandboxed",
-  "mature//sandboxed": "sandboxed",
-  "mature/sandboxed/": "sandboxed",
-  "mature/sandboxed/sandboxed": "sandboxed"
+  "/": "sandboxed",
+  "/sandboxed": "sandboxed",
+  "sandboxed/": "sandboxed",
+  "sandboxed/sandboxed": "sandboxed"
 }

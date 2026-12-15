@@ -123,25 +123,6 @@ func (s *Store) RemoveNode(name, actor string, validate ...bool) error {
 	if n != 0 {
 		return reject("node has edges")
 	}
-	// Find whether removing the charter changes maturity settings.
-	rows, err := tx.Query(`SELECT attr,value FROM charter_values WHERE level='repo' AND scope=?`, name)
-	if err != nil {
-		return err
-	}
-	var attributes [][2]string
-	for rows.Next() {
-		var attr, value string
-		if err = rows.Scan(&attr, &value); err != nil {
-			rows.Close()
-			return err
-		}
-		attributes = append(attributes, [2]string{attr, value})
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
 	if _, err = tx.Exec(`DELETE FROM charter_values WHERE level='repo' AND scope=?`, name); err != nil {
 		return err
 	}
@@ -157,25 +138,13 @@ func (s *Store) RemoveNode(name, actor string, validate ...bool) error {
 	if _, err = tx.Exec(`UPDATE agents SET tombstone=1, updated_at=? WHERE id=?`, now, name); err != nil {
 		return err
 	}
-	maturityChanged := false
-	for _, a := range attributes {
-		if a[0] == "maturity" {
-			maturityChanged = true
-			if !settingsChanged {
-				if err = BumpSettingsRevision(tx); err != nil {
-					return err
-				}
-			}
-			break
-		}
-	}
 	if len(validate) > 0 && validate[0] {
 		return nil
 	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}
-	if maturityChanged || settingsChanged {
+	if settingsChanged {
 		s.settingsNotify()
 	}
 	return nil
@@ -204,29 +173,10 @@ func (s *Store) setCharter(node, attr, value, actor string) error {
 		return err
 	}
 	defer tx.Rollback()
-	var before int64
-	if attr == "maturity" {
-		if before, err = SettingsRevision(tx); err != nil {
-			return err
-		}
-	}
 	if err = setCharterTx(tx, node, attr, value, actor, s.now().UnixNano()); err != nil {
 		return err
 	}
-	var after int64
-	if attr == "maturity" {
-		if after, err = SettingsRevision(tx); err != nil {
-			return err
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		return err
-	}
-	if attr == "maturity" && after != before {
-		s.refreshDeliveryTasks()
-		s.settingsNotify()
-	}
-	return nil
+	return tx.Commit()
 }
 
 func setCharterTx(tx *sql.Tx, node, attr, value, actor string, now int64) error {
@@ -251,16 +201,10 @@ func setCharterKindTx(tx *sql.Tx, node, attr, value, actor string, now int64) er
 	if old == value {
 		return nil
 	}
-	if err = putCharterValueTx(tx, "repo", node, attr, value, actor, now); err != nil {
-		return err
-	}
-	if attr == "maturity" {
-		return BumpSettingsRevision(tx)
-	}
-	return nil
+	return putCharterValueTx(tx, "repo", node, attr, value, actor, now)
 }
 
-// SetNodeSetting sets or clears one node override of the maturity defaults
+// SetNodeSetting sets or clears one node override of the network rules
 // (decision 0022). The value is checked against its setting. An empty value
 // clears the override. A bare name resolves to the repo of that name first.
 func (s *Store) SetNodeSetting(node, setting, value, actor string, validate ...bool) error {
@@ -372,7 +316,7 @@ func settingLevel(tx *sql.Tx, node, level string) (string, error) {
 	return "agent", nil
 }
 
-// NodeSettings returns a node's overrides, its maturity defaults and the
+// NodeSettings returns a node's overrides, the network defaults and the
 // effective defaults after the overrides. The node must exist in the graph.
 func (s *Store) NodeSettings(node string) (protocol.NodeSettingsResult, error) {
 	return s.nodeSettingsAt(node, "")
@@ -421,14 +365,8 @@ func (s *Store) nodeSettingsAt(node, level string) (protocol.NodeSettingsResult,
 			return out, err
 		}
 		out.Overrides = explicit
-		var maturity string
-		_ = s.db.QueryRow(`SELECT value FROM charter_values WHERE level='agent' AND scope=? AND attr='maturity'`, node).Scan(&maturity)
-		if maturity == "" {
-			maturity = protocol.MaturityGrowing
-		}
-		out.Maturity = maturity
-		out.Defaults = protocol.DefaultsForMaturity(maturity)
-		out.Effective = protocol.NodeDefaults(maturity, explicit)
+		out.Defaults = protocol.DefaultNodeRules()
+		out.Effective = protocol.NodeRulesFor(explicit)
 		out.Autonomy = protocol.NodeAutonomy(explicit)
 		out.WakeOnMessage = protocol.NodeWakeOnMessage(explicit)
 		return out, nil
@@ -438,9 +376,8 @@ func (s *Store) nodeSettingsAt(node, level string) (protocol.NodeSettingsResult,
 		return out, err
 	}
 	out.Overrides = explicit
-	out.Maturity = n.Charter.Maturity
-	out.Defaults = protocol.DefaultsForMaturity(n.Charter.Maturity)
-	out.Effective = protocol.NodeDefaults(n.Charter.Maturity, n.Settings)
+	out.Defaults = protocol.DefaultNodeRules()
+	out.Effective = protocol.NodeRulesFor(n.Settings)
 	out.Autonomy = protocol.NodeAutonomy(n.Settings)
 	out.WakeOnMessage = protocol.NodeWakeOnMessage(n.Settings)
 	return out, nil
@@ -882,8 +819,6 @@ func (s *Store) GraphWith(snapshot *settings.Snapshot) (protocol.Graph, error) {
 		switch attr {
 		case "purpose":
 			n.Charter.Purpose = value
-		case "maturity":
-			n.Charter.Maturity = value
 		case "accepts":
 			n.Charter.Accepts = value
 		case "refuses":
@@ -932,7 +867,7 @@ func (s *Store) GraphWith(snapshot *settings.Snapshot) (protocol.Graph, error) {
 	}
 	for i := range g.Nodes {
 		n := &g.Nodes[i]
-		n.Settings = NodeEffectiveSettings(snap, n.Name, n.Charter.Maturity, n.Settings)
+		n.Settings = NodeEffectiveSettings(snap, n.Name, n.Settings)
 		if len(n.Settings) == 0 {
 			n.Settings = nil
 		}

@@ -11,7 +11,7 @@ const CharterValueMaxBytes = 2048
 
 // CharterAttributes are the charter fields an owner may set, in edit order.
 // Consumers, Needs and Notes are deprecated and stay read-only.
-var CharterAttributes = []string{"purpose", "maturity", "accepts", "refuses", "feature_requests", "escalate", "maturity_note", "rules"}
+var CharterAttributes = []string{"purpose", "accepts", "refuses", "feature_requests", "escalate", "rules"}
 
 // ValidCharterAttribute reports whether name is one of CharterAttributes.
 func ValidCharterAttribute(name string) bool {
@@ -43,11 +43,9 @@ type NodePlace struct {
 // Charter contains the fixed, independently versioned attributes of a node.
 // Deprecated Consumers, Needs and Notes stay empty for older readers.
 type Charter struct {
-	MaturityNote    string          `json:"maturity_note,omitempty"`
 	Rules           string          `json:"rules,omitempty"`
 	Sources         *CharterSources `json:"sources,omitempty"`
 	Purpose         string          `json:"purpose,omitempty"`
-	Maturity        string          `json:"maturity,omitempty"`
 	Accepts         string          `json:"accepts,omitempty"`
 	Refuses         string          `json:"refuses,omitempty"`
 	FeatureRequests string          `json:"feature_requests,omitempty"`
@@ -101,7 +99,7 @@ type Node struct {
 	Kind      string     `json:"kind"`
 	CreatedAt int64      `json:"created_at,omitempty"`
 	Charter   Charter    `json:"charter"`
-	// Settings are the node's overrides of its maturity defaults (decision
+	// Settings are the node's overrides of the network rules (decision
 	// 0022). They sit beside the charter and only the owner changes them.
 	Settings map[string]string `json:"settings,omitempty"`
 	// Loop is the node's standing loop, nil when it has none (decision 0094).
@@ -201,32 +199,6 @@ type Graph struct {
 	Edges    []Edge   `json:"edges"`
 }
 
-// MaturityLevels lists every maturity level. The parser, the charter check and
-// the maturity defaults read this one list.
-var MaturityLevels = []string{MaturityExperimental, MaturityEarly, MaturityGrowing, MaturityMature, MaturityCritical}
-
-// ValidMaturityLevel reports whether level is one of MaturityLevels.
-func ValidMaturityLevel(level string) bool {
-	for _, m := range MaturityLevels {
-		if m == level {
-			return true
-		}
-	}
-	return false
-}
-
-// ParseMaturity parses a maturity level with an optional explanation.
-func ParseMaturity(value string) (level, text string, err error) {
-	level, text, hasText := strings.Cut(value, " - ")
-	if !ValidMaturityLevel(level) {
-		return "", "", fmt.Errorf("invalid maturity level")
-	}
-	if hasText && strings.TrimSpace(text) == "" {
-		return "", "", fmt.Errorf("empty maturity explanation")
-	}
-	return level, text, nil
-}
-
 // SplitCharterList splits a list-type charter value (accepts, refuses or
 // escalate) into items on semicolons and newlines. It trims each item and drops
 // empty ones, so every reader sees the same items.
@@ -257,11 +229,6 @@ func CleanCharterValue(attr, value string) (string, error) {
 	}, value)
 	if len(value) > CharterValueMaxBytes {
 		return "", fmt.Errorf("charter value exceeds %d bytes", CharterValueMaxBytes)
-	}
-	if attr == "maturity" && value != "" {
-		if !ValidMaturityLevel(value) {
-			return "", fmt.Errorf("maturity must be one of %s", strings.Join(MaturityLevels, ", "))
-		}
 	}
 	return value, nil
 }
@@ -308,7 +275,7 @@ func CharterAttributeAtLevel(level, attr string) bool {
 	}
 	switch level {
 	case "repo":
-		return attr == "purpose" || attr == "maturity" || attr == "maturity_note"
+		return attr == "purpose"
 	case "agent":
 		return attr == "accepts" || attr == "escalate" || attr == "feature_requests"
 	}
