@@ -233,11 +233,12 @@ func TestLocalFileOfferCanBeRetried(t *testing.T) {
 	}
 }
 
-func TestWorkerNoticeMissingFilesGatewayDelivery(t *testing.T) {
+func workerNoticeGatewayDelivery(t *testing.T, failAll bool) (protocol.Message, *node, string) {
+	t.Helper()
 	g := startGateway(t, t.TempDir(), "")
 	a := startWorkerNode(t, g, shortSet, func(c *Config) {
-		c.testGatewayCall = func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
-			if typ == "xfer.begin" {
+		c.testGatewayCall = func(_ context.Context, typ string, params any) (json.RawMessage, bool, error) {
+			if typ == "xfer.begin" && (failAll || strings.HasSuffix(params.(protocol.TransferBegin).Name, "-missing.txt")) {
 				return nil, true, errors.New("test transfer unavailable")
 			}
 			return nil, false, nil
@@ -246,6 +247,9 @@ func TestWorkerNoticeMissingFilesGatewayDelivery(t *testing.T) {
 	remote := &fakeAdapter{harness: "fake"}
 	b := startNode(t, g, nodeOpts{adapter: remote, cfg: func(c *Config) {
 		c.Files.Wait = 200 * time.Millisecond
+		if !failAll {
+			c.Files.Wait = 2 * time.Second
+		}
 		c.Files.Poll, c.Files.PollMax = 20*time.Millisecond, 50*time.Millisecond
 	}})
 	remote.setSessions(protocol.SessionInfo{Harness: "fake", NativeID: "caller", PID: 1, Cwd: t.TempDir(), Status: "idle"})
@@ -283,9 +287,6 @@ func TestWorkerNoticeMissingFilesGatewayDelivery(t *testing.T) {
 		}
 		return false
 	})
-	if !strings.Contains(notice.Body, "files missing: missing.txt, transfer did not finish") {
-		t.Fatalf("notice: %s", notice.Body)
-	}
 	eventually(t, "gateway records notice delivery", func() bool {
 		m, ok, err := g.gw.Store().Message(notice.ID)
 		return err == nil && ok && m.State == protocol.StateDelivered
@@ -295,6 +296,25 @@ func TestWorkerNoticeMissingFilesGatewayDelivery(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("handback did not stop after cancellation")
+	}
+	return notice, b, caller
+}
+
+func TestWorkerNoticeMissingFilesGatewayDelivery(t *testing.T) {
+	notice, _, _ := workerNoticeGatewayDelivery(t, true)
+	if !strings.Contains(notice.Body, "files missing: missing.txt, diff.patch, transfer did not finish") {
+		t.Fatalf("notice: %s", notice.Body)
+	}
+}
+
+func TestWorkerNoticeDiffSurvivesOtherFileFailure(t *testing.T) {
+	notice, b, caller := workerNoticeGatewayDelivery(t, false)
+	if !strings.Contains(notice.Body, "files missing: missing.txt, transfer did not finish") {
+		t.Fatalf("notice: %s", notice.Body)
+	}
+	patch, err := os.ReadFile(filepath.Join(b.cfg.StateDir, "inbox", caller, notice.ID, "diff.patch"))
+	if err != nil || !strings.Contains(string(patch), "+file data") {
+		t.Fatalf("diff.patch: %q, %v", patch, err)
 	}
 }
 
@@ -344,5 +364,204 @@ func TestWorkerNoticeLateReplayStillGetsLocalFiles(t *testing.T) {
 	})
 	if b, err := os.ReadFile(filepath.Join(n.b.d.fileInboxDir(m.To, m.ID), "two.txt")); err != nil || string(b) != "second" {
 		t.Fatalf("two.txt in the inbox: %q, %v", b, err)
+	}
+}
+
+func remoteDiffRig(t *testing.T, isolations ...string) (*workerNode, *node, string, *protocol.WorkerStartResult, context.Context) {
+	t.Helper()
+	g := startGateway(t, t.TempDir(), "")
+	a := startWorkerNode(t, g, shortSet, func(c *Config) { c.Files.Home = t.TempDir() })
+	remote := &fakeAdapter{harness: "fake"}
+	b := startNode(t, g, nodeOpts{adapter: remote, cfg: func(c *Config) { c.Files.Home = t.TempDir() }})
+	remote.setSessions(protocol.SessionInfo{Harness: "fake", NativeID: "caller", PID: 1, Cwd: t.TempDir(), Status: "idle"})
+	var caller string
+	eventually(t, "remote caller", func() bool { caller = remote.host.SessionID("fake", "caller"); return caller != "" })
+	a.register(t, newRepo(t, "shop"))
+	ctx, cancel := context.WithTimeout(context.Background(), scaled(30*time.Second))
+	t.Cleanup(cancel)
+	isolation := protocol.IsolationWorktree
+	if len(isolations) > 0 {
+		isolation = isolations[0]
+	}
+	res, err := b.d.workerStartCall(ctx, caller, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1", Task: "FAKE:ignore wait", Isolation: isolation}, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "remote worker ready", func() bool {
+		w := a.d.workerBySession(res.SessionID)
+		if w == nil {
+			return false
+		}
+		a.d.wmu.Lock()
+		defer a.d.wmu.Unlock()
+		return w.taskMsg != "" && (w.startDone == nil || isClosed(w.startDone))
+	})
+	return a, b, caller, res, ctx
+}
+
+func TestRemoteHandbackDiffArrives(t *testing.T) {
+	a, b, caller, res, ctx := remoteDiffRig(t)
+	writeTestFile(t, filepath.Join(res.Worktree, "result.txt"), []byte("unique patch content\n"))
+	out, err := a.d.handback(ctx, res.SessionID, protocol.WorkerHandbackRequest{Report: "done", Status: protocol.StatusDone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Sent == nil || len(out.Sent.Files) != 1 || out.Sent.Files[0].Name != "diff.patch" {
+		t.Fatalf("missing diff attachment: %+v", out.Sent)
+	}
+	if strings.Contains(out.Sent.Body, "unique patch content") || strings.Contains(out.Sent.Body, "read the diff in "+res.Worktree) {
+		t.Fatalf("notice: %s", out.Sent.Body)
+	}
+	t.Logf("step: receive remote hand-back\nframe:\n%s", out.Sent.Body)
+	dest := filepath.Join(b.cfg.StateDir, "inbox", caller, out.Sent.ID, "diff.patch")
+	eventually(t, "diff in caller inbox", func() bool {
+		data, err := os.ReadFile(dest)
+		return err == nil && strings.Contains(string(data), "+unique patch content")
+	})
+}
+
+func TestHandbackDiffFallbacks(t *testing.T) {
+	for _, tc := range []struct{ name, content, reason string }{
+		{"empty", "", "empty"},
+		{"oversized", strings.Repeat("a", (1<<20)+1), "large"},
+		{"secret", "OPENAI=sk-" + strings.Repeat("a1", 12) + "\n", "secret"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, repo, wt := leftoverWorker(t)
+			if tc.name == "empty" {
+				if err := os.Remove(filepath.Join(wt, "a.txt")); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				writeFiles(t, wt, map[string]string{"a.txt": tc.content})
+			}
+			d, _ := handbackRecordDaemon(t)
+			out, reason := d.prepareRemoteDiff(context.Background(), w, nil)
+			if out != nil {
+				out.Remove()
+				t.Fatal("unexpected attachment")
+			}
+			if !strings.Contains(reason, tc.reason) {
+				t.Fatalf("reason %q does not contain %q (repo %s)", reason, tc.reason, repo)
+			}
+		})
+	}
+}
+
+func TestLocalHandbackKeepsWorktreeDiff(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	a := startWorkerNode(t, g, shortSet, func(c *Config) { c.Files.Home = t.TempDir() })
+	a.register(t, newRepo(t, "shop"))
+	res := a.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1", Task: "FAKE:ignore wait", Isolation: protocol.IsolationWorktree})
+	writeTestFile(t, filepath.Join(res.Worktree, "result.txt"), []byte("local content\n"))
+	out, err := a.d.handback(context.Background(), res.SessionID, protocol.WorkerHandbackRequest{Report: "done", Status: protocol.StatusDone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Sent == nil {
+		t.Fatal("no notice")
+	}
+	for _, file := range out.Sent.Files {
+		if file.Name == "diff.patch" {
+			t.Fatal("local hand-back attached diff.patch")
+		}
+	}
+	if !strings.Contains(out.Sent.Body, "read the diff in "+res.Worktree) {
+		t.Fatalf("notice: %s", out.Sent.Body)
+	}
+	t.Logf("step: receive local hand-back\nframe:\n%s", out.Sent.Body)
+}
+
+func TestRemoteHandbackDiffFallbackDelivery(t *testing.T) {
+	for _, tc := range []struct{ name, content, reason string }{
+		{"empty", "", "empty"},
+		{"oversized", strings.Repeat("a", (1<<20)+1), "too large"},
+		{"secret", "OPENAI=sk-" + strings.Repeat("a1", 12) + "\n", "secret scan"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _, _, res, ctx := remoteDiffRig(t)
+			if tc.name != "empty" {
+				writeTestFile(t, filepath.Join(res.Worktree, "result.txt"), []byte(tc.content))
+			}
+			out, err := a.d.handback(ctx, res.SessionID, protocol.WorkerHandbackRequest{Report: "done", Status: protocol.StatusDone})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.Sent == nil {
+				t.Fatal("notice was not sent")
+			}
+			for _, file := range out.Sent.Files {
+				if file.Name == "diff.patch" {
+					t.Fatal("unexpected diff attachment")
+				}
+			}
+			if !strings.Contains(out.Sent.Body, tc.reason) || !strings.Contains(out.Sent.Body, "origin branch ") || strings.Contains(out.Sent.Body, "read the diff in "+res.Worktree) {
+				t.Fatalf("notice: %s", out.Sent.Body)
+			}
+			t.Logf("step: receive %s fallback hand-back\nframe:\n%s", tc.name, out.Sent.Body)
+		})
+	}
+}
+
+func TestRemoteDiffOnDefaultBranch(t *testing.T) {
+	w, repo, _ := leftoverWorker(t)
+	w.worktree, w.branch = repo, "main"
+	writeFiles(t, repo, map[string]string{"default-change.txt": "default branch change\n"})
+	gitIn(t, repo, "add", "default-change.txt")
+	gitIn(t, repo, "commit", "-q", "-m", "default change")
+	d, _ := handbackRecordDaemon(t)
+	out, reason := d.prepareRemoteDiff(context.Background(), w, nil)
+	if out == nil {
+		t.Fatalf("no diff: %s", reason)
+	}
+	defer out.Remove()
+	patch, err := os.ReadFile(out.Files[0].Copy)
+	if err != nil || !strings.Contains(string(patch), "+default branch change") {
+		t.Fatalf("patch %q: %v", patch, err)
+	}
+}
+
+func TestRemoteHandbackWithoutWorktree(t *testing.T) {
+	a, _, _, res, ctx := remoteDiffRig(t, protocol.IsolationNone)
+	if res.Worktree != "" {
+		t.Fatalf("worktree = %q", res.Worktree)
+	}
+	out, err := a.d.handback(ctx, res.SessionID, protocol.WorkerHandbackRequest{Report: "done", Status: protocol.StatusDone})
+	if err != nil || out.Sent == nil {
+		t.Fatalf("hand-back: %+v, %v", out, err)
+	}
+	if len(out.Sent.Files) != 0 || strings.Contains(out.Sent.Body, "diff.patch") || strings.Contains(out.Sent.Body, "origin branch") || !strings.Contains(out.Sent.Body, "read the changes in the project folder") {
+		t.Fatalf("notice: %+v", out.Sent)
+	}
+	t.Logf("step: receive remote hand-back without a worktree\nframe:\n%s", out.Sent.Body)
+}
+
+func TestRemoteHandbackFallbackWithoutBranch(t *testing.T) {
+	a, _, _, res, ctx := remoteDiffRig(t)
+	w := a.d.workerBySession(res.SessionID)
+	a.d.wmu.Lock()
+	w.branch, w.base = "", ""
+	a.d.wmu.Unlock()
+	out, err := a.d.handback(ctx, res.SessionID, protocol.WorkerHandbackRequest{Report: "done", Status: protocol.StatusDone})
+	if err != nil || out.Sent == nil {
+		t.Fatalf("hand-back: %+v, %v", out, err)
+	}
+	if strings.Contains(out.Sent.Body, "origin branch") || !strings.Contains(out.Sent.Body, "diff.patch was not attached") {
+		t.Fatalf("notice: %s", out.Sent.Body)
+	}
+}
+
+func TestRemoteHandbackFallbackUsesDeliveredBranch(t *testing.T) {
+	a, _, _, res, ctx := remoteDiffRig(t)
+	gitIn(t, res.Worktree, "checkout", "-q", "-b", "delivered-branch")
+	writeTestFile(t, filepath.Join(res.Worktree, "result.txt"), []byte(strings.Repeat("a", (1<<20)+1)))
+	gitIn(t, res.Worktree, "add", "result.txt")
+	gitIn(t, res.Worktree, "commit", "-q", "-m", "deliver on another branch")
+	out, err := a.d.handback(ctx, res.SessionID, protocol.WorkerHandbackRequest{Report: "done", Status: protocol.StatusDone})
+	if err != nil || out.Sent == nil {
+		t.Fatalf("hand-back: %+v, %v", out, err)
+	}
+	if !strings.Contains(out.Sent.Body, "read the diff on origin branch delivered-branch") || !strings.Contains(out.Sent.Body, "see origin branch delivered-branch") {
+		t.Fatalf("notice: %s", out.Sent.Body)
 	}
 }
