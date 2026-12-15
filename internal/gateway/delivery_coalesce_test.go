@@ -73,9 +73,12 @@ func TestCoalesceMixedBurstTwoRecipients(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Submit changes for caller
+	// Submit changes directly to the store so the background dispatcher does
+	// not run mid-setup before all caller and reviewer tasks are queued.
 	for i := 0; i < 3; i++ {
-		r.submit(r.a, r.workerSubmit(fmt.Sprintf("feature/burst-caller-%d", i), commitA))
+		if _, err := r.s.SubmitChange(r.a, r.workerSubmit(fmt.Sprintf("feature/burst-caller-%d", i), commitA)); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// Reviewer also gets tasks directly queued
@@ -256,8 +259,11 @@ func callerDeliveryEdges(t *testing.T, r *deliveryRig) {
 
 func TestCoalesce25ChangesReleaseThenVerifyGiveAtMostTwoMessages(t *testing.T) {
 	r := newDeliveryRig(t)
-	r.g.stepTaskQuietWindow = 50 * time.Millisecond
+	// No timer fires in this test: both bursts are flushed by hand so a slow
+	// host or -race run cannot split a burst across quiet windows.
+	r.g.stepTaskQuietWindow = time.Hour
 	r.g.stepTaskBatchCap = 25
+	defer r.g.flushStepTaskBatches()
 
 	const numChanges = 25
 	var changeIDs []string
@@ -267,8 +273,9 @@ func TestCoalesce25ChangesReleaseThenVerifyGiveAtMostTwoMessages(t *testing.T) {
 	}
 
 	// At this point, release is ready for all 25 changes.
-	// Wait for the quiet window to flush the batch.
-	time.Sleep(100 * time.Millisecond)
+	// Flush the release batch by hand.
+	r.g.dispatchStepTasks(context.Background())
+	r.g.flushStepTaskBatches()
 
 	var msgsBeforeVerify int
 	if err := r.s.db.QueryRow(`SELECT count(DISTINCT message_id) FROM `+stepNoticesSQL+` WHERE session_id=?`, r.caller).Scan(&msgsBeforeVerify); err != nil {
@@ -280,8 +287,9 @@ func TestCoalesce25ChangesReleaseThenVerifyGiveAtMostTwoMessages(t *testing.T) {
 		reportCallerRelease(t, r, cid)
 	}
 
-	// Wait for the quiet window to flush the verify batch.
-	time.Sleep(100 * time.Millisecond)
+	// Flush the verify batch by hand.
+	r.g.dispatchStepTasks(context.Background())
+	r.g.flushStepTaskBatches()
 
 	var totalMessages int
 	if err := r.s.db.QueryRow(`SELECT count(DISTINCT message_id) FROM `+stepNoticesSQL+` WHERE session_id=?`, r.caller).Scan(&totalMessages); err != nil {
