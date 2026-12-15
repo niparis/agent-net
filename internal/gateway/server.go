@@ -1554,35 +1554,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			return nil, reject("bad settings.validate")
 		}
 		return nil, st.ValidateSettings(p.Changes, p.By)
-	case "settings.undo":
-		p, err := decodeOperator[protocol.SettingsUndo](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.Revision <= 0 {
-			return nil, reject("bad settings.undo")
-		}
-		if !settingsActor(p.By) {
-			return nil, reject("invalid settings actor")
-		}
-		result, err := st.UndoSettings(p.Revision, p.By)
-		if err == nil {
-			g.requestStepTasks(ctx)
-		}
-		return result, err
-	case "settings.history":
-		p, err := decode[struct {
-			Key      string `json:"key"`
-			Revision int64  `json:"revision"`
-			Owner    bool   `json:"owner"`
-		}](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.Revision < 0 {
-			return nil, reject("bad settings.history")
-		}
-		return st.SettingsHistory(p.Key, p.Revision, p.Owner)
 	case "hidden.get":
 		return st.HiddenItems()
 	case "hidden.set":

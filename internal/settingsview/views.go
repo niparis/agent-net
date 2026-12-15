@@ -9,24 +9,26 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-// Views resolves settings and attaches their complete history for a reader.
-func Views(snapshot settings.Snapshot, history []protocol.SettingsHistory, q protocol.SettingsReadRequest, owner bool) ([]protocol.SettingView, error) {
-	return ViewsWithTarget(snapshot, history, q, owner, settings.Where{}, nil)
+// Views resolves the settings available to a reader.
+func Views(snapshot settings.Snapshot, q protocol.SettingsReadRequest, owner bool) ([]protocol.SettingView, error) {
+	return ViewsWithTarget(snapshot, q, owner, settings.Where{}, nil)
 }
 
 // ViewsWithTarget reads at one resolved target. The legacy Repo field keeps its
 // old meaning; a typed target sets exactly one level and never guesses a kind.
-func ViewsWithTarget(snapshot settings.Snapshot, history []protocol.SettingsHistory, q protocol.SettingsReadRequest, owner bool, where settings.Where, target *protocol.SettingsRef) ([]protocol.SettingView, error) {
+func ViewsWithTarget(snapshot settings.Snapshot, q protocol.SettingsReadRequest, owner bool, where settings.Where, target *protocol.SettingsRef) ([]protocol.SettingView, error) {
 	snap := snapshot
-	where.Repo, where.Agent = q.Repo, ""
+	where.Repo, where.Agent, where.Machine = q.Repo, "", ""
 	if target != nil {
-		where.Repo, where.Agent = "", ""
+		where.Repo, where.Agent, where.Machine = "", "", ""
 		switch target.Kind {
 		case "network":
 		case "repo":
 			where.Repo = target.ID
 		case "agent":
 			where.Agent = target.ID
+		case "machine":
+			where.Machine = target.ID
 		default:
 			return nil, fmt.Errorf("unknown settings target kind %q", target.Kind)
 		}
@@ -34,6 +36,9 @@ func ViewsWithTarget(snapshot settings.Snapshot, history []protocol.SettingsHist
 	level, scope := requestedAddress(q, target)
 	out := []protocol.SettingView{}
 	for _, def := range settings.Standard().Definitions {
+		if q.Key == "" && len(def.Levels) == 1 && def.Levels[0] == "machine" && (target == nil || target.Kind != "machine") {
+			continue
+		}
 		if (q.Key != "" && q.Key != def.Key) || def.Visibility == "internal" || (!owner && def.OwnerOnly()) {
 			continue
 		}
@@ -41,12 +46,10 @@ func ViewsWithTarget(snapshot settings.Snapshot, history []protocol.SettingsHist
 		if err != nil {
 			return nil, err
 		}
-		row := protocol.SettingView{Key: def.Key, Description: def.Description, Kind: def.Kind, Type: def.Type, Levels: def.Levels, Values: def.Values, Live: def.Live, Value: e.Value, Source: e.Source, Revision: e.Revision, History: []protocol.SettingsHistory{}}
+		row := protocol.SettingView{Key: def.Key, Description: def.Description, Kind: def.Kind, Type: def.Type, Levels: def.Levels, Values: def.Values, Live: def.Live, Value: e.Value, Source: e.Source, Revision: e.Revision}
 		row.SourceLevel = e.SourceLevel
 		row.SourceRef = sourceRef(e, target)
 		row.SourceLabel = sourceLabel(e, target)
-		row.Raised = e.Raised
-		row.Bound = e.Bound
 		row.RecipeDigest = settings.RecipeHash()
 		row.ContextRevision = snap.Revision
 		row.Target = target
@@ -69,29 +72,6 @@ func ViewsWithTarget(snapshot settings.Snapshot, history []protocol.SettingsHist
 		}
 		if row.Explicit == nil {
 			row.ExplicitNote = "not set here"
-		}
-		sourceText := levelText(level, scope)
-		for _, h := range history {
-			if snap.DeliveryPipelineCutover && h.Key == settings.DeliveryCanonicalKey(def.Key) {
-				h.Key = def.Key
-				if h.Old != nil {
-					if v, err := settings.DeliveryShorthandValue(def.Key, h.Old); err == nil {
-						h.Old = v
-					}
-				}
-				if h.New != nil {
-					if v, err := settings.DeliveryShorthandValue(def.Key, h.New); err == nil {
-						h.New = v
-					}
-				}
-			}
-			if h.Key != def.Key {
-				continue
-			}
-			row.History = append(row.History, h)
-			if row.Actor == "" && ((e.Source == "network" && h.Level == "network") || (e.Source == sourceText && h.Level == level && h.Scope == scope)) {
-				row.Actor = h.Actor
-			}
 		}
 		out = append(out, row)
 	}
@@ -121,7 +101,7 @@ func ViewsWithTarget(snapshot settings.Snapshot, history []protocol.SettingsHist
 				break
 			}
 		}
-		out = append(out, protocol.SettingView{Key: "delivery.pipeline", Description: "Resolved pipeline. Change its ordered rules or graph-backed owner rows.", Kind: "rule", Type: "pipeline_view", Levels: []string{"network", "repo"}, Live: true, Value: value, Source: strings.Join(sources, ", "), Revision: snap.Revision, History: []protocol.SettingsHistory{}, RecipeDigest: settings.RecipeHash(), ContextRevision: snap.Revision, Target: target})
+		out = append(out, protocol.SettingView{Key: "delivery.pipeline", Description: "Resolved pipeline. Change its ordered rules or graph-backed owner rows.", Kind: "rule", Type: "pipeline_view", Levels: []string{"network", "repo"}, Live: true, Value: value, Source: strings.Join(sources, ", "), Revision: snap.Revision, RecipeDigest: settings.RecipeHash(), ContextRevision: snap.Revision, Target: target})
 	}
 	if q.Key != "" && len(out) == 0 {
 		return nil, fmt.Errorf("unknown setting %s", q.Key)
@@ -134,7 +114,7 @@ func ViewsWithTarget(snapshot settings.Snapshot, history []protocol.SettingsHist
 func requestedAddress(q protocol.SettingsReadRequest, target *protocol.SettingsRef) (string, string) {
 	if target != nil {
 		switch target.Kind {
-		case "repo", "agent":
+		case "repo", "agent", "machine":
 			return target.Kind, target.ID
 		default:
 			return "network", "network"
@@ -146,13 +126,6 @@ func requestedAddress(q protocol.SettingsReadRequest, target *protocol.SettingsR
 	return "network", "network"
 }
 
-func levelText(level, scope string) string {
-	if level == "network" {
-		return "network"
-	}
-	return level + " " + scope
-}
-
 // sourceRef keeps identity typed. It never recovers an ID by parsing Source.
 func sourceRef(e settings.Effective, target *protocol.SettingsRef) *protocol.SettingsRef {
 	switch e.SourceLevel {
@@ -160,7 +133,7 @@ func sourceRef(e settings.Effective, target *protocol.SettingsRef) *protocol.Set
 		return &protocol.SettingsRef{Kind: "recipe", Name: "standard recipe"}
 	case "network":
 		return &protocol.SettingsRef{Kind: "network", ID: "network", Name: "network"}
-	case "repo", "agent":
+	case "repo", "agent", "machine":
 		name := e.SourceID
 		if target != nil && target.Kind == e.SourceLevel && target.ID == e.SourceID && target.Name != "" {
 			name = target.Name

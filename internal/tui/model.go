@@ -178,7 +178,6 @@ type Model struct {
 	settingValues             []protocol.SettingView
 	settingEdit               int
 	settingRepo               string
-	settingUndoRevision       int64
 	sessionCell               int
 	filter                    string
 	uiFilter                  string
@@ -1224,8 +1223,6 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.settingValueKey(k)
 	case modeSettingRepo:
 		return m.settingRepoKey(k)
-	case modeSettingUndo:
-		return m.settingUndoKey(k)
 	case modeIntegrations:
 		return m.integrationsKey(k)
 	case modeLeadPicker:

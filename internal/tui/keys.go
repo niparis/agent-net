@@ -194,7 +194,7 @@ var keyBindings = []keyBinding{
 	withLocal(withHelp(bind(contextSettings, "enter", "open", "open", 1), "open the selected setting: integrations or name this machine")),
 	withHelp(bind(contextSettings, "space", "toggle", "toggle", 1), "toggle internet access or desktop notifications"),
 	withHelp(bind(contextSettings, "p", "public", "internet", 1), "switch internet access in Connected apps"),
-	withHelp(bind(contextSettings, "u", "url", "URL", 1), "set the tunnel URL, or undo the selected setting revision"),
+	withHelp(bind(contextSettings, "u", "url", "URL", 1), "set the tunnel URL"),
 	withHelp(bind(contextSettings, "a", "add", "add", 1), "add a connected app"),
 	withHelp(bind(contextSettings, "x", "revoke", "revoke", 1), "remove the selected machine or revoke the selected app"),
 	withHelp(bind(contextSettings, "g", "grant", "grant", 1), "choose the shared MCP servers the selected bot may use"),

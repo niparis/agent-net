@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"sort"
 	"strings"
 
@@ -14,15 +13,11 @@ import (
 )
 
 type SettingsChange = protocol.SettingsChange
-type SettingsMove = protocol.SettingsMove
 type SettingsResult struct {
-	Revision int64          `json:"revision"`
-	Moved    []SettingsMove `json:"moved"`
+	Revision int64 `json:"revision"`
 	changed  bool
 }
 type settingAddress struct{ key, level, scope, item string }
-
-const deliveryGraphHistoryPrefix = "delivery.pipeline.graph."
 
 type settingGraphChange struct {
 	address settingAddress
@@ -60,14 +55,12 @@ func (s *Store) refreshDeliveryTasks() {
 	}
 }
 
-// The settings revision is the newest revision in setting_history. A change
-// that is not a setting (a delivery owner, a maturity) bumps it with a marker
-// row at seq 0, which no setting row uses.
+// Changes to settings and their context share one revision.
 func bumpSettingsRevision(tx *sql.Tx) error { return org.BumpSettingsRevision(tx) }
 
 // settingsTables are the tables settingsSnapshotTx reads. Keep it equal to the
 // queries there (see readThrough).
-var settingsTables = []string{"setting_history", "setting_values", "charter_values", "graph_edges",
+var settingsTables = []string{"gateway_state", "setting_values", "charter_values", "graph_edges",
 	"repos.id", "repos.lead_agent_id", "agents.id"}
 
 // SettingsSnapshot reads all settings. The read is kept until one of
@@ -235,19 +228,19 @@ func (s *Store) ValidateSettings(changes []SettingsChange, actor string) error {
 		return err
 	}
 	defer tx.Rollback()
-	_, err = s.writeSettingsTx(tx, changes, actor, "", "write", nil)
+	_, err = s.writeSettingsTx(tx, changes, actor)
 	return err
 }
-func (s *Store) WriteSettings(changes []SettingsChange, actor, reason string) (SettingsResult, error) {
-	return s.writeSettings(changes, actor, reason, "write", nil)
+func (s *Store) WriteSettings(changes []SettingsChange, actor, _ string) (SettingsResult, error) {
+	return s.writeSettings(changes, actor)
 }
-func (s *Store) writeSettings(changes []SettingsChange, actor, reason, cause string, undoOf *int64) (result SettingsResult, err error) {
+func (s *Store) writeSettings(changes []SettingsChange, actor string) (result SettingsResult, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return result, err
 	}
 	defer tx.Rollback()
-	result, err = s.writeSettingsTx(tx, changes, actor, reason, cause, undoOf)
+	result, err = s.writeSettingsTx(tx, changes, actor)
 	if err != nil {
 		return result, err
 	}
@@ -260,7 +253,7 @@ func (s *Store) writeSettings(changes []SettingsChange, actor, reason, cause str
 	}
 	return result, nil
 }
-func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor, reason, cause string, undoOf *int64) (SettingsResult, error) {
+func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor string) (SettingsResult, error) {
 	before, err := settingsSnapshotTx(tx)
 	if err != nil {
 		return SettingsResult{}, err
@@ -316,7 +309,6 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor, rea
 		staged[k] = v
 	}
 	seen := map[settingAddress]bool{}
-	networkKeys := map[string]bool{}
 	for _, c := range changes {
 		d, ok := recipe.Definition(c.Key)
 		if !ok {
@@ -328,7 +320,7 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor, rea
 		if d.OwnerOnly() && actor != "owner" && actor != protocol.CTOOwnerWordsActor {
 			return result, reject("only the owner can change %s. The CTO quotes the owner in owner_words", c.Key)
 		}
-		if c.Item != "" || (c.Level != "network" && c.Level != "repo" && c.Level != "agent") || !hasLevel(d.Levels, c.Level) || (c.Level == "network" && c.Scope != "network") || (c.Level != "network" && c.Scope == "") {
+		if c.Item != "" || (c.Level != "network" && c.Level != "repo" && c.Level != "agent" && c.Level != "machine") || !hasLevel(d.Levels, c.Level) || (c.Level == "network" && c.Scope != "network") || (c.Level != "network" && c.Scope == "") {
 			return result, reject("invalid setting address")
 		}
 		if c.Level == "agent" {
@@ -338,6 +330,15 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor, rea
 			}
 			if exists == 0 {
 				return result, reject("unknown agent %s", c.Scope)
+			}
+		}
+		if c.Level == "machine" {
+			var exists int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM nodes WHERE id=? AND removed=0`, c.Scope).Scan(&exists); err != nil {
+				return result, err
+			}
+			if exists == 0 {
+				return result, reject("unknown machine %s", c.Scope)
 			}
 		}
 		a := address(c)
@@ -388,9 +389,6 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor, rea
 			}
 			staged[a] = v
 		}
-		if c.Level == "network" {
-			networkKeys[c.Key] = true
-		}
 	}
 	var graphChanges []settingGraphChange
 	for _, c := range changes {
@@ -427,116 +425,6 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor, rea
 			graphChanges = append(graphChanges, settingGraphChange{address: address(c), edge: e})
 		}
 	}
-	makeSnapshot := func(vals map[settingAddress]json.RawMessage) settings.Snapshot {
-		snap := settings.Snapshot{Revision: before.Revision, Maturity: before.Maturity, DeliveryPipelineCutover: true}
-		for a, v := range vals {
-			snap.Values = append(snap.Values, settings.Value{Key: a.key, Level: a.level, Scope: a.scope, Item: a.item, Value: v})
-		}
-		return snap
-	}
-	// Check explicit child writes against the resulting network value, not the maturity default.
-	for _, c := range changes {
-		if c.Level != "repo" || c.Delete {
-			continue
-		}
-		d, _ := recipe.Definition(c.Key)
-		if d.Kind != "rule" || d.OwnerScopedText() || staged[settingAddress{c.Key, "network", "network", ""}] == nil {
-			continue
-		}
-		a := address(c)
-		network, _ := makeSnapshot(staged).Resolve(c.Key, settings.Where{})
-		combined, e := d.StricterValue(network.Value, staged[a])
-		if e != nil {
-			return result, e
-		}
-		if !bytes.Equal(combined, staged[a]) {
-			return result, reject("network sets %s; a repo may only use a value at least as strict", network.Value)
-		}
-	}
-	// For each changed network rule, tighten stored children and report every
-	// affected repo, including maturity defaults that need no stored row.
-	for key := range networkKeys {
-		d, _ := recipe.Definition(key)
-		if d.Kind != "rule" || d.OwnerScopedText() || !hasLevel(d.Levels, "repo") {
-			continue
-		}
-		oldNet, _ := before.Resolve(key, settings.Where{})
-		newNet, _ := makeSnapshot(staged).Resolve(key, settings.Where{})
-		comb, e := d.StricterValue(oldNet.Value, newNet.Value)
-		if e != nil {
-			return result, e
-		}
-		netAddress := settingAddress{key, "network", "network", ""}
-		// A removed network override releases the bound. A newly explicit
-		// value establishes a bound even when it equals the recipe default.
-		if staged[netAddress] == nil || (current[netAddress] != nil && bytes.Equal(comb, oldNet.Value)) {
-			continue
-		}
-		repos := map[string]bool{}
-		for repo := range before.Maturity {
-			repos[repo] = true
-		}
-		rows, e := tx.Query(`SELECT scope FROM charter_values WHERE level='repo' AND scope NOT IN (SELECT id FROM agents WHERE role='architect' AND tombstone=0)
- UNION SELECT name FROM projects WHERE graph_excluded<>1 AND name<>''
- UNION SELECT repo_project FROM sessions WHERE archived_at=0 AND graph_excluded<>1 AND repo_project<>''`)
-		if e != nil {
-			return result, e
-		}
-		for rows.Next() {
-			var repo string
-			if e = rows.Scan(&repo); e != nil {
-				rows.Close()
-				return result, e
-			}
-			repos[repo] = true
-		}
-		e = rows.Err()
-		rows.Close()
-		if e != nil {
-			return result, e
-		}
-		for a := range staged {
-			if a.key == key && a.level == "repo" {
-				repos[a.scope] = true
-			}
-		}
-		for repo := range repos {
-			a := settingAddress{key, "repo", repo, ""}
-			oldEff, _ := before.Resolve(key, settings.Where{Repo: repo})
-			rewritten := false
-			if child, ok := staged[a]; ok {
-				m, e := d.StricterValue(newNet.Value, child)
-				if e != nil {
-					s.logf("settings.invalid", "key", key, "level", "repo", "scope", repo, "err", e)
-				} else if !bytes.Equal(m, child) {
-					staged[a] = m
-					rewritten = true
-				}
-			}
-			newEff, _ := makeSnapshot(staged).Resolve(key, settings.Where{Repo: repo})
-			if !bytes.Equal(oldEff.Value, newEff.Value) {
-				result.Moved = append(result.Moved, SettingsMove{Key: key, Scope: repo, Old: oldEff.Value, New: newEff.Value, Rewritten: rewritten})
-			}
-		}
-	}
-	for i := range result.Moved {
-		move := &result.Moved[i]
-		if alias := aliases[settingAddress{move.Key, "network", "network", ""}]; alias != "" {
-			if value, err := settings.DeliveryShorthandValue(alias, move.Old); err == nil {
-				move.Old = value
-			}
-			if value, err := settings.DeliveryShorthandValue(alias, move.New); err == nil {
-				move.New = value
-			}
-			move.Key = alias
-		}
-	}
-	sort.Slice(result.Moved, func(i, j int) bool {
-		if result.Moved[i].Key != result.Moved[j].Key {
-			return result.Moved[i].Key < result.Moved[j].Key
-		}
-		return result.Moved[i].Scope < result.Moved[j].Scope
-	})
 	all := map[settingAddress]bool{}
 	for a := range staged {
 		all[a] = true
@@ -568,10 +456,15 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor, rea
 		}
 		return a.scope < b.scope
 	})
-	result.Revision++
+	if err = org.BumpSettingsRevision(tx); err != nil {
+		return result, err
+	}
+	if result.Revision, err = org.SettingsRevision(tx); err != nil {
+		return result, err
+	}
 	result.changed = true
-	for i, a := range changed {
-		old, newval := current[a], staged[a]
+	for _, a := range changed {
+		newval := staged[a]
 		if newval == nil {
 			_, err = tx.Exec(`DELETE FROM setting_values WHERE key=? AND level=? AND scope=? AND item=?`, a.key, a.level, a.scope, a.item)
 		} else {
@@ -580,23 +473,9 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor, rea
 		if err != nil {
 			return result, err
 		}
-		entryCause := cause
-		if !seen[a] {
-			entryCause = "parent"
-		}
-		var ov, nv any
-		if old != nil {
-			ov = string(old)
-		}
-		if newval != nil {
-			nv = string(newval)
-		}
-		_, err = tx.Exec(`INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,undo_of,at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, result.Revision, i+1, a.key, a.level, a.scope, a.item, ov, nv, actor, reason, entryCause, undoOf, s.now().UnixNano())
-		if err != nil {
-			return result, err
-		}
+
 	}
-	for i, graph := range graphChanges {
+	for _, graph := range graphChanges {
 		e := graph.edge
 		old, _ := json.Marshal(e)
 		if _, err := tx.Exec(`DELETE FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind); err != nil {
@@ -605,11 +484,7 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor, rea
 		if err := graphRecord(tx, "edge", e.From, e.Kind, string(old), "", actor, s.now().UnixNano()); err != nil {
 			return result, err
 		}
-		if _, err := tx.Exec(`INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,undo_of,at)
-			VALUES(?,?,?,?,?,'',?,NULL,?,?,?,?,?)`, result.Revision, len(changed)+i+1, deliveryGraphHistoryPrefix+e.Kind,
-			"repo", e.To, string(old), actor, reason, cause, undoOf, s.now().UnixNano()); err != nil {
-			return result, err
-		}
+
 	}
 	return result, nil
 }
@@ -629,176 +504,4 @@ func hasLevel(levels []string, level string) bool {
 		}
 	}
 	return false
-}
-func (s *Store) UndoSettings(revision int64, actor string) (SettingsResult, error) {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return SettingsResult{}, err
-	}
-	defer tx.Rollback()
-	rows, err := tx.Query(`SELECT key,level,scope,item,old_value,new_value FROM setting_history WHERE revision=? AND seq>0 ORDER BY seq DESC`, revision)
-	if err != nil {
-		return SettingsResult{}, err
-	}
-	var changes []SettingsChange
-	type graphUndo struct {
-		key, scope string
-		old, next  sql.NullString
-	}
-	var graphUndos []graphUndo
-	for rows.Next() {
-		var c SettingsChange
-		var old, newval sql.NullString
-		if err = rows.Scan(&c.Key, &c.Level, &c.Scope, &c.Item, &old, &newval); err != nil {
-			rows.Close()
-			return SettingsResult{}, err
-		}
-		if strings.HasPrefix(c.Key, deliveryGraphHistoryPrefix) {
-			graphUndos = append(graphUndos, graphUndo{key: c.Key, scope: c.Scope, old: old, next: newval})
-			continue
-		}
-		if old.Valid {
-			c.Value = json.RawMessage(old.String)
-		} else {
-			c.Delete = true
-		}
-		if newval.Valid {
-			c.Expect = json.RawMessage(newval.String)
-		}
-		changes = append(changes, c)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return SettingsResult{}, err
-	}
-	if len(changes) == 0 && len(graphUndos) == 0 {
-		return SettingsResult{}, fmt.Errorf("no settings history for revision %d", revision)
-	}
-	result, err := s.writeSettingsTx(tx, changes, actor, fmt.Sprintf("undo revision %d", revision), "undo", &revision)
-	if err != nil {
-		return result, err
-	}
-	if len(graphUndos) != 0 && !actorAllowed(actor, "rule") {
-		return result, reject("only the owner may undo delivery owners")
-	}
-	if len(graphUndos) != 0 && !result.changed {
-		result.Revision++
-		result.changed = true
-	}
-	var seq int
-	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq),0) FROM setting_history WHERE revision=?`, result.Revision).Scan(&seq); err != nil {
-		return result, err
-	}
-	for _, undo := range graphUndos {
-		var e protocol.Edge
-		raw := undo.old.String
-		if !undo.old.Valid {
-			raw = undo.next.String
-		}
-		if err := json.Unmarshal([]byte(raw), &e); err != nil || e.To != undo.scope || deliveryGraphHistoryPrefix+e.Kind != undo.key {
-			return result, reject("invalid delivery owner history")
-		}
-		var actual protocol.Edge
-		actual.To, actual.Kind = e.To, e.Kind
-		err := tx.QueryRow(`SELECT source,mode,rule FROM graph_edges WHERE target=? AND kind=?`, e.To, e.Kind).Scan(&actual.From, &actual.Mode, &actual.Rule)
-		if err != nil && err != sql.ErrNoRows {
-			return result, err
-		}
-		if undo.next.Valid {
-			current, _ := json.Marshal(actual)
-			if err != nil || string(current) != undo.next.String {
-				return result, reject("delivery owner changed since that settings revision")
-			}
-		} else if err == nil {
-			return result, reject("delivery owner changed since that settings revision")
-		}
-		if undo.old.Valid {
-			if _, err := graphKind(tx, e.To); err != nil {
-				return result, err
-			}
-			if protocol.DeliveryOwnerFromSource(e.From).Kind == protocol.OwnerNode {
-				if _, err := graphKind(tx, e.From); err != nil {
-					return result, err
-				}
-			}
-			if _, err := tx.Exec(`INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES(?,?,?,?,?)`, e.From, e.To, e.Kind, e.Mode, e.Rule); err != nil {
-				return result, err
-			}
-		} else if _, err := tx.Exec(`DELETE FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind); err != nil {
-			return result, err
-		}
-		if err := graphRecord(tx, "edge", e.From, e.Kind, undo.next.String, undo.old.String, actor, s.now().UnixNano()); err != nil {
-			return result, err
-		}
-		seq++
-		var old, next any
-		if undo.next.Valid {
-			old = undo.next.String
-		}
-		if undo.old.Valid {
-			next = undo.old.String
-		}
-		if _, err := tx.Exec(`INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,undo_of,at)
-			VALUES(?,?,?,'repo',?,'',?,?,?,?, 'undo',?,?)`, result.Revision, seq, undo.key, undo.scope, old, next, actor,
-			fmt.Sprintf("undo revision %d", revision), revision, s.now().UnixNano()); err != nil {
-			return result, err
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		return result, err
-	}
-	if result.changed {
-		s.deliverySettingsChanged(changes)
-		s.settingsNotify()
-	}
-	return result, nil
-}
-
-// SettingsHistory returns public history, optionally restricted to a key or revision.
-func (s *Store) SettingsHistory(key string, revision int64, owner bool) ([]protocol.SettingsHistory, error) {
-	canonical := settings.DeliveryCanonicalKey(key)
-	rows, err := s.db.Query(`SELECT revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,undo_of,at FROM setting_history WHERE (?='' OR key=? OR key=?) AND (?=0 OR revision=?) ORDER BY revision DESC,seq DESC`, key, key, canonical, revision, revision)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []protocol.SettingsHistory{}
-	recipe := settings.Standard()
-	for rows.Next() {
-		var h protocol.SettingsHistory
-		var old, newval sql.NullString
-		var undo sql.NullInt64
-		if err := rows.Scan(&h.Revision, &h.Seq, &h.Key, &h.Level, &h.Scope, &h.Item, &old, &newval, &h.Actor, &h.Reason, &h.Cause, &undo, &h.At); err != nil {
-			return nil, err
-		}
-		def, ok := recipe.Definition(h.Key)
-		if !ok || (!owner && def.OwnerOnly()) {
-			continue
-		}
-		if old.Valid {
-			h.Old = json.RawMessage(old.String)
-		}
-		if newval.Valid {
-			h.New = json.RawMessage(newval.String)
-		}
-		if canonical != "" && h.Key == canonical {
-			h.Key = key
-			if h.Old != nil {
-				if v, err := settings.DeliveryShorthandValue(key, h.Old); err == nil {
-					h.Old = v
-				}
-			}
-			if h.New != nil {
-				if v, err := settings.DeliveryShorthandValue(key, h.New); err == nil {
-					h.New = v
-				}
-			}
-		}
-		if undo.Valid {
-			h.UndoOf = &undo.Int64
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
 }

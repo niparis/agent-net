@@ -284,7 +284,7 @@ func TestClaudePromptHookAfterSwitch(t *testing.T) {
 	}
 }
 
-// The CTO writes and undoes an owner-only setting only with the owner's words.
+// The CTO writes an owner-only setting only with the owner's words.
 func TestCTOOwnerOnlySettingNeedsOwnerWords(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
@@ -306,12 +306,14 @@ func TestCTOOwnerOnlySettingNeedsOwnerWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	undo := map[string]any{"area": "values_undo", "revision": snapshot.Revision}
-	if _, err := run(undo); err == nil || !strings.Contains(err.Error(), "owner_words") {
-		t.Fatalf("undo without words: %v", err)
+	found := false
+	for _, value := range snapshot.Values {
+		if value.Key == "workers.env" && string(value.Value) == `["CARGO_HOME=$XDG_CACHE_HOME/cargo"]` {
+			found = true
+		}
 	}
-	undo["owner_words"] = words
-	if _, err := run(undo); err != nil {
-		t.Fatalf("undo on the owner's words: %v", err)
+	if !found {
+		t.Fatalf("owner-approved value missing: %+v", snapshot.Values)
 	}
+
 }

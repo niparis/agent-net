@@ -187,10 +187,6 @@ func (g *Gateway) botToolCall(ctx context.Context, sid, name string, in map[stri
 		if err != nil {
 			return nil, err
 		}
-		history, err := g.store.SettingsHistory(q.Key, 0, false)
-		if err != nil {
-			return nil, err
-		}
 		var target *protocol.SettingsRef
 		if q.Target != nil {
 			if q.Repo != "" {
@@ -205,7 +201,7 @@ func (g *Gateway) botToolCall(ctx context.Context, sid, name string, in map[stri
 			}
 			target = resolution.Target
 		}
-		rows, err := settingsview.ViewsWithTarget(snap, history, q, false, settings.Where{}, target)
+		rows, err := settingsview.ViewsWithTarget(snap, q, false, settings.Where{}, target)
 		if err != nil {
 			return nil, err
 		}

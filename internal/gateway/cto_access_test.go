@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"encoding/json"
 	"github.com/niparis/agent-net/internal/protocol"
 	"strings"
 	"testing"
@@ -97,31 +96,6 @@ func TestCTOOwnerAndWorkerNotice(t *testing.T) {
 	}
 }
 
-func TestCTONodeSettingGraphUndo(t *testing.T) {
-	s, _ := newTestStore(t)
-	if err := s.AddArchitect("alpha", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetNodeSetting("alpha", protocol.SettingDeployRule, protocol.DeployOwner, "cto"); err != nil {
-		t.Fatal(err)
-	}
-	history, err := s.CTOGraphHistory(0)
-	if err != nil || len(history) != 1 {
-		t.Fatalf("history %+v %v", history, err)
-	}
-	if err = s.GraphUndo(history[0].ID, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	settings, err := s.NodeSettings("alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := json.Marshal(settings)
-	if strings.Contains(string(raw), `"deploy_rule":"owner"`) {
-		t.Fatalf("setting not undone: %s", raw)
-	}
-}
-
 func TestCTORepoLeadUndoRestoresThePreviousLead(t *testing.T) {
 	s := typedStore(t)
 	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
@@ -155,35 +129,6 @@ func TestCTONodeRemoveStillRequiresApproval(t *testing.T) {
 	}
 	if err := s.RemoveArchitect("alpha", protocol.CTOOwnerWordsActor); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestCTONodeSettingUndoCanBeUndone(t *testing.T) {
-	s, _ := newTestStore(t)
-	if err := s.AddArchitect("alpha", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetNodeSetting("alpha", protocol.SettingDeployRule, protocol.DeployOwner, "cto"); err != nil {
-		t.Fatal(err)
-	}
-	history, err := s.CTOGraphHistory(0)
-	if err != nil || len(history) != 1 {
-		t.Fatal(history, err)
-	}
-	if err = s.GraphUndo(history[0].ID, "cto"); err != nil {
-		t.Fatal(err)
-	}
-	history, err = s.CTOGraphHistory(0)
-	if err != nil || len(history) != 2 {
-		t.Fatalf("undo not recorded: %+v %v", history, err)
-	}
-	if err = s.GraphUndo(history[1].ID, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	settings, err := s.NodeSettings("alpha")
-	raw, _ := json.Marshal(settings)
-	if err != nil || !strings.Contains(string(raw), `"deploy_rule":"owner"`) {
-		t.Fatalf("redo: %s %v", raw, err)
 	}
 }
 

@@ -21,7 +21,7 @@ func TestSettingsReadSchemaOffersNamedTarget(t *testing.T) {
 	}
 	targetProps := target["properties"].(map[string]any)
 	level := targetProps["level"].(map[string]any)
-	if !reflect.DeepEqual(level["enum"], []any{"network", "repo", "agent"}) {
+	if !reflect.DeepEqual(level["enum"], []any{"network", "repo", "agent", "machine"}) {
 		t.Fatalf("target levels: %v", level)
 	}
 	if _, ok := targetProps["name"]; !ok {

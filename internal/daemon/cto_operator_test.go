@@ -225,7 +225,7 @@ func TestCTOOperatorAllowlistCoversOwnerMethods(t *testing.T) {
 		covered[method] = false
 	}
 	// Existing tool names differ from these owner-method aliases.
-	for _, method := range strings.Fields("settings_write settings_undo scores_set tools_mcp_add tools_mcp_remove tools_mcp_test tools_mcp_list standing_orders") {
+	for _, method := range strings.Fields("settings_write scores_set tools_mcp_add tools_mcp_remove tools_mcp_test tools_mcp_list standing_orders") {
 		covered[method] = false
 	}
 	// These are physical owner consent or UI transport, not missing backend

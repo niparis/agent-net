@@ -41,14 +41,14 @@ func TestResolveSourceIdentity(t *testing.T) {
 		{Key: "delivery.pipeline.review.independent", Level: "repo", Scope: "shop", Value: raw(`"family"`)},
 	}}
 	e, err := s.Resolve("delivery.pipeline.review.independent", Where{Repo: "shop"})
-	if err != nil || e.SourceLevel != "repo" || e.SourceID != "shop" || e.Raised {
+	if err != nil || e.SourceLevel != "repo" || e.SourceID != "shop" {
 		t.Fatalf("repo source: %+v %v", e, err)
 	}
 	s.Values[0].Value = raw(`"family"`)
 	s.Values[1].Value = raw(`"session"`)
 	e, err = s.Resolve("delivery.pipeline.review.independent", Where{Repo: "shop"})
-	if err != nil || e.Source != "network" || e.SourceLevel != "network" || e.SourceID != "network" || !e.Raised || string(e.Bound) != `"family"` {
-		t.Fatalf("raised source: %+v %v", e, err)
+	if err != nil || e.Source != "repo shop" || e.SourceLevel != "repo" || e.SourceID != "shop" || string(e.Value) != `"session"` {
+		t.Fatalf("override source: %+v %v", e, err)
 	}
 	s.Values = []Value{
 		{Key: "loop.mode", Level: "repo", Scope: "shop", Value: raw(`"always"`)},
@@ -84,23 +84,7 @@ func TestLoaderStrict(t *testing.T) {
 		})
 	}
 }
-func TestCodecAndStricter(t *testing.T) {
-	cases := []struct{ typ, dir, a, b, want string }{{"bool", "false", "true", "false", "false"}, {"int", "lower", "9007199254740993", "3", "3"}, {"float", "higher", "0.5", "0.75", "0.75"}, {"duration", "lower", `"1h"`, `"30m"`, `"30m"`}, {"enum", "", `"a"`, `"b"`, `"b"`}, {"set", "fewer", `["a","b"]`, `["b","c"]`, `["b"]`}, {"set", "more", `["a"]`, `["b"]`, `["a","b"]`}}
-	for _, tc := range cases {
-		d := Definition{Type: tc.typ, Stricter: tc.dir, Values: []string{"a", "b"}}
-		a, err := d.Codec(raw(tc.a))
-		if err != nil {
-			t.Fatal(tc, err)
-		}
-		b, err := d.Codec(raw(tc.b))
-		if err != nil {
-			t.Fatal(tc, err)
-		}
-		got, err := d.StricterValue(a, b)
-		if err != nil || string(got) != tc.want {
-			t.Fatalf("%s: %s %v", tc.typ, got, err)
-		}
-	}
+func TestCodec(t *testing.T) {
 	for _, tc := range []struct{ typ, val string }{{"string", `""`}, {"text", `"hello"`}, {"set", `[]`}, {"int", "9007199254740993"}} {
 		d := Definition{Type: tc.typ}
 		got, err := d.Codec(raw(tc.val))
@@ -193,7 +177,7 @@ func TestAgentScopeAbsentPreservesAllSources(t *testing.T) {
 	for _, d := range Standard().Definitions {
 		before, e1 := s.Resolve(d.Key, Where{Repo: "r"})
 		after, e2 := s.Resolve(d.Key, Where{Repo: "r", Agent: "a"})
-		if fmt.Sprint(e1) != fmt.Sprint(e2) || string(before.Value) != string(after.Value) || before.Source != after.Source || before.Raised != after.Raised || before.Revision != after.Revision {
+		if fmt.Sprint(e1) != fmt.Sprint(e2) || string(before.Value) != string(after.Value) || before.Source != after.Source || before.Revision != after.Revision {
 			t.Fatalf("%s: before %+v %v; after %+v %v", d.Key, before, e1, after, e2)
 		}
 	}

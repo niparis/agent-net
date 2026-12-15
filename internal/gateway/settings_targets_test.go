@@ -37,11 +37,7 @@ func TestSettingsTargetRepoAndAgentNamesakes(t *testing.T) {
 	if repo.Target.Kind != "repo" || repo.Target.ID != "shop" || agent.Target.Kind != "agent" || agent.Target.ID != "agent-shop" {
 		t.Fatalf("namesakes conflated: %+v / %+v", repo.Target, agent.Target)
 	}
-	if repo.Target.Token == "" || agent.Target.Token == "" || repo.Target.Token == agent.Target.Token {
-		t.Fatalf("tokens: %+v / %+v", repo.Target, agent.Target)
-	}
-	// The same ID in another kind is a different target with its own token.
-	if network, err := s.ResolveSettingsTarget(protocol.SettingsTarget{Level: "network"}); err != nil || network.Target == nil || network.Target.Kind != "network" || network.Target.Token == "" {
+	if network, err := s.ResolveSettingsTarget(protocol.SettingsTarget{Level: "network"}); err != nil || network.Target == nil || network.Target.Kind != "network" {
 		t.Fatalf("network: %+v %v", network, err)
 	}
 }
@@ -72,52 +68,5 @@ func TestSettingsTargetAmbiguousAndUnknown(t *testing.T) {
 	}
 	if _, err = s.ResolveSettingsTarget(protocol.SettingsTarget{Level: "network", Name: "shop"}); err == nil {
 		t.Fatal("network with a name accepted")
-	}
-}
-
-func TestSettingsTargetTokensSurviveRenameAndChangeOnRecreate(t *testing.T) {
-	t.Parallel()
-	s, _ := targetNamesakes(t)
-	first, err := s.ResolveSettingsTarget(protocol.SettingsTarget{Level: "repo", Name: "shop"})
-	if err != nil || first.Target == nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(`UPDATE repos SET display_name='store' WHERE id='shop'`); err != nil {
-		t.Fatal(err)
-	}
-	renamed, err := s.ResolveSettingsTarget(protocol.SettingsTarget{Level: "repo", Name: "store"})
-	if err != nil || renamed.Target == nil || renamed.Target.Token != first.Target.Token {
-		t.Fatalf("rename changed token: %+v %v", renamed, err)
-	}
-	if _, err = s.ResolveSettingsTarget(protocol.SettingsTarget{Level: "repo", Name: "shop"}); err == nil {
-		t.Fatal("old name still resolves after rename")
-	}
-	if _, err = s.db.Exec(`DELETE FROM repos WHERE id='shop'`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(`INSERT INTO repos(id,display_name,created_at,updated_at) VALUES('shop','store',0,0)`); err != nil {
-		t.Fatal(err)
-	}
-	recreated, err := s.ResolveSettingsTarget(protocol.SettingsTarget{Level: "repo", Name: "store"})
-	if err != nil || recreated.Target == nil || recreated.Target.Token == first.Target.Token {
-		t.Fatalf("recreate kept token: %+v %v", recreated, err)
-	}
-
-	agent, err := s.ResolveSettingsTarget(protocol.SettingsTarget{Level: "agent", Name: "shop"})
-	if err != nil || agent.Target == nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(`UPDATE agents SET tombstone=1 WHERE id='agent-shop'`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.ResolveSettingsTarget(protocol.SettingsTarget{Level: "agent", Name: "shop"}); err == nil {
-		t.Fatal("tombstoned agent resolved")
-	}
-	if _, err = s.db.Exec(`UPDATE agents SET tombstone=0 WHERE id='agent-shop'`); err != nil {
-		t.Fatal(err)
-	}
-	restored, err := s.ResolveSettingsTarget(protocol.SettingsTarget{Level: "agent", Name: "shop"})
-	if err != nil || restored.Target == nil || restored.Target.Token == agent.Target.Token {
-		t.Fatalf("agent recreate kept token: %+v %v", restored, err)
 	}
 }

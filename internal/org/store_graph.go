@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -349,18 +348,9 @@ func (s *Store) setNodeSetting(node, level, setting, value, actor string, valida
 		} else {
 			change.Value, _ = json.Marshal(value)
 		}
-		result, err := s.writeSettings(tx, []SettingsChange{change}, actor, "node settings adapter", "write", nil)
+		result, err := s.writeSettings(tx, []SettingsChange{change}, actor)
 		if err != nil {
 			return err
-		}
-		if result.Changed && actor == "cto" {
-			var old, next string
-			if err = tx.QueryRow(`SELECT COALESCE(old_value,''),COALESCE(new_value,'') FROM setting_history WHERE revision=? AND key=? AND level=? AND scope=? ORDER BY seq LIMIT 1`, result.Revision, storedKey, targetLevel, node).Scan(&old, &next); err != nil {
-				return err
-			}
-			if err = GraphRecord(tx, "settings_revision", node, fmt.Sprintf("%s@%d", setting, result.Revision), old, next, actor, s.now().UnixNano()); err != nil {
-				return err
-			}
 		}
 		if len(validate) > 0 && validate[0] {
 			return nil
@@ -601,28 +591,7 @@ func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 	}
 
 	if typ == "settings_revision" {
-		i := strings.LastIndex(attr, "@")
-		if i < 0 {
-			return reject("invalid settings history")
-		}
-		rev, err := strconv.ParseInt(attr[i+1:], 10, 64)
-		if err != nil || rev <= 0 {
-			return reject("invalid settings history")
-		}
-		if len(validate) > 0 && validate[0] {
-			return nil
-		}
-		if err := tx.Rollback(); err != nil {
-			return err
-		}
-		result, err := s.undoSettings(rev, actor)
-		if err != nil {
-			return err
-		}
-		if result.Changed {
-			_, err = s.db.Exec(`INSERT INTO graph_history(type,node,attr,old_value,new_value,at,actor,target_kind) VALUES('settings_revision',?,?,?,?,?,?,?)`, node, fmt.Sprintf("%s@%d", attr[:i], result.Revision), value, old, s.now().UnixNano(), actor, targetKind)
-		}
-		return err
+		return reject("settings undo is no longer available")
 	}
 	if typ == "charter" && targetKind == "agent" && s.graphRefsOn.Load() {
 		typ = "agent_charter"
@@ -747,7 +716,7 @@ func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 		err = putCharterValueTx(tx, "repo", node, attr, old, actor, now)
 	case "setting":
 		if _, moved := deliveryNodeKeys[attr]; moved {
-			return reject("%s moved to settings; use settings history to undo", attr)
+			return reject("%s moved to settings; set the value again", attr)
 		}
 		// A setting of an older version, kept in setting_values under
 		// node_setting.<name> by the gateway state migration of v0.5.

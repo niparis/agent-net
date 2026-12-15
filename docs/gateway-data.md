@@ -112,20 +112,17 @@ An agent hands in a change, the delivery steps open one after another, each step
 
 ## Journey: The owner changes a charter or a setting
 
-A charter attribute or a setting is written with a new revision and a history row, and readers pick it up from the store or from a push to every daemon.
+A charter change has a history row. A settings change has a revision, and readers pick it up from the store or from a push to every daemon.
 
 1. `repos` (reads): For a repo charter, the gateway checks the repo exists and is not archived (for an agent charter it checks the agents table the same way).
 2. `charter_values` (reads): It reads the current value of this attribute, so an unchanged value writes nothing.
 3. `charter_values` (writes): The new value is stored for the level (global, repo or agent), the scope and the attribute, with time and author. An empty value deletes the row.
 4. `graph_history` (writes): A history row keeps the old value, the new value, the author and the time. Its id is the revision that graph undo and charter history use.
 5. `charter_values` (reads): After the commit every daemon is told to drop its cached charter. The next reader resolves the charter from global, repo and agent values, in that order.
-6. `repos` (reads): For a CTO settings change that names a repo or agent by name, the gateway turns the name into an id and reads the lasting `settings_token` of that target (it creates the token on first use). The same holds for `agents`; the network token is in `gateway_state`.
-7. `setting_history` (reads): The setting write starts by reading the current settings revision number, which is the newest revision of the history.
-8. `setting_values` (reads): It reads all current values. The write is refused if the value the caller expected is no longer the stored one.
-9. `setting_history` (writes): The settings revision goes up by one. One write, even with many changes, is one revision.
-10. `setting_values` (writes): The new value is stored for its key, level and scope, with the new revision number. A reset deletes the row.
-11. `setting_history` (writes): One history row per changed value keeps the revision, old and new value, author, reason and cause. Undo of a revision reads these rows back.
-12. `setting_values` (reads): After the commit the gateway rebuilds the settings snapshot and pushes it to every connected daemon. Daemons and the TUI read the new snapshot and its revision.
+6. `repos`, `agents` or `nodes` (reads): A named settings target resolves to its ID.
+7. `gateway_state` (reads and writes): The settings revision rises once per changed batch. Its first bump starts after the last revision in the old settings history.
+8. `setting_values` (reads and writes): The gateway checks each expected value, then stores or removes each value at its level and scope.
+9. `setting_values` (reads): After commit the gateway rebuilds the settings snapshot and pushes it to connected daemons.
 
 ## Tables
 
@@ -266,11 +263,11 @@ Owner settings and their history.
 
 ### setting_history
 
-- **Holds:** One row per settings change: revision, key, level, scope, old and new value, who changed it, why and what it undoes. The newest revision is the current settings revision. A change that is not a setting (a delivery owner, a maturity) adds a marker row at seq 0.
-- **Written by:** `gateway/delivery_settings.go`, `gateway/settings.go`, `gateway/worker_sandbox_settings.go`
-- **Read by:** `gateway/settings.go`, `gateway/store_graph.go`
-- **Shown in:** TUI, Settings; tool `agent_settings_read`; CTO op `settings_change`
-- **Kept:** Forever; no code deletes it.
+- **Holds:** Retired settings history from earlier versions. Its last revision seeds the settings revision when needed.
+- **Written by:** The shipped merger removal trigger still adds a revision marker. Settings writes add no history rows.
+- **Read by:** `org/store.go` for the initial revision.
+- **Shown in:** Not shown.
+- **Kept:** Existing rows remain in place.
 
 ### setting_values
 

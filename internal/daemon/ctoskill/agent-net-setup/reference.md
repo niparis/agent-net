@@ -204,6 +204,13 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | `loop.mode` | repo, agent | always | always, on_change | 3 | Whether every loop tick is sent (always) or a tick with nothing new is skipped (on_change). |
 | `loop.plan` | repo, agent | empty | - | 3 | A plan file, relative to the session's folder, that each loop tick names; empty means none. |
 
+### `machines.*`
+
+| key | levels | default | values or range | tier | description |
+|---|---|---|---|---|---|
+| `machines.tags` | machine | [] | - | 3 | Capability tags for this machine. |
+| `machines.reserved` | machine | false | - | 3 | Whether this machine is reserved. |
+
 ### `merger.*`
 
 | key | levels | default | values or range | tier | description |

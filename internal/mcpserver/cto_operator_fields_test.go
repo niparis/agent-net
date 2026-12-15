@@ -31,7 +31,6 @@ var ctoOperatorRequests = map[string]func() any{
 	"worker_start":            func() any { return &protocol.WorkerStartRequest{} },
 	"worker_stop":             func() any { return &protocol.WorkerStopRequest{} },
 	"settings_values_write":   func() any { return &protocol.SettingsWrite{} },
-	"settings_values_undo":    func() any { return &protocol.SettingsUndo{} },
 	"score_set":               func() any { return &protocol.ScoreSetRequest{} },
 	"protected_providers_set": func() any { return &protocol.ProtectedProviders{} },
 	"worker_providers_set":    func() any { return &protocol.WorkerProviders{} },

@@ -335,53 +335,6 @@ func TestDeliveryTightenedApprovalRejectsQueuedNodeReport(t *testing.T) {
 	}
 }
 
-func TestDeliveryUndoTightenedApprovalRestoresNodeTask(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "approves"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	id := r.submit(r.a, r.workerSubmit("feature/undo-approval", commitA)).Change.Change.ID
-	result, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: json.RawMessage(`"ask"`)}}, "owner", "tighten")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.s.UndoSettings(result.Revision, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	var owner string
-	err = r.s.db.QueryRow(`SELECT owner_node FROM delivery_step_tasks WHERE change_id=? AND step='approve' AND for_step='merge'`, id).Scan(&owner)
-	if err != nil || owner != "reviewer" {
-		t.Fatalf("restored task = %q, %v", owner, err)
-	}
-}
-
-func TestDeliveryUndoWrittenApprovalRestoresDelegateTask(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	initial := SettingsChange{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: json.RawMessage(`"delegated"`)}
-	if _, err := r.s.WriteSettings([]SettingsChange{initial}, "owner", "delegate"); err != nil {
-		t.Fatal(err)
-	}
-	id := r.submit(r.a, r.workerSubmit("feature/undo-delegate", commitA)).Change.Change.ID
-	change := SettingsChange{Key: initial.Key, Level: initial.Level, Scope: initial.Scope, Value: json.RawMessage(`"ask"`), Expect: initial.Value}
-	result, err := r.s.WriteSettings([]SettingsChange{change}, "owner", "tighten")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.s.UndoSettings(result.Revision, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	var owner string
-	err = r.s.db.QueryRow(`SELECT owner_node FROM delivery_step_tasks WHERE change_id=? AND step='approve' AND for_step='merge'`, id).Scan(&owner)
-	if err != nil || owner != delegateTaskOwner {
-		t.Fatalf("restored delegate task = %q, %v", owner, err)
-	}
-}
-
 // leadDemoWith makes the architect agent the repo lead of demo, so it sits
 // above the caller in the tree and may approve a delegated merge.
 func leadDemoWith(t *testing.T, r *deliveryRig, agent string) {
