@@ -41,3 +41,37 @@ func TestDeliveryReviewRiskSettingIsGone(t *testing.T) {
 		t.Fatal("delivery.pipeline.review.required_risk is still a setting")
 	}
 }
+
+// Review is opt-in: only the suite-new-tests-review choice names it, and then
+// as a clean review. Every other choice leaves it out, so no default forces
+// one on a change.
+func TestDeliveryRequirementsLeaveReviewOffByDefault(t *testing.T) {
+	for _, tc := range []struct{ choice, want string }{
+		{"optional", `["accept"]`},
+		{"suite", `["accept","test:suite"]`},
+		{"suite-new-tests", `["accept","test:suite","test:tests_added"]`},
+		{"suite-new-tests-review", `["accept","review:findings_open=0","test:suite","test:tests_added"]`},
+	} {
+		raw, _ := json.Marshal(tc.choice)
+		got, err := DeliveryCanonicalValue("delivery.tests_before_merge", raw)
+		if err != nil || string(got) != tc.want {
+			t.Errorf("%s = %s, %v; want %s", tc.choice, got, err, tc.want)
+		}
+	}
+}
+
+// A stored row copied from the old default still names the bare "review" item.
+// It no longer asks for a review: the row reads as the shorthand it was.
+func TestLegacyBareReviewRequirementIsIgnored(t *testing.T) {
+	for _, tc := range []struct{ stored, want string }{
+		{`["accept","review","test:suite"]`, `"suite"`},
+		{`["accept","review"]`, `"optional"`},
+		{`["accept","review","test:suite","test:tests_added"]`, `"suite-new-tests"`},
+		{`["accept","review:findings_open=0","test:suite","test:tests_added"]`, `"suite-new-tests-review"`},
+	} {
+		got, err := DeliveryShorthandValue("delivery.tests_before_merge", json.RawMessage(tc.stored))
+		if err != nil || string(got) != tc.want {
+			t.Errorf("%s reads %s, %v; want %s", tc.stored, got, err, tc.want)
+		}
+	}
+}

@@ -432,9 +432,6 @@ func (d Definition) codec(raw json.RawMessage, expected bool) (json.RawMessage, 
 			if d.Key == "delivery.pipeline.merge.requires" && !contains([]string{"accept", "review", "review:findings_open=0", "test:suite", "test:tests_added"}, x) {
 				return nil, fmt.Errorf("unknown delivery requirement %q", x)
 			}
-			if d.Key == "delivery.pipeline.review.requires" && !contains([]string{"accept", "test"}, x) {
-				return nil, fmt.Errorf("unknown review requirement %q", x)
-			}
 			if d.Key == "workers.env" && !envEntryRE.MatchString(x) {
 				return nil, fmt.Errorf("workers.env items are NAME=value, not %q", x)
 			}

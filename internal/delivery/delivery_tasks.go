@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -564,9 +563,6 @@ func hypotheticalPass(c protocol.Change, previous protocol.PipelineStep, require
 			e.Fields[k] = v
 		}
 	}
-	if previous.Independent != "" {
-		e.Fields[protocol.FieldIndependent] = previous.Independent
-	}
 	if len(e.Fields) == 0 {
 		e.Fields = nil
 	}
@@ -1048,10 +1044,6 @@ func (s *Store) QueueSteps(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, n
 			if err := dismissStepInbox(tx, c, ref, s.now().UnixNano()); err != nil {
 				return err
 			}
-		} else if slices.ContainsFunc(evidence, func(e protocol.Evidence) bool { return e.Revision == c.Revision && e.StepRef == ref }) {
-			// A reported step whose pass did not count (not independent
-			// enough) gets no new task: its reporter may report again.
-			continue
 		}
 		result, err := tx.Exec(`INSERT OR IGNORE INTO delivery_step_tasks
 			(change_id,revision,step,for_step,after_merge,owner_node,created_at) VALUES(?,?,?,?,?,?,?)`,

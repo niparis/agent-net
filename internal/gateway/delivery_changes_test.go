@@ -222,8 +222,8 @@ func TestChangeSubmitCreatesChange(t *testing.T) {
 	if string(got) != string(want) {
 		t.Fatalf("pipeline\n got %s\nwant %s", got, want)
 	}
-	// The change is hard, so review is required (decision 2) and may start too.
-	if len(v.Next) != 2 || v.Next[0] != stepAccept || v.Next[1] != (protocol.StepRef{Step: protocol.StepReview}) {
+	// Review is opt-in now, so only accept starts, even on a hard change.
+	if len(v.Next) != 1 || v.Next[0] != stepAccept {
 		t.Fatalf("next %+v", v.Next)
 	}
 	if _, err := deliveryCall[protocol.ChangeView](r, r.a, protocol.FrameChangeGet, protocol.ChangeGetRequest{ChangeID: "ch_missing"}); err == nil {
@@ -385,8 +385,7 @@ func TestChangeSubmitNewHeadBumpsRevision(t *testing.T) {
 
 // A caller that submits a new revision of a worker's change on the worker's
 // branch keeps the worker as the change's origin, and the worker's own
-// hand-back of the same head keeps it too. The caller's accept is then judged
-// against the worker, so it is independent by session, never none.
+// hand-back of the same head keeps it too.
 func TestChangeSubmitKeepsWorkerOrigin(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
@@ -412,11 +411,7 @@ func TestChangeSubmitKeepsWorkerOrigin(t *testing.T) {
 	if same.Revision != 2 || same.Origin != c.Origin {
 		t.Fatalf("worker hand-back of the same head: revision %d origin %+v, want %+v", same.Revision, same.Origin, c.Origin)
 	}
-	// The caller's accept is independent of the worker by session.
-	e := r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: first.ID, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitB}).Evidence
-	if e.Fields[protocol.FieldIndependent] != protocol.IndependentSession {
-		t.Fatalf("caller accept on the worker's revision is independent=%q", e.Fields[protocol.FieldIndependent])
-	}
+	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: first.ID, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitB})
 }
 
 // A worker hand-back for a commit that is already the change's head makes the
@@ -490,13 +485,13 @@ func TestStepReportOnAnotherCommitRefused(t *testing.T) {
 	r := newDeliveryRig(t)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	for name, q := range map[string]protocol.StepReportRequest{
-		"another commit":       {SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitC},
-		"a short commit":       {SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: "aaaa"},
-		"a step left out":      {SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge}, Result: protocol.StepResultPass, Commit: commitA},
-		"an after-merge step":  {SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepRelease, AfterMerge: true}, Result: protocol.StepResultPass, Commit: commitA},
-		"an unknown change":    {SessionID: r.caller, ChangeID: "ch_missing", StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitA},
-		"independent claimed":  {SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitA, Fields: map[string]string{protocol.FieldIndependent: "family"}},
-		"a merge pass no hash": {SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepMerge}, Result: protocol.StepResultPass, Commit: commitA},
+		"another commit":              {SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitC},
+		"a short commit":              {SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: "aaaa"},
+		"a step left out":             {SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge}, Result: protocol.StepResultPass, Commit: commitA},
+		"an after-merge step":         {SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepRelease, AfterMerge: true}, Result: protocol.StepResultPass, Commit: commitA},
+		"an unknown change":           {SessionID: r.caller, ChangeID: "ch_missing", StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitA},
+		"owner_words_session claimed": {SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitA, Fields: map[string]string{protocol.FieldOwnerWordsSession: "s_1"}},
+		"a merge pass no hash":        {SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepMerge}, Result: protocol.StepResultPass, Commit: commitA},
 	} {
 		if _, err := r.report(r.a, q); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -511,9 +506,12 @@ func TestStepReportOnAnotherCommitRefused(t *testing.T) {
 	}
 }
 
-func TestStepReportIndependenceByMaker(t *testing.T) {
+func TestStepReportDoneByMaker(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
+	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review:findings_open=0","test:suite"]`)}}, "owner", "test"); err != nil {
+		t.Fatal(err)
+	}
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	report := func(node, session, doneBy string) protocol.Evidence {
 		t.Helper()
@@ -523,33 +521,18 @@ func TestStepReportIndependenceByMaker(t *testing.T) {
 	for _, tc := range []struct {
 		name, node, session, doneBy string
 		by, reportedBy, model       string
-		family, independent         string
+		family                      string
 	}{
-		{"the author", r.a, r.caller, r.worker, r.worker, r.caller, "claude-opus-5-5", "anthropic", protocol.IndependentNone},
-		{"the reporter itself as done_by", r.a, r.caller, r.caller, r.caller, "", "claude-opus-5-5", "anthropic", protocol.IndependentSession},
-		{"a review worker of the caller", r.a, r.caller, r.reviewer, r.reviewer, r.caller, "gpt-5.5", "openai", protocol.IndependentFamily},
+		{"the author", r.a, r.caller, r.worker, r.worker, r.caller, "claude-opus-5-5", "anthropic"},
+		{"the reporter itself as done_by", r.a, r.caller, r.caller, r.caller, "", "claude-opus-5-5", "anthropic"},
+		{"a review worker of the caller", r.a, r.caller, r.reviewer, r.reviewer, r.caller, "gpt-5.5", "openai"},
 	} {
 		e := report(tc.node, tc.session, tc.doneBy)
-		if e.By != tc.by || e.ReportedBy != tc.reportedBy || e.ByModel != tc.model || e.ByModelFamily != tc.family || e.Fields[protocol.FieldIndependent] != tc.independent {
+		if e.By != tc.by || e.ReportedBy != tc.reportedBy || e.ByModel != tc.model || e.ByModelFamily != tc.family {
 			t.Errorf("%s: evidence %+v", tc.name, e)
 		}
 		if e.Revision != 1 || e.Commit != commitA || e.Note != "looks right" || e.Fields[protocol.FieldFindingsOpen] != "0" || e.At == 0 {
 			t.Errorf("%s: evidence %+v", tc.name, e)
-		}
-	}
-	// Unrelated sessions cannot be named as done_by; test their classification
-	// with the same author and session metadata directly.
-	origin := r.get(id).Change.Origin
-	for _, tc := range []struct{ name, session, model, family, independent string }{
-		{"another Anthropic model", r.sonnet, "claude-sonnet-5-5", "anthropic", protocol.IndependentSession},
-		{"another maker", r.deepseek, "deepseek/deepseek-v4-pro", "deepseek", protocol.IndependentFamily},
-	} {
-		maker, ok, err := r.s.deliverySession(tc.session)
-		if err != nil || !ok || maker.model != tc.model || maker.family() != tc.family {
-			t.Fatalf("%s: maker %+v, %v", tc.name, maker, err)
-		}
-		if got := protocol.IndependenceOf(origin, tc.session, maker.family()); got != tc.independent {
-			t.Errorf("%s: independence %s, want %s", tc.name, got, tc.independent)
 		}
 	}
 	// done_by must be a worker the reporter started.
@@ -558,61 +541,14 @@ func TestStepReportIndependenceByMaker(t *testing.T) {
 			t.Errorf("done_by %s accepted for a worker the reporter did not start", doneBy)
 		}
 	}
-	// The default independence is none, so all three passes count and the
-	// latest, the review worker's family pass, is the one shown.
 	v := r.get(id)
 	if len(v.Evidence) != 3 {
 		t.Fatalf("evidence %d, want 3", len(v.Evidence))
 	}
 	for _, st := range v.Steps {
-		if st.Step == protocol.StepReview && (st.State != protocol.StepStatePassed || st.Evidence == nil || st.Evidence.Fields[protocol.FieldIndependent] != protocol.IndependentFamily) {
+		if st.Step == protocol.StepReview && (st.State != protocol.StepStatePassed || st.Evidence == nil) {
 			t.Fatalf("review %+v", st)
 		}
-	}
-}
-
-// The default review independence is none, so a review by the change's own
-// caller and author counts. A repo set to family keeps the old rule.
-func TestReviewIndependenceDefaultAcceptsTheCaller(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	submit := func(branch string) string {
-		r.t.Helper()
-		return r.submit(r.a, protocol.ChangeSubmitRequest{
-			SessionID: r.caller, Project: "demo", Branch: branch, HeadCommit: commitA, Difficulty: "hard",
-			Origin: protocol.ChangeOrigin{Kind: protocol.OriginSession, SessionID: r.caller},
-		}).Change.Change.ID
-	}
-	reviewStep := func(id string) protocol.StepStatus {
-		r.t.Helper()
-		for _, st := range r.get(id).Steps {
-			if st.Step == protocol.StepReview {
-				return st
-			}
-		}
-		r.t.Fatalf("no review step in %+v", r.get(id).Steps)
-		return protocol.StepStatus{}
-	}
-	review := func(id string) protocol.StepStatus {
-		r.t.Helper()
-		r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id,
-			StepRef: protocol.StepRef{Step: protocol.StepReview}, Result: protocol.StepResultPass, Commit: commitA,
-			Fields: map[string]string{protocol.FieldFindingsOpen: "0"}})
-		return reviewStep(id)
-	}
-
-	own := submit("agent-net/own")
-	if st := review(own); st.State != protocol.StepStatePassed || st.Evidence == nil ||
-		st.Evidence.Fields[protocol.FieldIndependent] != protocol.IndependentNone {
-		t.Fatalf("the caller's own review at the default: %+v", st)
-	}
-
-	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.pipeline.review.independent", Level: "repo", Scope: "demo", Value: json.RawMessage(`"family"`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
-	family := submit("agent-net/family")
-	if st := review(family); st.State != protocol.StepStateReady || !strings.Contains(st.Note, "needs independent=family") {
-		t.Fatalf("the caller's own review with family: %+v", st)
 	}
 }
 
@@ -812,7 +748,8 @@ func TestDeliveryChangesSurviveRestart(t *testing.T) {
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultFail, Commit: commitA, Note: "missing test"})
 	r.submit(r.a, r.workerSubmit("agent-net/w_1", commitB))
-	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepReview}, Result: protocol.StepResultPass, Commit: commitB, Fields: map[string]string{protocol.FieldFindingsOpen: "0"}})
+	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitB})
+	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepTest}, Result: protocol.StepResultPass, Commit: commitB, Fields: map[string]string{protocol.FieldSuite: protocol.SuiteChanged}})
 	before, _ := json.Marshal(r.get(id))
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
@@ -841,7 +778,7 @@ func TestDeliveryEvidenceIsAppendOnly(t *testing.T) {
 	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultFail, Commit: commitA})
 	for _, q := range []string{
 		`UPDATE delivery_evidence SET result='pass'`,
-		`UPDATE delivery_evidence SET fields='{"independent":"family"}'`,
+		`UPDATE delivery_evidence SET fields='{"suite":"full"}'`,
 		`DELETE FROM delivery_evidence`,
 	} {
 		_, err := r.s.db.Exec(q)
@@ -861,6 +798,10 @@ func TestLegacyRiskColumnsDoNotRequireReview(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
 	c := r.submit(r.a, r.workerSubmit("feat/legacy", commitA)).Change.Change
+	before, err := r.s.GetChange(c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.s.db.Exec(`UPDATE delivery_changes SET risk=4, sensitive_path='migrations' WHERE id=?`, c.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -868,10 +809,8 @@ func TestLegacyRiskColumnsDoNotRequireReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, st := range view.Steps {
-		if st.Step == protocol.StepReview && st.State != protocol.StepStateSkipped {
-			t.Fatalf("a legacy risk column still requires review: %+v", st)
-		}
+	if len(view.Steps) != len(before.Steps) {
+		t.Fatalf("legacy risk columns changed steps: %+v vs %+v", view.Steps, before.Steps)
 	}
 }
 

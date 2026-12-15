@@ -40,7 +40,7 @@ func TestBatchTipMergeRecordsThePostMergeTest(t *testing.T) {
 		t.Fatal("the post-merge test was not recorded from the tested batch tip")
 	}
 	if auto.Result != protocol.StepResultPass || auto.Fields[protocol.FieldSuite] != protocol.SuiteFull ||
-		auto.Fields[protocol.FieldRun] != "https://ci.example/run/42" || auto.Fields[protocol.FieldIndependent] == "" {
+		auto.Fields[protocol.FieldRun] != "https://ci.example/run/42" {
 		t.Fatalf("the recorded post-merge test: %+v", auto)
 	}
 	if !strings.Contains(auto.Note, "batch tip") {
@@ -93,7 +93,7 @@ func TestBatchGivesEveryChangeThePostMergeTestFromOneRun(t *testing.T) {
 			t.Fatalf("%s has no after-merge test from the batch run", b.id)
 		}
 		if auto.Result != protocol.StepResultPass || auto.Fields[protocol.FieldSuite] != protocol.SuiteFull ||
-			auto.Fields[protocol.FieldRun] != batchRun || auto.Fields[protocol.FieldIndependent] == "" {
+			auto.Fields[protocol.FieldRun] != batchRun {
 			t.Fatalf("%s recorded post-merge test: %+v", b.id, auto)
 		}
 		if !strings.Contains(auto.Note, "batch tip") {

@@ -85,7 +85,9 @@ func DeliveryCanonicalValue(key string, raw json.RawMessage) (json.RawMessage, e
 	var result any
 	switch key {
 	case "delivery.tests_before_merge":
-		requires := []string{"accept", "review"}
+		// Review is opt-in: only the review choice names it, as a clean
+		// review, so no default asks every change for one.
+		requires := []string{"accept"}
 		switch value {
 		case "optional":
 		case "suite":
@@ -136,6 +138,7 @@ func DeliveryShorthandValue(key string, raw json.RawMessage) (json.RawMessage, e
 	if err != nil {
 		return nil, err
 	}
+	canonical = withoutBareReview(canonical)
 	for _, choice := range choices {
 		b, _ := json.Marshal(choice)
 		want, _ := DeliveryCanonicalValue(key, b)
@@ -144,4 +147,25 @@ func DeliveryShorthandValue(key string, raw json.RawMessage) (json.RawMessage, e
 		}
 	}
 	return json.Marshal("custom")
+}
+
+// withoutBareReview drops the legacy bare "review" item from a stored rule.
+// Before review became opt-in every merge required review, so old rows name it
+// alone; it means nothing now, while review:findings_open=0 still asks for one.
+func withoutBareReview(raw json.RawMessage) json.RawMessage {
+	var items []string
+	if json.Unmarshal(raw, &items) != nil {
+		return raw
+	}
+	kept := make([]string, 0, len(items))
+	for _, item := range items {
+		if item != "review" {
+			kept = append(kept, item)
+		}
+	}
+	b, err := json.Marshal(kept)
+	if err != nil {
+		return raw
+	}
+	return b
 }

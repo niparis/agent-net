@@ -145,9 +145,10 @@ const (
 // Kinds of step owner. A step owner is a graph node (OwnerNode, a repo or an
 // agent): one of its sessions does the work, never a worker.
 // OwnerPerson is the owner of the network: the step becomes an Inbox item.
-// OwnerDelegate and OwnerNone are only for approve: delegate is anyone above
-// the node in the tree who holds merge (its repo lead), or the
-// owner, resolved when the step starts; none leaves the approval out.
+// OwnerDelegate is only for approve: anyone above the node in the tree who
+// holds merge (its repo lead), or the owner, resolved when the step starts.
+// OwnerNone leaves the step out, whatever its kind; a step owner "none" is
+// skipped.
 const (
 	OwnerMerger   = "merger"
 	OwnerCaller   = "caller"
@@ -156,16 +157,6 @@ const (
 	OwnerPerson   = "owner"
 	OwnerDelegate = "delegate"
 	OwnerNone     = "none"
-)
-
-// How independent a step's evidence must be from the change's author. The same
-// words are the values of the independent evidence field, which agent-net
-// sets: none (the author's own session), session (another session, same model
-// family) or family (another model family, a person, or GitHub).
-const (
-	IndependentNone    = "none"
-	IndependentSession = "session"
-	IndependentFamily  = "family"
 )
 
 // Where a failed step sends the change. Empty means OnFailCaller. Only the
@@ -182,7 +173,6 @@ const (
 	FieldTestsAdded   = "tests_added"   // test: yes or no
 	FieldSuite        = "suite"         // test: changed (the changed packages) or full
 	FieldFindingsOpen = "findings_open" // review: count of blocker findings not fixed
-	FieldIndependent  = "independent"   // set by agent-net, never by the reporter
 	FieldRun          = "run"           // the command run, or a CI run link
 	FieldTestedCommit = "tested_commit" // test: the commit the CI run tested (a batch tip)
 	FieldFailingTest  = "failing_test"  // test fail: the suites that failed, separated by semicolons
@@ -244,9 +234,6 @@ const ChangeIDPrefix = "ch_"
 // ShorthandCustom is what a step 6 delivery setting reads when the pipeline
 // says something that setting cannot.
 const ShorthandCustom = "custom"
-
-// reviewRequiredFrom is decision 2: review from difficulty hard up.
-const reviewRequiredFrom = "hard"
 
 // Limits on what a report may carry. The gateway refuses more.
 const (
@@ -364,10 +351,11 @@ func (o StepOwner) validateFor(step string) error {
 			}
 			return fmt.Errorf("owner %s is only for test, merge and release, not %s", o.Kind, step)
 		}
-	case OwnerDelegate, OwnerNone:
+	case OwnerDelegate:
 		if step != StepApprove {
 			return fmt.Errorf("owner %s is only for approve, not %s", o.Kind, step)
 		}
+	case OwnerNone:
 	default:
 		return fmt.Errorf("unknown owner kind %q; kinds are caller, node, merger, github, owner, delegate, none", o.Kind)
 	}
@@ -408,18 +396,13 @@ func (r Requirement) String() string {
 // PipelineStep is one step of a pipeline with its owner and rules.
 //
 // Requires lists steps that must have passed first, each listed earlier in
-// the pipeline. Independent is none, session or family (empty is none).
-// OnFail is caller or author (empty is caller). AfterMerge (in StepRef) is
-// true exactly for the steps listed after merge. RequiredFrom is a difficulty
-// (DifficultyLevels): below it the step is left out unless it ran anyway;
-// empty means always. A change with no difficulty label counts as normal.
+// the pipeline. OnFail is caller or author (empty is caller). AfterMerge (in
+// StepRef) is true exactly for the steps listed after merge.
 type PipelineStep struct {
 	StepRef
-	Owner        StepOwner     `json:"owner"`
-	Requires     []Requirement `json:"requires,omitempty"`
-	Independent  string        `json:"independent,omitempty"`
-	OnFail       string        `json:"on_fail,omitempty"`
-	RequiredFrom string        `json:"required_from,omitempty"`
+	Owner    StepOwner     `json:"owner"`
+	Requires []Requirement `json:"requires,omitempty"`
+	OnFail   string        `json:"on_fail,omitempty"`
 }
 
 // Pipeline is a repo's ordered delivery steps. Steps without a requirement
@@ -430,8 +413,7 @@ type Pipeline struct {
 
 // ChangeOrigin is where a change came from. WorkerID and SessionID name the
 // worker run and its session (the Agent-Net-Worker trailer names the same
-// session); Model and ModelFamily are the author's, used to judge
-// independence.
+// session); Model and ModelFamily are the author's.
 type ChangeOrigin struct {
 	*VisualEvidence
 	Kind        string `json:"kind"`
@@ -517,7 +499,7 @@ type Evidence struct {
 
 // States of one step of one change, from Pipeline.Status.
 const (
-	StepStateSkipped    = "skipped"     // left out: owner none, or below required_from and not run
+	StepStateSkipped    = "skipped"     // left out: owner none
 	StepStateWaiting    = "waiting"     // a requirement does not hold yet
 	StepStateReady      = "ready"       // may start now
 	StepStateRunning    = "running"     // a session claimed the task
@@ -586,32 +568,6 @@ func ModelFamily(harness, model string) string {
 		}
 	}
 	return ModelVendor(harness, model)
-}
-
-// IndependenceOf is the value agent-net writes into the independent field of
-// evidence done by by (a session ID, EvidenceByOwner or EvidenceByGitHub) with
-// model family byFamily, for a change with this origin.
-func IndependenceOf(author ChangeOrigin, by, byFamily string) string {
-	if by == EvidenceByOwner || by == EvidenceByGitHub || author.Kind == OriginPerson {
-		return IndependentFamily
-	}
-	if by == "" || by == author.SessionID {
-		return IndependentNone
-	}
-	if byFamily != "" && author.ModelFamily != "" && byFamily != author.ModelFamily {
-		return IndependentFamily
-	}
-	return IndependentSession
-}
-
-func independentEnough(rule, got string) bool {
-	switch rule {
-	case IndependentSession:
-		return got == IndependentSession || got == IndependentFamily
-	case IndependentFamily:
-		return got == IndependentFamily
-	}
-	return true
 }
 
 func difficultyRank(level string) int {
@@ -705,10 +661,6 @@ func validField(name, value string, condition bool) error {
 	case FieldSeverity:
 		if n, err := strconv.Atoi(value); err != nil || !ValidRateSeverity(n) {
 			return fmt.Errorf("severity must be %d to %d", RateSeverityMin, RateSeverityMax)
-		}
-	case FieldIndependent:
-		if value != IndependentNone && value != IndependentSession && value != IndependentFamily {
-			return errors.New("independent must be none, session or family")
 		}
 	case FieldMergedCommit:
 		if !ValidCommit(value) {
@@ -961,20 +913,10 @@ func (p Pipeline) Validate() error {
 		if err := s.Owner.validateFor(s.Step); err != nil {
 			return fmt.Errorf("%s: %w", s.StepRef, err)
 		}
-		switch s.Independent {
-		case "", IndependentNone, IndependentSession, IndependentFamily:
-		default:
-			return fmt.Errorf("%s: independent must be none, session or family", s.StepRef)
-		}
 		switch s.OnFail {
 		case "", OnFailCaller, OnFailAuthor:
 		default:
 			return fmt.Errorf("%s: on_fail must be caller or author", s.StepRef)
-		}
-		if s.RequiredFrom != "" {
-			if err := validDifficulty(s.RequiredFrom); err != nil {
-				return fmt.Errorf("%s: required_from %w", s.StepRef, err)
-			}
 		}
 		for _, r := range s.Requires {
 			if r.StepRef == s.StepRef {
@@ -1038,21 +980,9 @@ func (p Pipeline) Validate() error {
 }
 
 // leftOut says why a step is left out of this change, or "" when it is not.
-// A step below its required_from still counts when it ran (has evidence). A
-// change with no difficulty label counts as normal.
-func leftOut(s PipelineStep, c Change, latest *Evidence) string {
+func leftOut(s PipelineStep) string {
 	if s.Owner.Kind == OwnerNone {
 		return "left out: owner none"
-	}
-	if s.RequiredFrom == "" || latest != nil {
-		return ""
-	}
-	have := c.Difficulty
-	if difficultyRank(have) < 0 {
-		have = "normal"
-	}
-	if difficultyRank(have) < difficultyRank(s.RequiredFrom) {
-		return "left out: required from difficulty " + s.RequiredFrom + ", the change is " + have
 	}
 	return ""
 }
@@ -1071,39 +1001,25 @@ func shortCommit(commit string) string {
 	return commit
 }
 
-// latest returns the step's latest counted evidence on this change's current
-// revision and the commit the step runs on, and a note when a newer pass did
-// not count because it was not independent enough. The latest is the one with
-// the highest At; on a tie, the later in the list.
-func latest(s PipelineStep, c Change, evidence []Evidence) (*Evidence, string) {
-	best, ignored := -1, -1
+// latest returns the step's latest evidence on this change's current revision
+// and the commit the step runs on. The latest is the one with the highest At;
+// on a tie, the later in the list.
+func latest(s PipelineStep, c Change, evidence []Evidence) *Evidence {
+	best := -1
 	newer := func(i, than int) bool { return than < 0 || evidence[i].At >= evidence[than].At }
 	commit := commitFor(s, c)
 	for i, e := range evidence {
 		if e.ChangeID != c.ID || e.Revision != c.Revision || e.StepRef != s.StepRef || commit == "" || e.Commit != commit {
 			continue
 		}
-		if e.Result == StepResultPass && !independentEnough(s.Independent, e.Fields[FieldIndependent]) {
-			if newer(i, ignored) {
-				ignored = i
-			}
-		} else if newer(i, best) {
+		if newer(i, best) {
 			best = i
 		}
 	}
-	note := ""
-	if ignored >= 0 && (best < 0 || evidence[ignored].At > evidence[best].At || evidence[ignored].At == evidence[best].At && ignored > best) {
-		e := evidence[ignored]
-		got := e.Fields[FieldIndependent]
-		if got == "" {
-			got = "not set"
-		}
-		note = fmt.Sprintf("the pass by %s does not count: %s needs independent=%s, it is %s", e.By, s.StepRef, s.Independent, got)
-	}
 	if best < 0 {
-		return nil, note
+		return nil
 	}
-	return &evidence[best], note
+	return &evidence[best]
 }
 
 // missing lists what keeps step s from starting on change c.
@@ -1114,10 +1030,10 @@ func (p Pipeline) missing(s PipelineStep, c Change, evidence []Evidence) []strin
 	}
 	for _, r := range s.Requires {
 		t, _ := p.Find(r.StepRef)
-		ev, _ := latest(t, c, evidence)
-		if leftOut(t, c, ev) != "" {
+		if leftOut(t) != "" {
 			continue
 		}
+		ev := latest(t, c, evidence)
 		if t.AfterMerge && c.MergedCommit == "" {
 			out = append(out, r.String()+": waits for the merge")
 			continue
@@ -1154,9 +1070,8 @@ func (p Pipeline) Status(c Change, evidence []Evidence) []StepStatus {
 	out := make([]StepStatus, 0, len(p.Steps))
 	for _, s := range p.Steps {
 		st := StepStatus{StepRef: s.StepRef, Owner: s.Owner}
-		ev, note := latest(s, c, evidence)
-		st.Note = note
-		if why := leftOut(s, c, ev); why != "" {
+		ev := latest(s, c, evidence)
+		if why := leftOut(s); why != "" {
 			st.State, st.Note = StepStateSkipped, why
 		} else if ev != nil {
 			e := *ev
@@ -1189,8 +1104,7 @@ func (p Pipeline) Ready(ref StepRef, c Change, evidence []Evidence) (bool, []str
 	if !ok {
 		return false, []string{ref.String() + " is not in the pipeline"}
 	}
-	ev, _ := latest(s, c, evidence)
-	if why := leftOut(s, c, ev); why != "" {
+	if why := leftOut(s); why != "" {
 		return false, []string{ref.String() + " is " + why}
 	}
 	missing := p.missing(s, c, evidence)
@@ -1223,8 +1137,7 @@ func (p Pipeline) NextSteps(c Change, evidence []Evidence) []StepRef {
 // Accepts checks a step report before the gateway stores it: the evidence is
 // valid, for this change, for a step of the pipeline that is not left out,
 // on the change's current revision and on the commit that step runs on. It
-// does not check Ready (the gateway checks it for merge passes) or independence (a pass that is not independent enough
-// is kept, and Status says it does not count).
+// does not check Ready (the gateway checks it for merge passes).
 func (p Pipeline) Accepts(c Change, e Evidence) error {
 	if err := e.Validate(); err != nil {
 		return err
@@ -1340,9 +1253,10 @@ func (p Pipeline) ReportFields(ref StepRef) []string {
 
 // PipelineFromShorthand builds the pipeline the three step 6 delivery settings
 // describe (the mapping table in the design), every step owned by the caller:
-// accept, test, review (from difficulty hard), approve for merge, merge.
-// Deploy rule ask or owner adds approve for deploy and deploy after merge;
-// brief adds no deploy step, because a deploy step
+// accept, test, review, approve for merge, merge. Review is left out (owner
+// none) unless the tests choice is suite-new-tests-review, which asks for a
+// clean review. Deploy rule ask or owner adds approve for deploy and deploy
+// after merge; brief adds no deploy step, because a deploy step
 // exists only when the repo's recipe has one. The settings say only what merge
 // and deploy require and who approves; the steps after merge (CI, release,
 // verify) come from a repo's recipe, as in PipelineToday.
@@ -1356,8 +1270,8 @@ func PipelineFromShorthand(tests, merge, deploy string) (Pipeline, error) {
 		return Pipeline{}, fmt.Errorf("deploy_rule must be brief, ask or owner, not %q", deploy)
 	}
 	caller := StepOwner{Kind: OwnerCaller}
-	review := PipelineStep{StepRef: StepRef{Step: StepReview}, Owner: caller, Independent: IndependentNone, RequiredFrom: reviewRequiredFrom}
-	reviewReq := Requirement{StepRef: review.StepRef}
+	review := PipelineStep{StepRef: StepRef{Step: StepReview}, Owner: StepOwner{Kind: OwnerNone}}
+	var reviewReq *Requirement
 	var testReq *Requirement
 	switch tests {
 	case TestsOptional:
@@ -1366,14 +1280,17 @@ func PipelineFromShorthand(tests, merge, deploy string) (Pipeline, error) {
 	case TestsSuiteNewTests, TestsSuiteNewTestsReview:
 		testReq = &Requirement{StepRef: StepRef{Step: StepTest}, Fields: map[string]string{FieldSuite: FieldAny, FieldTestsAdded: FieldYes}}
 		if tests == TestsSuiteNewTestsReview {
-			review.RequiredFrom = ""
-			reviewReq.Fields = map[string]string{FieldFindingsOpen: "0"}
+			review.Owner = caller
+			reviewReq = &Requirement{StepRef: review.StepRef, Fields: map[string]string{FieldFindingsOpen: "0"}}
 		}
 	default:
 		return Pipeline{}, fmt.Errorf("tests_before_merge must be optional, suite, suite-new-tests or suite-new-tests-review, not %q", tests)
 	}
 	approveMerge := StepRef{Step: StepApprove, For: StepMerge}
-	requires := []Requirement{{StepRef: StepRef{Step: StepAccept}}, reviewReq}
+	requires := []Requirement{{StepRef: StepRef{Step: StepAccept}}}
+	if reviewReq != nil {
+		requires = append(requires, *reviewReq)
+	}
 	if testReq != nil {
 		requires = append(requires, *testReq)
 	}
@@ -1395,12 +1312,13 @@ func PipelineFromShorthand(tests, merge, deploy string) (Pipeline, error) {
 }
 
 // PipelineToday is the owner's way today, with every step owned by the caller
-// and no approvals: accept; the caller's test (suite is what it ran) and, from
-// difficulty hard, an independent review; merge into the release branch; then
-// on the merged commit the CI test of the full suite; release, which needs that
-// test on that exact commit (fast-forward main, tag, release workflow,
-// install); verify. Its shorthand reads suite, full, brief: the network
-// defaults. Each call returns a fresh copy.
+// and no approvals: accept; the caller's test (suite is what it ran); merge
+// into the release branch; then on the merged commit the CI test of the full
+// suite; release, which needs that test on that exact commit (fast-forward
+// main, tag, release workflow, install); verify. Review stays in the pipeline
+// as a skipped step, so a repo or a claim can still ask for one. Its shorthand
+// reads suite, full, brief: the network defaults. Each call returns a fresh
+// copy.
 func PipelineToday() Pipeline {
 	p, err := PipelineFromShorthand(TestsSuite, MergeFull, DeployBrief)
 	if err != nil {
@@ -1462,10 +1380,6 @@ func testsPart(p Pipeline) string {
 			test = r.String()
 		case StepRef{Step: StepReview}:
 			review = r.String()
-			if _, clean := r.Fields[FieldFindingsOpen]; clean {
-				s, _ := p.Find(r.StepRef)
-				review += " from " + s.RequiredFrom
-			}
 		}
 	}
 	return test + " | " + review
@@ -1706,8 +1620,8 @@ type StepClaimResult struct {
 // session. SessionID is the reporting session (the daemon fills it). DoneBy,
 // when set, is a worker the reporter started that did the work (a review
 // worker on another model family), or owner for direct approval of a delegated
-// step. It becomes the evidence's By and decides independence. The gateway
-// fills the revision, the model and independent field, then checks the report.
+// step. It becomes the evidence's By. The gateway fills the revision and the
+// model, then checks the report.
 type StepReportRequest struct {
 	SessionID string `json:"session_id"`
 	ChangeID  string `json:"change_id"`
@@ -1763,9 +1677,6 @@ func (q StepReportRequest) Validate() error {
 	}
 	if !ValidCommit(q.Commit) {
 		return errors.New("commit must be the full hash of the exact commit you checked")
-	}
-	if _, set := q.Fields[FieldIndependent]; set {
-		return errors.New("independent is set by agent-net, not by the reporter")
 	}
 	if _, set := q.Fields[FieldOwnerWordsSession]; set {
 		return errors.New("owner_words_session is set by agent-net, not by the reporter")

@@ -38,7 +38,7 @@ func TestDeliveryOwnerGraphEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 	step, _ = p.Find(protocol.StepRef{Step: protocol.StepReview})
-	if step.Owner.Kind != protocol.OwnerCaller {
+	if step.Owner.Kind != protocol.OwnerNone {
 		t.Fatalf("default review owner: %+v", step.Owner)
 	}
 }
@@ -997,7 +997,7 @@ func TestDeliveryDelegateDirectOwnerApproval(t *testing.T) {
 	id := r.submit(r.a, r.workerSubmit("feature/direct-owner", commitA)).Change.Change.ID
 	q := protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge}, Result: protocol.StepResultPass, Commit: commitA, DoneBy: protocol.EvidenceByOwner}
 	result, err := r.report(r.a, q)
-	if err != nil || result.Evidence.By != protocol.EvidenceByOwner || result.Evidence.ReportedBy != r.caller || result.Evidence.Fields[protocol.FieldIndependent] != protocol.IndependentFamily {
+	if err != nil || result.Evidence.By != protocol.EvidenceByOwner || result.Evidence.ReportedBy != r.caller {
 		t.Fatalf("direct owner approval: %+v, %v", result, err)
 	}
 }

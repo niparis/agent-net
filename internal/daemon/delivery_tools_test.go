@@ -571,9 +571,9 @@ func TestDeliveryGatewayErrorsReachTheAgent(t *testing.T) {
 	}
 	// A report the contract refuses never reaches the gateway.
 	_, err = lc.call(protocol.OpStepReport, protocol.StepReportArgs{Change: "ch_1", StepRef: protocol.StepRef{Step: protocol.StepTest}, Result: protocol.StepResultPass, Commit: commit,
-		Fields: map[string]string{protocol.FieldIndependent: "family"}})
-	if err == nil || !strings.Contains(err.Error(), "independent is set by agent-net") {
-		t.Fatalf("report with independent: %v", err)
+		Fields: map[string]string{protocol.FieldOwnerWordsSession: "s_1"}})
+	if err == nil || !strings.Contains(err.Error(), "owner_words_session is set by agent-net") {
+		t.Fatalf("report with owner_words_session: %v", err)
 	}
 	if got := f.frames(protocol.FrameStepReport); len(got) != 1 {
 		t.Fatalf("step.report sent %d times, want 1", len(got))

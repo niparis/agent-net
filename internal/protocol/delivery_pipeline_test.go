@@ -106,7 +106,6 @@ func TestPipelineValidate(t *testing.T) {
 		{"unknown owner", []PipelineStep{step(refReview, StepOwner{Kind: "robot"})}, `unknown owner kind "robot"`},
 		{"github review", []PipelineStep{step(refReview, StepOwner{Kind: OwnerGitHub})}, "github is only for test and merge"},
 		{"delegate merge", []PipelineStep{step(refMerge, StepOwner{Kind: OwnerDelegate})}, "delegate is only for approve"},
-		{"none test", []PipelineStep{step(refTest, StepOwner{Kind: OwnerNone})}, "none is only for approve"},
 		{"requires unknown", []PipelineStep{step(refMerge, caller, req(refTest))}, "merge requires test, which is not earlier in the pipeline"},
 		{"requires later", []PipelineStep{step(refMerge, caller, req(refTest)), step(refTest, caller)}, "merge requires test, which is not earlier in the pipeline"},
 		{"requires the other test", []PipelineStep{step(refTest, caller), step(refMerge, caller), step(refRelease, caller, req(refTestAfter))}, "release after merge requires test after merge, which is not earlier"},
@@ -119,9 +118,7 @@ func TestPipelineValidate(t *testing.T) {
 		{"approve merge without merge", []PipelineStep{step(refApproveMerge, person)}, "approve for merge needs a merge step"},
 		{"approve deploy without deploy", []PipelineStep{step(StepRef{Step: StepApprove, For: StepDeploy}, person)}, "approve for deploy needs a deploy step"},
 		{"deploy without approve", []PipelineStep{step(StepRef{Step: StepApprove, For: StepDeploy}, person), step(StepRef{Step: StepDeploy}, caller)}, "deploy must require approve for deploy"},
-		{"bad independent", []PipelineStep{{StepRef: refReview, Owner: caller, Independent: "model"}}, "independent must be none, session or family"},
 		{"bad on_fail", []PipelineStep{{StepRef: refReview, Owner: caller, OnFail: "drop"}}, "on_fail must be caller or author"},
-		{"bad required_from", []PipelineStep{{StepRef: refReview, Owner: caller, RequiredFrom: "huge"}}, "required_from must be one of"},
 		{"bad field name", []PipelineStep{step(refTest, caller), step(refMerge, caller, Requirement{StepRef: refTest, Fields: map[string]string{"Suite": "full"}})}, `field name "Suite"`},
 		{"bad field value", []PipelineStep{step(refTest, caller), step(refMerge, caller, Requirement{StepRef: refTest, Fields: map[string]string{FieldSuite: "most"}})}, "suite must be changed or full"},
 	}
@@ -138,6 +135,10 @@ func TestPipelineValidate(t *testing.T) {
 	if err := twice.Validate(); err != nil {
 		t.Fatalf("test before and after merge: %v", err)
 	}
+	// Any step may be left out with owner none.
+	if err := (Pipeline{Steps: []PipelineStep{step(refReview, StepOwner{Kind: OwnerNone})}}).Validate(); err != nil {
+		t.Fatalf("a review owned by none: %v", err)
+	}
 	if err := PipelineToday().Validate(); err != nil {
 		t.Fatalf("today's pipeline: %v", err)
 	}
@@ -153,7 +154,7 @@ func TestReadyNeedsEvidenceOnTheExactCommit(t *testing.T) {
 	}
 	c := testChange()
 	review := func(at int64) Evidence {
-		return pass(c, refReview, at, map[string]string{FieldFindingsOpen: "0", FieldIndependent: IndependentFamily})
+		return pass(c, refReview, at, map[string]string{FieldFindingsOpen: "0"})
 	}
 	added := map[string]string{FieldSuite: SuiteChanged, FieldTestsAdded: FieldYes}
 	good := []Evidence{pass(c, refAccept, 1, nil), review(2), pass(c, refTest, 3, added)}
@@ -260,9 +261,9 @@ func TestNewHeadBumpsRevisionAndDropsOldEvidence(t *testing.T) {
 	}
 }
 
-// Today's pipeline: test follows accept; review is left out below
-// difficulty hard; approve is none; merge waits for accept and test; after
-// merge CI tests the merged commit, then release, then verify.
+// Today's pipeline: test follows accept; review is left out; approve is none;
+// merge waits for accept and test; after merge CI tests the merged commit,
+// then release, then verify.
 func TestTodayRunsInOrder(t *testing.T) {
 	p := PipelineToday()
 	c := testChange()
@@ -319,6 +320,42 @@ func TestTodayRunsInOrder(t *testing.T) {
 	}
 }
 
+// Wave 4A-2b follow-up: review is opt-in. Today's pipeline leaves it out and
+// merges on accept and test alone; suite-new-tests-review asks for a clean one.
+func TestReviewIsOffByDefaultAndOptIn(t *testing.T) {
+	p := PipelineToday()
+	if step, ok := p.Find(refReview); !ok || step.Owner.Kind != OwnerNone {
+		t.Fatalf("today's review step = %+v, found %v", step, ok)
+	}
+	c := testChange()
+	c.Difficulty = "hard"
+	ev := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged})}
+	if ok, missing := p.Ready(refMerge, c, ev); !ok {
+		t.Fatalf("merge without review: %v", missing)
+	}
+	for _, st := range p.Status(c, ev) {
+		if st.Step == StepReview && st.State != StepStateSkipped {
+			t.Fatalf("review state = %s", st.State)
+		}
+	}
+
+	p, err := PipelineFromShorthand(TestsSuiteNewTestsReview, MergeFull, DeployBrief)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if step, _ := p.Find(refReview); step.Owner.Kind != OwnerCaller {
+		t.Fatalf("opt-in review owner = %s", step.Owner.Kind)
+	}
+	added := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged, FieldTestsAdded: FieldYes})}
+	if ok, _ := p.Ready(refMerge, c, added); ok {
+		t.Fatal("suite-new-tests-review merged without review")
+	}
+	added = append(added, pass(c, refReview, 3, map[string]string{FieldFindingsOpen: "0"}))
+	if ok, missing := p.Ready(refMerge, c, added); !ok {
+		t.Fatalf("a clean review did not unblock merge: %v", missing)
+	}
+}
+
 // A step owner may close a change without merge: nothing more starts.
 func TestCloseStopsTheChange(t *testing.T) {
 	p := PipelineToday()
@@ -333,97 +370,6 @@ func TestCloseStopsTheChange(t *testing.T) {
 	}
 	if st := p.Status(c, []Evidence{closed}); st[0].State != StepStateClosed {
 		t.Fatalf("accept state = %s", st[0].State)
-	}
-}
-
-// From difficulty hard, review is required and runs beside accept;
-// below it, a review that did run still counts ("review when present"). No
-// label counts as normal.
-func TestReviewRequiredFromHard(t *testing.T) {
-	p := PipelineToday()
-	c := testChange()
-	c.Difficulty = "hard"
-	if got := p.NextSteps(c, nil); !reflect.DeepEqual(got, []StepRef{refAccept, refReview}) {
-		t.Fatalf("hard first steps = %v", got)
-	}
-	ev := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged})}
-	if ok, missing := p.Ready(refMerge, c, ev); ok || !strings.Contains(strings.Join(missing, "; "), "review: no pass") {
-		t.Fatalf("hard change merged without review: %v %v", ok, missing)
-	}
-	c.Difficulty = "very_complex"
-	if ok, _ := p.Ready(refMerge, c, ev); ok {
-		t.Fatal("very_complex change merged without review")
-	}
-	for _, d := range []string{"", "simple", "normal"} {
-		c.Difficulty = d
-		if ok, missing := p.Ready(refMerge, c, ev); !ok {
-			t.Fatalf("difficulty %q waits for review: %v", d, missing)
-		}
-	}
-	failed := Evidence{ChangeID: c.ID, Revision: 1, StepRef: refReview, Result: StepResultFail, Commit: commitA, By: "s_r", At: 3}
-	if ok, _ := p.Ready(refMerge, c, append(ev, failed)); ok {
-		t.Fatal("a failed optional review did not hold the merge")
-	}
-}
-
-// A pass counts for an independent step only when agent-net found it
-// independent enough; a fail always counts.
-func TestIndependentReview(t *testing.T) {
-	p := PipelineToday()
-	for i := range p.Steps {
-		if p.Steps[i].Step == StepReview {
-			p.Steps[i].Independent = IndependentFamily
-		}
-	}
-	c := testChange()
-	c.Difficulty = "hard"
-	base := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged})}
-	same := pass(c, refReview, 3, map[string]string{FieldIndependent: IndependentSession})
-	if ok, _ := p.Ready(refMerge, c, append(base, same)); ok {
-		t.Fatal("a same-family review counted")
-	}
-	st := p.Status(c, append(base, same))
-	if st[2].StepRef != refReview || st[2].State != StepStateReady || !strings.Contains(st[2].Note, "needs independent=family") {
-		t.Fatalf("review status = %+v", st[2])
-	}
-	other := pass(c, refReview, 4, map[string]string{FieldIndependent: IndependentFamily})
-	if ok, missing := p.Ready(refMerge, c, append(base, same, other)); !ok {
-		t.Fatalf("an other-family review did not count: %v", missing)
-	}
-
-	author := ChangeOrigin{Kind: OriginWorker, WorkerID: "w_1", SessionID: "s_a", ModelFamily: "anthropic"}
-	for _, tc := range []struct{ by, family, want string }{
-		{"s_a", "anthropic", IndependentNone},
-		{"s_b", "anthropic", IndependentSession},
-		{"s_b", "deepseek", IndependentFamily},
-		{"s_b", "", IndependentSession},
-		{EvidenceByOwner, "", IndependentFamily},
-		{EvidenceByGitHub, "", IndependentFamily},
-	} {
-		if got := IndependenceOf(author, tc.by, tc.family); got != tc.want {
-			t.Errorf("IndependenceOf(%s, %s) = %s, want %s", tc.by, tc.family, got, tc.want)
-		}
-	}
-	if got := IndependenceOf(ChangeOrigin{Kind: OriginPerson, Person: "owner"}, "s_b", "anthropic"); got != IndependentFamily {
-		t.Errorf("a model reviewing a person's work = %s", got)
-	}
-}
-
-// With independence none, the author's own pass counts.
-func TestReviewNoneCountsTheAuthor(t *testing.T) {
-	p := PipelineToday()
-	c := testChange()
-	c.Difficulty = "hard"
-	base := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged})}
-	own := pass(c, refReview, 3, map[string]string{FieldIndependent: IndependentNone})
-	ev := append(base, own)
-	if ok, missing := p.Ready(refMerge, c, ev); !ok {
-		t.Fatalf("the author's own review did not count: %v", missing)
-	}
-	for _, st := range p.Status(c, ev) {
-		if st.Step == StepReview && (st.State != StepStatePassed || st.Note != "") {
-			t.Fatalf("review status = %+v", st)
-		}
 	}
 }
 
@@ -509,7 +455,7 @@ func TestShorthandPipelinesReadBack(t *testing.T) {
 	for _, s := range today.Steps {
 		refs = append(refs, s.StepRef)
 		want := OwnerCaller
-		if s.Step == StepApprove {
+		if s.Step == StepApprove || s.Step == StepReview {
 			want = OwnerNone
 		}
 		if s.Owner.Kind != want {
@@ -522,7 +468,7 @@ func TestShorthandPipelinesReadBack(t *testing.T) {
 	// A fresh copy each time: changing one must not change the next.
 	p := PipelineToday()
 	p.Steps[0].Owner.Kind = OwnerPerson
-	p.Steps[4].Requires[2].Fields[FieldSuite] = SuiteFull
+	p.Steps[4].Requires[1].Fields[FieldSuite] = SuiteFull
 	if !reflect.DeepEqual(PipelineToday(), today) {
 		t.Fatal("PipelineToday shares memory between calls")
 	}
@@ -544,9 +490,9 @@ func TestShorthandTable(t *testing.T) {
 		approveMerge         string
 		approveDeploy        string
 	}{
-		{TestsOptional, MergeFull, DeployBrief, "accept, review, approve for merge", OwnerNone, ""},
-		{TestsSuite, MergeDelegated, DeployAsk, "accept, review, test(suite=*), approve for merge", OwnerDelegate, OwnerDelegate},
-		{TestsSuiteNewTests, MergeAsk, DeployOwner, "accept, review, test(suite=*, tests_added=yes), approve for merge", OwnerPerson, OwnerPerson},
+		{TestsOptional, MergeFull, DeployBrief, "accept, approve for merge", OwnerNone, ""},
+		{TestsSuite, MergeDelegated, DeployAsk, "accept, test(suite=*), approve for merge", OwnerDelegate, OwnerDelegate},
+		{TestsSuiteNewTests, MergeAsk, DeployOwner, "accept, test(suite=*, tests_added=yes), approve for merge", OwnerPerson, OwnerPerson},
 		{TestsSuiteNewTestsReview, MergeFull, DeployBrief, "accept, review(findings_open=0), test(suite=*, tests_added=yes), approve for merge", OwnerNone, ""},
 	}
 	for _, tc := range cases {
@@ -557,6 +503,13 @@ func TestShorthandTable(t *testing.T) {
 		if got := reqs(p); got != tc.requires {
 			t.Errorf("%s: merge requires %s, want %s", tc.tests, got, tc.requires)
 		}
+		wantReview := OwnerNone
+		if tc.tests == TestsSuiteNewTestsReview {
+			wantReview = OwnerCaller
+		}
+		if got := owner(p, refReview); got != wantReview {
+			t.Errorf("%s: review owner %s, want %s", tc.tests, got, wantReview)
+		}
 		if got := owner(p, refApproveMerge); got != tc.approveMerge {
 			t.Errorf("%s: approve for merge owner %s, want %s", tc.merge, got, tc.approveMerge)
 		}
@@ -566,14 +519,6 @@ func TestShorthandTable(t *testing.T) {
 		// Deploy brief cannot add a deploy step by itself.
 		if _, has := p.Find(refDeploy); has != (tc.deploy != DeployBrief) {
 			t.Errorf("%s: deploy step present = %v", tc.deploy, has)
-		}
-		review, _ := p.Find(refReview)
-		wantFrom := "hard"
-		if tc.tests == TestsSuiteNewTestsReview {
-			wantFrom = ""
-		}
-		if review.RequiredFrom != wantFrom || review.Independent != IndependentNone {
-			t.Errorf("%s: review %+v", tc.tests, review)
 		}
 	}
 	for _, tests := range []string{TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview} {
@@ -601,7 +546,7 @@ func TestShorthandTable(t *testing.T) {
 
 	// What a shorthand cannot say reads as custom.
 	p := PipelineToday()
-	p.Steps[4].Requires[2].Fields[FieldSuite] = SuiteFull
+	p.Steps[4].Requires[1].Fields[FieldSuite] = SuiteFull
 	if tests, merge, deploy := p.Shorthand(); tests != ShorthandCustom || merge != MergeFull || deploy != DeployBrief {
 		t.Errorf("suite=full reads %s/%s/%s", tests, merge, deploy)
 	}
@@ -716,7 +661,7 @@ func TestValidateEvidenceAndChange(t *testing.T) {
 		}
 	}
 
-	e := pass(c, refTest, 1, map[string]string{FieldSuite: SuiteFull, FieldTestsAdded: "yes", FieldFindingsOpen: "3", FieldIndependent: IndependentNone, FieldRun: "go test ./..."})
+	e := pass(c, refTest, 1, map[string]string{FieldSuite: SuiteFull, FieldTestsAdded: "yes", FieldFindingsOpen: "3", FieldRun: "go test ./..."})
 	if err := e.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -732,7 +677,6 @@ func TestValidateEvidenceAndChange(t *testing.T) {
 		{"short commit", func(e *Evidence) { e.Commit = "aaaaaaa" }, "commit must be a full commit hash"},
 		{"tests_added", func(e *Evidence) { e.Fields = map[string]string{FieldTestsAdded: "maybe"} }, "tests_added must be yes or no"},
 		{"findings", func(e *Evidence) { e.Fields = map[string]string{FieldFindingsOpen: "-1"} }, "findings_open must be a count"},
-		{"independent", func(e *Evidence) { e.Fields = map[string]string{FieldIndependent: "yes"} }, "independent must be none, session or family"},
 		{"merged commit", func(e *Evidence) { e.Fields = map[string]string{FieldMergedCommit: "main"} }, "merged_commit must be a full commit hash"},
 		{"too many", func(e *Evidence) { e.Fields = many }, "at most 16 fields"},
 		{"long value", func(e *Evidence) {
@@ -777,11 +721,6 @@ func TestDeliveryFrameRequests(t *testing.T) {
 		}
 	}
 	bad := report
-	bad.Fields = map[string]string{FieldIndependent: IndependentFamily}
-	if err := bad.Validate(); err == nil || !strings.Contains(err.Error(), "independent is set by agent-net") {
-		t.Fatalf("reporter set independent: %v", err)
-	}
-	bad = report
 	bad.SessionID = ""
 	if err := bad.Validate(); err == nil {
 		t.Fatal("report without a session accepted")

@@ -142,22 +142,6 @@ func TestPipelineSettingsRenderCustomDeployApprover(t *testing.T) {
 	}
 }
 
-func TestPipelineSettingsResolveReviewRules(t *testing.T) {
-	snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{
-		{Key: "delivery.pipeline.review.required_from", Level: "repo", Scope: "demo", Value: json.RawMessage(`"normal"`)},
-		{Key: "delivery.pipeline.review.independent", Level: "repo", Scope: "demo", Value: json.RawMessage(`"session"`)},
-		{Key: "delivery.pipeline.review.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["test"]`)},
-	}}
-	p, err := PipelineFromSettings(snap, "demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	review, _ := p.Find(StepRef{Step: StepReview})
-	if review.RequiredFrom != "normal" || review.Independent != IndependentSession || len(review.Requires) != 1 || review.Requires[0].Step != StepTest {
-		t.Fatalf("review rules = %+v", review)
-	}
-}
-
 func TestMergeSuiteAndTestsAddedBothRequired(t *testing.T) {
 	snap := settings.Snapshot{DeliveryPipelineCutover: true, Values: []settings.Value{{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review","test:suite","test:tests_added"]`)}}}
 	for _, canonical := range []bool{true, false} {
@@ -187,6 +171,53 @@ func TestMergeSuiteAndTestsAddedBothRequired(t *testing.T) {
 	}
 }
 
+// A repo whose stored merge requirements still name the old bare "review"
+// copied from the default reads as the suite shorthand: review is not required.
+func TestPipelineSettingsIgnoreLegacyBareReview(t *testing.T) {
+	snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{
+		{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review","test:suite"]`)},
+	}}
+	p, err := PipelineFromSettings(snap, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tests, _, _ := p.Shorthand(); tests != TestsSuite {
+		t.Fatalf("legacy bare review reads as %q, want %q", tests, TestsSuite)
+	}
+	if step, ok := p.Find(refReview); !ok || step.Owner.Kind != OwnerNone {
+		t.Fatalf("legacy bare review step = %+v, found %v", step, ok)
+	}
+	c := testChange()
+	ev := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged})}
+	if ok, missing := p.Ready(refMerge, c, ev); !ok {
+		t.Fatalf("merge waited for review: %v", missing)
+	}
+}
+
+// A clean review requirement still turns review on, even in a combination the
+// shorthand cannot express.
+func TestPipelineSettingsTurnReviewOnForACleanReview(t *testing.T) {
+	snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{
+		{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review:findings_open=0","test:suite"]`)},
+	}}
+	p, err := PipelineFromSettings(snap, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if step, _ := p.Find(refReview); step.Owner.Kind != OwnerCaller {
+		t.Fatalf("review owner = %s, want caller", step.Owner.Kind)
+	}
+	c := testChange()
+	ev := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged})}
+	if ok, _ := p.Ready(refMerge, c, ev); ok {
+		t.Fatal("merge passed without the required review")
+	}
+	ev = append(ev, pass(c, refReview, 3, map[string]string{FieldFindingsOpen: "0"}))
+	if ok, missing := p.Ready(refMerge, c, ev); !ok {
+		t.Fatalf("a clean review did not unblock merge: %v", missing)
+	}
+}
+
 // Wave 4A-2a: a pipeline has no risk threshold, and a value an older settings
 // snapshot holds for the removed key changes nothing.
 func TestPipelineCarriesNoRequiredRisk(t *testing.T) {
@@ -201,13 +232,8 @@ func TestPipelineCarriesNoRequiredRisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), "required_risk") {
-		t.Fatalf("pipeline carries required_risk: %s", raw)
-	}
-	for _, st := range p.Status(testChange(), nil) {
-		if st.Step == StepReview && st.State != StepStateSkipped {
-			t.Fatalf("a normal change needs no review: %+v", st)
-		}
+	if strings.Contains(string(raw), "required_risk") || strings.Contains(string(raw), "required_from") {
+		t.Fatalf("pipeline carries required_risk or required_from: %s", raw)
 	}
 }
 

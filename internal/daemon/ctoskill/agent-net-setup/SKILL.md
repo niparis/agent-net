@@ -35,8 +35,8 @@ Order of the answer: tier 1 table, then tier 2 lines that apply, then one line "
    - merge queue: merger_start (Sonnet is enough; it runs test + merge + release-after-merge) - best when several workers land in parallel
    - lead merges members' work: members hand their branch to the repo lead (the default for a repo with a lead)
    - approval gate: merge_authority delegated (someone above holds merge) or ask (owner per merge)
-   Tests: tests_before_merge optional | suite | suite-new-tests | suite-new-tests-review. Evidence: delivery.pipeline.merge.requires (accept, review, test:suite by default). Approvers: see (2).
-7. **Review** - required from difficulty hard by default. Independence: delivery.pipeline.review.independent none | session | family. Deep review = family (another model family). The caller can name a reviewer session.
+   Tests: tests_before_merge optional | suite | suite-new-tests | suite-new-tests-review. Evidence: delivery.pipeline.merge.requires (accept, test:suite by default; review is opt-in). Approvers: see (2).
+7. **Review** - optional/manual step. The caller can name a reviewer session.
 8. **Release** - with a merger: merger releases after merge (delivery_owner_set step release, after_merge true, node @merger). Without: caller. Test-only trains do not release.
 9. **Deploy** - deploys edge from deployer (e.g. homelab-agent) to app; deploy_rule brief (deploy as briefed) | ask | owner. Deploy scope follows the edge.
 10. **Edges to other repos** - depends (consumer -> provider) with rule normal | auto | ask | never. auto = the provider acts on the consumer's requests without the owner.
@@ -49,7 +49,7 @@ Order of the answer: tier 1 table, then tier 2 lines that apply, then one line "
 
 ## Common recipes
 
-- **Solo app repo**: own agent as lead, workers_code, caller merges with suite, review from hard, deploy via homelab deploys edge with brief.
+- **Solo app repo**: own agent as lead, workers_code, caller merges with suite, deploy via homelab deploys edge with brief.
 - **Busy repo, many workers**: add merger (Sonnet), tests suite-new-tests, release after merge by merger.
 - **Supervisory lead + 2 doers**: lead agent (rule coordinate only, repo lead), doers on the repo agent holding deploy/merge scopes.
 - **Shared service used by several products**: own repo charter (purpose, consumer-review rule), outside any single product, depends edges from each consumer.

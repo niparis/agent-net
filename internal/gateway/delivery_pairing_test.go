@@ -267,6 +267,7 @@ func TestStepPairAcceptReviewOneMessage(t *testing.T) {
 	if err := r.s.SetMerger(protocol.MergerSetRequest{Project: "demo", NodeID: r.a, SessionID: r.sonnet, Configure: true}, "owner"); err != nil {
 		t.Fatal(err)
 	}
+	optInReview(t, r.s)
 	q := r.workerSubmit("feature/pair-accept-review", commitA)
 	q.Difficulty = "hard"
 	c := r.submit(r.a, q).Change.Change
