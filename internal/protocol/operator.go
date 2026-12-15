@@ -160,14 +160,11 @@ const (
 	OpGraphGet         = "graph_get"
 	OpLeadSet          = "lead_set"
 	OpCharterSet       = "charter_set"
-	OpCharterHistory   = "charter_history"
 	OpNodeAdd          = "node_add"
 	OpNodeRemove       = "node_remove"
 	OpEdgeSet          = "edge_set"
 	OpEdgeRemove       = "edge_remove"
-	OpEdgeHistory      = "edge_history"
 	OpDeliveryOwnerSet = "delivery_owner_set"
-	OpGraphUndo        = "graph_undo"
 	OpRepoCreate       = "repo_create"
 	OpRepoArchive      = "repo_archive"
 	OpAgentCreate      = "agent_create"
@@ -187,7 +184,7 @@ const (
 // OperatorMethods lists every operator method, for tests and docs.
 var OperatorMethods = []string{OpWorkerFloorsReset, OpMergerGet, OpMergerRestore, OpAppsPublicRestore, OpWorkerLog, OpInfo, OpNodes, OpAgents, OpProjects, OpEvents, OpConversations, OpConversationMessages, OpMessage, OpWorkers,
 	OpUsage, OpUsageTop, OpGraphView, OpSessionText, OpCounts, OpSessionEnter, OpSessionTrust, OpFolderTrust, OpFolderMCP, OpProcessStop, OpSessionAgentSet, OpSessionAgentList, OpSessionRename, OpNodeRename, OpMachineRemove, OpMachineRotate, OpProjectDisplayGet, OpProjectDisplaySet, OpFrictionFind, OpFrictionMark,
-	OpLeadSet, OpGraphGet, OpCharterSet, OpCharterHistory, OpNodeAdd, OpNodeRemove, OpEdgeSet, OpEdgeRemove, OpEdgeHistory, OpDeliveryOwnerSet, OpMergerSet, OpGraphUndo, OpRepoCreate, OpRepoArchive, OpAgentCreate, OpAgentTombstone, OpScopeSet, OpScopeRemove,
+	OpLeadSet, OpGraphGet, OpCharterSet, OpNodeAdd, OpNodeRemove, OpEdgeSet, OpEdgeRemove, OpDeliveryOwnerSet, OpMergerSet, OpRepoCreate, OpRepoArchive, OpAgentCreate, OpAgentTombstone, OpScopeSet, OpScopeRemove,
 	OpNodeSettingsGet, OpNodeSettingsSet, OpTimeZoneGet, OpTimeZoneSet,
 	OpIntegrationsGet, OpIntegrationsSet, OpHiddenGet, OpHiddenSet, OpSend, OpWorkerStart, OpWorkerStop, OpWorkerProfiles, OpWorkerProfileAdd, OpWorkerProfileRemove, OpWorkerDefect, OpDifficultyJudgePick, OpPermissionApply}
 

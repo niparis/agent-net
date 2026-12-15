@@ -60,8 +60,7 @@ agent-net writes. Agents never receive it: the notes and guidance they match
 always say `CTO`. Like the
 integration settings, the gateway endpoint requires an enrolled node token;
 that token is an owner credential and must not be shared with agents. The owner sends to the CTO with `owner_send` and reads its timeline with
-`session_text`; `session_enter` enters it. `cto_new`, `cto_settings` and
-`cto_graph_history` stay. All use the same gate. The daemon keeps CTO action lines in its private state database;
+`session_text`; `session_enter` enters it. `cto_new` and `cto_settings` stay. All use the same gate. The daemon keeps CTO action lines in its private state database;
 these can include message and task text.
 
 Model score overrides, difficulty minimums, the worker provider allowlist and worker quota floors are owner settings. The daemon's
@@ -229,7 +228,7 @@ of owner methods. The private process-tree check and action classification run
 before the existing owner handlers, which retain their argument validation.
 This route can read owner items and asks, other sessions' text and stored
 conversations, usage, full settings,
-worker selection data, graph history and delivery records. Ordinary agent
+worker selection data and delivery records. Ordinary agent
 schemas and caller-scoped reads remain unchanged. The CTO must keep these
 results private unless the owner asks it to share them.
 
@@ -242,8 +241,8 @@ Node names, project registration/removal/display, Graph autonomy and worker
 profiles already have private CTO paths. No new approval gate is added.
 
 All calls record a durable CTO audit line, including failures and reads.
-Changes also record audit lines. Supported undo stores the old value,
-uses graph history, or uses an existing inverse action. Merger undo
+Changes also record audit lines. Supported undo stores the old value
+or uses an existing inverse action. Merger undo
 restores registrations, routing edges and pipeline settings. Composite undo
 checks every operation before executing any, and cannot include app consent.
 An archive preview has an audit line but no mutation notice or undo. Exports,
@@ -1124,7 +1123,7 @@ The remaining limits are the harness's: a paste the harness does not mark as pas
 
 ## Graph foundation
 
-Graph operator methods use the owner gate, including history and graph changes. They refuse agent clients and CLI processes inside an agent session. The public agent graph read is separate: `agent_graph_read` is open to every agent and returns charters, maturity, rules and edges, read-only. Graph operator changes are owner-gated. The agent_charter_set tool lets a lead session change only the agent-level charter of a direct report. The gateway checks the current reporting relationship and records the session in history. Workers cannot use it. History, locations, secrets and hidden items stay out. As with session policy, an enrolled machine can send the gateway frames, so the gateway trusts enrolled daemons. Charter values are at most 2048 UTF-8 bytes after control characters other than newline are removed. Charters and edge history must not contain secrets.
+Graph operator methods use the owner gate, including graph changes. They refuse agent clients and CLI processes inside an agent session. The public agent graph read is separate: `agent_graph_read` is open to every agent and returns charters, maturity, rules and edges, read-only. Graph operator changes are owner-gated. The agent_charter_set tool lets a lead session change only the agent-level charter of a direct report. The gateway checks the current reporting relationship before applying the change. Workers cannot use it. History, locations, secrets and hidden items stay out. As with session policy, an enrolled machine can send the gateway frames, so the gateway trusts enrolled daemons. Charter values are at most 2048 UTF-8 bytes after control characters other than newline are removed. Charters and edges must not contain secrets.
 
 Claude Code permission rules and folder trust are granted only on the owner's own instruction, and nothing is stored for later. No agent tool proposes or applies one: an agent that needs a permission asks its lead, or the CTO if the CTO is its lead, with a message, and neither can grant it on its own. The grant is the owner operation `permission_apply`: from the owner's command line, or from the CTO's owner-gated `cto_op` with the owner's quoted words (`owner_words`, required). Agent sessions cannot reach it. The daemon checks that the CTO's quote is in what the owner typed in the CTO chat in the last 24 hours and sends the gateway `words_verified`; the gateway applies nothing without it, so the CTO cannot grant with words it made up. `kind` is `permissions` (the default) or `trust`. For `permissions` the caller gives exact Claude Code permission rule strings and registered repo or project names; the gateway refuses any target that does not resolve to a registered repo path and names it. For `trust` the caller gives one enrolled machine and exact absolute folder paths, or paths under `~/`; the machine's own daemon applies its existing home and folder checks, and approves the servers it finds in that folder's own `.mcp.json`, never a list from the caller. The gateway sends `permission.apply` to each target machine's daemon. A daemon accepts that frame only on its gateway link; no local method and no agent tool can write these rules or grant trust. For `permissions` the daemon merges the rules into `<repo>/.claude/settings.local.json` `permissions.allow`, keeps every other key and entry, adds no duplicate, and writes through a temporary file and a rename. When no ignore rule covers the file it adds `/.claude/settings.local.json` to `.git/info/exclude`; nothing is committed and no file outside the registered repo path is touched. For `trust` the daemon calls the same `folderTrustLocal` writer the owner's `session_change` trust uses, so the path must pass the same home rule and exist. Each grant writes one gateway log line with the result per target and the owner's words. There is no stored undo: the result names exactly what was added. A running Claude session may need a restart, or `/hooks` opened once, to load new rules. When a session start, resume or wake answers `needs_trust`, the gateway sends the CTO one request per machine and folder, with the folder, machine and session; the CTO cannot grant it without the owner's words.
 

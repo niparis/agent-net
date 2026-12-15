@@ -249,17 +249,7 @@ func (d *Daemon) codexCTOSend(ctx context.Context, text string) (any, error) {
 // codexCTONew ends the Codex conversation. The next message starts a new
 // thread.
 func (d *Daemon) codexCTONew(ctx context.Context) (any, error) {
-	data, err := d.call(ctx, "cto.graph_latest", nil)
-	if err != nil {
-		return nil, err
-	}
-	var latest struct {
-		ID int64 `json:"id"`
-	}
-	if err = json.Unmarshal(data, &latest); err != nil {
-		return nil, err
-	}
-	if err := d.endCTOConversation("codex", latest.ID); err != nil {
+	if err := d.endCTOConversation("codex"); err != nil {
 		return nil, err
 	}
 	d.cto.mu.Lock()
@@ -412,9 +402,6 @@ func (d *Daemon) recordCodexCTOModel(ctx context.Context, model string) error {
 func (d *Daemon) codexCTOEvents(ctx context.Context, index int) (protocol.CTOEvents, error) {
 	out := protocol.CTOEvents{Messages: []json.RawMessage{}, Actions: []protocol.CTOAction{}}
 	out.Model = d.codexCTOModel(ctx)
-	if err := d.st.db.QueryRow(`SELECT graph_after FROM cto WHERE id=1`).Scan(&out.GraphAfter); err != nil {
-		return out, err
-	}
 	thread, err := d.ctoConversation("codex")
 	if err != nil {
 		return out, err

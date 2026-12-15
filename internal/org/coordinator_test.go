@@ -345,7 +345,7 @@ func TestDispatchRoutingUnknownArgsAndRejections(t *testing.T) {
 		wantRejection(t, err, "owner authority required")
 	}
 	for typ, want := range map[string]string{
-		"node.add": "bad node request", "charter.history": "bad charter.history", "node.settings.get": "bad node.settings.get",
+		"node.add": "bad node request", "node.settings.get": "bad node.settings.get",
 		"node.settings.set": "bad node.settings.set", protocol.FramePermissionTrustAsk: "bad permission.trust_ask",
 		"repo.create": "typed Graph cutover",
 	} {
@@ -358,10 +358,10 @@ func TestDispatchRoutingUnknownArgsAndRejections(t *testing.T) {
 	edge := `"from":"alpha","to":"beta","kind":"depends","rule":"ask"`
 	_, err = call("edge.validate", edge)
 	must(t, err)
-	history, err := s.EdgeHistory("alpha", 10)
-	must(t, err)
-	if len(history) != 0 || dispatched != 0 {
-		t.Errorf("edge.validate kept %v and dispatched %d times", history, dispatched)
+	var edges int
+	must(t, s.db.QueryRow(`SELECT COUNT(*) FROM graph_edges`).Scan(&edges))
+	if edges != 0 || dispatched != 0 {
+		t.Errorf("edge.validate kept %d edges and dispatched %d times", edges, dispatched)
 	}
 	_, err = call("edge.set", edge)
 	must(t, err)
@@ -374,9 +374,7 @@ func TestDispatchRoutingUnknownArgsAndRejections(t *testing.T) {
 	}
 	_, err = call("node.settings.set", `"node":"alpha","setting":"`+protocol.SettingAutonomy+`","value":"off"`)
 	must(t, err)
-	_, err = call("graph.undo", `"history_id":0`)
-	must(t, err)
-	if dispatched != 5 {
-		t.Errorf("step tasks dispatched %d times, want 5", dispatched)
+	if dispatched != 4 {
+		t.Errorf("step tasks dispatched %d times, want 4", dispatched)
 	}
 }

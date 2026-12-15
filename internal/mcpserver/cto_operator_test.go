@@ -27,8 +27,6 @@ func TestCTOOperatorActionSchemas(t *testing.T) {
 		method, args string
 		valid        bool
 	}{
-		{"charter_history", `{"node":"architect"}`, true},
-		{"charter_history", `{"node":"architect","bogus":1}`, false},
 		{"gateway_backup", `{"path":"/tmp/backup"}`, true},
 		{"gateway_backup", `{}`, false},
 		{"friction_find", `{"project":"demo","area":"ci","limit":20}`, true},

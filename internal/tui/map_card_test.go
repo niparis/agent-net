@@ -79,7 +79,7 @@ func TestMapCardCharterShowsBlockFieldsWrappedAndNeverCut(t *testing.T) {
 	}
 }
 
-func TestMapCardNeverWiderThanTheScreenAndKeepsRecentLast(t *testing.T) {
+func TestMapCardNeverWiderThanTheScreen(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 34}, {60, 20}, {100, 16}} {
 		m := openMap(t, mapModel(size[0], size[1], richGraph()))
 		for _, name := range []string{"tenebrae", "cogforge", "homelab", "trading-architect"} {
@@ -93,9 +93,7 @@ func TestMapCardNeverWiderThanTheScreenAndKeepsRecentLast(t *testing.T) {
 					t.Errorf("%v %s: line too wide: %q", size, name, ansi.Strip(l))
 				}
 			}
-			if last := ansi.Strip(out[len(out)-1]); !strings.Contains(last, "RECENT") {
-				t.Errorf("%v %s: last row %q", size, name, last)
-			}
+
 		}
 	}
 }
@@ -122,13 +120,13 @@ func TestMapCardCharterScrolls(t *testing.T) {
 	m := openMap(t, mapModel(80, 24, richGraph()))
 	m.mp.selected = "tenebrae"
 	before := ansi.Strip(m.testView())
-	if !strings.Contains(before, "ctrl+u/ctrl+d scroll") || strings.Contains(before, "embeddings.") {
+	if !strings.Contains(before, "ctrl+u/ctrl+d scroll") || strings.Contains(before, "deploy_rule") {
 		t.Fatal(before)
 	}
 	seen := false
 	for i := 0; i < 8; i++ {
 		m = keys(m, "ctrl+d")
-		if strings.Contains(ansi.Strip(m.testView()), "embeddings.") {
+		if strings.Contains(ansi.Strip(m.testView()), "deploy_rule") {
 			seen = true
 		}
 	}
@@ -310,5 +308,13 @@ func TestGraphCharterHelpProof(t *testing.T) {
 			t.Fatalf("unexpected charter legend at %dx%d:\n%s", size[0], size[1], frame)
 		}
 		t.Logf("step: scroll to charter fields at %dx%d\n%s", size[0], size[1], frame)
+	}
+}
+
+func TestMapCardHasNoRecentHistory(t *testing.T) {
+	m := openMap(t, mapModel(120, 34, richGraph()))
+	m.mp.selected = "tenebrae"
+	if got := ansi.Strip(m.testView()); strings.Contains(got, "RECENT") {
+		t.Fatalf("card still shows history:\n%s", got)
 	}
 }

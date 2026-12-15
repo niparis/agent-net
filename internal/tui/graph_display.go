@@ -129,7 +129,7 @@ func (m *Model) graphProjection() protocol.GraphView {
 		}
 		return key
 	}
-	out := protocol.GraphView{Changes: v.Changes}
+	out := protocol.GraphView{}
 	for _, n := range v.Nodes {
 		if alias(n.Name) != n.Name {
 			continue

@@ -73,31 +73,6 @@ func TestLeadCharterMCPScenario(t *testing.T) {
 			t.Fatalf("read frame: %s", frame)
 		}
 	})
-	t.Run("undo", func(t *testing.T) {
-		f := newLeadCharterFixture(t)
-		ctx := context.Background()
-		if err := f.w.d.registerCTOSession(ctx); err != nil {
-			t.Fatal(err)
-		}
-		lead := leadCharterMCP(t, f, "charter-lead", "/w/charter-lead")
-		leadCharterCall(t, lead, "prepare", "agent_charter_set", map[string]any{"node": "charter-member", "attr": "accepts", "value": "Review changes."}, false)
-		cto := leadCharterMCPConnect(t, mcpserver.NewCTO(func(ctx context.Context, name string, params any) (json.RawMessage, error) {
-			raw, err := json.Marshal(params)
-			if err != nil {
-				return nil, err
-			}
-			out, err := f.w.d.runCTOToolRaw(ctx, name, raw)
-			if err != nil {
-				return nil, err
-			}
-			return json.Marshal(out)
-		}, "proof"))
-		leadCharterCall(t, cto, "undo", "graph_change", map[string]any{"action": "undo"}, false)
-		frame := leadCharterCall(t, lead, "read_after_undo", "agent_graph_read", map[string]any{"ref": map[string]any{"kind": "agent", "id": "charter-member"}}, false)
-		if strings.Contains(frame, "Review changes.") {
-			t.Fatalf("undo frame: %s", frame)
-		}
-	})
 	t.Run("non_lead_refused", func(t *testing.T) {
 		f := newLeadCharterFixture(t)
 		other := leadCharterMCP(t, f, "charter-other", "/w/charter-other")

@@ -177,7 +177,7 @@ func (s *Store) StoredEdge(e protocol.Edge) (protocol.Edge, error) {
 	if err := s.db.QueryRow(`SELECT mode,rule FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind).Scan(&e.Mode, &e.Rule); err != nil {
 		return e, err
 	}
-	TypedHistoryEdge(&e)
+	typedEdge(&e)
 	return e, nil
 }
 

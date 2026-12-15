@@ -112,7 +112,7 @@ func TestDoRemoteCTOSettingsHeadersAndErrors(t *testing.T) {
 	}
 }
 
-func TestEndCTOConversationUpdatesMatchingColumn(t *testing.T) {
+func TestEndCTOConversationKeepsOtherActions(t *testing.T) {
 	for _, harness := range []string{"claude", "codex"} {
 		t.Run(harness, func(t *testing.T) {
 			other := "claude"
@@ -130,20 +130,8 @@ func TestEndCTOConversationUpdatesMatchingColumn(t *testing.T) {
 			add("", other, "blank other")
 			add("native", harness, "kept own")
 
-			if err := d.endCTOConversation(harness, 42); err != nil {
+			if err := d.endCTOConversation(harness); err != nil {
 				t.Fatal(err)
-			}
-
-			var graphAfter, claudeGraphAfter int64
-			if err := d.st.db.QueryRow(`SELECT graph_after,claude_graph_after FROM cto WHERE id=1`).Scan(&graphAfter, &claudeGraphAfter); err != nil {
-				t.Fatal(err)
-			}
-			gotCol, otherCol := graphAfter, claudeGraphAfter
-			if harness == "claude" {
-				gotCol, otherCol = claudeGraphAfter, graphAfter
-			}
-			if gotCol != 42 || otherCol != 0 {
-				t.Errorf("%s columns: own = %d, other = %d; want own 42, other 0", harness, gotCol, otherCol)
 			}
 
 			rows, err := d.st.db.Query(`SELECT text FROM cto_actions ORDER BY id`)

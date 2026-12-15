@@ -16,7 +16,7 @@ func TestGraphOwnerRelay(t *testing.T) {
 	n := startNodeCfg(t, g, nodeOpts{cmdline: "/usr/bin/pi", interval: time.Hour}, nil)
 	agent, _ := helloPi(t, n, "graph-agent", "/w/graph", true)
 	cli := cliClient(t, n)
-	for _, method := range []string{"graph_get", "charter_set", "charter_history", "node_add", "node_remove", "edge_set", "edge_remove", "graph_undo", "repo_create", "repo_archive", "agent_create", "agent_tombstone", "edge_history", "node_settings_get", "node_settings_set", "delivery_owner_set"} {
+	for _, method := range []string{"graph_get", "charter_set", "node_add", "node_remove", "edge_set", "edge_remove", "repo_create", "repo_archive", "agent_create", "agent_tombstone", "node_settings_get", "node_settings_set", "delivery_owner_set"} {
 		if _, err := agent.call(method, map[string]any{}); err == nil || !strings.Contains(err.Error(), "only available to the owner") {
 			t.Fatalf("%s gate: %v", method, err)
 		}
@@ -39,19 +39,8 @@ func TestGraphOwnerRelay(t *testing.T) {
 	if !found {
 		t.Fatalf("missing charter: %+v", graph)
 	}
-	cli.mustCall("graph_undo", map[string]any{})
-	var history []protocol.CharterChange
-	if err := json.Unmarshal(cli.mustCall("charter_history", map[string]any{"node": "architect"}), &history); err != nil || len(history) != 2 {
-		t.Fatalf("history: %+v %v", history, err)
-	}
 	cli.mustCall("node_add", map[string]any{"name": "other"})
 	edge := protocol.Edge{From: "architect", To: "other", Kind: "depends"}
-	cli.mustCall("edge_set", edge)
-	var edges []protocol.EdgeChange
-	if err := json.Unmarshal(cli.mustCall("edge_history", map[string]any{"node": "other"}), &edges); err != nil || len(edges) != 1 {
-		t.Fatalf("edge history: %+v %v", edges, err)
-	}
-	cli.mustCall("graph_undo", protocol.GraphUndoRequest{ID: edges[0].ID})
 	cli.mustCall("edge_set", edge)
 	cli.mustCall("edge_remove", edge)
 	cli.mustCall("node_remove", map[string]any{"name": "other"})
@@ -67,15 +56,17 @@ func TestGraphCTOActor(t *testing.T) {
 	if _, err := n.d.call(context.Background(), "charter.set", map[string]any{"node": "architect", "attr": "purpose", "value": "design", "by": "cto"}); err != nil {
 		t.Fatal(err)
 	}
-	var history []protocol.CharterChange
-	if err := json.Unmarshal(cli.mustCall("charter_history", map[string]string{"node": "architect"}), &history); err != nil || len(history) != 1 || history[0].By != "cto" {
-		t.Fatalf("history: %+v %v", history, err)
+	var graph protocol.Graph
+	if err := json.Unmarshal(cli.mustCall("graph_get", nil), &graph); err != nil {
+		t.Fatal(err)
 	}
-	cli.mustCall("charter_set", map[string]any{"node": "architect", "attr": "purpose", "value": "owner", "by": "cto"})
-	json.Unmarshal(cli.mustCall("charter_history", map[string]string{"node": "architect"}), &history)
-	if history[0].By != "owner" {
-		t.Fatalf("owner spoofed actor: %+v", history)
+	for _, node := range graph.Nodes {
+		if node.Name == "architect" && node.Charter.Purpose == "design" {
+			return
+		}
 	}
+	t.Fatalf("CTO charter missing: %+v", graph)
+
 }
 
 func TestNodeSettingsOwnerOnly(t *testing.T) {

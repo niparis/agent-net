@@ -13,12 +13,12 @@ accept, test, review, merge, release, verify: caller
 
 IN 0                                     OUT 1
                                          ──▶ project-beta depends
-Card 1-5/11 ────────────────────────────────────────────────────────────────────
+Card 1-6/11 ────────────────────────────────────────────────────────────────────
 PLACE ──────────────────────────────────────────────────────────────────────────
 repo lead  ★ project-alpha (lead)
 
 Charter ────────────────────────────────────────────────────────────────────────
 no charter set
-RECENT  no changes yet
+Rules ──────────────────────────────────────────────────────────────────────────
   enter card  e charter  up/down select  d dormant  x/X remove  ? help
 1-5 tabs  c CTO  ? help  q quit

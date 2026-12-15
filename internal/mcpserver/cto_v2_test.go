@@ -147,7 +147,7 @@ func TestCTOV2OutputsMatchCatalogSchemas(t *testing.T) {
 
 func TestCTOV2EveryActionValidates(t *testing.T) {
 	cases := []struct{ tool, args string }{
-		{"graph_change", `{"action":"charter_set"}`}, {"graph_change", `{"action":"node_add"}`}, {"graph_change", `{"action":"edge_set"}`}, {"graph_change", `{"action":"edge_remove"}`}, {"graph_change", `{"action":"settings_set"}`}, {"graph_change", `{"action":"undo"}`},
+		{"graph_change", `{"action":"charter_set"}`}, {"graph_change", `{"action":"node_add"}`}, {"graph_change", `{"action":"edge_set"}`}, {"graph_change", `{"action":"edge_remove"}`}, {"graph_change", `{"action":"settings_set"}`},
 		{"session_change", `{"action":"rename"}`}, {"session_change", `{"action":"trust","session_id":"s_1","on":true}`}, {"session_change", `{"action":"trust","project":"example","node_id":"n_1"}`}, {"session_change", `{"action":"trust","path":"~/code/example"}`}, {"session_change", `{"action":"session_start","project":"example","trust":true}`}, {"session_change", `{"action":"session_start","project":"example"}`}, {"session_change", `{"action":"session_start","project":"example","agent_id":"example-designer","name":"example Designer"}`},
 		{"worker_change", `{"action":"start","project":"example","task":"work"}`}, {"worker_change", `{"action":"stop"}`},
 	}
@@ -191,7 +191,7 @@ func TestCTOV2ActionArgumentsReachExistingHandler(t *testing.T) {
 		{"graph_change", map[string]any{"action": "node_add", "name": "x"}},
 		{"graph_change", map[string]any{"action": "edge_set", "from": "a", "to": "b", "kind": "depends", "rule": "normal"}},
 		{"graph_change", map[string]any{"action": "edge_remove", "from": "a", "to": "b", "kind": "depends"}},
-		{"graph_change", map[string]any{"action": "settings_set", "node": "a", "setting": "autonomy", "value": "owner"}}, {"graph_change", map[string]any{"action": "undo"}},
+		{"graph_change", map[string]any{"action": "settings_set", "node": "a", "setting": "autonomy", "value": "owner"}},
 		{"session_change", map[string]any{"action": "rename", "session_id": "s", "name": "x"}}, {"session_change", map[string]any{"action": "trust", "session_id": "s", "on": true}},
 		{"session_change", map[string]any{"action": "session_start", "project": "p"}},
 		{"worker_change", map[string]any{"action": "start", "project": "p", "task": "t"}}, {"worker_change", map[string]any{"action": "stop", "session": "w"}},

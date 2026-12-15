@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/niparis/agent-net/internal/operator"
@@ -27,7 +26,7 @@ func runGraphCommand(ctx context.Context, op graphCaller, out io.Writer, cmd str
 	method := ""
 	var params any = struct{}{}
 	usage := func() error {
-		return fmt.Errorf("usage: agent-net charter show|set|history ...; graph [undo [id]]; node remove <name>|settings <name> [setting value...]; edge set|remove <from> <kind> <to> [rule]; merger set <project> <node-id> <session-id> | merger clear <project> <node-id>")
+		return fmt.Errorf("usage: agent-net charter show|set ...; graph; node remove <name>|settings <name> [setting value...]; edge set|remove <from> <kind> <to> [rule]; merger set <project> <node-id> <session-id> | merger clear <project> <node-id>")
 	}
 	switch cmd {
 	case "merger":
@@ -55,32 +54,14 @@ func runGraphCommand(ctx context.Context, op graphCaller, out io.Writer, cmd str
 			}
 			method = protocol.OpCharterSet
 			params = protocol.CharterSetRequest{Node: args[1], Attr: args[2], Value: strings.Join(args[3:], " ")}
-		case "history":
-			if len(args) != 2 {
-				return usage()
-			}
-			method = protocol.OpCharterHistory
-			params = protocol.GraphHistoryRequest{Node: args[1]}
 		default:
 			return usage()
 		}
 	case "graph":
-		if len(args) == 0 {
-			method = protocol.OpGraphGet
-		} else if args[0] == "undo" && len(args) <= 2 {
-			method = protocol.OpGraphUndo
-			var id int64
-			if len(args) == 2 {
-				var err error
-				id, err = strconv.ParseInt(args[1], 10, 64)
-				if err != nil || id <= 0 {
-					return usage()
-				}
-			}
-			params = protocol.GraphUndoRequest{ID: id}
-		} else {
+		if len(args) != 0 {
 			return usage()
 		}
+		method = protocol.OpGraphGet
 	case "node":
 		if len(args) < 2 {
 			return usage()
@@ -154,14 +135,6 @@ func runGraphCommand(ctx context.Context, op graphCaller, out io.Writer, cmd str
 			for _, e := range g.Edges {
 				fmt.Fprintf(out, "%s %s %s rule=%s\n", e.From, e.Kind, e.To, e.Rule)
 			}
-		}
-	} else if method == protocol.OpCharterHistory {
-		var changes []protocol.CharterChange
-		if err = json.Unmarshal(raw, &changes); err != nil {
-			return err
-		}
-		for _, c := range changes {
-			fmt.Fprintf(out, "%d %s %s %q -> %q by %s at %d\n", c.ID, c.Node, c.Attr, c.OldValue, c.NewValue, c.By, c.At)
 		}
 	} else if method == protocol.OpNodeSettingsGet || method == protocol.OpNodeSettingsSet {
 		var res protocol.NodeSettingsResult

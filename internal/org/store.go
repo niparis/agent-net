@@ -70,8 +70,7 @@ type SettingsChange = protocol.SettingsChange
 
 // SettingsResult is what a settings write changed.
 type SettingsResult struct {
-	Revision int64
-	Changed  bool
+	Changed bool
 }
 
 // StoreDeps are the gateway callbacks the store calls back into. Each reads the

@@ -39,7 +39,6 @@ func lastHistoryID(t *testing.T, s *Store) (id int64, rows int) {
 	return id, rows
 }
 
-// An explicit edge_set moves the parent in one write: one history row, one undo.
 // The tree follows the Repo leads (decision 0205): a reports_to edge is
 // refused with the way to change a lead, and leaves the tree as it was.
 func TestReportsToEdgeRefused(t *testing.T) {

@@ -33,7 +33,7 @@ func TestGraphRefsGateAndLegacyCompatibility(t *testing.T) {
 	if _, err := g.handle(context.Background(), nc, "session.sync", []byte(`{}`)); err != nil {
 		t.Fatalf("old session sync after cutover: %v", err)
 	}
-	for _, frame := range []string{"graph.get", "graph.read", "query.graph", "charter.set", "edge.set", "node.add", "repo.create", "agent.tombstone", "cto.graph_history"} {
+	for _, frame := range []string{"graph.get", "graph.read", "query.graph", "charter.set", "edge.set", "node.add", "repo.create", "agent.tombstone"} {
 		if err := s.graphFrameAllowed(nc, frame); err == nil {
 			t.Errorf("old connection allowed %s", frame)
 		}
@@ -75,42 +75,8 @@ func TestGraphRefsReadAndCTOWrite(t *testing.T) {
 	if err = s.SetRefCharter(agent, "rules", "context", "cto", false); err != nil {
 		t.Fatal(err)
 	}
-	history, err := s.CTOGraphHistory(0)
-	if err != nil || len(history) != 1 || history[0].Ref == nil || *history[0].Ref != agent {
-		t.Fatalf("typed CTO history: %+v %v", history, err)
-	}
 	if _, err := s.GraphForRef(&protocol.GraphRef{Kind: "bogus", ID: "demo"}); err == nil {
 		t.Fatal("invalid kind accepted")
-	}
-}
-
-func TestGraphRefsAgentHistoryAndUndo(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	graphSessions(t, s, "demo")
-	if _, err := s.db.Exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('graph_ref_gate','1',0)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.loadGraphRefs(); err != nil {
-		t.Fatal(err)
-	}
-	ref := protocol.GraphRef{Kind: "agent", ID: "demo"}
-	if err := s.SetRefCharter(ref, "purpose", "actor", "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	h, err := s.RefCharterHistory(ref, 5)
-	if err != nil || len(h) != 1 || h[0].Ref == nil || *h[0].Ref != ref {
-		t.Fatalf("history: %+v %v", h, err)
-	}
-	if err = s.GraphUndo(h[0].ID, "CTO (minor)"); err == nil {
-		t.Fatal("minor undo changed agent")
-	}
-	if err = s.GraphUndo(h[0].ID, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.GraphForRef(&ref)
-	if err != nil || got.Nodes[0].Charter.Purpose != "" {
-		t.Fatalf("undo: %+v %v", got, err)
 	}
 }
 

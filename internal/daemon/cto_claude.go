@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -489,31 +488,21 @@ func (d *Daemon) claudeCTOSession() (string, error) {
 }
 
 // newConversation ends the Claude conversation. ctoDispatchMu keeps a send from
-// starting one meanwhile, and cto.mu is not held across the gateway call (B12).
+// starting one meanwhile.
 func (claudeCTOHarness) newConversation(ctx context.Context, d *Daemon) (any, error) {
-	data, err := d.call(ctx, "cto.graph_latest", nil)
-	if err != nil {
-		return nil, err
-	}
-	var latest struct {
-		ID int64 `json:"id"`
-	}
-	if err = json.Unmarshal(data, &latest); err != nil {
-		return nil, err
-	}
 	d.cto.mu.Lock()
 	stop := d.detachClaudeCTOLocked("new_conversation")
 	d.cto.mu.Unlock()
 	stop.run()
-	if err = d.resetClaudeCTO(latest.ID); err != nil {
+	if err := d.resetClaudeCTO(); err != nil {
 		return nil, err
 	}
 	return struct{}{}, nil
 }
 
 // resetClaudeCTO ends the Claude conversation; see endCTOConversation.
-func (d *Daemon) resetClaudeCTO(graphAfter int64) error {
-	return d.endCTOConversation("claude", graphAfter)
+func (d *Daemon) resetClaudeCTO() error {
+	return d.endCTOConversation("claude")
 }
 
 func (claudeCTOHarness) events(ctx context.Context, d *Daemon, index int) (protocol.CTOEvents, error) {
@@ -531,9 +520,6 @@ func (d *Daemon) claudeCTOEvents(ctx context.Context, settings protocol.CTOSetti
 	out := protocol.CTOEvents{Messages: []json.RawMessage{}, Actions: []protocol.CTOAction{}, Model: settings.ClaudeModel}
 	id, err := d.claudeCTOSession()
 	if err != nil {
-		return out, err
-	}
-	if err = d.st.db.QueryRow(`SELECT claude_graph_after FROM cto WHERE id=1`).Scan(&out.GraphAfter); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return out, err
 	}
 	if out.Actions, err = d.ctoActions(id, "claude"); err != nil {

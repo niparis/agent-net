@@ -20,5 +20,5 @@ deploy_rule        ask                    maturity default
 autonomy           off                    default
 
 
-RECENT  3h ago maturity by trading-architect
+
 enter sessions  esc Graph  ctrl+u/ctrl+d scroll  n new  ? help  q quit

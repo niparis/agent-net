@@ -33,7 +33,7 @@ func TestAgentCharterMigrationReopen(t *testing.T) {
 	}
 }
 
-func TestAgentCharterHistory(t *testing.T) {
+func TestAgentCharterDoesNotWriteHistory(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
 	historyRows := func() int {
@@ -49,8 +49,7 @@ func TestAgentCharterHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Each change is one graph_history row.
-	if got := historyRows() - before; got != 3 {
+	if got := historyRows() - before; got != 0 {
 		t.Fatalf("graph history rows for 3 changes: %d", got)
 	}
 	var count int

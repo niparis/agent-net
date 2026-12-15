@@ -24,11 +24,11 @@ test, merge: project-03 merger (offline, tasks wait)
 IN 2                                     OUT 1
 all projects ──▶ depends                 ──▶ project-04 depends
 project-02 ──▶ deploys
-Card 1-4/8 ─────────────────────────────────────────────────────────────────────
+Card 1-5/8 ─────────────────────────────────────────────────────────────────────
 Charter ────────────────────────────────────────────────────────────────────────
 no charter set
 Rules ──────────────────────────────────────────────────────────────────────────
 tests_before_merge suite                  default
-RECENT  no changes yet
+merge_authority    full                   default
   enter card  e charter  up/down select  d dormant  x/X remove  ? help
 1-5 tabs  c CTO  ? help  q quit

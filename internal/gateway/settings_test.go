@@ -150,7 +150,7 @@ func TestSettingsSyncLegacyPeer(t *testing.T) {
 		}
 	}
 }
-func TestSettingsMaturityUndoRemove(t *testing.T) {
+func TestSettingsMaturityRemove(t *testing.T) {
 	s, _ := newTestStore(t)
 	if err := s.AddNode("alpha", "owner"); err != nil {
 		t.Fatal(err)
@@ -158,25 +158,14 @@ func TestSettingsMaturityUndoRemove(t *testing.T) {
 	if err := s.seedLegacyCharter("alpha", "maturity", "critical", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	var id int64
-	if err := s.db.QueryRow(`SELECT id FROM graph_history WHERE type='charter' AND attr='maturity'`).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.GraphUndo(id, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	snap, _ := s.SettingsSnapshot()
-	if snap.Revision != 2 || snap.Maturity["alpha"] != "" {
-		t.Fatal(snap)
-	}
 	if err := s.SetCharter("alpha", "maturity", "mature", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RemoveNode("alpha", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	snap, _ = s.SettingsSnapshot()
-	if snap.Revision != 4 || snap.Maturity["alpha"] != "" {
+	snap, _ := s.SettingsSnapshot()
+	if snap.Revision != 3 || snap.Maturity["alpha"] != "" {
 		t.Fatal(snap)
 	}
 }

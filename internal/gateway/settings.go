@@ -477,14 +477,9 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor stri
 	}
 	for _, graph := range graphChanges {
 		e := graph.edge
-		old, _ := json.Marshal(e)
 		if _, err := tx.Exec(`DELETE FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind); err != nil {
 			return result, err
 		}
-		if err := graphRecord(tx, "edge", e.From, e.Kind, string(old), "", actor, s.now().UnixNano()); err != nil {
-			return result, err
-		}
-
 	}
 	return result, nil
 }

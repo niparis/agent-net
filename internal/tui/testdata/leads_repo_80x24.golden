@@ -20,5 +20,5 @@ merge_authority    full                   default
 worker_sandbox     sandboxed              default
 deploy_rule        brief                  default
 autonomy           off                    default
-RECENT  no changes yet
+
 enter sessions  l lead  esc Graph  ctrl+u/ctrl+d scroll  n new  ? help  q quit

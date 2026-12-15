@@ -96,7 +96,7 @@ func TestCTOOwnerAndWorkerNotice(t *testing.T) {
 	}
 }
 
-func TestCTORepoLeadUndoRestoresThePreviousLead(t *testing.T) {
+func TestCTORepoLeadChangesLead(t *testing.T) {
 	s := typedStore(t)
 	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
 	other := protocol.GraphRef{Kind: "agent", ID: "other"}
@@ -106,16 +106,9 @@ func TestCTORepoLeadUndoRestoresThePreviousLead(t *testing.T) {
 	if err := s.SetLead(protocol.LeadSetRequest{Ref: repo, Lead: &other}, "cto", false); err != nil {
 		t.Fatal(err)
 	}
-	history, err := s.CTOGraphHistory(0)
-	if err != nil || len(history) != 1 {
-		t.Fatalf("history %+v %v", history, err)
-	}
-	if err = s.GraphUndo(history[0].ID, "owner"); err != nil {
-		t.Fatal(err)
-	}
 	var lead string
-	if err = s.db.QueryRow(`SELECT COALESCE(lead_agent_id,'') FROM repos WHERE id='demo'`).Scan(&lead); err != nil || lead != "demo" {
-		t.Fatalf("undo left lead %q, want the previous lead demo: %v", lead, err)
+	if err := s.db.QueryRow(`SELECT COALESCE(lead_agent_id,'') FROM repos WHERE id='demo'`).Scan(&lead); err != nil || lead != "other" {
+		t.Fatalf("lead %q, want other: %v", lead, err)
 	}
 }
 

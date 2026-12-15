@@ -102,32 +102,8 @@ func (s *Store) replaceMerger(q protocol.MergerSetRequest, actor string) (previo
 			if kind == "accepts" {
 				source = "/delivery/caller"
 			}
-			rows, err := tx.Query(`SELECT source,mode,rule FROM graph_edges WHERE target=? AND kind=?`, q.Project, kind)
-			if err != nil {
-				return "", err
-			}
-			var previous []protocol.Edge
-			for rows.Next() {
-				e := protocol.Edge{To: q.Project, Kind: kind}
-				if err := rows.Scan(&e.From, &e.Mode, &e.Rule); err != nil {
-					rows.Close()
-					return "", err
-				}
-				previous = append(previous, e)
-			}
-			err = rows.Err()
-			rows.Close()
-			if err != nil {
-				return "", err
-			}
 			if _, err = tx.Exec(`DELETE FROM graph_edges WHERE target=? AND kind=?`, q.Project, kind); err != nil {
 				return "", err
-			}
-			for _, e := range previous {
-				raw, _ := json.Marshal(e)
-				if err := graphRecord(tx, "edge", e.From, kind, string(raw), "", actor, s.now().UnixNano()); err != nil {
-					return "", err
-				}
 			}
 			if err := setEdgeTx(tx, protocol.Edge{From: source, To: q.Project, Kind: kind}, actor, s.now().UnixNano()); err != nil {
 				return "", err
@@ -169,8 +145,7 @@ func (s *Store) MergerNeedsDefault(project string) (bool, error) {
 }
 
 // stopMergerTx ends routing for a project. Every @merger edge except accept
-// goes back to the caller through the normal graph path, so graph history
-// records the change and graph undo can restore it. Open tasks and queued
+// goes back to the caller through the normal graph path. Open tasks and queued
 // notices follow, and every machine's registration is removed: a registration
 // without routing would leave its session a merger that receives nothing.
 func (s *Store) stopMergerTx(tx *sql.Tx, project, actor string) error {
@@ -195,10 +170,6 @@ func (s *Store) stopMergerTx(tx *sql.Tx, project, actor string) error {
 	}
 	for _, e := range previous {
 		if _, err := tx.Exec(`DELETE FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind); err != nil {
-			return err
-		}
-		old, _ := json.Marshal(e)
-		if err := graphRecord(tx, "edge", e.From, e.Kind, string(old), "", actor, s.now().UnixNano()); err != nil {
 			return err
 		}
 		if err := setEdgeTx(tx, protocol.Edge{From: "/delivery/caller", To: project, Kind: e.Kind}, actor, s.now().UnixNano()); err != nil {

@@ -177,7 +177,7 @@ func TestSessionParentAndLeadInfo(t *testing.T) {
 
 }
 
-func TestScopesLifecycleAndUndo(t *testing.T) {
+func TestScopesLifecycle(t *testing.T) {
 	wrote := 0
 	s := newTestStore(t, StoreDeps{CharterWrote: func(err error) error {
 		if err == nil {
@@ -227,37 +227,16 @@ func TestScopesLifecycleAndUndo(t *testing.T) {
 		t.Fatalf("agent scope repos = %+v, want r2", repos)
 	}
 
-	// An update to the note is one history row, and undo reverses it.
 	update := q
 	update.Note = "second"
 	_, err = s.SetScope(update, "owner", false)
 	must(t, err)
-	var id int64
-	must(t, s.db.QueryRow(`SELECT MAX(id) FROM graph_history WHERE type='scope'`).Scan(&id))
-	must(t, s.GraphUndo(id, "owner"))
 	scopes, err = s.NodeScopes("a1")
 	must(t, err)
-	if note := scopeNote(scopes, protocol.ScopeMerge, "repo:r1"); note != "first" {
-		t.Fatalf("after undo scopes = %+v, want the first note back", scopes)
+	if note := scopeNote(scopes, protocol.ScopeMerge, "repo:r1"); note != "second" {
+		t.Fatalf("updated scopes = %+v, want the new note", scopes)
 	}
-	// The same history entry cannot be undone twice: the scope moved on.
-	err = s.GraphUndo(id, "owner")
 	var rej Rejection
-	if err == nil || !errors.As(err, &rej) {
-		t.Fatalf("stale undo = %v, want a refusal", err)
-	}
-
-	// Removing a scope is undone by restoring its history row.
-	if _, err = s.RemoveScope(update, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	must(t, s.db.QueryRow(`SELECT MAX(id) FROM graph_history WHERE type='scope'`).Scan(&id))
-	must(t, s.GraphUndo(id, "owner"))
-	scopes, err = s.NodeScopes("a1")
-	must(t, err)
-	if note := scopeNote(scopes, protocol.ScopeMerge, "repo:r1"); note != "first" {
-		t.Fatalf("after undo of the remove scopes = %+v, want the scope back", scopes)
-	}
 
 	bad := []protocol.ScopeSetRequest{
 		{Node: "a1", Kind: "nonsense", Over: "repo:r1"},

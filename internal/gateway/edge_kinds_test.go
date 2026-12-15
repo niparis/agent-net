@@ -28,10 +28,4 @@ func TestEdgeKindsMetadata(t *testing.T) {
 	if source != "repo" || target != "repo" {
 		t.Fatalf("kinds %q %q", source, target)
 	}
-	if err := s.db.QueryRow(`SELECT source_kind,target_kind FROM graph_history WHERE type='edge' ORDER BY id DESC LIMIT 1`).Scan(&source, &target); err != nil {
-		t.Fatal(err)
-	}
-	if source != "repo" || target != "repo" {
-		t.Fatalf("history kinds %q %q", source, target)
-	}
 }

@@ -28,9 +28,6 @@ func (s *Store) seedLegacyCharter(node, attr, value, actor string) error {
 	if _, err = tx.Exec(`INSERT INTO charter_values VALUES('repo',?,?,?,?,?) ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value`, node, attr, value, now, actor); err != nil {
 		return err
 	}
-	if err = graphRecord(tx, "charter", node, attr, old, value, actor, now); err != nil {
-		return err
-	}
 	if err = bumpSettingsRevision(tx); err != nil {
 		return err
 	}

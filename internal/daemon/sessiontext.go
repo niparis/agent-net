@@ -53,8 +53,8 @@ var operatorMethods = map[string]bool{
 	protocol.OpGraphView: true, protocol.OpSessionTrust: true, protocol.OpFolderTrust: true, protocol.OpFolderMCP: true, protocol.OpProcessStop: true, protocol.OpSessionAgentSet: true, protocol.OpSessionAgentList: true, protocol.OpSessionRename: true, protocol.OpSessionReplace: true, protocol.OpNodeRename: true, protocol.OpMachineRemove: true, protocol.OpMachineRotate: true,
 	protocol.OpIntegrationsGet: true, protocol.OpIntegrationsSet: true,
 	protocol.OpHiddenGet: true, protocol.OpHiddenSet: true,
-	protocol.OpTimeZoneGet: true, protocol.OpTimeZoneSet: true, protocol.OpProtectedProvidersGet: true, protocol.OpProtectedProvidersSet: true, protocol.OpWorkerFloorsGet: true, protocol.OpWorkerFloorsSet: true, protocol.OpWorkerProvidersGet: true, protocol.OpWorkerProvidersSet: true, "difficulty_get": true, "difficulty_set": true, protocol.OpDifficultyJudgePick: true, protocol.OpScoresGet: true, protocol.OpScoresSet: true, protocol.OpScoresWeekly: true, protocol.OpWorkerRotationGet: true, protocol.OpPickerGet: true, protocol.OpCTOSettings: true, protocol.OpCTOEnter: true, protocol.OpCTOSend: true, protocol.OpCTONew: true, protocol.OpCTOGraphHistory: true,
-	protocol.OpLeadSet: true, protocol.OpGraphGet: true, protocol.OpCharterSet: true, protocol.OpCharterHistory: true, protocol.OpNodeAdd: true, protocol.OpNodeRemove: true, protocol.OpEdgeSet: true, protocol.OpEdgeRemove: true, protocol.OpEdgeHistory: true, protocol.OpDeliveryOwnerSet: true, protocol.OpMergerSet: true, protocol.OpGraphUndo: true, protocol.OpRepoCreate: true, protocol.OpRepoArchive: true, protocol.OpAgentCreate: true, protocol.OpAgentTombstone: true, protocol.OpScopeSet: true, protocol.OpScopeRemove: true,
+	protocol.OpTimeZoneGet: true, protocol.OpTimeZoneSet: true, protocol.OpProtectedProvidersGet: true, protocol.OpProtectedProvidersSet: true, protocol.OpWorkerFloorsGet: true, protocol.OpWorkerFloorsSet: true, protocol.OpWorkerProvidersGet: true, protocol.OpWorkerProvidersSet: true, "difficulty_get": true, "difficulty_set": true, protocol.OpDifficultyJudgePick: true, protocol.OpScoresGet: true, protocol.OpScoresSet: true, protocol.OpScoresWeekly: true, protocol.OpWorkerRotationGet: true, protocol.OpPickerGet: true, protocol.OpCTOSettings: true, protocol.OpCTOEnter: true, protocol.OpCTOSend: true, protocol.OpCTONew: true,
+	protocol.OpLeadSet: true, protocol.OpGraphGet: true, protocol.OpCharterSet: true, protocol.OpNodeAdd: true, protocol.OpNodeRemove: true, protocol.OpEdgeSet: true, protocol.OpEdgeRemove: true, protocol.OpDeliveryOwnerSet: true, protocol.OpMergerSet: true, protocol.OpRepoCreate: true, protocol.OpRepoArchive: true, protocol.OpAgentCreate: true, protocol.OpAgentTombstone: true, protocol.OpScopeSet: true, protocol.OpScopeRemove: true,
 	protocol.OpNodeSettingsGet: true, protocol.OpNodeSettingsSet: true,
 	"settings_write": true, "settings_owner_read": true, protocol.OpChangesOwnerFind: true, protocol.OpChangesOwnerReport: true,
 	protocol.OpPermissionApply: true,
@@ -644,7 +644,7 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			frame.WordsVerified = words != ""
 		}
 		res, err = d.call(ctx, protocol.FrameLoopResume, frame)
-	case protocol.OpLeadSet, protocol.OpGraphGet, protocol.OpCharterSet, protocol.OpCharterHistory, protocol.OpNodeAdd, protocol.OpNodeRemove, protocol.OpEdgeSet, protocol.OpEdgeRemove, protocol.OpEdgeHistory, protocol.OpDeliveryOwnerSet, protocol.OpMergerSet, protocol.OpGraphUndo, protocol.OpRepoCreate, protocol.OpRepoArchive, protocol.OpAgentCreate, protocol.OpAgentTombstone, protocol.OpScopeSet, protocol.OpScopeRemove, protocol.OpNodeSettingsGet, protocol.OpNodeSettingsSet:
+	case protocol.OpLeadSet, protocol.OpGraphGet, protocol.OpCharterSet, protocol.OpNodeAdd, protocol.OpNodeRemove, protocol.OpEdgeSet, protocol.OpEdgeRemove, protocol.OpDeliveryOwnerSet, protocol.OpMergerSet, protocol.OpRepoCreate, protocol.OpRepoArchive, protocol.OpAgentCreate, protocol.OpAgentTombstone, protocol.OpScopeSet, protocol.OpScopeRemove, protocol.OpNodeSettingsGet, protocol.OpNodeSettingsSet:
 		// The gateway trusts enrolled daemons as with session.policy. The owner
 		// gate above must run before forwarding any graph operation.
 		frame := strings.ReplaceAll(method, "_", ".")
@@ -667,32 +667,7 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		} else if method == protocol.OpNodeSettingsSet {
 			p["by"] = "owner"
 		}
-		var params any = p
-		var q protocol.GraphUndoRequest
-		if method == protocol.OpGraphUndo {
-			if len(raw) > 0 && json.Unmarshal(raw, &q) != nil {
-				return nil, true, errors.New("bad graph_undo params")
-			}
-			params = protocol.GraphUndoFrame{HistoryID: q.ID}
-			if actor := ctoActor(ctx); actor != "" {
-				params = map[string]any{"history_id": q.ID, "by": actor}
-			}
-		}
-		var data json.RawMessage
-		if data, err = d.call(ctx, frame, params); err == nil {
-			res = data
-			if method == protocol.OpGraphUndo && q.CTOChat {
-				err = d.recordCTOAction(fmt.Sprintf("undid graph change #%d", q.ID))
-			}
-		}
-	case protocol.OpCTOGraphHistory:
-		var p struct {
-			After int64 `json:"after"`
-		}
-		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &p) != nil || p.After < 0 {
-			return nil, true, errors.New("bad CTO graph history params")
-		}
-		res, err = d.call(ctx, "cto.graph_history", p)
+		res, err = d.call(ctx, frame, p)
 	case protocol.OpCTOEnter:
 		plan, err := d.ctoEnter(ctx)
 		return plan, true, err

@@ -41,6 +41,9 @@ var charterValuesLayout = CharterLayout{
 }
 
 func setAgentCharterIn(tx *sql.Tx, layout CharterLayout, agent, attr, value, actor string, now int64, report bool) error {
+	if !report && !SettingsActor(actor) {
+		return reject("unknown graph actor %q", actor)
+	}
 	value, err := protocol.CleanCharterValue(attr, value)
 	if err != nil {
 		return err
@@ -62,8 +65,5 @@ func setAgentCharterIn(tx *sql.Tx, layout CharterLayout, agent, attr, value, act
 	if err = layout.put(tx, agent, attr, value, actor, now); err != nil {
 		return err
 	}
-	if report {
-		return graphRecordAuthorized(tx, "agent_charter", agent, attr, old, value, actor, now)
-	}
-	return GraphRecord(tx, "agent_charter", agent, attr, old, value, actor, now)
+	return nil
 }

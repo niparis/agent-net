@@ -398,7 +398,7 @@ func TestClaudeCTOHookCheckDoesNotWaitForTheStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("after a resume changed the conversation", "next")
-	if err := n.d.resetClaudeCTO(0); err != nil {
+	if err := n.d.resetClaudeCTO(); err != nil {
 		t.Fatal(err)
 	}
 	check("after a new conversation", "")

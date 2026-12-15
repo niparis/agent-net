@@ -266,30 +266,6 @@ func TestDeliveryExplicitDeployApprovalCreatesDeployStep(t *testing.T) {
 	}
 }
 
-func TestDeliverySpecialOwnerGraphUndo(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	q := protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "test", Node: "@github"}
-	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	q.Node, q.Expect = "", "@github"
-	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.GraphUndo(0, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	p, err := r.s.deliveryPipeline("demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	step, _ := p.Find(protocol.StepRef{Step: protocol.StepTest})
-	if step.Owner.Kind != protocol.OwnerGitHub {
-		t.Fatalf("undo owner = %+v", step.Owner)
-	}
-}
-
 func TestDeliveryNodeAssignmentCannotReplaceWrittenApproval(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
@@ -592,9 +568,6 @@ func TestDeliveryOwnerEdgesRequireOwnerAndAreUnique(t *testing.T) {
 	}
 	if err := r.s.RemoveEdge(e, "CTO (owner window)"); err == nil {
 		t.Fatal("CTO owner window removed a step owner")
-	}
-	if err := r.s.GraphUndo(0, "CTO (owner window)"); err == nil {
-		t.Fatal("CTO owner window undid a step owner")
 	}
 }
 
