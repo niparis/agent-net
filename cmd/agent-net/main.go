@@ -301,7 +301,6 @@ func cmdGateway(ctx context.Context, args []string) error {
 	}
 	adminReady := time.Now()
 	go gw.RunExpiry(ctx)
-	go gw.RunTreeCheck(ctx)
 	go gw.RunPrices(ctx, gateway.OpenRouterModelsURL)
 	go gw.RunRetention(ctx)
 	go gw.RunExposure(ctx, *listen)
