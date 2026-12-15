@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"github.com/niparis/agent-net/internal/settings"
 	"path/filepath"
 	"testing"
 )
@@ -14,7 +13,7 @@ func TestStartRefreshesAgentFiles(t *testing.T) {
 	d, err := New(Config{
 		StateDir: seededStateDir(t), SocketPath: filepath.Join(shortDir(t), "d.sock"),
 		WorkerCache: t.TempDir(), WorkerTmp: t.TempDir(),
-		RefreshAgentFiles: func(logf func(string, ...any), snapshot settings.Snapshot) {
+		RefreshAgentFiles: func(logf func(string, ...any)) {
 			calls++
 			logf("agent files: test")
 		},

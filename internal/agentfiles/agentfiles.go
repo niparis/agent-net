@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/niparis/agent-net/internal/guidance"
-	"github.com/niparis/agent-net/internal/settings"
 	"github.com/niparis/agent-net/plugins/opencode"
 	"github.com/niparis/agent-net/plugins/pi"
 )
@@ -101,20 +100,16 @@ func GuidanceFiles() []GuidanceFile {
 // folder must exist. A plugin symlink to a foreign file is left alone; a
 // symlink to an older agent-net plugin is replaced with a real file. Guidance
 // follows symlinks and changes only the part between the markers.
-func Sync() []Result { return SyncWithSnapshot(settings.Snapshot{}) }
-func SyncWithSnapshot(snapshot settings.Snapshot) []Result {
-	rs := []Result{SyncPi(), SyncPiTools(), SyncOpencode(), SyncOpencodeTools(), SyncClaudeWorkers(), syncAntigravity("", snapshot)}
-	return append(rs, syncGuidanceFiles(snapshot)...)
+func Sync() []Result {
+	rs := []Result{SyncPi(), SyncPiTools(), SyncOpencode(), SyncOpencodeTools(), SyncClaudeWorkers(), SyncAntigravity("")}
+	return append(rs, SyncGuidance()...)
 }
 
 // SyncAndLog runs Sync and logs one line for each file it changed, failed on
 // or left alone because it is a symlink to a foreign file. Files that are up
 // to date, and harnesses that are not installed, log nothing.
 func SyncAndLog(logf func(format string, args ...any)) {
-	SyncAndLogWithSnapshot(logf, settings.Snapshot{})
-}
-func SyncAndLogWithSnapshot(logf func(format string, args ...any), snapshot settings.Snapshot) {
-	for _, r := range SyncWithSnapshot(snapshot) {
+	for _, r := range Sync() {
 		switch {
 		case r.Err != nil:
 			logf("agent files: %s %s: %v", r.Name, DisplayPath(r.Path), r.Err)
@@ -308,8 +303,7 @@ func replaceSymlink(path string, data []byte) error {
 }
 
 // SyncGuidance writes the guidance blocks.
-func SyncGuidance() []Result { return syncGuidanceFiles(settings.Snapshot{}) }
-func syncGuidanceFiles(snapshot settings.Snapshot) []Result {
+func SyncGuidance() []Result {
 	files := GuidanceFiles()
 	keys := make([]string, len(files))
 	variants := make(map[string]map[string]bool)
@@ -339,7 +333,7 @@ func syncGuidanceFiles(snapshot settings.Snapshot) []Result {
 		if len(variants[key]) > 1 {
 			f.Variant = guidance.Combined
 		}
-		r := syncGuidance(f, snapshot)
+		r := syncGuidance(f)
 		rs = append(rs, r)
 		if key != "" {
 			seen[key] = r
@@ -348,7 +342,7 @@ func syncGuidanceFiles(snapshot settings.Snapshot) []Result {
 	return rs
 }
 
-func syncGuidance(f GuidanceFile, snapshot settings.Snapshot) Result {
+func syncGuidance(f GuidanceFile) Result {
 	r := Result{Name: f.Name, Path: f.Path}
 	if !exists(f.Dir) {
 		r.Text = "skipped (" + DisplayPath(f.Dir) + " not found)"
@@ -359,7 +353,7 @@ func syncGuidance(f GuidanceFile, snapshot settings.Snapshot) Result {
 		r.Err = err
 		return r
 	}
-	out, changed := guidance.ApplyWithSnapshot(string(old), f.Variant, snapshot)
+	out, changed := guidance.Apply(string(old), f.Variant)
 	if !changed {
 		r.Text = "ok (unchanged)"
 		return r

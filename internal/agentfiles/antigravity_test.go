@@ -3,7 +3,6 @@ package agentfiles
 import (
 	"encoding/json"
 	"github.com/niparis/agent-net/internal/guidance"
-	"github.com/niparis/agent-net/internal/settings"
 	"os"
 	"path/filepath"
 	"strings"
@@ -174,20 +173,14 @@ func TestAntigravityPreservesTextAcrossGuidanceRefreshAndUninstall(t *testing.T)
 		t.Fatal(r.Err)
 	}
 	path := filepath.Join(AntigravityPluginDir(), "rules", "AGENTS.md")
-	content, err := os.ReadFile(path)
-	if err != nil {
+	if err := os.WriteFile(path, []byte("before\n"+guidance.Begin+"\nold\n"+guidance.End+"\n\n# Personal\nKeep this.\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	content = append(content, []byte("\n# Personal\nKeep this.\n")...)
-	if err = os.WriteFile(path, content, 0644); err != nil {
-		t.Fatal(err)
-	}
-	snap := settings.Snapshot{Values: []settings.Value{{Key: "guidance.intro_text", Level: "network", Scope: "network", Value: json.RawMessage(`"Changed introduction."`)}}}
-	if r := syncAntigravity("/tmp/agent-net", snap); r.Err != nil {
+	if r := SyncAntigravity("/tmp/agent-net"); r.Err != nil {
 		t.Fatal(r.Err)
 	}
 	got, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(got), "Other coding agents run") || strings.Contains(string(got), "Changed introduction.") || !strings.Contains(string(got), "# Personal\nKeep this.") {
+	if err != nil || !strings.Contains(string(got), "Other coding agents run") || strings.Contains(string(got), "\nold\n") || !strings.Contains(string(got), "# Personal\nKeep this.") {
 		t.Fatalf("refresh lost text: %s %v", got, err)
 	}
 	if err = RemoveAntigravity(); err != nil {

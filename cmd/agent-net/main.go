@@ -402,7 +402,7 @@ func cmdDaemon(ctx context.Context, args []string) error {
 		Adapters:    []daemon.Adapter{claude.New(claude.Config{})}, Logger: logger, Version: version,
 		CodexHome:         agentfiles.CodexHome(),
 		AgySummaries:      filepath.Join(inventoryHome, ".gemini", "antigravity-cli", "conversation_summaries.db"),
-		RefreshAgentFiles: agentfiles.SyncAndLogWithSnapshot,
+		RefreshAgentFiles: agentfiles.SyncAndLog,
 		MigrateClaudeWorkers: func(ctx context.Context) string {
 			return agentfiles.MigrateClaudeWorkersOnce(ctx, version)
 		},

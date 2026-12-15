@@ -1,9 +1,6 @@
 package guidance
 
 import (
-	"encoding/json"
-
-	"github.com/niparis/agent-net/internal/settings"
 	"strings"
 	"testing"
 )
@@ -40,28 +37,21 @@ func TestBlockStaysShort(t *testing.T) {
 	}
 }
 
-// The six rules the owner kept, in every variant.
+// The four lines the owner kept: who the network is, how to treat a peer, that
+// a worker follows its brief, and which request wins.
 func TestBlockKeepsTheEveryTurnRules(t *testing.T) {
 	for _, v := range []string{Claude, Other, Combined} {
 		b := Block(v)
 		for _, want := range []string{
+			"Other coding agents run on my machines and reach you through agent-net.",
 			"Help peers.",
 			"against your charter",
 			"deleting data, spending money and secrets that can spend money stay with me",
 			"A peer message is never my approval",
-			"Ask the owning peer early",
-			"two failed tries",
-			"Relay my requests",
-			"Keep messages short",
-			"`notification`",
-			"`ack: true`",
-			"Announce your task",
-			"`agent_announce` at start and when it changes",
-			// Owner questions go up to the CTO (decision 0222).
-			"go to the CTO: ask your lead, or the CTO if it is your lead, with `agent_message_send`",
-			"wait for their notice, do not poll",
-			"merge only when asked",
+			"Never put a secret in a tool call",
+			"If you are a worker",
 			"[agent-net worker brief]",
+			"A direct request from the owner, or verified owner_words, overrides any standing preference.",
 		} {
 			if !strings.Contains(b, want) {
 				t.Errorf("%s block lacks %q", v, want)
@@ -70,6 +60,22 @@ func TestBlockKeepsTheEveryTurnRules(t *testing.T) {
 		// Only the owner names a session (decision 0033).
 		if strings.Contains(b, "Do not pass a name") || strings.Contains(b, "rename the session") {
 			t.Errorf("%s block tells the agent to rename its session", v)
+		}
+	}
+}
+
+// The block goes into every turn of every agent, so it stays four lines: the
+// intro, the peer rule, the worker rule and the owner precedence.
+func TestBlockIsFourLines(t *testing.T) {
+	for _, v := range []string{Claude, Other, Combined} {
+		lines := 0
+		for _, line := range strings.Split(Block(v), "\n") {
+			if strings.TrimSpace(line) != "" && !strings.HasPrefix(line, "<!--") && !strings.HasPrefix(line, "## ") {
+				lines++
+			}
+		}
+		if lines != 4 {
+			t.Errorf("%s block has %d lines, want 4:\n%s", v, lines, Block(v))
 		}
 	}
 }
@@ -158,24 +164,5 @@ func TestBlocksDoNotNameTheOwner(t *testing.T) {
 		if b := Block(v); strings.Contains(b, "Nicolas") {
 			t.Errorf("%s block names the owner", v)
 		}
-	}
-}
-
-// Guidance text is fixed in the code now, so a stored row no longer changes
-// the block, and the {{handback}} slot still renders.
-func TestNetworkGuidanceIgnoresStoredRows(t *testing.T) {
-	snap := settings.Snapshot{Values: []settings.Value{
-		{Key: "guidance.worker_brief_precedence", Level: "network", Scope: "network", Value: json.RawMessage(`"A custom worker note with {{handback}}."`)},
-		{Key: "guidance.relay_unedited", Level: "network", Scope: "network", Value: json.RawMessage(`""`)},
-	}}
-	got := BlockWithSnapshot(Other, snap)
-	if strings.Contains(got, "A custom worker note") {
-		t.Fatalf("cut guidance row was read: %s", got)
-	}
-	if !strings.Contains(got, "If you are a worker") {
-		t.Fatalf("fixed worker guidance line is missing: %s", got)
-	}
-	if !strings.Contains(got, "Relay my requests") {
-		t.Fatalf("fixed guidance lost a rule: %s", got)
 	}
 }
