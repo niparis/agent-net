@@ -1821,7 +1821,10 @@ after the fixed 2 hour reminder interval, marked with
 gets no reminder. When one reminder names a run of steps, only the first step is
 ready; the rest are named as then steps. A reminder whose first step still waits
 on another step is not sent. At most one
-reminder is sent per interval, and reminders follow standard batching. Unclaimed
+reminder is sent per interval, and reminders follow standard batching. A batch
+that hands out work the session has not seen before is a task batch, even when
+a reminder due within the next hour travels in it. Only a batch of reminders
+alone is marked `[agent-net step task reminders]`. Unclaimed
 verify steps after merge instead get reminders at 30 minutes, 2 hours, 8 hours
 and 24 hours from becoming ready, then once every 24 hours. Their last notice
 time survives gateway restarts. Setting the reminder interval to 0 also disables

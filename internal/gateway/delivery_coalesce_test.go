@@ -215,6 +215,45 @@ func TestCoalesceWakeOnDemandOnceForRetiredOwner(t *testing.T) {
 	}
 }
 
+// callerThroughCI submits one change as the worker and reports every step
+// before release, so release is ready for the caller.
+func callerThroughCI(t *testing.T, r *deliveryRig, branch string) string {
+	t.Helper()
+	yes := true
+	c := r.submit(r.a, r.workerSubmit(branch, commitA)).Change.Change
+	r.mustReport(r.a, protocol.StepReportRequest{
+		SessionID: r.caller, ChangeID: c.ID, StepRef: stepAccept, Result: "pass", Commit: commitA,
+	})
+	r.mustReport(r.a, protocol.StepReportRequest{
+		SessionID: r.caller, ChangeID: c.ID, StepRef: protocol.StepRef{Step: "test"}, Result: "pass", Commit: commitA, Fields: map[string]string{"suite": "full"},
+	})
+	r.mustReport(r.a, protocol.StepReportRequest{
+		SessionID: r.caller, ChangeID: c.ID, StepRef: protocol.StepRef{Step: "merge"}, Result: "pass", Commit: commitA, Fields: map[string]string{"merged_commit": commitMerged}, MergeContainsHead: &yes,
+	})
+	r.mustReport(r.a, protocol.StepReportRequest{
+		SessionID: r.caller, ChangeID: c.ID, StepRef: protocol.StepRef{Step: "test", AfterMerge: true}, Result: "pass", Commit: commitMerged, Fields: map[string]string{"suite": "full"},
+	})
+	return c.ID
+}
+
+// reportCallerRelease reports the after-merge release step of cid, which makes
+// its verify step ready.
+func reportCallerRelease(t *testing.T, r *deliveryRig, cid string) {
+	t.Helper()
+	r.mustReport(r.a, protocol.StepReportRequest{
+		SessionID: r.caller, ChangeID: cid, StepRef: protocol.StepRef{Step: "release", AfterMerge: true}, Result: "pass", Commit: commitMerged,
+	})
+}
+
+// callerDeliveryEdges gives the caller the project's own test and merge steps.
+func callerDeliveryEdges(t *testing.T, r *deliveryRig) {
+	t.Helper()
+	if _, err := r.s.db.Exec(`INSERT OR IGNORE INTO graph_edges(source,target,kind,mode,rule)
+		VALUES('/delivery/caller','demo','tests','',''),('/delivery/caller','demo','merges','','')`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCoalesce25ChangesReleaseThenVerifyGiveAtMostTwoMessages(t *testing.T) {
 	r := newDeliveryRig(t)
 	r.g.stepTaskQuietWindow = 50 * time.Millisecond
@@ -222,28 +261,9 @@ func TestCoalesce25ChangesReleaseThenVerifyGiveAtMostTwoMessages(t *testing.T) {
 
 	const numChanges = 25
 	var changeIDs []string
-	yes := true
 
 	for i := 0; i < numChanges; i++ {
-		c := r.submit(r.a, r.workerSubmit(fmt.Sprintf("feature/bulk-%d", i), commitA)).Change.Change
-		changeIDs = append(changeIDs, c.ID)
-
-		// accept
-		r.mustReport(r.a, protocol.StepReportRequest{
-			SessionID: r.caller, ChangeID: c.ID, StepRef: stepAccept, Result: "pass", Commit: commitA,
-		})
-		// test before merge
-		r.mustReport(r.a, protocol.StepReportRequest{
-			SessionID: r.caller, ChangeID: c.ID, StepRef: protocol.StepRef{Step: "test"}, Result: "pass", Commit: commitA, Fields: map[string]string{"suite": "full"},
-		})
-		// merge
-		r.mustReport(r.a, protocol.StepReportRequest{
-			SessionID: r.caller, ChangeID: c.ID, StepRef: protocol.StepRef{Step: "merge"}, Result: "pass", Commit: commitA, Fields: map[string]string{"merged_commit": commitMerged}, MergeContainsHead: &yes,
-		})
-		// CI (test after merge)
-		r.mustReport(r.a, protocol.StepReportRequest{
-			SessionID: r.caller, ChangeID: c.ID, StepRef: protocol.StepRef{Step: "test", AfterMerge: true}, Result: "pass", Commit: commitMerged, Fields: map[string]string{"suite": "full"},
-		})
+		changeIDs = append(changeIDs, callerThroughCI(t, r, fmt.Sprintf("feature/bulk-%d", i)))
 	}
 
 	// At this point, release is ready for all 25 changes.
@@ -257,9 +277,7 @@ func TestCoalesce25ChangesReleaseThenVerifyGiveAtMostTwoMessages(t *testing.T) {
 
 	// Now report release for all 25 changes, which makes verify ready for each change.
 	for _, cid := range changeIDs {
-		r.mustReport(r.a, protocol.StepReportRequest{
-			SessionID: r.caller, ChangeID: cid, StepRef: protocol.StepRef{Step: "release", AfterMerge: true}, Result: "pass", Commit: commitMerged,
-		})
+		reportCallerRelease(t, r, cid)
 	}
 
 	// Wait for the quiet window to flush the verify batch.
@@ -285,41 +303,14 @@ func TestCoalesce25CallerVerifyTasksWithCallerDeliveryEdgeGiveOneBatch(t *testin
 	r.g.stepTaskQuietWindow = time.Hour
 	r.g.stepTaskBatchCap = 25
 
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "review", Node: "reviewer"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.s.db.Exec(`INSERT OR IGNORE INTO graph_edges(source,target,kind,mode,rule)
-		VALUES('/delivery/caller','demo','tests','',''),('/delivery/caller','demo','merges','','')`); err != nil {
-		t.Fatal(err)
-	}
+	callerNeedsSharedPipeline(t, r)
+	callerDeliveryEdges(t, r)
 
 	const numChanges = 25
 	var changeIDs []string
-	yes := true
 
 	for i := 0; i < numChanges; i++ {
-		c := r.submit(r.a, r.workerSubmit(fmt.Sprintf("feature/caller-edge-%d", i), commitA)).Change.Change
-		changeIDs = append(changeIDs, c.ID)
-
-		// accept
-		r.mustReport(r.a, protocol.StepReportRequest{
-			SessionID: r.caller, ChangeID: c.ID, StepRef: stepAccept, Result: "pass", Commit: commitA,
-		})
-		// test before merge
-		r.mustReport(r.a, protocol.StepReportRequest{
-			SessionID: r.caller, ChangeID: c.ID, StepRef: protocol.StepRef{Step: "test"}, Result: "pass", Commit: commitA, Fields: map[string]string{"suite": "full"},
-		})
-		// merge
-		r.mustReport(r.a, protocol.StepReportRequest{
-			SessionID: r.caller, ChangeID: c.ID, StepRef: protocol.StepRef{Step: "merge"}, Result: "pass", Commit: commitA, Fields: map[string]string{"merged_commit": commitMerged}, MergeContainsHead: &yes,
-		})
-		// CI (test after merge)
-		r.mustReport(r.a, protocol.StepReportRequest{
-			SessionID: r.caller, ChangeID: c.ID, StepRef: protocol.StepRef{Step: "test", AfterMerge: true}, Result: "pass", Commit: commitMerged, Fields: map[string]string{"suite": "full"},
-		})
+		changeIDs = append(changeIDs, callerThroughCI(t, r, fmt.Sprintf("feature/caller-edge-%d", i)))
 	}
 
 	// Send the prior batches (e.g. release tasks) now.
@@ -328,9 +319,7 @@ func TestCoalesce25CallerVerifyTasksWithCallerDeliveryEdgeGiveOneBatch(t *testin
 
 	// Now report release for all 25 changes, making verify ready for all of them.
 	for _, cid := range changeIDs {
-		r.mustReport(r.a, protocol.StepReportRequest{
-			SessionID: r.caller, ChangeID: cid, StepRef: protocol.StepRef{Step: "release", AfterMerge: true}, Result: "pass", Commit: commitMerged,
-		})
+		reportCallerRelease(t, r, cid)
 	}
 
 	// The 25th task reaches the batch cap and is sent at once. Flush by hand in
@@ -359,6 +348,113 @@ func TestCoalesce25CallerVerifyTasksWithCallerDeliveryEdgeGiveOneBatch(t *testin
 	}
 	if !strings.HasPrefix(body, "[agent-net step tasks]\n") {
 		t.Fatalf("expected batch prefix [agent-net step tasks], got %s", body)
+	}
+}
+
+// A dispatch pass can give one task of a burst its first notice before the
+// rest of the burst exists, as the live gateway did for the first of 25 verify
+// tasks. The rest then follows as a batch, and the task already noticed joins
+// it again as a reminder. The batch still hands out new work for every other
+// change, so it is a task batch: a reminder label would say that nothing in it
+// is new.
+func TestCoalesceEarlyVerifyNoticeKeepsTheBatchATaskBatch(t *testing.T) {
+	t.Parallel()
+	r := newDeliveryRig(t)
+	// No timer fires in this test: each dispatch and flush below is by hand.
+	r.g.stepTaskQuietWindow = time.Hour
+	r.g.stepTaskBatchCap = 25
+
+	callerNeedsSharedPipeline(t, r)
+	callerDeliveryEdges(t, r)
+
+	// All 25 changes reach release first: no verify task exists yet.
+	const numChanges = 25
+	ids := make([]string, 0, numChanges)
+	for i := 0; i < numChanges; i++ {
+		ids = append(ids, callerThroughCI(t, r, fmt.Sprintf("feature/early-%d", i)))
+	}
+	// Hand out the release tasks in one batch.
+	r.g.dispatchStepTasks(context.Background())
+	r.g.flushStepTaskBatches()
+
+	// Reported alone, the first change's verify task gets its first notice on
+	// its own, the way a pass between two reports hands it out.
+	first := ids[0]
+	reportCallerRelease(t, r, first)
+	r.g.dispatchStepTasks(context.Background())
+	r.g.flushStepTaskBatches()
+
+	var earlyNotice string
+	if err := r.s.db.QueryRow(`SELECT m.body FROM messages m JOIN `+stepNoticesSQL+` d ON d.message_id=m.id
+		WHERE d.session_id=? AND d.change_id=? AND d.step='verify' AND m.state<>'expired'`, r.caller, first).Scan(&earlyNotice); err != nil {
+		t.Fatalf("the first change's verify task has no live notice: %v", err)
+	}
+	if !strings.HasPrefix(earlyNotice, "[agent-net step task") {
+		t.Fatalf("the early verify notice is not a step task: %s", earlyNotice)
+	}
+
+	// The other changes report release, so their verify tasks follow in one
+	// batch. The first change's verify task is already noticed and joins it
+	// again as a reminder.
+	for _, cid := range ids[1:] {
+		reportCallerRelease(t, r, cid)
+	}
+	r.g.dispatchStepTasks(context.Background())
+	r.g.flushStepTaskBatches()
+
+	var verifyMessages, covered int
+	if err := r.s.db.QueryRow(`SELECT count(DISTINCT message_id),count(DISTINCT change_id) FROM `+stepNoticesSQL+` WHERE session_id=? AND step='verify'`,
+		r.caller).Scan(&verifyMessages, &covered); err != nil {
+		t.Fatal(err)
+	}
+	if verifyMessages != 1 || covered != numChanges {
+		t.Fatalf("expected 1 batch message for %d verify tasks, got %d messages covering %d changes", numChanges, verifyMessages, covered)
+	}
+
+	var body string
+	if err := r.s.db.QueryRow(`SELECT body FROM messages WHERE id IN (SELECT message_id FROM `+stepNoticesSQL+` WHERE session_id=? AND step='verify')`,
+		r.caller).Scan(&body); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(body, "[agent-net step tasks]\n") {
+		t.Fatalf("expected batch prefix [agent-net step tasks], got %s", body)
+	}
+	// The change whose verify task was already noticed stays in the batch, so
+	// the caller acts once for all 25.
+	if !strings.Contains(body, first) {
+		t.Fatalf("the batch dropped the change with the early notice: %s", body)
+	}
+}
+
+// A batch of reminders alone keeps the reminder label: nothing in it is new
+// work, so the caller reads it as a repeat.
+func TestCoalesceBatchOfRemindersKeepsTheReminderHeader(t *testing.T) {
+	t.Parallel()
+	r := newDeliveryRig(t)
+	r.g.stepTaskQuietWindow = time.Hour // the test flushes by hand
+	r.g.stepTaskBatchCap = 25
+	callerNeedsSharedPipeline(t, r)
+
+	for i := 0; i < 2; i++ {
+		r.submit(r.a, r.workerSubmit(fmt.Sprintf("feature/reminder-%d", i), commitA))
+	}
+	r.g.dispatchStepTasks(context.Background())
+	r.g.flushStepTaskBatches()
+
+	r.clk.advance(2*time.Hour + time.Minute) // past delivery.step_reminder
+	r.g.dispatchStepTasks(context.Background())
+	r.g.flushStepTaskBatches()
+
+	var n int
+	if err := r.s.db.QueryRow(`SELECT count(DISTINCT message_id) FROM `+stepNoticesSQL+` WHERE session_id=?`, r.caller).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("reminder batch count=%d want 1 err=%v", n, err)
+	}
+	var body string
+	if err := r.s.db.QueryRow(`SELECT body FROM messages WHERE id IN (SELECT message_id FROM `+stepNoticesSQL+` WHERE session_id=?)`, r.caller).Scan(&body); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(body, "[agent-net step task reminders]\n") {
+		t.Fatalf("expected batch prefix [agent-net step task reminders], got %s", body)
 	}
 }
 
