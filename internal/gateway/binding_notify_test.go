@@ -23,6 +23,20 @@ type bindingRig struct {
 	changed atomic.Int32
 }
 
+func copyRig(t *testing.T) (s *Store, node, owner, demo, other string) {
+	t.Helper()
+	s, _ = newTestStore(t)
+	ids, node := graphSessions(t, s, "demo", "other")
+	owner, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "owner", NativeID: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddArchitect("lead", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	return s, node, owner, ids["demo"], ids["other"]
+}
+
 func newBindingRig(t *testing.T) *bindingRig {
 	t.Helper()
 	s, node, owner, demo, other := copyRig(t)

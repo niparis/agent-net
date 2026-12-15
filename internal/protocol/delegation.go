@@ -1,7 +1,7 @@
 package protocol
 
 // The per-turn policy call (decision 0014). Every turn, the harness adapter
-// asks the daemon for the context of its session: the charter, the notes index
+// asks the daemon for the context of its session: the charter
 // and a notice. The owner's delegation policy (per session or per project) was
 // removed on 2026-11-21, so the answer holds no delegation text.
 
@@ -57,10 +57,6 @@ type PolicyGot struct {
 	// Charter is the node's per-turn context, filled by the daemon after it
 	// read the graph. Empty when the node has no charter.
 	Charter string `json:"charter,omitempty"`
-	// Notes is the titles of the session's gateway notes (decision 0158). It
-	// is kept apart from Charter, which is hashed to decide when to send it
-	// again. Empty when the session has no notes.
-	Notes string `json:"notes,omitempty"`
 	// Scopes are the scopes of the role node the session speaks for (a worker
 	// speaks for its caller's node). ScopeRepos maps an agent: over
 	// value to the repos it covers. The daemon answers tool_decide from them

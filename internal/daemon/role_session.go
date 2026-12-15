@@ -123,8 +123,7 @@ type roleHarnessMove struct {
 // pickRoleHarness asks the role's pick which harness and model may start,
 // and moves the role onto it. A switch to another harness, or a pick that
 // asks for a new conversation after the current model failed a locked check,
-// drops the stored conversation so the role starts with its charter and
-// gateway notes.
+// drops the stored conversation so the role starts with its charter.
 func (d *Daemon) pickRoleHarness(ctx context.Context, m roleHarnessMove) (protocol.RolePickResult, error) {
 	pick, err := m.Pick(ctx)
 	if err != nil {

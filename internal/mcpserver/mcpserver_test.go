@@ -73,7 +73,7 @@ func TestToolsForwardToDaemon(t *testing.T) {
 	for _, tl := range tools.Tools {
 		have[tl.Name] = true
 	}
-	want := []string{"agent_announce", "agent_sessions_find", "agent_note_write", "agent_notes_find",
+	want := []string{"agent_announce", "agent_sessions_find",
 		"agent_graph_read", "agent_machines_find", "agent_messages_find",
 		"agent_message_send", "agent_message_reply",
 		"agent_projects_find", "agent_project_add",

@@ -189,7 +189,7 @@ func TestWorkModeLineIsTheSameForClaudeCodexAndAgy(t *testing.T) {
 	r.n.d.mu.Lock()
 	sid := r.n.d.sessions[key("claude", "claude-1")].sessionID
 	r.n.d.mu.Unlock()
-	charter, _, ok := r.n.d.agyCharterRead(sid)
+	charter, ok := r.n.d.agyCharterRead(sid)
 	if !ok {
 		t.Fatal("agy charter read failed")
 	}

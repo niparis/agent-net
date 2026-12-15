@@ -199,8 +199,6 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 			return nil, errors.New("CTO network session is not registered; retry after the gateway reconnects")
 		}
 		return d.stepReportReply(ctx, sid, protocol.SessionInfo{}, a)
-	case "agent_note_write", "agent_notes_find":
-		return d.ctoNotes(ctx, name, raw)
 	case "cto_ui_show":
 		// The catalog tool shows a tab, or a notice when notice is set.
 		var q struct {

@@ -49,10 +49,6 @@ var ctoOwnerOpTypes = map[string]reflect.Type{
 	"gateway_backup": reflect.TypeOf(struct {
 		Path string `json:"path"`
 	}{}),
-	"notes_copy": reflect.TypeOf(struct {
-		FromAgent string `json:"from_agent"`
-		ToAgent   string `json:"to_agent"`
-	}{}),
 	"bar_edit":              reflect.TypeOf(protocol.BarEditRequest{}),
 	"edge_set":              reflect.TypeOf(protocol.Edge{}),
 	"permission_apply":      reflect.TypeOf(protocol.PermissionOwnerApplyRequest{}),
@@ -65,8 +61,7 @@ var ctoOwnerOpTypes = map[string]reflect.Type{
 var ctoOwnerOpExamples = map[string]string{
 	"charter_history":       `{"node":"architect"}`,
 	"gateway_backup":        `{"path":"/tmp/agent-net-backup"}`,
-	"notes_copy":            `{"from_agent":"agent-net","to_agent":"agent-net-lead"}`,
-	"session_agent_set":     `{"session_id":"s_1234","agent":"agent-net-lead","copy_notes":true}`,
+	"session_agent_set":     `{"session_id":"s_1234","agent":"agent-net-lead"}`,
 	"bar_edit":              `{"project":"demo","add":["Performance first."]}`,
 	"permission_apply":      `{"rules":["Bash(gh pr merge:*)"],"targets":["demo"],"owner_words":"let demo merge its PRs"}`,
 	"delivery_owner_answer": `{"change":"ch_1","step":"approve","for":"merge","commit":"0123456789012345678901234567890123456789","result":"pass","owner_words":"go ahead and merge it"}`,
@@ -79,8 +74,7 @@ var ctoOwnerOpExamples = map[string]string{
 // ctoOwnerOpPurposes words the ops whose name alone does not say what they do.
 var ctoOwnerOpPurposes = map[string]string{
 	"bar_edit":              "Add, edit or remove the short rules that workers and reviewers check a project's diffs against. Name the project.",
-	"notes_copy":            "Copy the agent-scope notes of one agent node to another (from_agent, to_agent, both agent ids). It only adds: the first agent keeps all its notes, and a note whose name the second agent already has is kept as it is. Returns copied_notes (the new note ids) and kept_notes (names it skipped). Undo removes only the copies it made.",
-	"session_agent_set":     "Move a lasting agent session to another agent node (session_id, agent). Notes belong to the agent node, so the moved session stops seeing the old agent's notes. Set copy_notes true to copy the old agent's agent-scope notes to the new agent first: it keeps the new agent's own notes of the same name and leaves the old agent's notes in place. Undo moves the session back and removes only the notes the call copied.",
+	"session_agent_set":     "Move a lasting agent session to another agent node (session_id, agent).",
 	"permission_apply":      "When the owner tells you in this chat to grant a Claude Code permission rule or folder trust, apply it now with his words quoted in owner_words. Give rules and targets (registered repo names), or kind trust with machine and folders. Returns each target's status, the rules added and the file written. Nothing is stored for later: an agent that needs a permission asks its lead, or you if you are its lead, with a message.",
 	"delivery_owner_answer": "Complete an @owner delivery step, or an owner merge approval, on the owner's quoted words in owner_words. Give change, step, for when it is approve, the full commit the owner approved, and result pass when he approves or fail when he refuses. The daemon checks the quote against what he typed in any session. No stored ask is needed.",
 	"loop_resume":           "Restart a paused loop by its id in node, on the owner's quoted words in owner_words. A loop pauses after two ticks with no progress or when the day's cap is reached. The daemon checks the quote against what he typed in any session.",
@@ -99,9 +93,6 @@ func ownerOpSchema(method string) map[string]any {
 				if json.Unmarshal(raw, &out) == nil {
 					if method == "bar_edit" {
 						out["required"] = []string{"project"}
-					}
-					if method == "notes_copy" {
-						out["required"] = []string{"from_agent", "to_agent"}
 					}
 					if method == "edge_set" {
 						out["required"] = []string{"from", "to", "kind"}

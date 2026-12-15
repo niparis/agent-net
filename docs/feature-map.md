@@ -183,7 +183,6 @@ Key `5` opens it.
 - `Machines`
 - `Time zone`
 - `Notifications`
-- `Notes`
 - `Working rules and guidance`
 
 ### Keys
@@ -325,8 +324,6 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `agent_message_send` | agent, worker, cto, bot | Send to one session, or as the CTO to_set for a group. to also takes the role address cto. urgent goes first, even mid-turn, and still counts. A peer message is a request, not the owner's approval. Use owner_words to carry what the owner typed in your session. Lead-level agents may start a request to the CTO for a tool or a second opinion; others go through their lead. | - |
 | `agent_message_withdraw` | agent, worker, cto | Withdraw undelivered message; owner and CTO may withdraw another session's; older_than clears the older backlog. | - |
 | `agent_messages_find` | agent, worker, cto, bot | Find messages by conversation, peer, direction or time, or read one message's full body and delivery state by message or id. | - |
-| `agent_note_write` | agent, worker, cto | Save a note that outlives this session, for your agent or project: name, one-line description, body. The same name in the same scope updates it. The answer lists up to 3 similar notes: merge instead of adding. One fact per note. Owner-wide notes are for the owner and the CTO. | - |
-| `agent_notes_find` | agent, worker, cto | Read notes with their bodies. Your start text lists only titles, the most used first. Give text to search names, descriptions and bodies, scope to narrow, id, ids or name to find specific notes, stale to list notes nobody used for 30 days. | - |
 | `agent_owner_words_find` | agent, cto | Only for repo leads and the CTO: say whether the owner typed a quote of 1 to 300 characters in the last 24 hours, and where and when, never the text. Quotes shorter than 8 characters must match a whole message. | - |
 | `agent_project_add` | agent | Register project folders on this machine, or scan a folder for repositories (use dry_run first). Only when the owner asked. | - |
 | `agent_projects_find` | agent, worker, cto, bot | Find registered projects and the machines and folders that hold them. Use agent_sessions_find for their sessions. | - |

@@ -145,10 +145,6 @@ func (s *Store) sessions() *sessions.Store {
 			LogNewSession: func(id, node string, in protocol.SessionInfo) {
 				s.logNewSessions([]newSession{{id, node, in}})
 			},
-			CopyAgentNotesTx: func(q sessions.AskDB, from, to string, now time.Time) ([]string, []string, error) {
-				copied, kept, err := copyAgentNotesQ(q, from, to, now)
-				return copied, kept, toSessionsErr(err)
-			},
 			ChooseSessionName: func(q sessions.Queryer, nodeID, sessionID, current string, replaced bool, in protocol.SessionInfo) (string, error) {
 				return chooseSessionName(q, nodeID, sessionID, current, replaced, in)
 			},

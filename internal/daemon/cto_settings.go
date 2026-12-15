@@ -99,7 +99,7 @@ func (d *Daemon) ctoSettings(ctx context.Context, in protocol.CTOSettingsRequest
 	}
 	if switched {
 		// A switch starts the target harness fresh, as any session starts, with
-		// its charter and gateway notes.
+		// its charter.
 		if err := d.setCTOConversation(harness, ""); err != nil {
 			return protocol.CTOSettings{}, err
 		}

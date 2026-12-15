@@ -112,7 +112,7 @@ func TestCharterTextReusesTheAnswerOfARecentTurn(t *testing.T) {
 	ls := &localSession{sessionID: "s_turn", info: protocol.SessionInfo{Harness: "codex"}}
 	d.policyOf(ctx, "s_turn")
 	reads = nil
-	if got, want := d.charterTextFor(ctx, ls), "node line\nagent line\nnotes line"; got != want {
+	if got, want := d.charterTextFor(ctx, ls), "node line\nagent line"; got != want {
 		t.Fatalf("charter text:\n%s\nwant:\n%s", got, want)
 	}
 	if len(reads) != 0 {

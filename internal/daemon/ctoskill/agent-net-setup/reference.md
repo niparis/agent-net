@@ -82,10 +82,6 @@ Desktop notifications are one owner preference per machine: `notification_settin
 
 A session gets the skills of its own machine and its repo, as a hand-started one does: the daemon keeps no skill store and assigns none. `mcp_change` covers shared MCP servers; every registered server is global.
 
-## Notes
-
-Scopes: `agent`, `project`, `owner`. Kinds an agent writes: `feedback`, `fact`, `reference`. The owner rule kind is written only by the owner. Limits: 20 notes per find, 5 of its own note names in a session's start text, 3 similar notes on a write, and a note is stale after 30 days. Nothing is deleted by age. Write with `agent_note_write` and read with `agent_notes_find`.
-
 ## Delivery
 
 Steps: accept, review, test, approve, merge, release, deploy, verify.

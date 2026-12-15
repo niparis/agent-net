@@ -95,6 +95,6 @@ func (d *Daemon) codexStartBlock(ctx context.Context, sid, project, agent string
 	if sid == "" {
 		return d.orGlobalCharter(ctx, d.newSessionCharter(ctx, project, agent))
 	}
-	charter, notes, _ := d.sessionContext(ctx, sid, project)
-	return joinCharter(d.orGlobalCharter(ctx, charter), notes)
+	charter, _ := d.sessionContext(ctx, sid, project)
+	return d.orGlobalCharter(ctx, charter)
 }

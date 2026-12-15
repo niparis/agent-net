@@ -227,11 +227,11 @@ func (d *Daemon) agyTurnPlan(conversation string) charterPlan {
 	if sid == "" {
 		return charterPlan{}
 	}
-	charter, notes, ok := d.agyCharterRead(sid)
+	charter, ok := d.agyCharterRead(sid)
 	if !ok {
 		return charterPlan{}
 	}
-	return d.charterSends.planSend(sid, charter, notes)
+	return d.charterSends.planSend(sid, charter)
 }
 
 // withCharterStep puts a session's charter in front of a reply's steps. agy
@@ -256,15 +256,15 @@ func withCharterStep(reply *agyHookReply, plan charterPlan, d *Daemon) *agyHookR
 // that long. A turn that misses the charter sends it on the next turn.
 const agyCharterBudget = time.Second
 
-// agyCharterRead is the charter and the notes of a session, as a turn reads them
+// agyCharterRead reads the charter of a session as a turn sees it
 // through the cached policy answer. ok is false when the gateway cannot answer
 // in time. It takes no daemon lock: the gateway call must not run under one.
-func (d *Daemon) agyCharterRead(sid string) (charter, notes string, ok bool) {
+func (d *Daemon) agyCharterRead(sid string) (charter string, ok bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), agyCharterBudget)
 	defer cancel()
 	got, ok := d.policyOf(ctx, sid)
 	if !ok {
-		return "", "", false
+		return "", false
 	}
-	return got.Charter, got.Notes, true
+	return got.Charter, true
 }

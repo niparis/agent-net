@@ -1416,23 +1416,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return struct{}{}, nil
 
-	case "notes.copy":
-		p, err := decodeOperator[protocol.NotesCopyRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		return st.CopyAgentNotes(nc.id, p)
-
-	case "notes.uncopy":
-		p, err := decodeOperator[protocol.NotesUncopyRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if err = st.UncopyNotes(nc.id, p); err != nil {
-			return nil, err
-		}
-		return map[string]bool{"ok": true}, nil
-
 	case "session.trust":
 		p, err := decodeOperator[protocol.SessionTrust](raw)
 		if err != nil {
@@ -1451,33 +1434,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		st.Event("session.trust", nc.id, p.SessionID, "", "on="+strconv.FormatBool(p.On))
 		g.logLine("session.trust", "node", nc.id, "session", p.SessionID, "on", p.On)
 		return map[string]any{"session_id": p.SessionID, "on": p.On}, nil
-
-	case "note.write", "notes.find":
-		// A session writes and reads its notes. The gateway reads the agent and
-		// the project from the session, so a session cannot name another's.
-		p, err := decode[protocol.NoteWriteFrame](raw)
-		if err != nil || p.Session == "" {
-			return nil, reject("bad %s", typ)
-		}
-		owner, err := st.SessionNode(p.Session)
-		if err != nil {
-			return nil, err
-		}
-		if owner != nc.id {
-			return nil, reject("session %q does not belong to this node", p.Session)
-		}
-		if typ == "notes.find" {
-			f, err := decode[protocol.NotesFindFrame](raw)
-			if err != nil {
-				return nil, reject("bad notes.find")
-			}
-			return st.FindNotes(p.Session, f.NotesFindRequest)
-		}
-		res, err := st.WriteNote(p.Session, p.NoteWriteRequest)
-		if err != nil {
-			return nil, reject("%v", err)
-		}
-		return res, nil
 
 	case "bar.edit":
 		p, err := decode[protocol.BarEditFrame](raw)
@@ -1537,30 +1493,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return map[string]any{"message": m}, nil
 
-	case "standing.list", "standing.save", "standing.remove":
-		q, err := decode[protocol.StandingOrdersRequest](raw)
-		if err != nil {
-			return nil, reject("bad %s", typ)
-		}
-		var res protocol.StandingOrdersResult
-		switch typ {
-		case "standing.save":
-			o, err := st.SaveStandingOrder(q)
-			if err != nil {
-				return nil, reject("%v", err)
-			}
-			res.Order = &o
-		case "standing.remove":
-			o, err := st.RemoveStandingOrder(q.ID)
-			if err != nil {
-				return nil, reject("%v", err)
-			}
-			res.Order = o
-		}
-		if res.Notes, err = st.StandingNotes(); err != nil {
-			return nil, err
-		}
-		return res, nil
 	case "merger.restore":
 		var p struct {
 			Owner       string                      `json:"owner_session"`
@@ -1738,14 +1670,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if err != nil {
 			return nil, err
 		}
-		// The notes index travels beside the charter, not inside it: the
-		// daemon hashes the charter to decide when to send it again, and a
-		// note change must not make it send the charter (decision 0158).
-		notes, err := st.notesIndex(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		return protocol.PolicyGot{Charter: text, Notes: notes}, nil
+		return protocol.PolicyGot{Charter: text}, nil
 
 	case "policy.get":
 		p, err := decode[protocol.PolicyGet](raw)
