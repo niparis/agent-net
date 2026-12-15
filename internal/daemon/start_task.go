@@ -129,7 +129,9 @@ const notStartedTries = 5
 // the owner would have. The idempotency key comes from the start, so a relay
 // that is repeated for the same start stores the task once.
 func (d *Daemon) sendQueuedTask(ctx context.Context, p protocol.WorkerQueuedStart) error {
-	if p.Owner == "" || p.SessionID == "" || d.sessionByID(p.Owner) == nil {
+	// The CTO is a network session of this machine, not a harness session in
+	// the daemon's own table, so it is named here as well.
+	if p.Owner == "" || p.SessionID == "" || (d.sessionByID(p.Owner) == nil && p.Owner != d.ctoSessionID()) {
 		return errors.New("the owner of this queued start is not a session of this machine")
 	}
 	key := ""

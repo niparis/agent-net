@@ -51,70 +51,17 @@ func redesignedCall(ctx context.Context, call Caller, name string, a map[string]
 	integer := func(k string) int { v, _ := a[k].(float64); return int(v) }
 	switch name {
 	case "agent_worker_start", "agent_worker_start_override":
-		task, continuation := str("task"), str("continue")
-		if continuation != "" && task != "" {
+		in := workerStartInput(a)
+		if in.Continue != "" && in.Task != "" {
 			// Task is extra notes now. A continue still refuses it, so an
 			// older caller's mistake is not silently changed.
 			return nil, errors.New(`set exactly one of task or continue, for example {"continue":"s_..."}`)
 		}
-		in := startIn{Project: str("project"), Task: task, Title: str("title"), Harness: str("harness"), Model: str("model"), Provider: str("provider"), Effort: str("effort"), Machine: str("machine"), Isolation: str("isolation"), Base: str("base"), MCPServers: str("mcp_servers"), Continue: continuation,
-			Problem: str("problem"), Evidence: stringSlice(a["evidence"]), Done: stringSlice(a["done"]), Hypothesis: str("hypothesis"), Scope: str("scope")}
-		if v, ok := a["auto_continue"].(bool); ok {
-			in.AutoContinue = &v
-		}
-		m, err := workerStartCall(ctx, run, protocol.WorkerStartRequest{NotFamily: stringSlice(a["not_family"]), Project: in.Project, Machine: in.Machine, Harness: in.Harness, Model: in.Model, Provider: in.Provider, Effort: in.Effort, Task: in.Task, Problem: in.Problem, Evidence: in.Evidence, Done: in.Done, Hypothesis: in.Hypothesis, Scope: in.Scope, Title: in.Title, Isolation: in.Isolation, Base: in.Base, MCPServers: in.MCPServers, Fixes: str("fixes"), FixesSeverity: integer("fixes_severity"), Continue: in.Continue, AutoContinue: in.AutoContinue, OwnerWords: str("owner_words"), Reason: str("reason")})
+		m, err := workerStartCall(ctx, run, protocol.WorkerStartRequest{NotFamily: stringSlice(a["not_family"]), Project: in.Project, Machine: in.Machine, Harness: in.Harness, Model: in.Model, Provider: in.Provider, Effort: in.Effort, Task: in.Task, Problem: in.Problem, Evidence: in.Evidence, Done: in.Done, Hypothesis: in.Hypothesis, Scope: in.Scope, Title: in.Title, Isolation: in.Isolation, Base: in.Base, MCPServers: in.MCPServers, Fixes: str("fixes"), FixesSeverity: intValue(a["fixes_severity"]), Continue: in.Continue, AutoContinue: in.AutoContinue, OwnerWords: str("owner_words"), Reason: str("reason")})
 		if err != nil {
 			return nil, err
 		}
-		out := map[string]any{}
-		// The brief lint's flags reach the caller on every answer.
-		if flags, ok := m["brief_flags"]; ok && flags != nil {
-			out["brief_flags"] = flags
-		}
-		// The model note says which model was chosen and why; keep it.
-		if note, ok := m["model_note"].(string); ok && note != "" {
-			out["model_note"] = note
-		}
-		// The judge's difficulty, worded for the caller to tell its user.
-		if line, ok := m["owner_line"].(string); ok && line != "" {
-			out["owner_line"] = line
-		}
-		// How a start with selection fields went ahead: the owner's words.
-		if path, ok := m["selection_path"].(string); ok && path != "" {
-			out["selection_path"] = path
-		}
-		status, _ := m["status"].(string)
-		if status == "accepted" {
-			// The judge and the launch go on in the daemon.
-			out["accepted"] = map[string]any{"start_id": m["start_id"], "note": m["note"]}
-			return out, nil
-		}
-		if q, ok := m["queue_id"].(string); ok {
-			out["queued"] = map[string]any{"queue_id": q, "position": m["position"], "reason": firstValue(m, "queue_reason", "reason")}
-			return out, nil
-		}
-		// The daemon's answer does not repeat the request: fill the task from
-		// it. The difficulty comes from the worker record, never from the
-		// caller's ignored field.
-		if m["task"] == nil {
-			m["task"] = firstNonEmptyString(in.Task, in.Problem)
-		}
-		if m["difficulty"] == nil {
-			m["difficulty"] = "normal"
-		}
-		worker := filledWorker(ctx, call, m)
-		harness, _ := m["harness"].(string)
-		model, _ := m["model"].(string)
-		selection := protocol.ParseModelSelection(harness, "", model, "")
-		worker["model"] = selection.Model
-		worker["provider"], worker["effort"] = selection.Provider, selection.Effort
-		if selection.Provider == "" {
-			worker["provider"] = protocol.ModelVendor(harness, selection.Model)
-		}
-		worker["model_selection"] = selection.Display()
-
-		out["worker"] = worker
-		return out, nil
+		return workerStartOutput(ctx, call, m, in), nil
 	case "agent_worker_stop":
 		m, err := workerStopCall(ctx, run, str("worker"))
 		if err != nil {
@@ -195,6 +142,80 @@ func redesignedCall(ctx context.Context, call Caller, name string, a map[string]
 		return map[string]any{"ok": m["ok"], "tools": m["tools"], "detail": m["detail"]}, nil
 	}
 	return nil, fmt.Errorf("unknown redesigned tool %q", name)
+}
+
+// workerStartInput reads the start arguments a caller sent, in the catalog's
+// names.
+func workerStartInput(a map[string]any) startIn {
+	str := func(k string) string { v, _ := a[k].(string); return v }
+	in := startIn{Project: str("project"), Task: str("task"), Title: str("title"), Harness: str("harness"), Model: str("model"), Provider: str("provider"), Effort: str("effort"), Machine: str("machine"), Isolation: str("isolation"), Base: str("base"), MCPServers: str("mcp_servers"), Continue: str("continue"),
+		Problem: str("problem"), Evidence: stringSlice(a["evidence"]), Done: stringSlice(a["done"]), Hypothesis: str("hypothesis"), Scope: str("scope")}
+	if v, ok := a["auto_continue"].(bool); ok {
+		in.AutoContinue = &v
+	}
+	return in
+}
+
+// workerStartOutput shapes a daemon start answer as the catalog's output. The
+// agent server and the CTO server both answer with it, so a worker start looks
+// the same whoever ran it.
+func workerStartOutput(ctx context.Context, call Caller, m map[string]any, in startIn) map[string]any {
+	out := map[string]any{}
+	// The brief lint's flags reach the caller on every answer.
+	if flags, ok := m["brief_flags"]; ok && flags != nil {
+		out["brief_flags"] = flags
+	}
+	// The model note says which model was chosen and why; keep it.
+	if note, ok := m["model_note"].(string); ok && note != "" {
+		out["model_note"] = note
+	}
+	// The judge's difficulty, worded for the caller to tell its user.
+	if line, ok := m["owner_line"].(string); ok && line != "" {
+		out["owner_line"] = line
+	}
+	// How a start with selection fields went ahead: the owner's words.
+	if path, ok := m["selection_path"].(string); ok && path != "" {
+		out["selection_path"] = path
+	}
+	status, _ := m["status"].(string)
+	if status == "accepted" {
+		// The judge and the launch go on in the daemon.
+		out["accepted"] = map[string]any{"start_id": m["start_id"], "note": m["note"]}
+		return out
+	}
+	if q, ok := m["queue_id"].(string); ok {
+		out["queued"] = map[string]any{"queue_id": q, "position": m["position"], "reason": firstValue(m, "queue_reason", "reason")}
+		return out
+	}
+	// The daemon's answer does not repeat the request as a task line: its task
+	// is the message that carried the brief. Fill the line from the brief. The
+	// difficulty comes from the worker record, never from the caller's ignored
+	// field.
+	if _, ok := m["task"].(string); !ok {
+		m["task"] = firstNonEmptyString(in.Task, in.Problem)
+	}
+	if m["difficulty"] == nil {
+		m["difficulty"] = "normal"
+	}
+	worker := filledWorker(ctx, call, m)
+	harness, _ := m["harness"].(string)
+	model, _ := m["model"].(string)
+	selection := protocol.ParseModelSelection(harness, "", model, "")
+	worker["model"] = selection.Model
+	worker["provider"], worker["effort"] = selection.Provider, selection.Effort
+	if selection.Provider == "" {
+		worker["provider"] = protocol.ModelVendor(harness, selection.Model)
+	}
+	worker["model_selection"] = selection.Display()
+
+	out["worker"] = worker
+	return out
+}
+
+// intValue reads an optional integer argument.
+func intValue(v any) int {
+	n, _ := v.(float64)
+	return int(n)
 }
 
 // profileOutput turns the daemon's protocol.Profile into the announce output

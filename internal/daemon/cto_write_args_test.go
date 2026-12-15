@@ -428,12 +428,12 @@ func TestCTOMergedToolsTakeReasonAndOwnerWords(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
-		// worker_change does not take owner_words. Stopping a session that is
-		// not a worker still reaches the handler, so the error proves reason
+		// agent_worker_stop does not take owner_words. Stopping a session that
+		// is not a worker still reaches the handler, so the error proves reason
 		// was stripped rather than refused as an unknown field.
-		{"worker_change", map[string]any{"action": "stop", "session": "s_not_a_worker"}, func(t *testing.T, _ any, err error) {
+		{"agent_worker_stop", map[string]any{"session": "s_not_a_worker"}, func(t *testing.T, _ any, err error) {
 			if err == nil || !strings.Contains(err.Error(), "not a worker") {
-				t.Fatalf("worker_change: %v", err)
+				t.Fatalf("agent_worker_stop: %v", err)
 			}
 		}},
 	}

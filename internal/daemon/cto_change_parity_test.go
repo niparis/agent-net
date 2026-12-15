@@ -24,8 +24,6 @@ func TestCTOChangeParity(t *testing.T) {
 		"session_start":           {"session_change", `{"action":"session_start","project":"garden"}`},
 		"session_rename":          {"session_change", `{"action":"rename","session_id":"s_test","name":"planner"}`},
 		"session_trust":           {"session_change", `{"action":"trust","session_id":"s_test","on":true}`},
-		"worker_start":            {"worker_change", `{"action":"start","project":"project","task":"test"}`},
-		"worker_stop":             {"worker_change", `{"action":"stop","session":"s_test"}`},
 		"mcp_add":                 {"mcp_change", `{"action":"add","server":{"name":"test","transport":"stdio","command":"/bin/true"}}`},
 		"mcp_remove":              {"mcp_change", `{"action":"remove","name":"test"}`},
 		"mcp_test":                {"mcp_change", `{"action":"test","name":"test"}`},
@@ -81,7 +79,7 @@ func TestCTOChangeParity(t *testing.T) {
 }
 
 func TestCTOChangeUnknownActionFailsClosed(t *testing.T) {
-	for _, name := range []string{"ui", "graph_change", "session_change", "worker_change", "mcp_change", "settings_change", "project_change"} {
+	for _, name := range []string{"ui", "graph_change", "session_change", "mcp_change", "settings_change", "project_change"} {
 		field := mcpserver.CTOActionField(name)
 		if _, err := ctoClass(name, json.RawMessage(`{"`+field+`":"unknown"}`)); err == nil {
 			t.Errorf("%s accepted unknown %s", name, field)
@@ -101,11 +99,14 @@ func TestCTOStopCancelsAQueuedStart(t *testing.T) {
 	if queued.Status != "queued" {
 		t.Fatalf("not queued: %+v", queued)
 	}
-	args, _ := json.Marshal(map[string]string{"action": "stop", "session": queued.QueueID})
-	if _, err := ctoRunNow(context.Background(), w.d, "worker_change", args); err != nil {
+	if err := w.d.registerCTOSession(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ctoRunNow(context.Background(), w.d, "worker_change", args); err == nil || !strings.Contains(err.Error(), "no queued start") {
+	args, _ := json.Marshal(map[string]string{"session": queued.QueueID})
+	if _, err := ctoRunNow(context.Background(), w.d, "agent_worker_stop", args); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctoRunNow(context.Background(), w.d, "agent_worker_stop", args); err == nil || !strings.Contains(err.Error(), "no queued start") {
 		t.Fatalf("the CTO stop did not cancel the queued start: %v", err)
 	}
 }

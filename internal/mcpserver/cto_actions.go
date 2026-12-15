@@ -37,7 +37,6 @@ type CTOActionSpec struct {
 var ctoActionFields = map[string]string{
 	"graph_change":    "action",
 	"session_change":  "action",
-	"worker_change":   "action",
 	"mcp_change":      "action",
 	"settings_change": "area",
 	"project_change":  "action",
@@ -88,9 +87,6 @@ var ctoActionSpecs = func() []CTOActionSpec {
 	add("session_change", "stop", "session_stop", []string{"session_id"}, "session_id")
 	add("session_change", "resume", "session_resume", []string{"session_id", "trust"}, "session_id")
 	add("session_change", "restart", "session_restart", []string{"session_id", "trust"}, "session_id")
-
-	add("worker_change", "start", "worker_start", []string{"project", "base", "continue", "task", "isolation", "mcp_servers", "auto_continue", "fixes", "fixes_severity"})
-	add("worker_change", "stop", "worker_stop", []string{"session"})
 
 	add("mcp_change", "add", "mcp_add", []string{"server", "on"}, "server")
 	add("mcp_change", "remove", "mcp_remove", []string{"name"}, "name")
@@ -252,16 +248,6 @@ func validateCTOActionShape(spec CTOActionSpec, args map[string]any) error {
 		case "session_start":
 			if strings.TrimSpace(stringValue(args["project"])) == "" && strings.TrimSpace(stringValue(args["path"])) == "" {
 				return fmt.Errorf("session_start needs a nonempty project or path; example: %s", example)
-			}
-		}
-	case "worker_change":
-		if spec.Action == "start" {
-			continuing := strings.TrimSpace(stringValue(args["continue"])) != ""
-			if continuing && (strings.TrimSpace(stringValue(args["machine"])) != "" || strings.TrimSpace(stringValue(args["base"])) != "" || strings.TrimSpace(stringValue(args["isolation"])) != "") {
-				return fmt.Errorf("worker continuation cannot set machine, base or isolation; example: %s", example)
-			}
-			if !continuing && (strings.TrimSpace(stringValue(args["project"])) == "" || strings.TrimSpace(stringValue(args["task"])) == "") {
-				return fmt.Errorf("worker start needs project and task; example: %s", example)
 			}
 		}
 	case "settings_change":

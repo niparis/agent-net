@@ -45,14 +45,14 @@ func TestCTOGraphAuthority(t *testing.T) {
 
 func TestCTOToolsRunAtOnce(t *testing.T) {
 	cases := map[string]json.RawMessage{
-		"graph_change":    json.RawMessage(`{"action":"charter_set","node":"first","attr":"purpose","value":"x"}`),
-		"session_change":  json.RawMessage(`{"action":"rename","session_id":"s","name":"n"}`),
-		"worker_change":   json.RawMessage(`{"action":"stop","session":"s"}`),
-		"mcp_change":      json.RawMessage(`{"action":"test","name":"n"}`),
-		"mcp_call":        json.RawMessage(`{"server":"s","tool":"t"}`),
-		"settings_change": json.RawMessage(`{"area":"notifications","disabled":true}`),
-		"project_change":  json.RawMessage(`{"action":"remove","name":"p"}`),
-		"cto_new":         json.RawMessage(`{}`),
+		"graph_change":      json.RawMessage(`{"action":"charter_set","node":"first","attr":"purpose","value":"x"}`),
+		"session_change":    json.RawMessage(`{"action":"rename","session_id":"s","name":"n"}`),
+		"agent_worker_stop": json.RawMessage(`{"session":"s"}`),
+		"mcp_change":        json.RawMessage(`{"action":"test","name":"n"}`),
+		"mcp_call":          json.RawMessage(`{"server":"s","tool":"t"}`),
+		"settings_change":   json.RawMessage(`{"area":"notifications","disabled":true}`),
+		"project_change":    json.RawMessage(`{"action":"remove","name":"p"}`),
+		"cto_new":           json.RawMessage(`{}`),
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {

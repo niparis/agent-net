@@ -17,8 +17,6 @@ func TestValidateCTOActionSchema(t *testing.T) {
 		{"graph_change", `{"action":"node_add","name":"x"}`, ""},
 		{"graph_change", `{"action":"node_add","name":"x","attr":"purpose"}`, "attr"},
 		{"session_change", `{"action":"session_start"}`, "project or path"},
-		{"worker_change", `{"action":"start","project":"p"}`, "task"},
-		{"worker_change", `{"action":"start","continue":"w1","machine":"other"}`, "machine"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name+tt.raw, func(t *testing.T) {
@@ -104,10 +102,10 @@ func TestCTOV2OutputsMatchCatalogSchemas(t *testing.T) {
 	}
 	defer cs.Close()
 	args := map[string]any{
-		"graph_change":   map[string]any{"action": "node_add", "name": "x"},
-		"session_change": map[string]any{"action": "rename"},
-		"worker_change":  map[string]any{"action": "stop"},
-		"cto_ui_show":    map[string]any{"tab": "graph"},
+		"graph_change":      map[string]any{"action": "node_add", "name": "x"},
+		"session_change":    map[string]any{"action": "rename"},
+		"agent_worker_stop": map[string]any{"worker": "s_w1"},
+		"cto_ui_show":       map[string]any{"tab": "graph"},
 	}
 	for name, input := range args {
 		result, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: input})
@@ -149,7 +147,6 @@ func TestCTOV2EveryActionValidates(t *testing.T) {
 	cases := []struct{ tool, args string }{
 		{"graph_change", `{"action":"charter_set"}`}, {"graph_change", `{"action":"node_add"}`}, {"graph_change", `{"action":"edge_set"}`}, {"graph_change", `{"action":"edge_remove"}`}, {"graph_change", `{"action":"settings_set"}`},
 		{"session_change", `{"action":"rename"}`}, {"session_change", `{"action":"trust","session_id":"s_1","on":true}`}, {"session_change", `{"action":"trust","project":"example","node_id":"n_1"}`}, {"session_change", `{"action":"trust","path":"~/code/example"}`}, {"session_change", `{"action":"session_start","project":"example","trust":true}`}, {"session_change", `{"action":"session_start","project":"example"}`}, {"session_change", `{"action":"session_start","project":"example","agent_id":"example-designer","name":"example Designer"}`},
-		{"worker_change", `{"action":"start","project":"example","task":"work"}`}, {"worker_change", `{"action":"stop"}`},
 	}
 	for _, tc := range cases {
 		if err := ValidateCTOActionSchema(tc.tool, json.RawMessage(tc.args)); err != nil {
@@ -194,7 +191,6 @@ func TestCTOV2ActionArgumentsReachExistingHandler(t *testing.T) {
 		{"graph_change", map[string]any{"action": "settings_set", "node": "a", "setting": "autonomy", "value": "owner"}},
 		{"session_change", map[string]any{"action": "rename", "session_id": "s", "name": "x"}}, {"session_change", map[string]any{"action": "trust", "session_id": "s", "on": true}},
 		{"session_change", map[string]any{"action": "session_start", "project": "p"}},
-		{"worker_change", map[string]any{"action": "start", "project": "p", "task": "t"}}, {"worker_change", map[string]any{"action": "stop", "session": "w"}},
 	}
 	for _, tc := range cases {
 		out, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tc.tool, Arguments: tc.args})

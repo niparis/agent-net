@@ -14,7 +14,7 @@ import (
 
 var ctoV2Tools = map[string]bool{
 	"sessions_archive": true,
-	"graph_change":     true, "session_change": true, "worker_change": true,
+	"graph_change":     true, "session_change": true,
 	"cto_ui_show":     true,
 	"mcp_change":      true,
 	"settings_change": true, "project_change": true, "mcp_call": true, "cto_new": true,
@@ -51,8 +51,6 @@ func actionExample(tool string) string {
 		return `{"action":"node_add","name":"example"}`
 	case "session_change":
 		return `{"action":"session_start","project":"example"}`
-	case "worker_change":
-		return `{"action":"start","project":"example","task":"Describe the work"}`
 	case "mcp_change":
 		return `{"action":"add","server":{"name":"example","transport":"stdio","command":"/path/to/server"}}`
 	case "settings_change":
@@ -105,7 +103,7 @@ func addCTOV2Tools(s *mcp.Server, call Caller, addTool ctoToolAdder) {
 		name := entry.Name
 		addTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.Params.Arguments
-			if name == "graph_change" || name == "session_change" || name == "worker_change" || name == "mcp_change" || name == "settings_change" || name == "project_change" {
+			if name == "graph_change" || name == "session_change" || name == "mcp_change" || name == "settings_change" || name == "project_change" {
 				if err := ValidateCTOActionSchema(name, args); err != nil {
 					return v2Error(err), nil
 				}
@@ -127,7 +125,7 @@ func addCTOV2Tools(s *mcp.Server, call Caller, addTool ctoToolAdder) {
 			if json.Unmarshal(raw, &value) != nil {
 				value = string(raw)
 			}
-			if name == "sessions_archive" || name == "mcp_change" || name == "settings_change" || name == "project_change" || name == "mcp_call" || name == "cto_new" || name == "graph_change" || name == "session_change" || name == "worker_change" {
+			if name == "sessions_archive" || name == "mcp_change" || name == "settings_change" || name == "project_change" || name == "mcp_call" || name == "cto_new" || name == "graph_change" || name == "session_change" {
 				value = normalizeCTOResult(value)
 			}
 			if name == "cto_ui_show" {

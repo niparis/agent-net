@@ -46,17 +46,45 @@ func addCTOSharedTools(s *mcp.Server, call Caller, addTool ctoToolAdder) {
 			if err != nil {
 				return toolError(err)
 			}
-			var value any
-			if name == "agent_settings_read" {
-				value = json.RawMessage(raw)
-				return catalogResult(name, value)
-			}
-			if err := json.Unmarshal(raw, &value); err != nil {
-				return toolError(fmt.Errorf("%s: unreadable daemon answer: %w", name, err))
+			value, err := ctoSharedOutput(ctx, call, name, args, raw)
+			if err != nil {
+				return toolError(err)
 			}
 			return catalogResult(name, value)
 		})
 	}
+}
+
+// ctoSharedOutput turns a shared tool's daemon answer into the catalog's
+// output. The CTO channel returns the daemon's own records, so a worker start
+// or stop is shaped here exactly as the agent server shapes it.
+func ctoSharedOutput(ctx context.Context, call Caller, name string, args, raw json.RawMessage) (any, error) {
+	switch name {
+	case "agent_worker_start", "agent_worker_start_override":
+		var m map[string]any
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return nil, fmt.Errorf("%s: unreadable daemon answer: %w", name, err)
+		}
+		var a map[string]any
+		if len(args) > 0 {
+			_ = json.Unmarshal(args, &a)
+		}
+		return workerStartOutput(ctx, call, m, workerStartInput(a)), nil
+	case "agent_worker_stop":
+		var m map[string]any
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return nil, fmt.Errorf("%s: unreadable daemon answer: %w", name, err)
+		}
+		m["state"] = "stopped"
+		return map[string]any{"worker": workerOutput(m)}, nil
+	case "agent_settings_read":
+		return json.RawMessage(raw), nil
+	}
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, fmt.Errorf("%s: unreadable daemon answer: %w", name, err)
+	}
+	return value, nil
 }
 
 func resolveCTOCatalogSchema(raw json.RawMessage) (*jsonschema.Resolved, error) {

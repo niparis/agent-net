@@ -285,8 +285,8 @@ func (c *Coordinator) resumeQueued(ctx context.Context, nodeID string, p protoco
 	return c.callWorkerResume(ctx, nodeID, target, a, p)
 }
 
-// cancelGatewayQueuedStart removes a waiting start. Only its owner or the
-// person at a command line may.
+// cancelGatewayQueuedStart removes a waiting start. Only its owner, the owner
+// at a command line or the CTO may.
 func (c *Coordinator) cancelGatewayQueuedStart(req protocol.AgentView, p protocol.WorkerStopFrame, validate ...bool) (map[string]any, error) {
 	var owner string
 	err := c.store.db.QueryRow(`SELECT owner FROM gateway_worker_queue WHERE id=?`, p.Session).Scan(&owner)
@@ -296,7 +296,7 @@ func (c *Coordinator) cancelGatewayQueuedStart(req protocol.AgentView, p protoco
 	if err != nil {
 		return nil, err
 	}
-	if req.SessionID != owner && !protocol.IsOwner(req.Harness) {
+	if req.SessionID != owner && !protocol.IsOwner(req.Harness) && !protocol.IsCTO(req.Harness) {
 		return nil, reject("only the worker's owner or the person at the command line can stop it")
 	}
 	if len(validate) > 0 && validate[0] {
