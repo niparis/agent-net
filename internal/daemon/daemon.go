@@ -173,6 +173,10 @@ type Config struct {
 	testAssess func(ctx context.Context, project, task string) *protocol.WorkerAssessment
 	// testStartBudget replaces workerStartAnswerBudget.
 	testStartBudget time.Duration
+	// testNoStartDeadline leaves a worker start without its wall-clock
+	// deadline, for a test about what a start records: how fast the fake
+	// harness comes up follows the load of the machine.
+	testNoStartDeadline bool
 	// testWorkerStartLinkWait replaces the bounded wait for a gateway reconnect
 	// after worker.start finds the link down.
 	testWorkerStartLinkWait time.Duration

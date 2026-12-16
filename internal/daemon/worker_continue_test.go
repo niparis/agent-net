@@ -218,7 +218,13 @@ func TestContinueNeedsTheOwner(t *testing.T) {
 func TestWorkerRecordKeepsTheFullFirstTask(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, shortSet, nil)
+	// A start has a wall-clock deadline that a loaded machine can pass before
+	// the fake harness is up, and this test is about the record. The node has no
+	// such deadline; one that has already passed fails the start at once if it
+	// ever applies here.
+	set := shortSet
+	set.StartTimeout = time.Nanosecond
+	w := startWorkerNode(t, g, set, func(c *Config) { c.testNoStartDeadline = true })
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
 	task := "line one\n" + strings.Repeat("y", 3000)

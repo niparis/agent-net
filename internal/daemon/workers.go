@@ -890,7 +890,7 @@ func (d *Daemon) runWorkerStart(ctx context.Context, l protocol.WorkerLaunch, se
 
 func (d *Daemon) finishWorkerStart(ctx context.Context, l protocol.WorkerLaunch, set WorkerSettings, w *worker, rules string) (protocol.WorkerLaunched, error) {
 	ln := d.launchers[l.Harness]
-	cctx, cancel := context.WithTimeout(ctx, set.StartTimeout)
+	cctx, cancel := d.startDeadline(ctx, set.StartTimeout)
 	defer cancel()
 	var err2 error
 	if l.Isolation == protocol.IsolationWorktree {
@@ -919,6 +919,14 @@ func (d *Daemon) finishWorkerStart(ctx context.Context, l protocol.WorkerLaunch,
 	d.Logf("worker.started worker=%s session=%s project=%s path=%s harness=%s model=%s owner=%s pid=%d worktree=%s branch=%s git_fetch_ms=%d worktree_ms=%d spawn_ms=%d",
 		w.id, sid, w.project, w.path, w.harness, w.model, w.owner, w.pid, wt, br, gitFetchMS, worktreeMS, spawnMS)
 	return protocol.WorkerLaunched{SessionID: sid, WorkerID: w.id, Worktree: wt, Branch: br, ProjectRules: rules, OSSandbox: w.osSandbox}, nil
+}
+
+// startDeadline bounds how long a start may take.
+func (d *Daemon) startDeadline(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if d.cfg.testNoStartDeadline {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, timeout)
 }
 
 // spawnWorker starts the process for w in its own process group, in the project
