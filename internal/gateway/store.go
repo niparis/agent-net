@@ -1125,12 +1125,6 @@ func (s *Store) Announce(nodeID string, p protocol.ProfileAnnounce) (protocol.Pr
 	return a.Profile, nil
 }
 
-// agentListTables are the tables agentListSelect and its joins read, with the
-// dbsessions.PiChildSQL filter. Keep it equal to those queries (see readRecorded).
-var agentListTables = []string{"sessions", "nodes.id", "nodes.hostname", "apps",
-	"worker_assessments", "agents", "node_scopes", "repos", "setting_values",
-	"messages", "gateway_state"}
-
 // agentSelect reads one agent row or a few, agentListSelect the list of every
 // session (see dbsessions.AgentSelects).
 var agentSelect, agentListSelect = dbsessions.AgentSelects(dbsessions.GraphSQL{
@@ -1201,12 +1195,6 @@ func (s *Store) workerForContinue(ref, owner string) (protocol.AgentView, bool, 
 	}
 	return a, true, nil
 }
-
-// agentsTables are the tables agentsRead reads, through every function it
-// calls: the agent rows (agentListTables), the charter of each agent, its
-// public charter, its pending requests and its loop. Keep it equal to those
-// queries (see readRecorded).
-var agentsTables = tableUnion(agentListTables, agentViewTables, shortAgentChartersTables, pendingTables, loopTables, []string{"node_scopes"})
 
 // Agents lists the agent views that match f.
 //

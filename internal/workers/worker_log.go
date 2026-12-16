@@ -11,12 +11,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// WorkerLogOwnTables are the tables WorkerLog reads besides the agent rows:
-// the runs, the notices that a run's lookup finds (messages), the defects, the
-// prices and the edges. The gateway moves the workers topic when one is
-// written, so keep it equal to the queries here.
-var WorkerLogOwnTables = []string{"worker_runs", "messages", "worker_defects", "model_prices", "graph_edges"}
-
 // WorkerLog combines ended runs and current starts, with a hard owner-view limit.
 func (s *Store) WorkerLog(limit int) ([]protocol.WorkerLogEntry, error) {
 	if limit <= 0 || limit > 200 {

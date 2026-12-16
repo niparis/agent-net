@@ -63,10 +63,6 @@ const (
 	loopCapped   = 2
 )
 
-// loopTables are the tables loadLoops reads. Keep it equal to the query of
-// dbsessions.Loops.
-var loopTables = []string{"setting_values", "agent_loops"}
-
 // loadLoops reads every node with a loop setting, and every stored loop whose
 // setting is gone.
 func (s *Store) loadLoops() ([]loopRow, error) {

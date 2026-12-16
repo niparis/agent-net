@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"slices"
 	"sync"
 
 	"github.com/niparis/agent-net/internal/org"
@@ -30,33 +29,27 @@ type flightKey struct {
 }
 
 type readFlight struct {
-	tables []string
-	done   chan struct{}
+	done chan struct{}
 	// waiting counts the callers that wait for done, under readCache.mu.
 	waiting int
 	// ran is false after a load that panicked, so its result is not one.
 	ran   bool
 	value any
 	err   error
-	// reads is what a recorded load has read, complete once done is closed.
+	// reads is what the load has read, complete once done is closed.
 	reads *sqlitecache.ReadRecorder
 }
 
 type cachedRead struct {
-	// tables is the key set the stamp was read for. A stamp is a sum of
-	// counters, and the stamps of two key sets can be the same number while one
-	// set has moved, so an entry must not answer for another set.
-	tables []string
+	// keys are what the load read, as keys for sqlitecache.Stamp. The value
+	// answers while the stamp of these keys is the same as when it was kept.
+	keys   []string
 	stamp  uint64
 	second int64
 	value  any
-	// reads is what a recorded load read, for the reads that take this value.
+	// reads is what the load read, for the reads that take this value.
 	reads *sqlitecache.ReadRecorder
 }
-
-// tableUnion joins lists of table names into one sorted list without
-// repeats. Names are lower case. The body lives in internal/org.
-func tableUnion(lists ...[]string) []string { return org.TableUnion(lists...) }
 
 // columnKeyTables are the tables a recorded read is kept under column by
 // column: heartbeats and status reports rewrite their rows all day, mostly in
@@ -71,9 +64,9 @@ var columnKeyTables = map[string]bool{"sessions": true, "nodes": true, "agents":
 // SQLite's authorizer told them (see sqlitecache.ReadRecorder). So load must
 // run every statement with the context it is given, through db.ForRead, a
 // transaction begun with it, or a read of its own that takes it. A statement
-// that runs without it is a stale read;
-// TestRecordedReadsMatchWhatRunsAndTheHandKeptTables fails on one. A kept read
-// inside another one adds what it read to the outer recorder, kept or not.
+// that runs without it is a stale read; TestKeptReadsRecordEveryStatement
+// fails on one. A kept read inside another one adds what it read to the outer
+// recorder, kept or not.
 //
 // A read that depends on the time, such as a window of the last day or a
 // decay, passes timed=true: its value is kept for the second it was read in,
@@ -89,79 +82,60 @@ func (s *Store) readRecorded(ctx context.Context, key string, timed bool, load f
 		return load(ctx)
 	}
 	rec := sqlitecache.NewReadRecorder()
-	v, reads, err := s.keep(key, nil, rec, timed, func() (any, error) {
+	v, reads, err := s.keep(key, rec, timed, func() (any, error) {
 		return load(sqlitecache.WithReadRecorder(ctx, rec))
 	})
 	sqlitecache.ReadRecorderFrom(ctx).Merge(reads)
 	return v, err
 }
 
-// readThrough is readRecorded for a load whose tables the caller names: the
-// value is kept until one of them is written. An empty set means any write to
-// the database. A key may name one column of a table, as table.column (see
-// sqlitecache.Stamp).
-func (s *Store) readThrough(key string, tables []string, timed bool, load func() (any, error)) (any, error) {
-	if s.connector == nil {
-		return load()
-	}
-	v, _, err := s.keep(key, tables, nil, timed, load)
-	return v, err
-}
-
-// keep is the cache under both. rec is nil for a load with declared tables,
-// and otherwise the recorder load fills. It returns, with the value, what was
-// read to make it, when a recorder made it.
-func (s *Store) keep(key string, tables []string, rec *sqlitecache.ReadRecorder, timed bool, load func() (any, error)) (any, *sqlitecache.ReadRecorder, error) {
+// keep is the cache under readRecorded. rec is the recorder load fills. It
+// returns, with the value, what was read to make it.
+func (s *Store) keep(key string, rec *sqlitecache.ReadRecorder, timed bool, load func() (any, error)) (any, *sqlitecache.ReadRecorder, error) {
 	var second int64
 	if timed {
 		second = s.now().Unix()
 	}
-	// With no tables this is the count of all writes, which is what a recorded
-	// load is checked against.
-	stamp := s.readStamp(tables)
+	// The count of all writes is what a load is checked against until its keys
+	// are known.
+	stamp := s.connector.Writes()
 	fk := flightKey{key, stamp, second}
 	s.rc.mu.Lock()
-	if e, ok := s.rc.m[key]; ok && e.second == second && s.current(e, tables, stamp) {
+	if e, ok := s.rc.m[key]; ok && e.second == second && s.current(e) {
 		s.rc.mu.Unlock()
 		return e.value, e.reads, nil
 	}
-	running := s.rc.flights[fk]
-	if running != nil && slices.Equal(running.tables, tables) {
+	if running := s.rc.flights[fk]; running != nil {
 		running.waiting++
 		s.rc.mu.Unlock()
 		<-running.done
 		if !running.ran {
-			return s.keep(key, tables, rec, timed, load)
+			return s.keep(key, rec, timed, load)
 		}
 		if running.err != nil {
 			return nil, running.reads, running.err
 		}
 		return running.value, running.reads, nil
 	}
-	own := &readFlight{tables: tables, done: make(chan struct{}), reads: rec}
-	// A running load of another table set keeps its place; this one runs alone.
-	if running == nil {
-		if s.rc.flights == nil {
-			s.rc.flights = map[flightKey]*readFlight{}
-		}
-		s.rc.flights[fk] = own
+	own := &readFlight{done: make(chan struct{}), reads: rec}
+	if s.rc.flights == nil {
+		s.rc.flights = map[flightKey]*readFlight{}
 	}
+	s.rc.flights[fk] = own
 	s.rc.mu.Unlock()
 	// Deferred, so a load that panics does not leave its callers waiting.
 	defer func() {
-		entry := cachedRead{tables: tables, stamp: stamp, second: second, value: own.value, reads: rec}
+		entry := cachedRead{stamp: stamp, second: second, value: own.value, reads: rec}
 		keep := own.ran && own.err == nil
 		switch {
 		case !keep:
-		case rec == nil:
-			keep = s.readStamp(tables) == stamp
 		case rec.Unknown():
 			keep = false
 		default:
 			// The stamp of the keys first, then the count of all writes: a write
 			// that the stamp already holds has moved that count.
-			entry.tables = rec.Keys(columnKeyTables)
-			entry.stamp = s.readStamp(entry.tables)
+			entry.keys = rec.Keys(columnKeyTables)
+			entry.stamp = s.readStamp(entry.keys)
 			keep = s.connector.Writes() == stamp
 		}
 		s.rc.mu.Lock()
@@ -185,22 +159,18 @@ func (s *Store) keep(key string, tables []string, rec *sqlitecache.ReadRecorder,
 	return own.value, rec, nil
 }
 
-// current says whether the kept entry still answers. A recorded entry answers
-// while its own keys have not moved. An entry of declared tables must have been
-// kept for the same set, with the stamp the caller read.
-func (s *Store) current(e cachedRead, tables []string, stamp uint64) bool {
-	if e.reads != nil {
-		return e.stamp == s.readStamp(e.tables)
-	}
-	return e.stamp == stamp && slices.Equal(e.tables, tables)
+// current says whether the kept entry still answers: its keys have not moved.
+func (s *Store) current(e cachedRead) bool {
+	return e.stamp == s.readStamp(e.keys)
 }
 
-// readStamp is the number that tells whether the tables were written.
-func (s *Store) readStamp(tables []string) uint64 {
-	if len(tables) == 0 {
+// readStamp is the number that tells whether the tables were written. With no
+// keys it is the count of all writes.
+func (s *Store) readStamp(keys []string) uint64 {
+	if len(keys) == 0 {
 		return s.connector.Writes()
 	}
-	return s.connector.Stamp(tables...)
+	return s.connector.Stamp(keys...)
 }
 
 // copyOf returns a copy of v that shares no slice, map or pointer with it.

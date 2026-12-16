@@ -190,11 +190,6 @@ const (
 	autoDefectVerify = workers.AutoDefectVerify
 )
 
-var (
-	workerLogTables = tableUnion(workers.WorkerLogOwnTables, agentListTables)
-	pickerTables    = workers.PickerTables
-)
-
 // isProtected is the gateway name of the worker package's protected check,
 // which a gateway test calls.
 func isProtected(harness, model string, setting protocol.ProtectedProviders) bool {

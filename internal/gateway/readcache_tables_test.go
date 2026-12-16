@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -13,41 +12,11 @@ import (
 	"github.com/niparis/agent-net/internal/sqlitecache"
 )
 
-// A cached read is kept under the tables its statements read (see
-// readRecorded). The hand-kept sets name what each read may read, for the
-// screen versions and as a check on the recorder:
-//
-//   - TestCachedReadsDeclareEveryTableTheyRead runs each cached read and asks
-//     SQLite which tables its statements read. A table that is not declared
-//     fails the test.
-//   - TestCachedReadsAreInvalidatedByEveryKeyTheyAreKeptUnder writes to each
-//     key a read recorded and checks the read loads again.
-//   - TestCachedReadsSurviveWritesToOtherTables checks the point of it all.
-
-// readCase is one cached read, the tables it declares and how to run it.
-type readCase struct {
-	name   string
-	tables []string
-	run    func(s *Store)
-}
-
-func readCases() []readCase {
-	return []readCase{
-		{"settings", settingsTables, func(s *Store) { s.SettingsSnapshot() }},
-		{"graph", graphTables, func(s *Store) { s.Graph() }},
-		{"agents", agentsTables, func(s *Store) { s.Agents(protocol.QueryAgents{}) }},
-		{"agents online", agentsTables, func(s *Store) {
-			s.Agents(protocol.QueryAgents{OnlineOnly: true, IncludeOwners: true, Project: "cogforge", Text: "a"})
-		}},
-	}
-}
-
 // richAgentID is the session of richReadStore that the agent read is about.
 const richAgentID = "s_readcase"
 
 // richReadStore is a store whose cached reads take every branch: sessions with
-// charters, edges, a loop, a
-// failed model, a request that waits for a reply.
+// charters, edges, a loop, a failed model, a request that waits for a reply.
 func richReadStore(t *testing.T) *Store {
 	t.Helper()
 	s, node, oc1, oc2, _ := policyFixture(t)
@@ -103,14 +72,14 @@ func observed(t *testing.T, s *Store, f func()) (reads, cols map[string]bool, un
 	return reads, cols, unknown
 }
 
-// undeclared returns the reads the declared keys do not name. A table read
-// through some columns is named by the table or by each column. A table read
-// through no column (a count of rows) is named by any key of the table: rows
-// are counted by the table's inserts and deletes, which every key sees.
-func undeclared(declared []string, reads, cols map[string]bool) []string {
+// undeclared returns the reads that keys do not name. A table read through some
+// columns is named by the table or by each column. A table read through no
+// column (a count of rows) is named by any key of the table: rows are counted by
+// the table's inserts and deletes, which every key sees.
+func undeclared(keys []string, reads, cols map[string]bool) []string {
 	have := map[string]bool{}
-	for _, d := range declared {
-		have[d] = true
+	for _, k := range keys {
+		have[k] = true
 	}
 	colsOf := map[string][]string{}
 	for c := range cols {
@@ -124,8 +93,8 @@ func undeclared(declared []string, reads, cols map[string]bool) []string {
 		}
 		if len(colsOf[tbl]) == 0 {
 			named := false
-			for _, d := range declared {
-				if strings.HasPrefix(d, tbl+".") {
+			for _, k := range keys {
+				if strings.HasPrefix(k, tbl+".") {
 					named = true
 				}
 			}
@@ -142,95 +111,6 @@ func undeclared(declared []string, reads, cols map[string]bool) []string {
 	}
 	sort.Strings(missing)
 	return missing
-}
-
-func TestCachedReadsDeclareEveryTableTheyRead(t *testing.T) {
-	t.Parallel()
-	t.Run("change list", func(t *testing.T) {
-		s := richReadStore(t)
-		fillListChangesBench(t, s, 2)
-		reads, cols, unknown := observed(t, s, func() {
-			if _, err := s.ListChanges(protocol.ChangeListRequest{Limit: 100}); err != nil {
-				t.Fatal(err)
-			}
-		})
-		if len(unknown) != 0 {
-			t.Errorf("unknown statements: %v", unknown)
-		}
-		// json_each reads the bound page IDs, not a stored table.
-		delete(reads, "json_each")
-		if missing := undeclared(changeListTables, reads, cols); len(missing) != 0 {
-			t.Errorf("change list reads undeclared tables or columns: %v", missing)
-		}
-	})
-	check := func(t *testing.T, s *Store) {
-		for _, c := range readCases() {
-			s.rc = readCache{}
-			reads, cols, unknown := observed(t, s, func() { c.run(s) })
-			if len(unknown) > 0 {
-				t.Errorf("%s: the connector could not tell the tables of: %.100s", c.name, unknown[0])
-			}
-			if len(reads) == 0 {
-				t.Fatalf("%s: no statement was seen", c.name)
-			}
-			if missing := undeclared(c.tables, reads, cols); len(missing) > 0 {
-				t.Errorf("%s reads %v, which its declared tables do not name. Add them to the set next to the query.", c.name, missing)
-			}
-		}
-	}
-	t.Run("rich store", func(t *testing.T) { check(t, richReadStore(t)) })
-	t.Run("graph refs on", func(t *testing.T) {
-		s := richReadStore(t)
-		s.graphRefsOn.Store(true)
-		check(t, s)
-	})
-	t.Run("the live database", func(t *testing.T) {
-		path := os.Getenv("AGENT_NET_BENCH_DB")
-		if path == "" {
-			t.Skip("AGENT_NET_BENCH_DB is not set")
-		}
-		s, err := OpenStore(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer s.Close()
-		check(t, s)
-	})
-}
-
-// The sets name tables and columns that exist, spelled in lower case, once each.
-func TestCachedReadTableSetsNameRealTables(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	real := map[string]map[string]bool{}
-	rows, err := s.db.Query(`SELECT m.name, p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type='table'`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for rows.Next() {
-		var tbl, col string
-		rows.Scan(&tbl, &col)
-		if real[tbl] == nil {
-			real[tbl] = map[string]bool{}
-		}
-		real[tbl][col] = true
-	}
-	rows.Close()
-	for _, c := range readCases() {
-		seen := map[string]bool{}
-		for _, key := range c.tables {
-			tbl, col, dotted := strings.Cut(key, ".")
-			if real[tbl] == nil {
-				t.Errorf("%s declares %q, which is no table", c.name, key)
-			} else if dotted && !real[tbl][col] {
-				t.Errorf("%s declares %q, which is no column of %s", c.name, key, tbl)
-			}
-			if seen[key] || key != strings.ToLower(key) {
-				t.Errorf("%s declares %q twice or not in lower case", c.name, key)
-			}
-			seen[key] = true
-		}
-	}
 }
 
 // The stamps rest on the connector placing every write. A trigger or a foreign
@@ -306,9 +186,9 @@ func rowFor(s *Store, table string, n int) error {
 	return err
 }
 
-// writeKey changes what a declared key names: a table gets a row, and a
-// table.column gets a changed value in its rows (a value that did not change
-// moves no column, see sqlitecache.Stamp).
+// writeKey changes what a key names: a table gets a row, and a table.column gets
+// a changed value in its rows (a value that did not change moves no column, see
+// sqlitecache.Stamp).
 func writeKey(t *testing.T, s *Store, key string, n int) {
 	t.Helper()
 	tbl, col, dotted := strings.Cut(key, ".")
@@ -380,6 +260,17 @@ func statements(s *Store, f func()) int {
 	return n
 }
 
+// keysOf runs c cold and returns the keys its value is kept under.
+func keysOf(t *testing.T, s *Store, c recordedCase) []string {
+	t.Helper()
+	s.rc = readCache{}
+	rec := sqlitecache.NewReadRecorder()
+	if err := c.run(sqlitecache.WithReadRecorder(context.Background(), rec), s); err != nil {
+		t.Fatal(err)
+	}
+	return rec.Keys(columnKeyTables)
+}
+
 // The reads that did not pay for a cache run their statements on every call.
 func TestRareReadsAreNotKept(t *testing.T) {
 	t.Parallel()
@@ -407,16 +298,9 @@ func TestCachedReadsAreInvalidatedByEveryKeyTheyAreKeptUnder(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			parent := t
 			var s *Store
-			run := func() { c.run(context.Background(), s) }
+			run := func() { c.do(s) }
 			// keys reads cold and gives what the read is now kept under.
-			keys := func() []string {
-				rec := sqlitecache.NewReadRecorder()
-				s.rc = readCache{}
-				if err := c.run(sqlitecache.WithReadRecorder(context.Background(), rec), s); err != nil {
-					t.Fatal(err)
-				}
-				return rec.Keys(columnKeyTables)
-			}
+			keys := func() []string { return keysOf(t, s, c) }
 			s = richReadStore(t)
 			all := keys()
 			if n := statements(s, run); n != 0 {
@@ -449,41 +333,32 @@ func TestCachedReadsAreInvalidatedByEveryKeyTheyAreKeptUnder(t *testing.T) {
 func TestCachedReadsSurviveWritesToOtherTables(t *testing.T) {
 	t.Parallel()
 	s := richReadStore(t)
-	reads := []readCase{readCases()[0], readCases()[1], readCases()[2]}
+	reads := recordedCases()[:3]
+	// keysOf empties the cache to read the keys cold, so the keys come first.
+	busy := []string{"events", "deliveries", "delivery_evidence", "worker_runs", "session_wakes"}
 	for _, c := range reads {
-		c.run(s)
-	}
-	declared := map[string]map[string]bool{}
-	for _, c := range reads {
-		declared[c.name] = map[string]bool{}
-		for _, tbl := range c.tables {
-			declared[c.name][tbl] = true
-		}
-	}
-	msg := ""
-	for _, c := range reads {
-		for _, other := range []string{"events", "deliveries", "delivery_evidence", "worker_runs", "session_wakes"} {
-			if declared[c.name][other] {
-				msg += fmt.Sprintf("%s declares %s; ", c.name, other)
+		for _, key := range keysOf(t, s, c) {
+			if tbl, _, _ := strings.Cut(key, "."); slices.Contains(busy, tbl) {
+				t.Errorf("%s is kept under %s, a table that the other screens write", c.name, key)
 			}
 		}
 	}
-	if msg != "" {
-		t.Fatal(msg)
+	for _, c := range reads {
+		c.do(s)
 	}
 	// An acknowledgement writes deliveries, messages and events.
 	var msgID string
 	if err := s.db.QueryRow(`SELECT id FROM messages LIMIT 1`).Scan(&msgID); err != nil {
 		t.Fatal(err)
 	}
-	graphOnly := []readCase{reads[0], reads[1]}
+	graphOnly := reads[:2]
 	for i := 0; i < 3; i++ {
 		if _, _, err := s.ApplyDeliveryReport(msgID, []string{protocol.StateDispatched, protocol.StateDelivered, protocol.StateDispatched}[i], "t"); err != nil {
 			t.Fatal(err)
 		}
 		s.Event("bench.event", "", "", "", "x")
 		for _, c := range graphOnly {
-			if n := statements(s, func() { c.run(s) }); n != 0 {
+			if n := statements(s, func() { c.do(s) }); n != 0 {
 				t.Fatalf("%s loaded again after an acknowledgement (%d statements)", c.name, n)
 			}
 		}
@@ -497,19 +372,19 @@ func TestCachedReadsSurviveWritesToOtherTables(t *testing.T) {
 func TestCachedGraphSurvivesAnUpsertThatChangesNoGraphColumn(t *testing.T) {
 	t.Parallel()
 	s := richReadStore(t)
-	graph, agents := readCases()[1], readCases()[2]
-	graph.run(s)
-	agents.run(s)
+	graph, agents := recordedCases()[1], recordedCases()[2]
+	graph.do(s)
+	agents.do(s)
 	in := protocol.SessionInfo{Harness: "opencode", NativeID: "a", Name: "a", Cwd: "/w/a", Status: "busy",
 		Repo: protocol.RepoInfo{Project: "cogforge"}}
 	node := mustNodeID(t, s)
 	if _, err := s.UpsertSession(node, in); err != nil {
 		t.Fatal(err)
 	}
-	if n := statements(s, func() { graph.run(s) }); n != 0 {
+	if n := statements(s, func() { graph.do(s) }); n != 0 {
 		t.Fatalf("the graph loaded again after an upsert that changed no graph column (%d statements)", n)
 	}
-	if n := statements(s, func() { agents.run(s) }); n == 0 {
+	if n := statements(s, func() { agents.do(s) }); n == 0 {
 		t.Fatal("the agent list was kept after an upsert that changed its status")
 	}
 }
@@ -519,22 +394,22 @@ func TestCachedGraphSurvivesAnUpsertThatChangesNoGraphColumn(t *testing.T) {
 func TestCachedGraphReloadsWhenASessionChangesItsRepoOrIsNew(t *testing.T) {
 	t.Parallel()
 	s := richReadStore(t)
-	graph := readCases()[1]
-	graph.run(s)
+	graph := recordedCases()[1]
+	graph.do(s)
 	node := mustNodeID(t, s)
 	if _, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "opencode", NativeID: "a", Name: "a", Cwd: "/w/a",
 		Repo: protocol.RepoInfo{Project: "cogforge", Root: "/w/a"}}); err != nil {
 		t.Fatal(err)
 	}
-	if n := statements(s, func() { graph.run(s) }); n == 0 {
+	if n := statements(s, func() { graph.do(s) }); n == 0 {
 		t.Fatal("the graph was kept after a session changed its repo root")
 	}
-	graph.run(s)
+	graph.do(s)
 	if _, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "opencode", NativeID: "new", Name: "new", Cwd: "/w/new",
 		Repo: protocol.RepoInfo{Project: "fresh"}}); err != nil {
 		t.Fatal(err)
 	}
-	if n := statements(s, func() { graph.run(s) }); n == 0 {
+	if n := statements(s, func() { graph.do(s) }); n == 0 {
 		t.Fatal("the graph was kept after a new session")
 	}
 }
@@ -543,12 +418,12 @@ func TestCachedGraphReloadsWhenASessionChangesItsRepoOrIsNew(t *testing.T) {
 func TestCachedGraphSurvivesWritesToOtherColumnsOfSessions(t *testing.T) {
 	t.Parallel()
 	s := richReadStore(t)
-	graph := readCases()[1]
-	graph.run(s)
+	graph := recordedCases()[1]
+	graph.do(s)
 	if _, err := s.db.Exec(`UPDATE sessions SET last_seen = last_seen + 1, status = 'idle'`); err != nil {
 		t.Fatal(err)
 	}
-	if n := statements(s, func() { graph.run(s) }); n != 0 {
+	if n := statements(s, func() { graph.do(s) }); n != 0 {
 		t.Fatalf("the graph loaded again after a write to last_seen and status (%d statements)", n)
 	}
 }

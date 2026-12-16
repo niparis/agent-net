@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	storedb "github.com/niparis/agent-net/internal/db"
 )
 
 // holdAllConnections takes the writer connection and every read connection of
@@ -50,11 +52,11 @@ func setOwnerSetting(t testing.TB, q interface {
 }
 
 // readCachedSetting reads one owner setting through the read cache, as a cached
-// read of the store does. keys are the tables or columns the load reads.
-func readCachedSetting(s *Store, cacheKey string, keys []string, setting string) (string, error) {
-	v, err := s.readThrough(cacheKey, keys, false, func() (any, error) {
+// read of the store does: the load's statement is recorded under cacheKey.
+func readCachedSetting(s *Store, cacheKey string, setting string) (string, error) {
+	v, err := s.readRecorded(context.Background(), cacheKey, false, func(ctx context.Context) (any, error) {
 		var value string
-		err := s.db.QueryRow(`SELECT value FROM gateway_state WHERE key=?`, setting).Scan(&value)
+		err := storedb.ForRead(ctx, s.db).QueryRow(`SELECT value FROM gateway_state WHERE key=?`, setting).Scan(&value)
 		if err == sql.ErrNoRows {
 			return "", nil
 		}
@@ -84,7 +86,7 @@ func TestPoolReadsDoNotWaitForTheWriterConnection(t *testing.T) {
 	go func() {
 		var v string
 		s.db.QueryRow(`SELECT value FROM gateway_state WHERE key='k'`).Scan(&v)
-		got, _ := readCachedSetting(s, "pool-test", []string{"gateway_state"}, "k")
+		got, _ := readCachedSetting(s, "pool-test", "k")
 		done <- v + "/" + got
 	}()
 	select {
@@ -147,7 +149,7 @@ func TestReadPoolOffRunsEverythingOnTheWriter(t *testing.T) {
 		t.Fatal("the pool is open with readPoolMax 0")
 	}
 	setOwnerSetting(t, s.db, "k", "v")
-	if got, err := readCachedSetting(s, "off", []string{"gateway_state"}, "k"); err != nil || got != "v" {
+	if got, err := readCachedSetting(s, "off", "k"); err != nil || got != "v" {
 		t.Fatalf("%q %v", got, err)
 	}
 }
@@ -173,36 +175,28 @@ func TestReadPoolSize(t *testing.T) {
 // gets the old data; the commit must move the stamp, or the old data stays.
 func TestCachedReadIsFreshAfterACommitThatRanDuringItsLoad(t *testing.T) {
 	t.Parallel()
-	for _, keys := range [][]string{{"gateway_state"}, {"gateway_state.value"}, nil} {
-		name := "any write"
-		if len(keys) > 0 {
-			name = keys[0]
-		}
-		t.Run(name, func(t *testing.T) {
-			s, _ := newTestStore(t)
-			if s.db.Readers() == nil {
-				t.Skip("the read pool is off")
-			}
-			setOwnerSetting(t, s.db, "k", "v1")
-			tx, err := s.db.Begin()
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer tx.Rollback()
-			setOwnerSetting(t, tx, "k", "v2")
-			// The read runs now, on a pool connection, while the transaction is
-			// open: the data it loads is from before the transaction.
-			got, err := readCachedSetting(s, "during", keys, "k")
-			if err != nil || got != "v1" {
-				t.Fatalf("read %q (%v) during the transaction, want v1", got, err)
-			}
-			if err := tx.Commit(); err != nil {
-				t.Fatal(err)
-			}
-			if got, err := readCachedSetting(s, "during", keys, "k"); err != nil || got != "v2" {
-				t.Fatalf("read %q (%v) after the commit, want v2: the cache kept the old value", got, err)
-			}
-		})
+	s, _ := newTestStore(t)
+	if s.db.Readers() == nil {
+		t.Skip("the read pool is off")
+	}
+	setOwnerSetting(t, s.db, "k", "v1")
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	setOwnerSetting(t, tx, "k", "v2")
+	// The read runs now, on a pool connection, while the transaction is
+	// open: the data it loads is from before the transaction.
+	got, err := readCachedSetting(s, "during", "k")
+	if err != nil || got != "v1" {
+		t.Fatalf("read %q (%v) during the transaction, want v1", got, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readCachedSetting(s, "during", "k"); err != nil || got != "v2" {
+		t.Fatalf("read %q (%v) after the commit, want v2: the cache kept the old value", got, err)
 	}
 }
 
@@ -213,11 +207,13 @@ func TestCachedReadIsKeptAcrossARolledBackTransaction(t *testing.T) {
 	setOwnerSetting(t, s.db, "k", "v1")
 	loads := 0
 	read := func() {
-		v, err := s.readThrough("rollback", []string{"gateway_state"}, false, func() (any, error) {
+		v, err := s.readRecorded(context.Background(), "rollback", false, func(ctx context.Context) (any, error) {
 			loads++
-			return "v", nil
+			var value string
+			err := storedb.ForRead(ctx, s.db).QueryRow(`SELECT value FROM gateway_state WHERE key='k'`).Scan(&value)
+			return value, err
 		})
-		if err != nil || v.(string) != "v" {
+		if err != nil || v.(string) != "v1" {
 			t.Fatal(v, err)
 		}
 	}
@@ -254,13 +250,12 @@ func TestPoolReadsAfterAWriteSeeItWhileReadersRun(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			keys := [][]string{{"gateway_state"}, {"gateway_state.value"}, nil}[i%3]
 			for {
 				select {
 				case <-stop:
 					return
 				default:
-					readCachedSetting(s, "stress", keys, "n")
+					readCachedSetting(s, "stress", "n")
 				}
 			}
 		}(i)
@@ -280,14 +275,12 @@ func TestPoolReadsAfterAWriteSeeItWhileReadersRun(t *testing.T) {
 		} else {
 			setOwnerSetting(t, s.db, "n", want)
 		}
-		for _, keys := range [][]string{{"gateway_state"}, {"gateway_state.value"}, nil} {
-			got, err := readCachedSetting(s, "stress", keys, "n")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if n, _ := strconv.Atoi(got); n < i {
-				t.Fatalf("round %d: a read gave %q after the write of %d returned", i, got, i)
-			}
+		got, err := readCachedSetting(s, "stress", "n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := strconv.Atoi(got); n < i {
+			t.Fatalf("round %d: a read gave %q after the write of %d returned", i, got, i)
 		}
 		var direct string
 		if err := s.db.QueryRow(`SELECT value FROM gateway_state WHERE key='n'`).Scan(&direct); err != nil || direct != want {

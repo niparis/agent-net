@@ -654,20 +654,6 @@ func (s *Store) RemoveEdge(e protocol.Edge, actor string, validate ...bool) erro
 	return nil
 }
 
-// GraphNodesTables are the tables and columns GraphNodes reads. The graph reads
-// four columns of sessions, and no other: an upsert of a session rewrites its
-// status and last_seen, which the graph does not show, so only a change of these
-// four moves the graph. Keep it equal to the query there (see readRecorded).
-var GraphNodesTables = []string{"agents.id", "agents.role", "agents.tombstone", "agents.created_at", "repos.created_at", "charter_values",
-	"projects", "sessions.repo_project", "sessions.repo_root", "sessions.archived_at", "sessions.graph_excluded", "graph_edges"}
-
-// GraphTables are the tables GraphWith reads, through every function it calls:
-// the nodes, the charters and their levels (CharterTables), the settings
-// snapshot, the loops (loopTables) and the edges.
-// Keep it equal to those queries (see readRecorded).
-var GraphTables = TableUnion(GraphNodesTables, CharterTables, settingsTables, loopTables,
-	[]string{"graph_edges"})
-
 // Graph returns explicit and implicit nodes and all edges.
 //
 // The read is kept until something it read is written, and each caller gets

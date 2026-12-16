@@ -15,11 +15,6 @@ import (
 // when a failed accept, review or test step is recorded. A pick reads the
 // cache and never the database.
 
-// PickerTables are the tables the cached table is built from, so a change in
-// any of them moves the screens that show a pick.
-var PickerTables = []string{"worker_runs", "worker_assessments", "worker_defects",
-	"delivery_changes", "delivery_evidence", "model_prices", "setting_values"}
-
 // pickerState is the cached table. The table is immutable once built, so a
 // reader keeps using the pointer it got.
 type pickerState struct {

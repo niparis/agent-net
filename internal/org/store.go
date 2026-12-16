@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"os"
 	"reflect"
-	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -423,23 +422,6 @@ func GraphRefGateOn(q dborg.RowQueryer) (bool, error) {
 // node settings door does not write any more.
 func LegacyNodeSettingKey(setting string) string { return "node_setting." + setting }
 
-// TableUnion joins lists of table names into one sorted list without repeats.
-func TableUnion(lists ...[]string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, l := range lists {
-		for _, t := range l {
-			t = strings.ToLower(t)
-			if !seen[t] {
-				seen[t] = true
-				out = append(out, t)
-			}
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
 // CopyOf returns a copy of v that shares no slice, map or pointer with it. A
 // type with its own Clone is copied by it, which is much faster than reflect.
 func CopyOf[T any](v T) T {
@@ -589,13 +571,6 @@ func SettingsRevision(q dborg.DBTX) (rev int64, err error) {
 	}
 	return rev, err
 }
-
-// settingsTables are the tables the settings snapshot reads.
-var settingsTables = []string{"gateway_state", "setting_values", "charter_values", "graph_edges",
-	"repos.id", "repos.lead_agent_id", "agents.id"}
-
-// loopTables are the tables the loop read reads.
-var loopTables = []string{"setting_values", "agent_loops"}
 
 var deliveryNodeKeys = map[string]string{
 	protocol.SettingWorkerSandbox: "workers.sandbox_level",

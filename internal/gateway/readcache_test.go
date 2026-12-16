@@ -1,8 +1,8 @@
 package gateway
 
 import (
+	"context"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -141,7 +141,7 @@ func TestReadCacheForTimedReadsLastOneSecond(t *testing.T) {
 	}
 	loads := 0
 	read := func() {
-		if _, err := s.readThrough("timed", nil, true, func() (any, error) { loads++; return id, nil }); err != nil {
+		if _, err := s.readRecorded(context.Background(), "timed", true, func(context.Context) (any, error) { loads++; return id, nil }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -163,7 +163,7 @@ func TestReadCacheDropsReadsThatSawAWrite(t *testing.T) {
 	s, _ := newTestStore(t)
 	loads := 0
 	read := func(during func()) {
-		if _, err := s.readThrough("racy", nil, false, func() (any, error) {
+		if _, err := s.readRecorded(context.Background(), "racy", false, func(context.Context) (any, error) {
 			loads++
 			if during != nil {
 				during()
@@ -181,81 +181,42 @@ func TestReadCacheDropsReadsThatSawAWrite(t *testing.T) {
 	}
 }
 
-// A write to a table the read does not use leaves the value alone, a write to
-// a table it uses is not kept, and no table named means any write.
-func TestReadCacheKeepsReadsOnlyAgainstTheirTables(t *testing.T) {
+// A load that ran no statement with the recorder has no keys, so a write to
+// any table makes it load again.
+func TestReadCacheWithNoStatementIsDroppedByAnyWrite(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	loads := 0
-	read := func(tables []string, during func()) {
-		if _, err := s.readThrough("tables|"+strings.Join(tables, ","), tables, false, func() (any, error) {
+	read := func() {
+		if _, err := s.readRecorded(context.Background(), "none", false, func(context.Context) (any, error) {
 			loads++
-			if during != nil {
-				during()
-			}
 			return loads, nil
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	probe := func(table string) func() {
-		return func() {
-			// A row that changes: insert one with a fresh key.
-			s.db.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES(?,?,0)`, table+time.Now().String(), "1")
-		}
-	}
-	// A write to another table while the read loads: the value is kept.
-	read([]string{"graph_edges"}, probe("p"))
-	read([]string{"graph_edges"}, nil)
-	read([]string{"graph_edges"}, nil)
+	read()
+	read()
 	if loads != 1 {
-		t.Fatalf("a write to another table dropped the value: %d loads, want 1", loads)
+		t.Fatalf("%d loads for two reads, want 1", loads)
 	}
-	// A write to its own table while it loads: not kept.
-	loads = 0
-	read([]string{"gateway_state"}, probe("q"))
-	read([]string{"gateway_state"}, nil) // loads again
-	read([]string{"gateway_state"}, nil) // and now it is kept
+	writeTo(t, s, "agent_loops", 1)
+	read()
 	if loads != 2 {
-		t.Fatalf("a write to its table during the load: %d loads, want 2", loads)
-	}
-	// After the load, a write to its table makes it load again, a write to
-	// another table does not.
-	probe("r")()
-	read([]string{"gateway_state"}, nil)
-	if loads != 3 {
-		t.Fatalf("a write to its table was not seen: %d loads, want 3", loads)
-	}
-	s.db.Exec(`UPDATE graph_edges SET mode=mode`)
-	if _, err := s.db.Exec(`INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES('a','b','depends','','')`); err != nil {
-		t.Fatal(err)
-	}
-	read([]string{"gateway_state"}, nil)
-	if loads != 3 {
-		t.Fatalf("a write to another table was seen: %d loads, want 3", loads)
-	}
-	// No table named: any write.
-	loads = 0
-	read(nil, nil)
-	read(nil, nil)
-	probe("s")()
-	read(nil, nil)
-	if loads != 2 {
-		t.Fatalf("with no tables named: %d loads, want 2", loads)
+		t.Fatalf("%d loads after a write to another table, want 2", loads)
 	}
 }
 
-// What a kept read costs: the stamp of the tables, and nothing else.
-func BenchmarkReadThroughHit(b *testing.B) {
+// What a kept read costs: the stamp of the keys it was kept under, and nothing else.
+func BenchmarkRecordedReadHit(b *testing.B) {
 	s, _ := newTestStore(b)
-	for name, tables := range map[string][]string{"settings": settingsTables, "graph": graphTables, "agents": agentsTables, "any write": nil} {
-		b.Run(name, func(b *testing.B) {
-			load := func() (any, error) { return 1, nil }
-			s.readThrough(name, tables, false, load)
+	for _, c := range recordedCases()[:4] {
+		b.Run(c.name, func(b *testing.B) {
+			c.do(s)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				s.readThrough(name, tables, false, load)
+				c.do(s)
 			}
 		})
 	}

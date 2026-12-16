@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	storedb "github.com/niparis/agent-net/internal/db"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/sqlitecache"
 )
@@ -98,7 +99,7 @@ func TestConcurrentReadsOfOneKeyLoadOnce(t *testing.T) {
 	const callers = 8
 	var loads atomic.Int32
 	entered, release := make(chan struct{}, callers), make(chan struct{})
-	load := func() (any, error) {
+	load := func(context.Context) (any, error) {
 		loads.Add(1)
 		entered <- struct{}{}
 		<-release
@@ -106,7 +107,7 @@ func TestConcurrentReadsOfOneKeyLoadOnce(t *testing.T) {
 	}
 	results := make(chan any, callers)
 	read := func() {
-		v, _ := s.readThrough("flight", []string{"gateway_state"}, false, load)
+		v, _ := s.readRecorded(context.Background(), "flight", false, load)
 		results <- v
 	}
 	go read()
@@ -132,13 +133,12 @@ func TestReadAfterAWriteDoesNotJoinAnEarlierLoad(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	setOwnerSetting(t, s.db, "k", "v1")
-	keys := []string{"gateway_state"}
 	entered, release := make(chan struct{}), make(chan struct{})
 	first := make(chan any, 1)
 	go func() {
-		v, _ := s.readThrough("lin", keys, false, func() (any, error) {
+		v, _ := s.readRecorded(context.Background(), "lin", false, func(ctx context.Context) (any, error) {
 			var value string
-			err := s.db.QueryRow(`SELECT value FROM gateway_state WHERE key='k'`).Scan(&value)
+			err := storedb.ForRead(ctx, s.db).QueryRow(`SELECT value FROM gateway_state WHERE key='k'`).Scan(&value)
 			close(entered)
 			<-release
 			return value, err
@@ -147,14 +147,14 @@ func TestReadAfterAWriteDoesNotJoinAnEarlierLoad(t *testing.T) {
 	}()
 	<-entered
 	setOwnerSetting(t, s.db, "k", "v2")
-	if got, err := readCachedSetting(s, "lin", keys, "k"); err != nil || got != "v2" {
+	if got, err := readCachedSetting(s, "lin", "k"); err != nil || got != "v2" {
 		t.Fatalf("read %q (%v) after the write, want v2", got, err)
 	}
 	close(release)
 	if v := <-first; v != "v1" {
 		t.Fatalf("the earlier load gave %v, want v1", v)
 	}
-	if got, err := readCachedSetting(s, "lin", keys, "k"); err != nil || got != "v2" {
+	if got, err := readCachedSetting(s, "lin", "k"); err != nil || got != "v2" {
 		t.Fatalf("read %q (%v) after the earlier load ended, want v2", got, err)
 	}
 }
@@ -162,12 +162,11 @@ func TestReadAfterAWriteDoesNotJoinAnEarlierLoad(t *testing.T) {
 func TestPanickingLoadLeavesNoCallerWaiting(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	keys := []string{"gateway_state"}
 	entered, release := make(chan struct{}), make(chan struct{})
 	recovered, second := make(chan any, 1), make(chan any, 1)
 	go func() {
 		defer func() { recovered <- recover() }()
-		s.readThrough("boom", keys, false, func() (any, error) {
+		s.readRecorded(context.Background(), "boom", false, func(context.Context) (any, error) {
 			close(entered)
 			<-release
 			panic("boom")
@@ -175,7 +174,7 @@ func TestPanickingLoadLeavesNoCallerWaiting(t *testing.T) {
 	}()
 	<-entered
 	go func() {
-		v, _ := s.readThrough("boom", keys, false, func() (any, error) { return "loaded", nil })
+		v, _ := s.readRecorded(context.Background(), "boom", false, func(context.Context) (any, error) { return "loaded", nil })
 		second <- v
 	}()
 	waitForJoiners(t, s, 1)
