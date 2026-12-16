@@ -18,6 +18,11 @@ func TestCallerClosesChangeAtMergerStep(t *testing.T) {
 	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitA})
 	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.sonnet, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepTest}, Result: protocol.StepResultPass, Commit: commitA, Fields: map[string]string{protocol.FieldSuite: protocol.SuiteChanged}})
 	merge := protocol.StepRef{Step: protocol.StepMerge}
+	// Force the dispatch pass that sends the merger its merge step task, so
+	// the merger holds a step tasks message that names the change before the
+	// close. A loose match on the change id would pick it up.
+	r.g.dispatchStepTasks(context.Background())
+	r.g.flushStepTaskBatches()
 	if _, err := r.s.ClaimStep(r.a, protocol.StepClaimRequest{SessionID: r.sonnet, ChangeID: id, StepRef: merge, Commit: commitA}); err != nil {
 		t.Fatalf("merger claim: %v", err)
 	}
@@ -55,13 +60,29 @@ func TestCallerClosesChangeAtMergerStep(t *testing.T) {
 		t.Fatalf("pending step tasks after close = %d, %v", pending, err)
 	}
 
-	// The merger had claimed the step: it is told to drop the change.
-	var body string
-	if err := r.s.db.QueryRow(`SELECT body FROM messages WHERE recipient=? AND body LIKE ? ORDER BY created_at DESC LIMIT 1`, r.sonnet, "%"+id+"%").Scan(&body); err != nil {
-		t.Fatalf("merger notice: %v", err)
+	// The merger had claimed the step: it is told to drop the change. Match the
+	// notice by its own header. The merge step task the merger got earlier also
+	// names the change, and it has the same created_at under the test clock, so
+	// a match on the change id alone could return it instead of the notice.
+	var named int
+	if err := r.s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE recipient=? AND body LIKE ?`, r.sonnet, "%"+id+"%").Scan(&named); err != nil || named != 2 {
+		t.Fatalf("messages naming the change to the merger = %d, %v; want the step task and the notice", named, err)
 	}
-	if !strings.Contains(body, "closed") || !strings.Contains(body, id) {
-		t.Fatalf("merger notice %q", body)
+	var notices []string
+	rows, err := r.s.db.Query(`SELECT body FROM messages WHERE recipient=? AND sender='agent-net' AND body LIKE '[agent-net step closed]%' AND body LIKE ?`, r.sonnet, "%"+id+"%")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var body string
+		if err := rows.Scan(&body); err != nil {
+			t.Fatal(err)
+		}
+		notices = append(notices, body)
+	}
+	if len(notices) != 1 || !strings.Contains(notices[0], "closed") || !strings.Contains(notices[0], id) {
+		t.Fatalf("merger notices %q", notices)
 	}
 }
 
