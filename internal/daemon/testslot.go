@@ -78,8 +78,12 @@ func (d *Daemon) runningTestSlot() *testSlotState {
 // the count its next suite would get.
 func (d *Daemon) testSlotUsage() *protocol.TestSlotUsage {
 	// Naming a run whose session registered late may need the gateway. It is
-	// rare, and it stops once the run has its ID.
-	d.recordTestRunOwners(context.Background())
+	// rare, and it stops once the run has its ID. A status read must not wait
+	// on a silent gateway, so the lookup is bounded and falls back to the
+	// local title.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	d.recordTestRunOwners(ctx)
+	cancel()
 	d.tmu.Lock()
 	var holder *testSlotState
 	if d.testSlot != nil {
