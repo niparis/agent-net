@@ -305,10 +305,10 @@ func (d *Daemon) testTimeout(repo string) time.Duration {
 
 func normalizeSlotClass(raw string) (string, bool) {
 	switch raw {
-	case "", protocol.SlotClassHeavy:
-		return protocol.SlotClassHeavy, true
-	case protocol.SlotClassGate:
+	case "", protocol.SlotClassGate:
 		return protocol.SlotClassGate, true
+	case protocol.SlotClassHeavy:
+		return protocol.SlotClassHeavy, true
 	default:
 		return "", false
 	}
@@ -324,12 +324,12 @@ func missingSlotTag(snap settings.Snapshot, nodeID string, requires []string) st
 	}
 	tagSet := make(map[string]bool, len(have))
 	for _, t := range have {
-		if t = strings.TrimSpace(t); t != "" {
+		if t = strings.ToLower(strings.TrimSpace(t)); t != "" {
 			tagSet[t] = true
 		}
 	}
 	for _, req := range requires {
-		if req = strings.TrimSpace(req); req != "" && !tagSet[req] {
+		if req = strings.TrimSpace(req); req != "" && !tagSet[strings.ToLower(req)] {
 			return req
 		}
 	}

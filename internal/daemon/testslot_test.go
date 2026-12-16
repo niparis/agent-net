@@ -172,21 +172,35 @@ func TestTestSlotFreedWhenClientDisconnects(t *testing.T) {
 }
 
 // A running suite is load for workers: it counts against the machine cap and
-// takes its place in the load figures.
+// takes its place in the load figures. A request with no class is a gate slot,
+// so an older test-run that sends no class still drains workers.
 func TestTestSlotCountsForWorkerAdmission(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	set := queueSet
 	set.Max = 1
 	w := startWorkerNode(t, g, set, withLoad(&fakeLoad{l: roomyLoad()}))
 	a := cliClient(t, w.node)
-	if r := acquireTestSlot(t, a, ""); !r.Admitted {
-		t.Fatalf("acquire: %+v", r)
+	if r := acquireTestSlot(t, a, ""); !r.Admitted || r.Class != protocol.SlotClassGate {
+		t.Fatalf("acquire with no class: %+v, want admitted as gate", r)
 	}
 	w.d.qmu.Lock()
 	dec := w.d.admission("opencode", "fake/m1")
 	w.d.qmu.Unlock()
+	if dec.OK || dec.Room != protocol.RoomGate {
+		t.Fatalf("a worker beside a slot with no class: %+v, want the gate room", dec)
+	}
+	a.c.Close()
+	eventually(t, "the gate slot is released", func() bool { return !testSlotHeld(w.d) })
+
+	b := cliClient(t, w.node)
+	if r := acquireTestSlotReq(t, b, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy}); !r.Admitted || r.Class != protocol.SlotClassHeavy {
+		t.Fatalf("heavy acquire: %+v", r)
+	}
+	w.d.qmu.Lock()
+	dec = w.d.admission("opencode", "fake/m1")
+	w.d.qmu.Unlock()
 	if dec.OK || dec.Room != protocol.RoomCap {
-		t.Fatalf("a worker beside a suite: %+v, want the machine cap", dec)
+		t.Fatalf("a worker beside a heavy suite: %+v, want the machine cap", dec)
 	}
 }
 
@@ -322,5 +336,16 @@ func TestSlotRequiresMachineTags(t *testing.T) {
 	}
 	if r := acquireTestSlotReq(t, c, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy, Requires: []string{"gpu", "linux"}}); !r.Admitted || r.Rejected {
 		t.Fatalf("matching tags: %+v, want Admitted=true", r)
+	}
+	c.c.Close()
+	eventually(t, "the slot is released", func() bool { return !testSlotHeld(w.d) })
+
+	// Tags match regardless of case and surrounding spaces.
+	d := cliClient(t, w.node)
+	if r := acquireTestSlotReq(t, d, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy, Requires: []string{"GPU", "TPU"}}); r.Admitted || !r.Rejected {
+		t.Fatalf("missing tag in other case: %+v, want Rejected=true", r)
+	}
+	if r := acquireTestSlotReq(t, d, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy, Requires: []string{"GPU", " Linux "}}); !r.Admitted || r.Rejected {
+		t.Fatalf("matching tags in other case: %+v, want Admitted=true", r)
 	}
 }

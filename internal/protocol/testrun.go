@@ -52,7 +52,9 @@ const (
 // TestSlotRequest asks for the machine's test slot. Cwd is the folder the
 // suite runs in; it names the repo whose merger.test_timeout applies.
 type TestSlotRequest struct {
-	Cwd      string   `json:"cwd,omitempty"`
+	Cwd string `json:"cwd,omitempty"`
+	// Class is "gate" or "heavy". Empty means "gate": an older test-run
+	// sends no class, and its suite must still drain workers.
 	Class    string   `json:"class,omitempty"`
 	Requires []string `json:"requires,omitempty"`
 }
