@@ -5,22 +5,21 @@ import (
 	"encoding/json"
 	"time"
 
+	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
 func (s *Store) machineRemoved(id string) bool {
-	var removed int
-	_ = s.db.QueryRow(`SELECT removed FROM nodes WHERE id=?`, id).Scan(&removed)
+	removed, _ := dbnodes.On(s.db).NodeRemoved(stmtCtx, id)
 	return removed != 0
 }
 
 func (s *Store) stageNodeToken(id, token string) error {
-	res, err := s.db.Exec(`UPDATE nodes SET pending_token_hash=? WHERE id=? AND removed=0`, hashHex(token), id)
+	n, err := dbnodes.On(s.db).StageNodeToken(stmtCtx, dbnodes.StageNodeTokenParams{PendingTokenHash: hashHex(token), ID: id})
 	if err != nil {
 		return err
 	}
-	n, _ := res.RowsAffected()
 	if n != 1 {
 		return reject("unknown or removed machine")
 	}
@@ -28,12 +27,10 @@ func (s *Store) stageNodeToken(id, token string) error {
 }
 
 func (s *Store) confirmNodeToken(id, token string) error {
-	hash := hashHex(token)
-	res, err := s.db.Exec(`UPDATE nodes SET token_hash=?,pending_token_hash='' WHERE id=? AND removed=0 AND (pending_token_hash=? OR token_hash=?)`, hash, id, hash, hash)
+	n, err := dbnodes.On(s.db).ConfirmNodeToken(stmtCtx, dbnodes.ConfirmNodeTokenParams{Hash: hashHex(token), ID: id})
 	if err != nil {
 		return err
 	}
-	n, _ := res.RowsAffected()
 	if n != 1 {
 		return reject("machine token confirmation failed")
 	}
@@ -48,11 +45,10 @@ func (s *Store) removeMachine(id string) error {
 	defer tx.Rollback()
 	// token_hash is unique and not nullable. A public tombstone deletes the
 	// credential without rebuilding the table or losing its foreign keys.
-	res, err := tx.Exec(`UPDATE nodes SET removed=1,token_hash='removed:'||id,pending_token_hash='' WHERE id=? AND removed=0`, id)
+	n, err := dbnodes.On(tx).TombstoneNode(stmtCtx, id)
 	if err != nil {
 		return err
 	}
-	n, _ := res.RowsAffected()
 	if n != 1 {
 		return reject("unknown or removed machine")
 	}
@@ -63,11 +59,10 @@ func (s *Store) removeMachine(id string) error {
 }
 
 func (g *Gateway) checkMachineAction(id string, rotate bool) error {
-	var removed int
 	if id == "" {
 		return reject("machine action needs node_id")
 	}
-	if err := g.store.db.QueryRow(`SELECT removed FROM nodes WHERE id=?`, id).Scan(&removed); err != nil || removed != 0 {
+	if removed, err := dbnodes.On(g.store.db).NodeRemoved(stmtCtx, id); err != nil || removed != 0 {
 		return reject("unknown or removed machine")
 	}
 	if rotate && g.conn(id) == nil {

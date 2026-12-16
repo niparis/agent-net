@@ -18,6 +18,7 @@ import (
 
 	storedb "github.com/niparis/agent-net/internal/db"
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/org"
@@ -264,8 +265,9 @@ func hashHex(s string) string {
 }
 
 func (s *Store) event(q execer, kind, nodeID, sessionID, messageID, detail string) {
-	q.Exec(`INSERT INTO events (at, kind, node_id, session_id, message_id, detail) VALUES (?,?,?,?,?,?)`,
-		s.now().UnixNano(), kind, nodeID, sessionID, messageID, detail)
+	// A lost audit record never fails the change it records.
+	_ = dbnodes.On(q).InsertEvent(stmtCtx, dbnodes.InsertEventParams{At: s.now().UnixNano(), Kind: kind, NodeID: nodeID,
+		SessionID: sessionID, MessageID: messageID, Detail: detail})
 }
 
 type execer interface {
@@ -279,20 +281,7 @@ func (s *Store) Event(kind, nodeID, sessionID, messageID, detail string) {
 
 // Events returns audit records of one kind, oldest first.
 func (s *Store) Events(kind string) ([]string, error) {
-	rows, err := s.db.Query(`SELECT detail FROM events WHERE kind = ? ORDER BY id`, kind)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var d string
-		if err := rows.Scan(&d); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
+	return dbnodes.On(s.db).EventDetails(stmtCtx, kind)
 }
 
 // ---- enrollment ----
@@ -310,9 +299,8 @@ func (s *Store) CreateEnrollCode(ttl time.Duration) (string, error) {
 		code[i] = codeAlphabet[int(b[i])%32]
 	}
 	id := protocol.NewID("n")
-	_, err := s.db.Exec(`INSERT INTO nodes (id, hostname, reported_hostname, os, token_hash, created_at, state, code_hash, expires_at, used_at)
-		VALUES (?, '', '', '', ?, ?, 'invited', ?, ?, 0)`,
-		id, "invited:"+id, s.now().UnixNano(), hashHex(string(code)), s.now().Add(ttl).UnixNano())
+	err := dbnodes.On(s.db).InsertInvitedNode(stmtCtx, dbnodes.InsertInvitedNodeParams{ID: id, TokenHash: "invited:" + id,
+		CreatedAt: s.now().UnixNano(), CodeHash: hashHex(string(code)), ExpiresAt: s.now().Add(ttl).UnixNano()})
 	return string(code), err
 }
 
@@ -320,30 +308,25 @@ func (s *Store) CreateEnrollCode(ttl time.Duration) (string, error) {
 // consuming it.
 func (s *Store) EnrollCodeValid(code string) (bool, error) {
 	code = strings.ToUpper(strings.TrimSpace(code))
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM nodes WHERE code_hash = ? AND state = 'invited' AND used_at = 0 AND expires_at > ?`,
-		hashHex(code), s.now().UnixNano()).Scan(&n)
+	n, err := dbnodes.On(s.db).CountValidEnrollCode(stmtCtx, dbnodes.CountValidEnrollCodeParams{CodeHash: hashHex(code), Now: s.now().UnixNano()})
 	return n == 1, err
 }
 
 // ConsumeEnrollCode returns true once for a valid, unexpired, unused code.
 func (s *Store) ConsumeEnrollCode(code string) (bool, error) {
 	code = strings.ToUpper(strings.TrimSpace(code))
-	now := s.now().UnixNano()
-	res, err := s.db.Exec(`UPDATE nodes SET used_at = ? WHERE code_hash = ? AND state = 'invited' AND used_at = 0 AND expires_at > ?`,
-		now, hashHex(code), now)
+	n, err := dbnodes.On(s.db).ConsumeEnrollCode(stmtCtx, dbnodes.ConsumeEnrollCodeParams{Now: s.now().UnixNano(), CodeHash: hashHex(code)})
 	if err != nil {
 		return false, err
 	}
-	n, _ := res.RowsAffected()
 	return n == 1, nil
 }
 
 func (s *Store) CreateNode(hostname, osName string) (nodeID, token string, err error) {
 	nodeID = protocol.NewID("n")
 	token = protocol.NewToken()
-	_, err = s.db.Exec(`INSERT INTO nodes (id, hostname, reported_hostname, os, token_hash, created_at) VALUES (?,?,?,?,?,?)`,
-		nodeID, hostname, hostname, osName, hashHex(token), s.now().UnixNano())
+	err = dbnodes.On(s.db).InsertNode(stmtCtx, dbnodes.InsertNodeParams{ID: nodeID, Hostname: hostname, ReportedHostname: hostname,
+		Os: osName, TokenHash: hashHex(token), CreatedAt: s.now().UnixNano()})
 	if err == nil {
 		s.Event("node.enrolled", nodeID, "", "", hostname)
 	}
@@ -355,19 +338,19 @@ func (s *Store) NodeByToken(token string) (nodeID string, ok bool, err error) {
 	// in a transaction on the writer connection: every request that checks a
 	// token (all the HTTP reads of a daemon) then waited behind each write.
 	hash := hashHex(token)
-	var pending string
-	err = s.db.QueryRow(`SELECT id,pending_token_hash FROM nodes WHERE removed=0 AND state='enrolled' AND (token_hash=? OR pending_token_hash=?)`, hash, hash).Scan(&nodeID, &pending)
+	row, err := dbnodes.On(s.db).NodeByTokenHash(stmtCtx, hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, err
 	}
-	if pending == hash {
+	nodeID = row.ID
+	if row.PendingTokenHash == hash {
 		// A reconnect proves that the daemon saved the staged token, even if
 		// its acknowledgement was lost. Only this rare step writes. It names
 		// the token it saw, so a change in between is not overwritten.
-		if _, err = s.db.Exec(`UPDATE nodes SET token_hash=pending_token_hash,pending_token_hash='' WHERE id=? AND pending_token_hash=?`, nodeID, hash); err != nil {
+		if err = dbnodes.On(s.db).PromotePendingToken(stmtCtx, dbnodes.PromotePendingTokenParams{ID: nodeID, Hash: hash}); err != nil {
 			return "", false, err
 		}
 	}
@@ -381,9 +364,7 @@ func (s *Store) SetNodeHostname(nodeID, hostname string) error {
 	if hostname == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`UPDATE nodes SET reported_hostname = ?,
-		hostname = CASE WHEN display_name != '' THEN display_name ELSE ? END WHERE id = ?`, hostname, hostname, nodeID)
-	return err
+	return dbnodes.On(s.db).SetReportedHostname(stmtCtx, dbnodes.SetReportedHostnameParams{Hostname: hostname, ID: nodeID})
 }
 
 // ---- sessions ----
@@ -801,8 +782,8 @@ func (s *Store) logNewSessions(list []newSession) {
 }
 
 func (s *Store) hostname(nodeID string) string {
-	var h string
-	s.db.QueryRow(`SELECT hostname FROM nodes WHERE id = ?`, nodeID).Scan(&h)
+	// An unknown node has no name.
+	h, _ := dbnodes.On(s.db).NodeHostname(stmtCtx, nodeID)
 	return h
 }
 

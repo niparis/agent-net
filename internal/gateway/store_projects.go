@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode"
 
+	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/repoinfo"
 )
@@ -67,16 +68,18 @@ func (s *Store) AddProjects(nodeID string, in protocol.ProjectAdd) (protocol.Pro
 	}
 	defer tx.Rollback()
 	now := s.now().UnixNano()
+	q := dbnodes.On(tx)
 	for _, e := range entries {
-		var n int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM projects WHERE node_id = ? AND path = ?`, nodeID, e.Path).Scan(&n); err != nil {
+		n, err := q.CountProjectsAt(stmtCtx, dbnodes.CountProjectsAtParams{NodeID: nodeID, Path: e.Path})
+		if err != nil {
 			return res, err
 		}
 		if n > 0 {
 			res.Existing = append(res.Existing, e)
 			if !in.DryRun {
-				if _, err := tx.Exec(`UPDATE projects SET name = ?, remote = ?, default_branch = ?, checked_at = ?, graph_excluded = ?
-					WHERE node_id = ? AND path = ?`, e.Name, e.Remote, e.DefaultBranch, now, graphExclusion(e.GraphExcluded, e.GraphChecked), nodeID, e.Path); err != nil {
+				if err := q.UpdateProject(stmtCtx, dbnodes.UpdateProjectParams{Name: e.Name, Remote: e.Remote,
+					DefaultBranch: e.DefaultBranch, CheckedAt: now, GraphExcluded: int64(graphExclusion(e.GraphExcluded, e.GraphChecked)),
+					NodeID: nodeID, Path: e.Path}); err != nil {
 					return res, err
 				}
 			}
@@ -84,9 +87,9 @@ func (s *Store) AddProjects(nodeID string, in protocol.ProjectAdd) (protocol.Pro
 		}
 		res.Added = append(res.Added, e)
 		if !in.DryRun {
-			if _, err := tx.Exec(`INSERT INTO projects (node_id, path, name, remote, default_branch, added_by_session,
-				added_by_harness, added_at, checked_at, graph_excluded) VALUES (?,?,?,?,?,?,?,?,?,?)`, nodeID, e.Path, e.Name, e.Remote,
-				e.DefaultBranch, in.AddedBySession, in.AddedByHarness, now, now, graphExclusion(e.GraphExcluded, e.GraphChecked)); err != nil {
+			if err := q.InsertProject(stmtCtx, dbnodes.InsertProjectParams{NodeID: nodeID, Path: e.Path, Name: e.Name, Remote: e.Remote,
+				DefaultBranch: e.DefaultBranch, AddedBySession: in.AddedBySession, AddedByHarness: in.AddedByHarness,
+				AddedAt: now, CheckedAt: now, GraphExcluded: int64(graphExclusion(e.GraphExcluded, e.GraphChecked))}); err != nil {
 				return res, err
 			}
 		}
@@ -111,31 +114,11 @@ func (s *Store) AddProjects(nodeID string, in protocol.ProjectAdd) (protocol.Pro
 // (never registered) cannot be removed.
 func (s *Store) RemoveProject(nodeID, name, path, byNode string, validate ...bool) (protocol.ProjectEntry, error) {
 	var out protocol.ProjectEntry
-	var q string
-	var arg string
-	switch {
-	case path != "":
-		q, arg = `SELECT path, name, remote, default_branch FROM projects WHERE node_id = ? AND path = ?`, path
-	case name != "":
-		q, arg = `SELECT path, name, remote, default_branch FROM projects WHERE node_id = ? AND lower(name) = lower(?) ORDER BY path`, name
-	default:
+	if path == "" && name == "" {
 		return out, reject("give a project name or path")
 	}
-	rows, err := s.db.Query(q, nodeID, arg)
+	found, arg, err := s.projectsAt(nodeID, name, path)
 	if err != nil {
-		return out, err
-	}
-	var found []protocol.ProjectEntry
-	for rows.Next() {
-		var e protocol.ProjectEntry
-		if err := rows.Scan(&e.Path, &e.Name, &e.Remote, &e.DefaultBranch); err != nil {
-			rows.Close()
-			return out, err
-		}
-		found = append(found, e)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return out, err
 	}
 	host := s.hostname(nodeID)
@@ -154,7 +137,7 @@ func (s *Store) RemoveProject(nodeID, name, path, byNode string, validate ...boo
 	if len(validate) > 0 && validate[0] {
 		return out, nil
 	}
-	if _, err := s.db.Exec(`DELETE FROM projects WHERE node_id = ? AND path = ?`, nodeID, out.Path); err != nil {
+	if err := dbnodes.On(s.db).DeleteProject(stmtCtx, dbnodes.DeleteProjectParams{NodeID: nodeID, Path: out.Path}); err != nil {
 		return out, err
 	}
 	s.Event("project.removed", byNode, "", "", strings.TrimPrefix(pairs("name", out.Name, "path", out.Path, "node", nodeID), " "))
@@ -162,33 +145,41 @@ func (s *Store) RemoveProject(nodeID, name, path, byNode string, validate ...boo
 	return out, nil
 }
 
+// projectsAt reads the registrations on a node by path or, with no path, by
+// name, and says which of the two it looked for.
+func (s *Store) projectsAt(nodeID, name, path string) (found []protocol.ProjectEntry, arg string, err error) {
+	q := dbnodes.On(s.db)
+	if path != "" {
+		rows, err := q.ProjectsByPath(stmtCtx, dbnodes.ProjectsByPathParams{NodeID: nodeID, Path: path})
+		for _, r := range rows {
+			found = append(found, protocol.ProjectEntry{Path: r.Path, Name: r.Name, Remote: r.Remote, DefaultBranch: r.DefaultBranch})
+		}
+		return found, path, err
+	}
+	rows, err := q.ProjectsByName(stmtCtx, dbnodes.ProjectsByNameParams{NodeID: nodeID, Name: name})
+	for _, r := range rows {
+		found = append(found, protocol.ProjectEntry{Path: r.Path, Name: r.Name, Remote: r.Remote, DefaultBranch: r.DefaultBranch})
+	}
+	return found, name, err
+}
+
 // registeredProjects lists the registry as project rows, keeping only
 // projects with the given name (case-insensitive) when name is set.
 func (s *Store) registeredProjects(name string) ([]protocol.ProjectView, error) {
-	rows, err := s.db.Query(`SELECT p.node_id, COALESCE(n.hostname, ''), p.path, p.name, p.remote, p.default_branch,
-		p.added_by_session, p.added_by_harness, p.added_at, p.checked_at
-		FROM projects p LEFT JOIN nodes n ON n.id = p.node_id ORDER BY p.path`)
+	rows, err := dbnodes.On(s.db).RegisteredProjects(stmtCtx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []protocol.ProjectView
-	for rows.Next() {
-		var v protocol.ProjectView
-		var by, harness string
-		var added, checked int64
-		if err := rows.Scan(&v.NodeID, &v.Hostname, &v.Path, &v.Name, &v.Remote, &v.DefaultBranch, &by, &harness, &added, &checked); err != nil {
-			return nil, err
-		}
-		if name != "" && !strings.EqualFold(v.Name, name) {
+	for _, r := range rows {
+		if name != "" && !strings.EqualFold(r.Name, name) {
 			continue
 		}
-		v.Source = protocol.SourceRegistered
-		v.AddedBy = strings.TrimSpace(harness + " " + by)
-		v.AddedAt = added / int64(time.Second)
-		v.CheckedAt = checked / int64(time.Second)
-		v.Worktrees, v.Harnesses = []string{}, []string{}
-		out = append(out, v)
+		out = append(out, protocol.ProjectView{NodeID: r.NodeID, Hostname: r.Hostname, Path: r.Path, Name: r.Name,
+			Remote: r.Remote, DefaultBranch: r.DefaultBranch, Source: protocol.SourceRegistered,
+			AddedBy: strings.TrimSpace(r.AddedByHarness + " " + r.AddedBySession),
+			AddedAt: r.AddedAt / int64(time.Second), CheckedAt: r.CheckedAt / int64(time.Second),
+			Worktrees: []string{}, Harnesses: []string{}})
 	}
-	return out, rows.Err()
+	return out, nil
 }

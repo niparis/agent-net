@@ -7,6 +7,7 @@ import (
 	"errors"
 	"sort"
 
+	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -22,27 +23,19 @@ func specOf(s protocol.MCPServer) []byte {
 	return b
 }
 
-const mcpCols = `m.name, m.node_id, COALESCE(n.hostname, ''), m.spec, m.enabled, m.added_by_node,
-	m.added_by_session, m.added_by_harness, m.added_at, m.health, m.health_detail, m.health_at, m.tools`
-
-func scanMCP(sc interface{ Scan(...any) error }) (protocol.MCPServer, error) {
-	var s protocol.MCPServer
-	var spec, tools string
-	var enabled int
-	err := sc.Scan(&s.Name, &s.NodeID, &s.Hostname, &spec, &enabled, &s.AddedByNode, &s.AddedBySession,
-		&s.AddedByHarness, &s.AddedAt, &s.Health, &s.HealthDetail, &s.HealthAt, &tools)
-	if err != nil {
-		return s, err
-	}
+func mcpServer(row dbnodes.MCPServerRow) (protocol.MCPServer, error) {
+	s := protocol.MCPServer{Name: row.Name, NodeID: row.NodeID, Hostname: row.Hostname, AddedByNode: row.AddedByNode,
+		AddedBySession: row.AddedBySession, AddedByHarness: row.AddedByHarness, AddedAt: row.AddedAt,
+		Health: row.Health, HealthDetail: row.HealthDetail, HealthAt: row.HealthAt}
 	var kept protocol.MCPServer
-	if err := json.Unmarshal([]byte(spec), &kept); err != nil {
+	if err := json.Unmarshal([]byte(row.Spec), &kept); err != nil {
 		return s, err
 	}
 	s.Transport, s.Command, s.Args, s.Env = kept.Transport, kept.Command, kept.Args, kept.Env
 	s.URL, s.Headers, s.TimeoutSec = kept.URL, kept.Headers, kept.TimeoutSec
 	s.AllowedTools = kept.AllowedTools
-	s.Enabled = enabled == 1
-	if err := json.Unmarshal([]byte(tools), &s.Tools); err != nil {
+	s.Enabled = row.Enabled == 1
+	if err := json.Unmarshal([]byte(row.Tools), &s.Tools); err != nil {
 		return s, err
 	}
 	return s, nil
@@ -52,7 +45,7 @@ func scanMCP(sc interface{ Scan(...any) error }) (protocol.MCPServer, error) {
 func (s *Store) AddMCPServer(srv protocol.MCPServer) error { return s.addMCPServer(srv, true) }
 
 func (s *Store) addMCPServer(srv protocol.MCPServer, enabled bool) error {
-	enabledInt := 0
+	enabledInt := int64(0)
 	if enabled {
 		enabledInt = 1
 	}
@@ -73,10 +66,10 @@ func (s *Store) addMCPServer(srv protocol.MCPServer, enabled bool) error {
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.Exec(`INSERT INTO mcp_servers (name, node_id, spec, enabled, added_by_node, added_by_session,
-		added_by_harness, added_at, health, health_detail, health_at, tools) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-		srv.Name, srv.NodeID, specOf(srv), enabledInt, srv.AddedByNode, srv.AddedBySession, srv.AddedByHarness,
-		s.now().UnixNano(), srv.Health, srv.HealthDetail, s.now().UnixNano(), tools)
+	err = dbnodes.On(tx).InsertMCPServer(stmtCtx, dbnodes.InsertMCPServerParams{
+		Name: srv.Name, NodeID: srv.NodeID, Spec: specOf(srv), Enabled: enabledInt, AddedByNode: srv.AddedByNode,
+		AddedBySession: srv.AddedBySession, AddedByHarness: srv.AddedByHarness, AddedAt: s.now().UnixNano(),
+		Health: srv.Health, HealthDetail: srv.HealthDetail, HealthAt: s.now().UnixNano(), Tools: tools})
 	if err != nil {
 		// The store has one connection: end the transaction before reading.
 		tx.Rollback()
@@ -94,30 +87,32 @@ func (s *Store) addMCPServer(srv protocol.MCPServer, enabled bool) error {
 
 // MCPServer returns one server by name.
 func (s *Store) MCPServer(name string) (protocol.MCPServer, bool, error) {
-	srv, err := scanMCP(s.db.QueryRow(`SELECT `+mcpCols+` FROM mcp_servers m LEFT JOIN nodes n ON n.id = m.node_id
-		WHERE m.name = ?`, name))
+	row, err := dbnodes.On(s.db).MCPServer(stmtCtx, name)
 	if errors.Is(err, sql.ErrNoRows) {
-		return srv, false, nil
+		return protocol.MCPServer{}, false, nil
 	}
+	if err != nil {
+		return protocol.MCPServer{}, false, err
+	}
+	srv, err := mcpServer(row)
 	return srv, err == nil, err
 }
 
 // MCPServers lists every server, by name.
 func (s *Store) MCPServers() ([]protocol.MCPServer, error) {
-	rows, err := s.db.Query(`SELECT ` + mcpCols + ` FROM mcp_servers m LEFT JOIN nodes n ON n.id = m.node_id ORDER BY m.name`)
+	rows, err := dbnodes.On(s.db).MCPServers(stmtCtx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []protocol.MCPServer
-	for rows.Next() {
-		srv, err := scanMCP(rows)
+	for _, row := range rows {
+		srv, err := mcpServer(dbnodes.MCPServerRow(row))
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, srv)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // RemoveMCPServer deletes a server and reports whether it existed.
@@ -127,14 +122,13 @@ func (s *Store) RemoveMCPServer(name, byNode, bySession string) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`DELETE FROM mcp_servers WHERE name = ?`, name)
+	n, err := dbnodes.On(tx).DeleteMCPServer(stmtCtx, name)
 	if err != nil {
 		return false, err
 	}
 	if err = tx.Commit(); err != nil {
 		return false, err
 	}
-	n, _ := res.RowsAffected()
 	if n == 1 {
 		s.Event("mcp.removed", byNode, bySession, "", name)
 	}
@@ -143,15 +137,14 @@ func (s *Store) RemoveMCPServer(name, byNode, bySession string) (bool, error) {
 
 // SetMCPEnabled turns a server on or off and reports whether it existed.
 func (s *Store) SetMCPEnabled(name string, enabled bool, byNode, bySession string) (bool, error) {
-	v := 0
+	v := int64(0)
 	if enabled {
 		v = 1
 	}
-	res, err := s.db.Exec(`UPDATE mcp_servers SET enabled = ? WHERE name = ?`, v, name)
+	n, err := dbnodes.On(s.db).SetMCPEnabled(stmtCtx, dbnodes.SetMCPEnabledParams{Enabled: v, Name: name})
 	if err != nil {
 		return false, err
 	}
-	n, _ := res.RowsAffected()
 	if n == 1 {
 		kind := "mcp.disabled"
 		if enabled {
@@ -184,32 +177,25 @@ func (s *Store) SetMCPReport(name, health, detail string, tools []protocol.MCPTo
 		old = []byte("[]")
 	}
 	toolsChanged = !bytes.Equal(old, cur)
-	_, err = s.db.Exec(`UPDATE mcp_servers SET health = ?, health_detail = ?, health_at = ?, tools = ? WHERE name = ?`,
-		health, detail, s.now().UnixNano(), cur, name)
+	err = dbnodes.On(s.db).SetMCPReport(stmtCtx, dbnodes.SetMCPReportParams{
+		Health: health, HealthDetail: detail, HealthAt: s.now().UnixNano(), Tools: cur, Name: name})
 	return toolsChanged, err
 }
 
 // NodeByHostOrID finds a node by its ID or, if that fails, by host name. A host
 // name shared by several nodes is refused.
 func (s *Store) NodeByHostOrID(s2 string) (string, error) {
-	var id string
-	err := s.db.QueryRow(`SELECT id FROM nodes WHERE id = ?`, s2).Scan(&id)
+	q := dbnodes.On(s.db)
+	id, err := q.NodeIDByID(stmtCtx, s2)
 	if err == nil {
 		return id, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	rows, err := s.db.Query(`SELECT id FROM nodes WHERE hostname = ?`, s2)
+	ids, err := q.NodeIDsByHostname(stmtCtx, s2)
 	if err != nil {
 		return "", err
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var x string
-		rows.Scan(&x)
-		ids = append(ids, x)
 	}
 	switch len(ids) {
 	case 0:

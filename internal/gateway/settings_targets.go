@@ -3,6 +3,7 @@ package gateway
 import (
 	"strings"
 
+	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -24,33 +25,7 @@ func (s *Store) ResolveSettingsTarget(t protocol.SettingsTarget) (protocol.Setti
 		if name == "" {
 			return out, reject("%s target needs a name", level)
 		}
-		query := `SELECT id,display_name FROM repos WHERE display_name=? ORDER BY id`
-		switch level {
-		case "agent":
-			query = `SELECT id,display_name FROM agents WHERE display_name=? AND tombstone=0 ORDER BY id`
-		case "machine":
-			query = `SELECT id,hostname FROM nodes WHERE (hostname=? OR id=?) AND removed=0 ORDER BY id`
-		}
-		args := []any{name}
-		if level == "machine" {
-			args = append(args, name)
-		}
-		rows, err := s.db.Query(query, args...)
-		if err != nil {
-			return out, err
-		}
-		var ids, names []string
-		for rows.Next() {
-			var id, display string
-			if err = rows.Scan(&id, &display); err != nil {
-				rows.Close()
-				return out, err
-			}
-			ids = append(ids, id)
-			names = append(names, display)
-		}
-		err = rows.Err()
-		rows.Close()
+		ids, names, err := s.settingsTargets(level, name)
 		if err != nil {
 			return out, err
 		}
@@ -70,6 +45,32 @@ func (s *Store) ResolveSettingsTarget(t protocol.SettingsTarget) (protocol.Setti
 		return out, nil
 	}
 	return out, reject("unknown settings target level %q", level)
+}
+
+// settingsTargets reads the IDs and names of one kind that a name selects. A
+// machine is also selected by its ID.
+func (s *Store) settingsTargets(level, name string) (ids, names []string, err error) {
+	q := dbnodes.On(s.db)
+	add := func(id, display string) { ids, names = append(ids, id), append(names, display) }
+	switch level {
+	case "repo":
+		rows, err := q.RepoTargets(stmtCtx, name)
+		for _, r := range rows {
+			add(r.ID, r.DisplayName)
+		}
+		return ids, names, err
+	case "agent":
+		rows, err := q.AgentTargets(stmtCtx, name)
+		for _, r := range rows {
+			add(r.ID, r.DisplayName)
+		}
+		return ids, names, err
+	}
+	rows, err := q.MachineTargets(stmtCtx, name)
+	for _, r := range rows {
+		add(r.ID, r.Hostname)
+	}
+	return ids, names, err
 }
 
 // ambiguousSettingsTargetError names every candidate and never picks one.

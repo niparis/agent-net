@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -17,17 +18,14 @@ func (s *Store) SetNodeHello(nodeID, hostname, version string) error {
 	if err := s.SetNodeHostname(nodeID, hostname); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(`UPDATE nodes SET version = ?, seen_at = ? WHERE id = ?`, version, s.now().UnixNano(), nodeID)
-	return err
+	return dbnodes.On(s.db).SetNodeVersionSeen(stmtCtx, dbnodes.SetNodeVersionSeenParams{Version: version, SeenAt: s.now().UnixNano(), ID: nodeID})
 }
 
 // SetNodeSeen records the last frame the gateway got from a node, of any kind.
 // It only moves forward, so a late write from an old link cannot make a
 // machine that has already returned look quiet.
 func (s *Store) SetNodeSeen(nodeID string, t time.Time) error {
-	at := t.UnixNano()
-	_, err := s.db.Exec(`UPDATE nodes SET seen_at = ? WHERE id = ? AND seen_at < ?`, at, nodeID, at)
-	return err
+	return dbnodes.On(s.db).SetNodeSeen(stmtCtx, dbnodes.SetNodeSeenParams{At: t.UnixNano(), ID: nodeID})
 }
 
 // ErrNodeName is a display name the owner may not use.
@@ -49,7 +47,7 @@ func (s *Store) SetNodeDisplayName(nodeID, name string) (protocol.NodeRenameResu
 	if shown == "" {
 		shown = reported
 	}
-	if _, err := s.db.Exec(`UPDATE nodes SET display_name = ?, hostname = ? WHERE id = ?`, clean, shown, nodeID); err != nil {
+	if err := dbnodes.On(s.db).SetNodeDisplayName(stmtCtx, dbnodes.SetNodeDisplayNameParams{DisplayName: clean, Hostname: shown, ID: nodeID}); err != nil {
 		return res, err
 	}
 	s.Event("node.renamed", nodeID, "", "", shown)
@@ -62,14 +60,13 @@ func (s *Store) checkNodeDisplayName(nodeID, name string) (string, string, error
 	if err != nil {
 		return "", "", ErrNodeName{err.Error()}
 	}
-	var reported string
-	if err := s.db.QueryRow(`SELECT reported_hostname FROM nodes WHERE id = ?`, nodeID).Scan(&reported); err != nil {
+	q := dbnodes.On(s.db)
+	reported, err := q.NodeReportedHostname(stmtCtx, nodeID)
+	if err != nil {
 		return "", "", ErrNodeName{"unknown machine " + nodeID}
 	}
 	if clean != "" {
-		var other string
-		err := s.db.QueryRow(`SELECT id FROM nodes WHERE id != ? AND lower(hostname) = lower(?) LIMIT 1`, nodeID, clean).Scan(&other)
-		if err == nil {
+		if _, err := q.OtherNodeNamed(stmtCtx, dbnodes.OtherNodeNamedParams{ID: nodeID, Name: clean}); err == nil {
 			return "", "", ErrNodeName{"another machine is already called " + clean}
 		}
 	}
@@ -82,12 +79,11 @@ func (s *Store) SetNodeLaunch(nodeID string, launch *bool) error {
 	if launch == nil {
 		return nil
 	}
-	v := 0
+	v := int64(0)
 	if *launch {
 		v = 1
 	}
-	_, err := s.db.Exec(`UPDATE nodes SET launch = ? WHERE id = ?`, v, nodeID)
-	return err
+	return dbnodes.On(s.db).SetNodeLaunch(stmtCtx, dbnodes.SetNodeLaunchParams{Launch: v, ID: nodeID})
 }
 
 func launchValue(v int) *bool {
@@ -100,9 +96,7 @@ func launchValue(v int) *bool {
 
 // NodeVersion returns the version a node last reported.
 func (s *Store) NodeVersion(nodeID string) (string, error) {
-	var v string
-	err := s.db.QueryRow(`SELECT version FROM nodes WHERE id = ?`, nodeID).Scan(&v)
-	return v, err
+	return dbnodes.On(s.db).NodeVersion(stmtCtx, nodeID)
 }
 
 // SetNodeTimeZone records the machine's IANA time zone from its hello. An
@@ -112,8 +106,7 @@ func (s *Store) SetNodeTimeZone(nodeID, zone string) error {
 	if zone == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`UPDATE nodes SET time_zone=?,time_zone_updated_at=? WHERE id=?`, zone, s.now().UnixNano(), nodeID)
-	return err
+	return dbnodes.On(s.db).SetNodeTimeZone(stmtCtx, dbnodes.SetNodeTimeZoneParams{TimeZone: zone, TimeZoneUpdatedAt: s.now().UnixNano(), ID: nodeID})
 }
 
 // SetNodeTailscaleIP records the Tailscale address from a machine's hello. An
@@ -123,48 +116,36 @@ func (s *Store) SetNodeTimeZone(nodeID, zone string) error {
 func (s *Store) SetNodeTailscaleIP(nodeID, ip string) error {
 	addr, err := netip.ParseAddr(strings.TrimSpace(ip))
 	if err != nil {
-		_, err := s.db.Exec(`UPDATE nodes SET tailscale_ip='',tailscale_updated_at=0 WHERE id=?`, nodeID)
-		return err
+		return dbnodes.On(s.db).ClearNodeTailscale(stmtCtx, nodeID)
 	}
-	_, err = s.db.Exec(`UPDATE nodes SET tailscale_ip=?,tailscale_updated_at=? WHERE id=?`, addr.String(), s.now().UnixNano(), nodeID)
-	return err
+	return dbnodes.On(s.db).SetNodeTailscale(stmtCtx, dbnodes.SetNodeTailscaleParams{TailscaleIp: addr.String(), TailscaleUpdatedAt: s.now().UnixNano(), ID: nodeID})
 }
 
 // Nodes lists every node that has connected at least once. Online is left
 // false; the gateway fills it from its live connections.
-// nodesTables are the node columns Nodes reads. Keep it equal to the query there
-// (see readThrough). A health or inventory report is not in it, so it does not
-// refresh the topics that list machines.
+// nodesTables are the node columns Nodes reads. Keep it equal to ListNodes in
+// internal/db/nodes (see readThrough). A health or inventory report is not in
+// it, so it does not refresh the topics that list machines.
 var nodesTables = []string{"nodes.id", "nodes.hostname", "nodes.os", "nodes.version", "nodes.seen_at", "nodes.removed", "nodes.state",
 	"nodes.harnesses", "nodes.launch", "nodes.display_name", "nodes.reported_hostname",
 	"nodes.time_zone", "nodes.tailscale_ip", "nodes.silence_dropped_at", "nodes.silence_asleep_from", "nodes.silence_asleep_to", "nodes.silence_silent_at"}
 
 func (s *Store) Nodes() ([]protocol.NodeView, error) {
-	rows, err := s.db.Query(`SELECT n.id, n.hostname, n.os, n.version, n.seen_at, n.harnesses, n.launch, n.display_name, n.reported_hostname, n.time_zone, n.tailscale_ip,
- n.silence_dropped_at, n.silence_asleep_from, n.silence_asleep_to, n.silence_silent_at
-FROM nodes n WHERE n.state='enrolled' AND n.seen_at > 0 AND n.removed=0 ORDER BY n.hostname, n.id`)
+	rows, err := dbnodes.On(s.db).ListNodes(stmtCtx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []protocol.NodeView
-	for rows.Next() {
-		var n protocol.NodeView
-		var seen int64
-		var hs string
-		var launch int
-		var dropped, asleepFrom, asleepTo, silentAt int64
-		if err := rows.Scan(&n.NodeID, &n.Hostname, &n.OS, &n.Version, &seen, &hs, &launch, &n.DisplayName, &n.Reported, &n.TimeZone, &n.TailscaleIP,
-			&dropped, &asleepFrom, &asleepTo, &silentAt); err != nil {
-			return nil, err
-		}
-		n.Launch = launchValue(launch)
-		n.Harnesses = decodeHarnesses(hs)
-		n.LastSeen = seen / 1e9
-		n.DownState, n.DownSince = downState(dropped, asleepFrom, asleepTo, silentAt)
+	for _, r := range rows {
+		n := protocol.NodeView{NodeID: r.ID, Hostname: r.Hostname, OS: r.Os, Version: r.Version, DisplayName: r.DisplayName,
+			Reported: r.ReportedHostname, TimeZone: r.TimeZone, TailscaleIP: r.TailscaleIp}
+		n.Launch = launchValue(int(r.Launch))
+		n.Harnesses = decodeHarnesses(r.Harnesses)
+		n.LastSeen = r.SeenAt / 1e9
+		n.DownState, n.DownSince = downState(r.SilenceDroppedAt, r.SilenceAsleepFrom, r.SilenceAsleepTo, r.SilenceSilentAt)
 		out = append(out, n)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // decodeHarnesses reads the stored inventory. "null" (never reported) gives nil.
@@ -184,24 +165,24 @@ func (s *Store) SetNodeHarnesses(nodeID string, hs []protocol.HarnessInfo) (stri
 	if hs == nil {
 		return "", nil
 	}
-	var old string
-	var oldAt int64
-	if err := s.db.QueryRow(`SELECT harnesses, harnesses_at FROM nodes WHERE id = ?`, nodeID).Scan(&old, &oldAt); err != nil {
+	q := dbnodes.On(s.db)
+	stored, err := q.NodeHarnesses(stmtCtx, nodeID)
+	if err != nil {
 		return "", err
 	}
 	raw, err := json.Marshal(hs)
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.db.Exec(`UPDATE nodes SET harnesses = ?, harnesses_at = ? WHERE id = ?`, string(raw), s.now().UnixNano(), nodeID); err != nil {
+	if err := q.SetNodeHarnesses(stmtCtx, dbnodes.SetNodeHarnessesParams{Harnesses: string(raw), HarnessesAt: s.now().UnixNano(), ID: nodeID}); err != nil {
 		return "", err
 	}
 	var prev []protocol.HarnessInfo
-	if oldAt > 0 {
-		prev = decodeHarnesses(old)
+	if stored.HarnessesAt > 0 {
+		prev = decodeHarnesses(stored.Harnesses)
 	}
 	change := DescribeHarnessChange(prev, hs)
-	if change == "" && oldAt > 0 {
+	if change == "" && stored.HarnessesAt > 0 {
 		return "", nil
 	}
 	if change == "" {
@@ -283,35 +264,31 @@ func orDash(s string) string {
 // daemon connects, so stale data cannot be mistaken for the current process.
 func (s *Store) SetNodeHealth(nodeID string, h *protocol.MachineHealth) error {
 	if h == nil {
-		_, err := s.db.Exec(`UPDATE nodes SET health_report='',health_reported_at=0 WHERE id=?`, nodeID)
-		return err
+		return dbnodes.On(s.db).ClearNodeHealth(stmtCtx, nodeID)
 	}
 	raw, err := json.Marshal(h)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`UPDATE nodes SET health_report=?,health_reported_at=? WHERE id=?`, string(raw), s.now().Unix(), nodeID)
-	return err
+	return dbnodes.On(s.db).SetNodeHealth(stmtCtx, dbnodes.SetNodeHealthParams{HealthReport: string(raw), HealthReportedAt: s.now().Unix(), ID: nodeID})
 }
 
 func (s *Store) nodeHealth(nodeID string, online bool) (protocol.MachineHealth, error) {
 	h := protocol.MachineHealth{Status: "not reported"}
-	var raw string
-	var at int64
-	err := s.db.QueryRow(`SELECT health_report,health_reported_at FROM nodes WHERE id=? AND health_report<>''`, nodeID).Scan(&raw, &at)
+	row, err := dbnodes.On(s.db).NodeHealth(stmtCtx, nodeID)
 	if err == sql.ErrNoRows {
 		return h, nil
 	}
 	if err != nil {
 		return h, err
 	}
-	if err := json.Unmarshal([]byte(raw), &h); err != nil {
+	if err := json.Unmarshal([]byte(row.HealthReport), &h); err != nil {
 		return protocol.MachineHealth{}, err
 	}
 	h.Status = "reported"
-	h.ReportedAt = time.Unix(at, 0).UTC().Format(time.RFC3339)
+	h.ReportedAt = time.Unix(row.HealthReportedAt, 0).UTC().Format(time.RFC3339)
 	if start, err := time.Parse(time.RFC3339, h.RestartTime); err == nil {
-		end := time.Unix(at, 0)
+		end := time.Unix(row.HealthReportedAt, 0)
 		if online {
 			end = s.now()
 		}
