@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -44,7 +45,7 @@ func taskDisplayOwner(owner string) string {
 // eligible for the same durable queue as newly submitted changes. Existing
 // task rows retain their captured owners and claims across restarts.
 func (s *Store) BackfillDeliveryTasks() error {
-	rows, err := s.db.Query(`SELECT ` + dbdelivery.ChangeColumns + ` FROM delivery_changes WHERE state IN ('open','merged') ORDER BY seq`)
+	rows, err := dbdelivery.ActiveChangeRows(s.db)
 	if err != nil {
 		return err
 	}
@@ -100,43 +101,28 @@ func (s *Store) BackfillDeliveryTasks() error {
 	return nil
 }
 
-const (
-	// noticeLinksSQL lists the notices that open tasks point at: d.key is the
-	// session the notice went to, d.value the message.
-	noticeLinksSQL = `delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id JOIN json_each(t.notices) d`
-	// liveNoticeSQL holds for a link whose task is open on the current revision,
-	// in the phase where it can be reported, and unclaimed or claimed by that
-	// session.
-	liveNoticeSQL = `t.revision=c.revision AND (t.claimed_by='' OR t.claimed_by=d.key) AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))`
-)
-
-// The messages that RetireUnlinkedStepMessages expires.
-const (
-	UnlinkedStepWhere = `sender='agent-net' AND state IN ('stored','dispatched') AND idem_key GLOB 'step_*'
- AND NOT EXISTS (SELECT 1 FROM ` + noticeLinksSQL + ` WHERE d.value=messages.id AND ` + liveNoticeSQL + `)`
-)
-
 // retireStepMessages removes undelivered notices for obsolete revisions or
 // sessions that lost a claim. Already delivered notices remain in the
 // conversation; a later claim or report still checks the task.
 func retireStepMessages(tx *sql.Tx, change string) error {
-	_, err := tx.Exec(`UPDATE messages SET state='expired' WHERE state IN ('stored','dispatched') AND id IN (
-		SELECT d.value FROM `+noticeLinksSQL+` WHERE t.change_id=? AND NOT (`+liveNoticeSQL+`))
-		AND NOT EXISTS (SELECT 1 FROM `+noticeLinksSQL+` WHERE d.value=messages.id AND `+liveNoticeSQL+`)`, change)
-	return err
+	return dbdelivery.RetireChangeNotices(tx, change)
 }
 
-// EndStepTasks deletes the open tasks that match where, an expression over the
-// table alias t, and expires the undelivered notices that only they pointed
-// at. A task that is done keeps no data: its evidence is the record.
-func EndStepTasks(tx *sql.Tx, where string, args ...any) error {
-	if _, err := tx.Exec(`UPDATE messages SET state='expired' WHERE state IN ('stored','dispatched')
-		AND id IN (SELECT d.value FROM delivery_step_tasks t, json_each(t.notices) d WHERE `+where+`)
-		AND id NOT IN (SELECT d.value FROM delivery_step_tasks t, json_each(t.notices) d WHERE NOT (`+where+`))`, append(args, args...)...); err != nil {
-		return err
-	}
-	_, err := tx.Exec(`DELETE FROM delivery_step_tasks AS t WHERE `+where, args...)
-	return err
+// insertNotice stores the notice m in the messages table.
+func insertNotice(tx *sql.Tx, m protocol.Message) error {
+	return dbdelivery.New(tx).InsertMessage(context.Background(), noticeParams(m))
+}
+
+// insertNoticeOnce stores the notice m unless a message with its sender and
+// idempotency key is already there.
+func insertNoticeOnce(tx *sql.Tx, m protocol.Message) (sql.Result, error) {
+	return dbdelivery.New(tx).InsertMessageOnce(context.Background(), dbdelivery.InsertMessageOnceParams(noticeParams(m)))
+}
+
+func noticeParams(m protocol.Message) dbdelivery.InsertMessageParams {
+	return dbdelivery.InsertMessageParams{ID: m.ID, ConversationID: m.ConversationID, ParentID: m.ParentID, Sender: m.From,
+		Recipient: m.To, Type: m.Type, Body: m.Body, IdemKey: m.IdempotencyKey, CreatedAt: m.CreatedAt.UnixNano(),
+		ExpiresAt: m.ExpiresAt.UnixNano(), State: string(m.State)}
 }
 
 // RetireObsoleteStepTasks ends step tasks that can no longer be reported:
@@ -146,25 +132,7 @@ func EndStepTasks(tx *sql.Tx, where string, args ...any) error {
 // claimed (QueueSteps leaves claims alone), and for an old record repaired
 // later. The undelivered notices those tasks carried expire with them.
 func (s *Store) RetireObsoleteStepTasks() error {
-	rows, err := s.db.Query(`SELECT c.id,c.state FROM delivery_changes c
-		WHERE c.id IN (SELECT change_id FROM delivery_step_tasks)
-		AND (c.state IN ('done','stopped') OR (c.state='merged' AND EXISTS (
-			SELECT 1 FROM delivery_step_tasks t WHERE t.change_id=c.id AND t.after_merge=0)))`)
-	if err != nil {
-		return err
-	}
-	type obsoleteChange struct{ id, state string }
-	var changes []obsoleteChange
-	for rows.Next() {
-		var c obsoleteChange
-		if err := rows.Scan(&c.id, &c.state); err != nil {
-			rows.Close()
-			return err
-		}
-		changes = append(changes, c)
-	}
-	err = rows.Err()
-	rows.Close()
+	changes, err := s.q().ObsoleteStepTaskChanges(context.Background())
 	if err != nil {
 		return err
 	}
@@ -177,10 +145,10 @@ func (s *Store) RetireObsoleteStepTasks() error {
 	}
 	defer tx.Rollback()
 	for _, c := range changes {
-		if err := EndStepTasks(tx, `t.change_id=? AND ((t.after_merge=0 AND ?<>'open') OR (t.after_merge=1 AND ?<>'merged'))`, c.id, c.state, c.state); err != nil {
+		if err := dbdelivery.EndPhaseTasks(tx, c.ID, c.State); err != nil {
 			return err
 		}
-		if err := retireStepMessages(tx, c.id); err != nil {
+		if err := retireStepMessages(tx, c.ID); err != nil {
 			return err
 		}
 	}
@@ -193,37 +161,18 @@ func (s *Store) RetireObsoleteStepTasks() error {
 // RetireUnlinkedStepMessages expires a step notice that no task association
 // points at any more.
 func RetireUnlinkedStepMessages(ex Execer) (int64, error) {
-	res, err := ex.Exec(`UPDATE messages SET state='expired' WHERE ` + UnlinkedStepWhere)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+	return dbdelivery.RetireUnlinkedStepNotices(ex)
 }
 
 // closeStepTasks ends every pending step task of c and returns the sessions
 // that had claimed one, so each can be told to drop the change. A closed
 // change keeps its evidence; only the open tasks end.
 func closeStepTasks(tx *sql.Tx, c protocol.Change) ([]string, error) {
-	rows, err := tx.Query(`SELECT DISTINCT claimed_by FROM delivery_step_tasks
-		WHERE change_id=? AND claimed_by<>'' ORDER BY claimed_by`, c.ID)
+	sessions, err := dbdelivery.New(tx).ChangeClaimants(context.Background(), c.ID)
 	if err != nil {
 		return nil, err
 	}
-	var sessions []string
-	for rows.Next() {
-		var session string
-		if err := rows.Scan(&session); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		sessions = append(sessions, session)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-	if err := EndStepTasks(tx, `t.change_id=?`, c.ID); err != nil {
+	if err := dbdelivery.EndChangeTasks(tx, c.ID); err != nil {
 		return nil, err
 	}
 	return sessions, nil
@@ -235,8 +184,8 @@ func (s *Store) stepClosedNoticeTx(tx *sql.Tx, c protocol.Change, session string
 	if session == "" || session == c.Caller {
 		return protocol.Message{}, nil
 	}
-	var ok int
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?)`, session).Scan(&ok); err != nil || ok == 0 {
+	exists, err := dbdelivery.New(tx).SessionExists(context.Background(), session)
+	if err != nil || !exists {
 		return protocol.Message{}, err
 	}
 	title := protocol.NeutralizeMarkers(c.Title)
@@ -251,19 +200,13 @@ func (s *Store) stepClosedNoticeTx(tx *sql.Tx, c protocol.Change, session string
 	m := protocol.Message{ID: protocol.NewID("m"), ConversationID: protocol.NewID("c"), From: "agent-net", FromName: "agent-net", FromHarness: "agent-net",
 		To: session, Type: protocol.TypeNotification, Body: text, IdempotencyKey: protocol.NewID("step-closed"),
 		CreatedAt: now, ExpiresAt: now.Add(protocol.DefaultTTL), State: protocol.StateStored}
-	_, err := tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
-		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body,
-		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State)
-	return m, err
+	return m, insertNotice(tx, m)
 }
 
 // StepMessageCurrent prevents a task selected for delivery before a claim or
 // revision change from being sent afterwards.
 func (s *Store) StepMessageCurrent(id string) (bool, error) {
-	var current int
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM `+noticeLinksSQL+` JOIN messages m ON m.id=d.value
-		WHERE d.value=? AND `+liveNoticeSQL+` AND m.state IN ('stored','dispatched','failed'))`, id).Scan(&current)
-	return current != 0, err
+	return dbdelivery.StepNoticeCurrent(s.db, id)
 }
 
 // stepResultNoticeTx tells the caller when a node-owned step needs attention
@@ -272,8 +215,8 @@ func (s *Store) stepResultNoticeTx(tx *sql.Tx, c protocol.Change, e protocol.Evi
 	if c.Caller == "" || c.Caller == e.By || c.Caller == e.ReportedBy {
 		return protocol.Message{}, nil
 	}
-	var ok int
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?)`, c.Caller).Scan(&ok); err != nil || ok == 0 {
+	exists, err := dbdelivery.New(tx).SessionExists(context.Background(), c.Caller)
+	if err != nil || !exists {
 		return protocol.Message{}, err
 	}
 	text := fmt.Sprintf("[agent-net step result]\nchange: %s\nproject: %s\nrevision: %d\ncommit: %s\nstep: %s\nresult: %s\nreported by: %s",
@@ -299,33 +242,21 @@ func (s *Store) stepResultNoticeTx(tx *sql.Tx, c protocol.Change, e protocol.Evi
 	m := protocol.Message{ID: protocol.NewID("m"), ConversationID: protocol.NewID("c"), From: "agent-net", FromName: "agent-net", FromHarness: "agent-net",
 		To: c.Caller, Type: protocol.TypeNotification, Body: text, IdempotencyKey: protocol.NewID("step-result"),
 		CreatedAt: now, ExpiresAt: now.Add(protocol.DefaultTTL), State: protocol.StateStored}
-	_, err := tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
-		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body,
-		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State)
-	return m, err
+	return m, insertNotice(tx, m)
 }
 
 // taskOwners preserves the owner captured when an unfinished node step became
 // ready. A later assignment applies when a different step starts.
-func taskOwners(q Querier, c protocol.Change, p protocol.Pipeline) (protocol.Pipeline, error) {
-	rows, err := q.Query(`SELECT step,for_step,after_merge,owner_node FROM delivery_step_tasks
-		WHERE change_id=? AND revision=?`, c.ID, c.Revision)
+func taskOwners(q dbdelivery.DBTX, c protocol.Change, p protocol.Pipeline) (protocol.Pipeline, error) {
+	tasks, err := dbdelivery.New(q).RevisionTaskOwners(context.Background(), dbdelivery.RevisionTaskOwnersParams{ChangeID: c.ID, Revision: int64(c.Revision)})
 	if err != nil {
 		return protocol.Pipeline{}, err
 	}
-	defer rows.Close()
 	var owners []taskOwner
-	for rows.Next() {
-		var ref protocol.StepRef
-		var owner string
-		var after int
-		if err := rows.Scan(&ref.Step, &ref.For, &after, &owner); err != nil {
-			return protocol.Pipeline{}, err
-		}
-		ref.AfterMerge = after != 0
-		owners = append(owners, taskOwner{ref: ref, owner: owner})
+	for _, t := range tasks {
+		owners = append(owners, taskOwner{ref: protocol.StepRef{Step: t.Step, For: t.ForStep, AfterMerge: t.AfterMerge != 0}, owner: t.OwnerNode})
 	}
-	return applyTaskOwners(p, owners), rows.Err()
+	return applyTaskOwners(p, owners), nil
 }
 
 type taskOwner struct {
@@ -363,24 +294,15 @@ func (s *Store) changeListTaskOwners(changes []protocol.Change) (map[string][]ta
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT t.change_id,t.step,t.for_step,t.after_merge,t.owner_node,t.claimed_by
-		FROM json_each(?) j
-		JOIN delivery_step_tasks t ON t.change_id=json_extract(j.value,'$.id') AND t.revision=json_extract(j.value,'$.revision')`, string(raw))
+	tasks, err := s.q().ChangeListTaskOwners(context.Background(), string(raw))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var owner taskOwner
-		var after int
-		if err := rows.Scan(&id, &owner.ref.Step, &owner.ref.For, &after, &owner.owner, &owner.claimed); err != nil {
-			return nil, err
-		}
-		owner.ref.AfterMerge = after != 0
-		out[id] = append(out[id], owner)
+	for _, t := range tasks {
+		out[t.ChangeID] = append(out[t.ChangeID], taskOwner{ref: protocol.StepRef{Step: t.Step, For: t.ForStep, AfterMerge: t.AfterMerge != 0},
+			owner: t.OwnerNode, claimed: t.ClaimedBy})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func findTaskOwner(owners []taskOwner, ref protocol.StepRef) (taskOwner, bool) {
@@ -400,29 +322,19 @@ func findClaimedTask(owners []taskOwner, ref protocol.StepRef) string {
 // SessionHasRecentStepMessage checks if the session has a step-task message created within recentWindow.
 func (s *Store) SessionHasRecentStepMessage(session string, recentWindow time.Duration) (bool, error) {
 	cutoff := s.now().Add(-recentWindow).UnixNano()
-	var exists int
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM messages m
-		WHERE m.recipient=? AND m.sender='agent-net' AND m.idem_key GLOB 'step_*' AND m.state<>'expired'
-		AND m.created_at>=?)`, session, cutoff).Scan(&exists)
-	return exists != 0, err
+	return s.q().RecentStepNotice(context.Background(), dbdelivery.RecentStepNoticeParams{Recipient: session, Since: cutoff})
 }
 
 // StepMessageRecorded reports whether the step already has a live task notice
 // for this session. A task is handed out once; an expired notice lets a fresh
 // one go.
 func (s *Store) StepMessageRecorded(t TaskTarget) (bool, error) {
-	var recorded int
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t, json_each(t.notices) d JOIN messages m ON m.id=d.value
-		WHERE t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=? AND d.key=?
-		AND m.state<>'expired')`,
-		t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge), t.session).Scan(&recorded)
-	return recorded != 0, err
+	return dbdelivery.StepNoticeRecorded(s.db, t.id, t.revision, t.ref.Step, t.ref.For, t.ref.AfterMerge, t.session)
 }
 
 func (s *Store) ClearTaskUrgent(t TaskTarget) error {
-	_, err := s.db.Exec(`UPDATE delivery_step_tasks SET urgent=0 WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`,
-		t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge))
-	return err
+	return s.q().ClearTaskUrgent(context.Background(), dbdelivery.ClearTaskUrgentParams{ChangeID: t.id, Revision: int64(t.revision),
+		Step: t.ref.Step, ForStep: t.ref.For, AfterMerge: int64(boolInt(t.ref.AfterMerge))})
 }
 
 // flushStepTasks sends the session's waiting batch now.
@@ -519,19 +431,13 @@ func stepRunNames(run []protocol.StepRef) []string {
 // word a reviewer naming sends: that task is claimed by the reviewer from the
 // start, and this session is the reviewer.
 func (s *Store) StepTaskDeliverable(t TaskTarget) (bool, error) {
-	claimed, args := `t.claimed_by=''`, []any{t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge)}
+	key := dbdelivery.StepTaskDeliverableParams{ChangeID: t.id, Revision: int64(t.revision), Step: t.ref.Step, ForStep: t.ref.For,
+		AfterMerge: int64(boolInt(t.ref.AfterMerge)), OwnerNode: t.owner}
 	if t.reviewerNotice {
-		claimed, args = `(t.claimed_by='' OR t.claimed_by=?)`, append(args, t.session)
+		return s.q().ReviewerStepTaskDeliverable(context.Background(), dbdelivery.ReviewerStepTaskDeliverableParams{ChangeID: key.ChangeID,
+			Revision: key.Revision, Step: key.Step, ForStep: key.ForStep, AfterMerge: key.AfterMerge, Session: t.session, OwnerNode: key.OwnerNode})
 	}
-	args = append(args, t.owner)
-	var n int
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t
-		JOIN delivery_changes c ON c.id=t.change_id
-		WHERE t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?
-		AND t.revision=c.revision AND `+claimed+` AND t.owner_node=?
-		AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged')))`,
-		args...).Scan(&n)
-	return n != 0, err
+	return s.q().StepTaskDeliverable(context.Background(), key)
 }
 
 func (s *Store) StoreStepTaskMessage(t TaskTarget) (protocol.Message, error) {
@@ -572,7 +478,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 		if _, ok := loaded[t.id]; ok {
 			continue
 		}
-		c, found, err := QueryChange(s.db, `id=?`, t.id)
+		c, found, err := ChangeByID(s.db, t.id)
 		if err != nil {
 			return protocol.Message{}, err
 		}
@@ -692,7 +598,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 					return protocol.Message{}, err
 				}
 				var stat string
-				err = s.db.QueryRow(`SELECT diff_stat FROM delivery_revisions WHERE change_id=? AND number=?`, c.ID, t.revision).Scan(&stat)
+				stat, err = s.q().RevisionDiffStat(context.Background(), dbdelivery.RevisionDiffStatParams{ChangeID: c.ID, Number: int64(t.revision)})
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return protocol.Message{}, err
 				}
@@ -737,7 +643,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 			return protocol.Message{}, err
 		}
 		var stat string
-		err = s.db.QueryRow(`SELECT diff_stat FROM delivery_revisions WHERE change_id=? AND number=?`, c.ID, t.revision).Scan(&stat)
+		stat, err = s.q().RevisionDiffStat(context.Background(), dbdelivery.RevisionDiffStatParams{ChangeID: c.ID, Number: int64(t.revision)})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return protocol.Message{}, err
 		}
@@ -798,18 +704,18 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 		for _, t := range item.targets {
 			// A notice can expire while its task remains unclaimed: the new notice
 			// takes the session's place in the map.
-			claimed, claimArgs := `claimed_by=''`, []any{}
+			at := s.now().UnixNano()
+			var res sql.Result
+			var err error
 			if t.reviewerNotice {
-				claimed, claimArgs = `(claimed_by='' OR claimed_by=?)`, []any{t.session}
+				res, err = dbdelivery.New(tx).AttachReviewerNotice(context.Background(), dbdelivery.AttachReviewerNoticeParams{Session: t.session,
+					MessageID: m.ID, At: at, ChangeID: t.id, Revision: int64(t.revision), Step: t.ref.Step, ForStep: t.ref.For,
+					AfterMerge: int64(boolInt(t.ref.AfterMerge)), Reviewer: t.session, OwnerNode: t.owner})
+			} else {
+				res, err = dbdelivery.New(tx).AttachStepNotice(context.Background(), dbdelivery.AttachStepNoticeParams{Session: t.session,
+					MessageID: m.ID, At: at, ChangeID: t.id, Revision: int64(t.revision), Step: t.ref.Step, ForStep: t.ref.For,
+					AfterMerge: int64(boolInt(t.ref.AfterMerge)), OwnerNode: t.owner})
 			}
-			args := []any{t.session, m.ID, s.now().UnixNano(), t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge)}
-			args = append(args, claimArgs...)
-			args = append(args, t.owner)
-			res, err := tx.Exec(`UPDATE delivery_step_tasks SET notices=json_patch(notices,json_object(?,?)),last_notice_at=?
-			WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=? AND `+claimed+` AND owner_node=?
-			AND EXISTS(SELECT 1 FROM delivery_changes c WHERE c.id=delivery_step_tasks.change_id AND c.revision=delivery_step_tasks.revision
-			AND ((delivery_step_tasks.after_merge=0 AND c.state='open') OR (delivery_step_tasks.after_merge=1 AND c.state='merged')))`,
-				args...)
 			if err != nil {
 				return protocol.Message{}, err
 			}
@@ -856,9 +762,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 		lines = append(lines, "Claim each task with agent_step_claim before starting, then report the result with agent_step_report from your session. Use agent_changes_find for change details.", protocol.FrictionReportLine)
 		m.Body = strings.Join(lines, "\n")
 	}
-	if _, err = tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
-		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body,
-		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State); err != nil {
+	if err = insertNotice(tx, m); err != nil {
 		return protocol.Message{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -882,19 +786,11 @@ func (s *Store) noticeSubmitterSteps(tx *sql.Tx, c protocol.Change) (protocol.Me
 		To: c.Caller, Type: protocol.TypeNotification, IdempotencyKey: protocol.NewID("submit"),
 		Body:      "[agent-net step task]\nchange: " + c.ID + "\nYour next steps were in the answer to agent_change_submit.",
 		CreatedAt: now, ExpiresAt: now.Add(protocol.DefaultTTL), State: protocol.StateDelivered}
-	res, err := tx.Exec(`WITH `+dbdelivery.CallerHoldersSQL+` UPDATE delivery_step_tasks AS t SET notices=json_patch(notices,json_object(?,?)),last_notice_at=?
-		WHERE t.change_id=? AND t.revision=? AND t.owner_node=? AND t.claimed_by=''
-		AND (SELECT h.id FROM holders h WHERE h.task=t.rowid)=?`,
-		leads, m.To, m.ID, now.UnixNano(), c.ID, c.Revision, callerTaskOwner, m.To)
-	if err != nil {
+	n, err := dbdelivery.AttachCallerNotice(tx, leads, m.To, m.ID, now.UnixNano(), c.ID, c.Revision, callerTaskOwner)
+	if err != nil || n == 0 {
 		return none, err
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return none, err
-	}
-	if _, err = tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
-		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body,
-		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State); err != nil {
+	if err = insertNotice(tx, m); err != nil {
 		return none, err
 	}
 	return m, nil
@@ -910,29 +806,26 @@ func (s *Store) QueueSteps(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, n
 	// step once the change merged, and any step once it is done or stopped.
 	// End it even when it was claimed, so no reminder or notice outlives the
 	// phase it belonged to.
-	if err := EndStepTasks(tx, `t.change_id=? AND t.revision=? AND ((t.after_merge=0 AND ?<>'open') OR (t.after_merge=1 AND ?<>'merged'))`,
-		c.ID, c.Revision, c.State, c.State); err != nil {
+	if err := dbdelivery.EndRevisionPhaseTasks(tx, c.ID, c.Revision, string(c.State)); err != nil {
 		return err
 	}
 	if c.State == protocol.ChangeDone || c.State == protocol.ChangeStopped {
-		if _, err := tx.Exec(`DELETE FROM gateway_state WHERE key GLOB ?`, dbdelivery.StepNodePrefix+c.ID+"/*"); err != nil {
+		if err := dbdelivery.New(tx).DeleteStepNodeMarks(context.Background(), dbdelivery.StepNodePrefix+c.ID+"/*"); err != nil {
 			return err
 		}
 	}
 	// Retire unclaimed work outside the ready steps and their paired partners. Claims stay
 	// with their current owner; retired tasks can be queued again when ready.
 	ready := p.NextSteps(c, evidence)
-	args := []any{c.ID, c.Revision}
-	where := `t.change_id=? AND t.revision=? AND t.claimed_by=''`
 	keep := append([]protocol.StepRef(nil), ready...)
 	for _, ref := range ready {
 		keep = append(keep, stepRun(p, c, evidence, ref)[1:]...)
 	}
+	unkept := make([]dbdelivery.StepKey, 0, len(keep))
 	for _, ref := range keep {
-		where += ` AND NOT (t.step=? AND t.for_step=? AND t.after_merge=?)`
-		args = append(args, ref.Step, ref.For, boolInt(ref.AfterMerge))
+		unkept = append(unkept, dbdelivery.StepKey{Step: ref.Step, For: ref.For, AfterMerge: ref.AfterMerge})
 	}
-	if err := EndStepTasks(tx, where, args...); err != nil {
+	if err := dbdelivery.EndUnkeptStepTasks(tx, c.ID, c.Revision, unkept); err != nil {
 		return err
 	}
 	for _, ref := range p.NextSteps(c, evidence) {
@@ -941,8 +834,7 @@ func (s *Store) QueueSteps(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, n
 			continue
 		}
 		if step.Owner.Kind == protocol.OwnerPerson {
-			if err := EndStepTasks(tx, `t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?`,
-				c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge)); err != nil {
+			if err := dbdelivery.EndStepTaskOf(tx, c.ID, c.Revision, ref.Step, ref.For, ref.AfterMerge); err != nil {
 				return err
 			}
 			continue
@@ -951,9 +843,8 @@ func (s *Store) QueueSteps(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, n
 		if !ok {
 			continue
 		}
-		result, err := tx.Exec(`INSERT OR IGNORE INTO delivery_step_tasks
-			(change_id,revision,step,for_step,after_merge,owner_node,created_at) VALUES(?,?,?,?,?,?,?)`,
-			c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge), ownerNode, now)
+		result, err := dbdelivery.New(tx).InsertStepTaskIgnore(context.Background(), dbdelivery.InsertStepTaskIgnoreParams{ChangeID: c.ID,
+			Revision: int64(c.Revision), Step: ref.Step, ForStep: ref.For, AfterMerge: int64(boolInt(ref.AfterMerge)), OwnerNode: ownerNode, CreatedAt: now})
 		if err != nil {
 			return err
 		}
@@ -969,9 +860,8 @@ func (s *Store) QueueSteps(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, n
 		// Hand the next step out with this one when it needs only this step.
 		// Each step keeps its own task row, evidence and order.
 		for _, next := range stepRun(p, c, evidence, ref)[1:] {
-			if _, err := tx.Exec(`INSERT OR IGNORE INTO delivery_step_tasks
-				(change_id,revision,step,for_step,after_merge,owner_node,created_at) VALUES(?,?,?,?,?,?,?)`,
-				c.ID, c.Revision, next.Step, next.For, boolInt(next.AfterMerge), ownerNode, now); err != nil {
+			if _, err := dbdelivery.New(tx).InsertStepTaskIgnore(context.Background(), dbdelivery.InsertStepTaskIgnoreParams{ChangeID: c.ID,
+				Revision: int64(c.Revision), Step: next.Step, ForStep: next.For, AfterMerge: int64(boolInt(next.AfterMerge)), OwnerNode: ownerNode, CreatedAt: now}); err != nil {
 				return err
 			}
 		}
@@ -1004,20 +894,18 @@ func reopenStepTask(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, ref prot
 	if !ok {
 		return nil
 	}
-	_, err := tx.Exec(`INSERT OR IGNORE INTO delivery_step_tasks(change_id,revision,step,for_step,after_merge,owner_node,claimed_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge), owner, claimedBy, now)
-	return err
+	return dbdelivery.New(tx).InsertClaimedStepTaskIgnore(context.Background(), dbdelivery.InsertClaimedStepTaskIgnoreParams{ChangeID: c.ID,
+		Revision: int64(c.Revision), Step: ref.Step, ForStep: ref.For, AfterMerge: int64(boolInt(ref.AfterMerge)), OwnerNode: owner,
+		ClaimedBy: claimedBy, CreatedAt: now})
 }
 
 // missingTaskError says why a step has no open task: its evidence names who
 // reported it, or it never reached its owner.
 func missingTaskError(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, otherwise string) error {
-	var by string
-	err := tx.QueryRow(`SELECT COALESCE(NULLIF(reported_by,''),by_session) FROM delivery_evidence
-		WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=? ORDER BY seq DESC LIMIT 1`,
-		c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge)).Scan(&by)
+	latest, err := dbdelivery.New(tx).LatestEvidenceOfStep(context.Background(), dbdelivery.LatestEvidenceOfStepParams{ChangeID: c.ID,
+		Revision: int64(c.Revision), Step: ref.Step, ForStep: ref.For, AfterMerge: int64(boolInt(ref.AfterMerge))})
 	if err == nil {
-		return reject("%s was already reported by %s", ref, by)
+		return reject("%s was already reported by %s", ref, latest.Reporter)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
@@ -1080,12 +968,9 @@ func stepChecksDone(refs []protocol.StepRef) bool {
 // stepTaskQueued reports whether a task row already exists for ref on this
 // revision. A queued task can be claimed or reported even when the step is not
 // ready yet, for example the second step of a pair task.
-func stepTaskQueued(q Querier, c protocol.Change, ref protocol.StepRef) (bool, error) {
-	var exists int
-	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks
-		WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?)`,
-		c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge)).Scan(&exists)
-	return exists != 0, err
+func stepTaskQueued(q dbdelivery.DBTX, c protocol.Change, ref protocol.StepRef) (bool, error) {
+	return dbdelivery.New(q).StepTaskQueued(context.Background(), dbdelivery.StepTaskQueuedParams{ChangeID: c.ID,
+		Revision: int64(c.Revision), Step: ref.Step, ForStep: ref.For, AfterMerge: int64(boolInt(ref.AfterMerge))})
 }
 
 // checkStepReady refuses a queued step whose pipeline requirements have not
@@ -1108,33 +993,30 @@ func ClaimNodeTask(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, session,
 }
 
 func CheckNodeTask(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, session, machine string, complete, claim bool, leads func(Querier, string) (map[string]string, error)) (found bool, err error) {
-	var owner, claimed string
-	err = tx.QueryRow(`SELECT owner_node,claimed_by FROM delivery_step_tasks
-		WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`,
-		c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge)).Scan(&owner, &claimed)
+	task, err := dbdelivery.New(tx).TaskOwnerClaim(context.Background(), dbdelivery.TaskOwnerClaimParams{ChangeID: c.ID,
+		Revision: int64(c.Revision), Step: ref.Step, ForStep: ref.For, AfterMerge: int64(boolInt(ref.AfterMerge))})
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	var project, worker, harness, node, agent string
-	var online int
-	err = tx.QueryRow(`SELECT `+dbdelivery.SessionRepoSQL+`,s.worker,s.online,s.harness,s.node_id,COALESCE(s.agent_id,'')
-		FROM sessions s WHERE s.id=?`, session).Scan(&project, &worker, &online, &harness, &node, &agent)
+	owner, claimed := task.OwnerNode, task.ClaimedBy
+	route, err := dbdelivery.SessionRouteOf(tx, session)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, reject("unknown session %q", session)
 	}
 	if err != nil {
 		return true, err
 	}
+	project, worker, online, harness, node := route.Repo, route.Worker, route.Online, route.Harness, route.Node
 	allowedOwner := project == owner
 	if owner == mergerTaskOwner {
-		var n int
-		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE id=? AND merger_session=?)`, c.Project, session).Scan(&n); err != nil {
+		isMerger, err := dbdelivery.New(tx).RepoMergerIs(context.Background(), dbdelivery.RepoMergerIsParams{Project: c.Project, Session: session})
+		if err != nil {
 			return true, err
 		}
-		allowedOwner = n != 0
+		allowedOwner = isMerger
 	}
 	if owner == callerTaskOwner {
 		if allowedOwner, err = SessionActsForCaller(tx, c, ref, session, leads); err != nil {
@@ -1158,12 +1040,10 @@ func CheckNodeTask(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, session,
 				return true, err
 			}
 		}
-		return true, EndStepTasks(tx, `t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?`,
-			c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge))
+		return true, dbdelivery.EndStepTaskOf(tx, c.ID, c.Revision, ref.Step, ref.For, ref.AfterMerge)
 	}
-	_, err = tx.Exec(`UPDATE delivery_step_tasks SET claimed_by=?
-		WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`,
-		session, c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge))
+	err = dbdelivery.New(tx).ClaimStepTask(context.Background(), dbdelivery.ClaimStepTaskParams{Session: session, ChangeID: c.ID,
+		Revision: int64(c.Revision), Step: ref.Step, ForStep: ref.For, AfterMerge: int64(boolInt(ref.AfterMerge))})
 	return true, err
 }
 
@@ -1173,7 +1053,7 @@ func (s *Store) ClaimStep(machine string, q protocol.StepClaimRequest) (protocol
 	if err := q.Validate(); err != nil {
 		return protocol.StepClaimResult{}, reject("%s", err.Error())
 	}
-	initial, ok, err := QueryChange(s.db, `id=?`, q.ChangeID)
+	initial, ok, err := ChangeByID(s.db, q.ChangeID)
 	if err != nil {
 		return protocol.StepClaimResult{}, err
 	}
@@ -1189,7 +1069,7 @@ func (s *Store) ClaimStep(machine string, q protocol.StepClaimRequest) (protocol
 		return protocol.StepClaimResult{}, err
 	}
 	defer tx.Rollback()
-	c, ok, err := QueryChange(tx, `id=?`, q.ChangeID)
+	c, ok, err := ChangeByID(tx, q.ChangeID)
 	if err != nil {
 		return protocol.StepClaimResult{}, err
 	}
@@ -1251,8 +1131,7 @@ func (s *Store) nameStepReviewer(tx *sql.Tx, c protocol.Change, p protocol.Pipel
 	if !ok || step.Owner.Kind != protocol.OwnerCaller {
 		return reject("a reviewer can be named only for a step the caller owns; %s is not one", q.StepRef)
 	}
-	var node string
-	err := tx.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, q.SessionID).Scan(&node)
+	node, err := dbdelivery.New(tx).SessionNodeID(context.Background(), q.SessionID)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && node != machine) {
 		return reject("session %q is not on this machine", q.SessionID)
 	}
@@ -1276,15 +1155,14 @@ func (s *Store) nameStepReviewer(tx *sql.Tx, c protocol.Change, p protocol.Pipel
 	if !acts {
 		return reject("%s is owned by the caller: only the caller names its reviewer", q.StepRef)
 	}
-	var worker, harness string
-	err = tx.QueryRow(`SELECT worker,harness FROM sessions WHERE id=?`, q.Reviewer).Scan(&worker, &harness)
+	reviewer, err := dbdelivery.New(tx).SessionWorkerHarness(context.Background(), q.Reviewer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return reject("unknown reviewer session %q", q.Reviewer)
 	}
 	if err != nil {
 		return err
 	}
-	if worker != "" || harness == "owner" || harness == "bot" {
+	if reviewer.Worker != "" || reviewer.Harness == "owner" || reviewer.Harness == "bot" {
 		return reject("reviewer %s must be an agent session or the CTO, not a worker or the owner", q.Reviewer)
 	}
 	same, err := SessionActsForCaller(tx, c, q.StepRef, q.Reviewer, s.deps.MergerLeads)
@@ -1294,17 +1172,17 @@ func (s *Store) nameStepReviewer(tx *sql.Tx, c protocol.Change, p protocol.Pipel
 	// The merger and its agent's sessions do not act on the step, and still may
 	// not be named.
 	if byParent && !same {
-		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions r, sessions m WHERE r.id=? AND m.id=?
-			AND (r.id=m.id OR (m.agent_id<>'' AND r.agent_id=m.agent_id)))`, q.Reviewer, c.Caller).Scan(&same); err != nil {
+		sameAgent, err := dbdelivery.New(tx).SameAgentSession(context.Background(), dbdelivery.SameAgentSessionParams{Reviewer: q.Reviewer, Caller: c.Caller})
+		if err != nil {
 			return err
 		}
+		same = sameAgent
 	}
 	if same {
 		return reject("reviewer %s acts for the caller of %s: name a session of another agent, so the caller does not pass its own change", q.Reviewer, c.ID)
 	}
-	res, err := tx.Exec(`UPDATE delivery_step_tasks SET claimed_by=?
-		WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=? AND owner_node=?`,
-		q.Reviewer, c.ID, c.Revision, q.Step, q.For, boolInt(q.AfterMerge), callerTaskOwner)
+	res, err := dbdelivery.New(tx).NameReviewerTask(context.Background(), dbdelivery.NameReviewerTaskParams{Reviewer: q.Reviewer,
+		ChangeID: c.ID, Revision: int64(c.Revision), Step: q.Step, ForStep: q.For, AfterMerge: int64(boolInt(q.AfterMerge)), OwnerNode: callerTaskOwner})
 	if err != nil {
 		return err
 	}
@@ -1320,11 +1198,9 @@ func (s *Store) nameStepReviewer(tx *sql.Tx, c protocol.Change, p protocol.Pipel
 // the reviewer with no word of the work. A later naming of the same reviewer
 // is refused, as that session now acts for the caller.
 func (s *Store) DeliverReviewerTask(changeID string, ref protocol.StepRef, reviewer string) (protocol.Message, error) {
-	var revision int
-	err := s.db.QueryRow(`SELECT c.revision FROM delivery_step_tasks t
-		JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
-		WHERE t.change_id=? AND t.step=? AND t.for_step=? AND t.after_merge=? AND t.claimed_by=? AND t.owner_node=?`,
-		changeID, ref.Step, ref.For, boolInt(ref.AfterMerge), reviewer, callerTaskOwner).Scan(&revision)
+	rev, err := s.q().ReviewerTaskRevision(context.Background(), dbdelivery.ReviewerTaskRevisionParams{ChangeID: changeID,
+		Step: ref.Step, ForStep: ref.For, AfterMerge: int64(boolInt(ref.AfterMerge)), ClaimedBy: reviewer, OwnerNode: callerTaskOwner})
+	revision := int(rev)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.Message{}, nil
 	}

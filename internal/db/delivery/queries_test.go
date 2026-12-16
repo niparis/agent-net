@@ -131,3 +131,125 @@ func TestFailedStepCountsLeaveOutChangesWithoutASession(t *testing.T) {
 		t.Fatalf("rows = %+v; want one failed test step for s1", rows)
 	}
 }
+
+// noticeTask stores msg as a stored notice to session and links it from the
+// task (change, revision, step) under that session.
+func noticeTask(t *testing.T, d *storedb.DB, change string, revision int, step, session, msg string) {
+	t.Helper()
+	if _, err := d.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
+		VALUES(?,'conv','','agent-net',?,'step','body',0,?,1,9999999999999,'stored')`, msg, session, msg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`UPDATE delivery_step_tasks SET notices=json_object(?,?) WHERE change_id=? AND revision=? AND step=?`,
+		session, msg, change, revision, step); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// openTwoStepChange inserts an open change c1 at revision 1 with an unclaimed
+// test task and an unclaimed lint task, each with one notice to session s1.
+func openTwoStepChange(t *testing.T, d *storedb.DB) {
+	t.Helper()
+	if _, err := d.Exec(`INSERT INTO delivery_changes(id,project,branch,head_commit,revision,origin,state,created_at)
+		VALUES('c1','p','feat/x','abc',1,'{}','open',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`INSERT INTO delivery_step_tasks(change_id,revision,step,owner_node,created_at)
+		VALUES('c1',1,'test','/caller',1),('c1',1,'lint','/caller',1)`); err != nil {
+		t.Fatal(err)
+	}
+	noticeTask(t, d, "c1", 1, "test", "s1", "m_test")
+	noticeTask(t, d, "c1", 1, "lint", "s1", "m_lint")
+}
+
+func messageState(t *testing.T, d *storedb.DB, id string) string {
+	t.Helper()
+	var state string
+	if err := d.QueryRow(`SELECT state FROM messages WHERE id=?`, id).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+func taskCount(t *testing.T, d *storedb.DB, change, step string) int {
+	t.Helper()
+	var n int
+	if err := d.QueryRow(`SELECT COUNT(*) FROM delivery_step_tasks WHERE change_id=? AND step=?`, change, step).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// Ending the tasks a new revision no longer keeps removes those tasks and
+// expires only their notices. A kept task keeps its notice.
+func TestEndUnkeptStepTasksExpiresOnlyTheNoticesOfDeletedTasks(t *testing.T) {
+	d := openDB(t)
+	openTwoStepChange(t, d)
+
+	if err := EndUnkeptStepTasks(d, "c1", 1, []StepKey{{Step: "test"}}); err != nil {
+		t.Fatal(err)
+	}
+	if n := taskCount(t, d, "c1", "lint"); n != 0 {
+		t.Fatalf("lint tasks left = %d; want 0", n)
+	}
+	if n := taskCount(t, d, "c1", "test"); n != 1 {
+		t.Fatalf("kept test tasks = %d; want 1", n)
+	}
+	if got := messageState(t, d, "m_lint"); got != "expired" {
+		t.Fatalf("lint notice state = %q; want expired", got)
+	}
+	if got := messageState(t, d, "m_test"); got != "stored" {
+		t.Fatalf("kept test notice state = %q; want stored", got)
+	}
+}
+
+// Ending every task of a change removes them all and expires their notices.
+// Another change's notices stay stored.
+func TestEndChangeTasksExpiresNoticesOfThatChangeOnly(t *testing.T) {
+	d := openDB(t)
+	openTwoStepChange(t, d)
+	claimTest(t, d, "c2", "def", "feat/y", "s1", 2)
+	noticeTask(t, d, "c2", 1, "test", "s1", "m_other")
+
+	if err := EndChangeTasks(d, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if n := taskCount(t, d, "c1", "test") + taskCount(t, d, "c1", "lint"); n != 0 {
+		t.Fatalf("c1 tasks left = %d; want 0", n)
+	}
+	for _, id := range []string{"m_test", "m_lint"} {
+		if got := messageState(t, d, id); got != "expired" {
+			t.Fatalf("%s state = %q; want expired", id, got)
+		}
+	}
+	if got := messageState(t, d, "m_other"); got != "stored" {
+		t.Fatalf("c2 notice state = %q; want stored", got)
+	}
+}
+
+// StepNoticeRecorded is true only for the step and the session that the
+// notice went to.
+func TestStepNoticeRecordedMatchesTheNoticedSession(t *testing.T) {
+	d := openDB(t)
+	openTwoStepChange(t, d)
+
+	cases := []struct {
+		name    string
+		step    string
+		session string
+		want    bool
+	}{
+		{"noticed session and step", "test", "s1", true},
+		{"other session", "test", "s2", false},
+		{"other step", "lint", "s2", false},
+	}
+	for _, c := range cases {
+		got, err := StepNoticeRecorded(d, "c1", 1, c.step, "", false, c.session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want {
+			t.Fatalf("%s: recorded = %v; want %v", c.name, got, c.want)
+		}
+	}
+}

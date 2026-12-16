@@ -14,8 +14,7 @@ import (
 // kept only for a session of the sending machine that holds a claim on a test
 // nothing and says so in the result.
 func (s *Store) RecordTestRun(machine string, rec protocol.TestRun) (protocol.TestRunResult, error) {
-	var node string
-	err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, rec.SessionID).Scan(&node)
+	node, err := s.q().SessionNodeID(context.Background(), rec.SessionID)
 	if errors.Is(err, sql.ErrNoRows) || node != machine {
 		return protocol.TestRunResult{Note: "not recorded: session is not on this machine"}, nil
 	}

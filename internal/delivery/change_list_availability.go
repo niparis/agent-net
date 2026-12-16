@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"context"
 	"encoding/json"
 
 	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
@@ -105,21 +106,14 @@ func (s *Store) changeListNodeOnline(pipelines map[string]protocol.Pipeline, own
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT DISTINCT `+dbdelivery.SessionRepoSQL+` FROM sessions s
-		WHERE s.online=1 AND s.worker='' AND s.harness NOT IN ('owner','bot','cto')
-		AND `+dbdelivery.SessionRepoSQL+` IN (SELECT value FROM json_each(?))`, string(raw))
+	online, err := dbdelivery.OnlineSessionRepos(s.db, string(raw))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
+	for _, name := range online {
 		out[name] = true
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) changeListMergerOnline(changes []protocol.Change) (map[string]bool, error) {
@@ -135,18 +129,12 @@ func (s *Store) changeListMergerOnline(changes []protocol.Change) (map[string]bo
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT pm.id FROM repos pm JOIN sessions s ON s.id=pm.merger_session AND s.online=1
-		WHERE pm.id IN (SELECT value FROM json_each(?))`, string(raw))
+	mergerProjects, err := s.q().OnlineMergerProjects(context.Background(), string(raw))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var project string
-		if err := rows.Scan(&project); err != nil {
-			return nil, err
-		}
+	for _, project := range mergerProjects {
 		out[project] = true
 	}
-	return out, rows.Err()
+	return out, nil
 }
