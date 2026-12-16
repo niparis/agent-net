@@ -638,10 +638,14 @@ run_check
 [ "$status" = 0 ] || fail "a schema.sql change exited $status: $(cat "$work/out")"
 # A whole-package run has no -run filter. The contract runs also name internal/daemon
 # and internal/gateway, but with a filter, so they do not count here.
-for pkg in internal/org internal/sessions internal/workers internal/tui internal/daemon internal/setup cmd/agent-net; do
+for pkg in internal/org internal/sessions internal/workers internal/tui internal/setup cmd/agent-net; do
   grep -Eq "^test -count=1 -timeout [0-9]+s \./$pkg\$" "$work/go.log" ||
     fail "a schema.sql change did not run $pkg in full: $(cat "$work/go.log")"
 done
+# daemon stays with CI: most of its tests start a gateway, so a full run is too slow here.
+if grep -Eq "^test -count=1 -timeout [0-9]+s \./internal/daemon\$" "$work/go.log"; then
+  fail "a schema.sql change ran internal/daemon in full: $(cat "$work/go.log")"
+fi
 grep -Fq -- 'FrictionFind' "$work/go.log" ||
   fail "a schema.sql change did not run the gateway plan tests: $(cat "$work/go.log")"
 grep -Fq -- 'Migrat|Baseline|Replay|Upgrade|Cutover' "$work/go.log" ||

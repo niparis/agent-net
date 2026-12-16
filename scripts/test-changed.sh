@@ -20,8 +20,8 @@
 #              whose name ends in Migration
 #              -> gateway migration, baseline, replay, upgrade and cutover tests,
 #                 the gateway tests that read query plans or the schema catalog,
-#                 and in full org, sessions, workers, tui, daemon, setup and
-#                 cmd/agent-net, which open a gateway store or read schema.sql
+#                 and in full org, sessions, workers, tui, setup and cmd/agent-net,
+#                 which open a gateway store or read schema.sql
 #   test file  any *_test.go -> only the tests whose bodies changed or were added
 #   tui        internal/tui/* -> the whole tui package, because any test that
 #              compares a golden can see a view change, not only the tests named
@@ -416,7 +416,8 @@ runs_for_rule() {
       # change broke the fixtures and loaders of these packages in CI before
       # (ch_d954a4382ff746e6, ch_9543651a571d6b94), so each runs in full. Found
       # with: git grep -l 'schema\.sql\|gateway\.OpenStore\|gateway\.New(' -- '*_test.go'
-      for name in org sessions workers tui daemon setup; do
+      # daemon is left to CI because most of its tests start a gateway.
+      for name in org sessions workers tui setup; do
         printf 'plain %s all migration\n' "$module/internal/$name"
       done
       printf 'plain %s all migration\n' "$module/cmd/agent-net"
