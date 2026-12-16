@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/niparis/agent-net/internal/model"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -98,7 +99,7 @@ func (g *Gateway) providerPrices() ([]protocol.ProviderPrice, error) {
 	}
 	for _, p := range q.Providers {
 		price := protocol.ProviderPrice{Provider: p.Provider, Plan: p.Plan, Stale: p.Stale, Error: p.Error, Running: running[p.Provider], Windows: []protocol.ProviderWindowPrice{}}
-		price.BurnHold, _ = protocol.QuotaBurnHold(q, p.Provider, "")
+		price.BurnHold, _ = model.ProviderBurnHold(q, p.Provider)
 		for _, w := range p.Windows {
 			price.Windows = append(price.Windows, protocol.ProviderWindowPrice{ID: w.ID, Label: w.Label, PercentUsed: w.PercentUsed,
 				Headroom: math.Max(0, 100-w.PercentUsed), ResetsAt: w.ResetsAt, Pace: w.Pace, Exhausted: protocol.QuotaWindowUsedUp(w)})
