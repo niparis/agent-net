@@ -181,6 +181,27 @@ func TestStartOfAContinuedWorkerIsNotEndedByItsEarlierRun(t *testing.T) {
 	}
 }
 
+// A late not_started report for a start whose worker ended is refused. The start
+// is closed because its worker started, so the refusal must not say the worker is
+// running: it ended.
+func TestLateNotStartedOfEndedWorkerIsRefusedAsClosed(t *testing.T) {
+	t.Parallel()
+	f := newStartsFixture(t)
+	worker := workerOf(t, f)
+	trackBoundStart(t, f, "q_ended", worker)
+	f.clock.advance(time.Minute)
+	endWorker(t, f, worker)
+	if _, err := f.s.ExpireStarts(0); err != nil {
+		t.Fatal(err)
+	}
+
+	err := f.g.workers().NotStarted(t.Context(), f.nodeA, protocol.WorkerNotStarted{Ref: "q_ended"})
+	const want = "the start q_ended is closed because its worker started, so it did start"
+	if err == nil || err.Error() != want {
+		t.Errorf("late not_started of an ended worker: err %v, want %q", err, want)
+	}
+}
+
 // Two starts that name one session are listed once.
 func TestStartingListShowsASessionOnce(t *testing.T) {
 	t.Parallel()
