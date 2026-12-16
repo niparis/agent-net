@@ -1137,33 +1137,8 @@ var agentSelect, agentListSelect = dbsessions.AgentSelects(dbsessions.GraphSQL{
 	MergerAgent:      mergerAgentSQL("s"),
 })
 
-// agentOneTables are the tables Agent reads, through every function it calls:
-// the agent row (agentListTables), its charter and its loop.
-// The long view reads the graph, which carries each project's bar.
-// Keep it equal to those queries (see readThrough).
-var agentOneTables = tableUnion(agentListTables, agentViewTables, shortAgentChartersTables, loopTables)
-
-type agentOne struct {
-	a  protocol.AgentView
-	ok bool
-}
-
-// Agent returns one agent view. The read is kept until one of agentOneTables is
-// written, and never past the second it was read in (the owner use decays with
-// the clock). Each caller gets a copy.
+// Agent returns one agent view.
 func (s *Store) Agent(sessionID string) (protocol.AgentView, bool, error) {
-	v, err := s.readThrough("agent|"+sessionID, agentOneTables, true, func() (any, error) {
-		a, ok, err := s.agentRead(sessionID)
-		return agentOne{a, ok}, err
-	})
-	if err != nil {
-		return protocol.AgentView{}, false, err
-	}
-	one := v.(agentOne)
-	return copyOf(one.a), one.ok, nil
-}
-
-func (s *Store) agentRead(sessionID string) (protocol.AgentView, bool, error) {
 	a, ok, err := s.agentBase(sessionID)
 	if err != nil || !ok {
 		return a, false, err

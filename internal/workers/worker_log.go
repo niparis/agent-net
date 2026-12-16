@@ -5,33 +5,24 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
-	"strconv"
 	"strings"
 
 	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// workerLogTables are the tables workerLogRead reads: the runs, the notices
-// that a run's lookup finds (messages), and the agent rows of the workers
-// (agentListTables, which covers the session, node and caller profile). Keep it
-// equal to those queries (see readThrough).
+// WorkerLogOwnTables are the tables WorkerLog reads besides the agent rows:
+// the runs, the notices that a run's lookup finds (messages), the defects, the
+// prices and the edges. The gateway moves the workers topic when one is
+// written, so keep it equal to the queries here.
 var WorkerLogOwnTables = []string{"worker_runs", "messages", "worker_defects", "model_prices", "graph_edges"}
 
 // WorkerLog combines ended runs and current starts, with a hard owner-view limit.
-//
-// The read is kept until one of workerLogTables is written, but never past the
-// second it was read in: a running worker's time and the windows of the agent
-// rows depend on the clock. Each caller gets a copy.
 func (s *Store) WorkerLog(limit int) ([]protocol.WorkerLogEntry, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 200
 	}
-	v, err := s.readThrough("worker_log|"+strconv.Itoa(limit), s.deps.WorkerLogTables, true, func() (any, error) { return s.workerLogRead(limit) })
-	if err != nil {
-		return nil, err
-	}
-	return copyOf(v.([]protocol.WorkerLogEntry)), nil
+	return s.workerLogRead(limit)
 }
 
 func (s *Store) workerLogRead(limit int) ([]protocol.WorkerLogEntry, error) {

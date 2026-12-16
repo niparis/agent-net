@@ -189,41 +189,6 @@ func TestSetModelScoreNotifiesOnlyWhenChanged(t *testing.T) {
 	}
 }
 
-// The kept worker log hands each caller its own copy, so a caller cannot change
-// what the next caller reads.
-func TestWorkerLogDeepCopyIsolation(t *testing.T) {
-	t.Parallel()
-	cache := map[string]any{}
-	s := openTestStore(t, func(d *StoreDeps) {
-		d.ReadThrough = func(key string, tables []string, timed bool, load func() (any, error)) (any, error) {
-			if v, ok := cache[key]; ok {
-				return v, nil
-			}
-			v, err := load()
-			if err == nil {
-				cache[key] = v
-			}
-			return v, err
-		}
-	})
-	if err := s.RecordWorkerRun(protocol.WorkerRun{NodeID: "n", SessionID: "s_log", Harness: "pi", Model: "m",
-		Outcome: protocol.OutcomeComplete, StartedAt: 1, EndedAt: 2}); err != nil {
-		t.Fatal(err)
-	}
-	first, err := s.WorkerLog(10)
-	if err != nil || len(first) != 1 {
-		t.Fatalf("WorkerLog = %+v, %v", first, err)
-	}
-	first[0].Title = "changed by the caller"
-	second, err := s.WorkerLog(10)
-	if err != nil || len(second) != 1 {
-		t.Fatalf("second WorkerLog = %+v, %v", second, err)
-	}
-	if second[0].Title == "changed by the caller" {
-		t.Fatal("the kept log shares its entries with the caller")
-	}
-}
-
 // An automatic defect is recorded through the delivery seam and attaches to the
 // worker's run.
 func TestAutoDefectAndFixDefectViaDeliverySeam(t *testing.T) {

@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"sync"
 	"time"
 
@@ -69,11 +68,6 @@ type StoreDeps struct {
 	SetOwnerTx     func(tx *sql.Tx, key string, v any, actor string) (bool, error)
 	SettingsNotify func()
 
-	// ReadThrough keeps a read until a table it names is written.
-	ReadThrough func(key string, tables []string, timed bool, load func() (any, error)) (any, error)
-	// WorkerLogTables are the tables WorkerLog reads through.
-	WorkerLogTables []string
-
 	Agents     func(protocol.QueryAgents) ([]protocol.AgentView, error)
 	AgentsBase func(protocol.QueryAgents) ([]protocol.AgentView, error)
 
@@ -126,14 +120,6 @@ func (s *Store) logf(event string, kv ...any) {
 	}
 }
 
-// readThrough keeps a read until a table it names is written.
-func (s *Store) readThrough(key string, tables []string, timed bool, load func() (any, error)) (any, error) {
-	if s.deps.ReadThrough == nil {
-		return load()
-	}
-	return s.deps.ReadThrough(key, tables, timed, load)
-}
-
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {
 		if v != "" {
@@ -182,58 +168,4 @@ func decodeStored(raw string, ok bool, err error, v any) (bool, error) {
 // stateSet writes key. updatedAt is a Unix nanosecond stamp.
 func stateSet(q dbworkers.DBTX, key, value string, updatedAt int64) error {
 	return dbworkers.SetGatewayState(q, key, value, updatedAt)
-}
-
-// copyOf returns a copy of v that shares no slice, map or pointer with it.
-// Unexported fields are copied as they are, so it is for plain data.
-func copyOf[T any](v T) T {
-	src := reflect.ValueOf(&v).Elem()
-	deepCopyValue(src)
-	return v
-}
-
-// deepCopyValue replaces the references inside v with copies, in place.
-func deepCopyValue(v reflect.Value) {
-	switch v.Kind() {
-	case reflect.Pointer:
-		if !v.IsNil() {
-			n := reflect.New(v.Type().Elem())
-			n.Elem().Set(v.Elem())
-			deepCopyValue(n.Elem())
-			v.Set(n)
-		}
-	case reflect.Slice:
-		if !v.IsNil() {
-			n := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
-			reflect.Copy(n, v)
-			for i := 0; i < n.Len(); i++ {
-				deepCopyValue(n.Index(i))
-			}
-			v.Set(n)
-		}
-	case reflect.Map:
-		if !v.IsNil() {
-			n := reflect.MakeMapWithSize(v.Type(), v.Len())
-			for it := v.MapRange(); it.Next(); {
-				e := reflect.New(v.Type().Elem()).Elem()
-				e.Set(it.Value())
-				deepCopyValue(e)
-				n.SetMapIndex(it.Key(), e)
-			}
-			v.Set(n)
-		}
-	case reflect.Struct:
-		for i := 0; i < v.NumField(); i++ {
-			if f := v.Field(i); f.CanSet() {
-				deepCopyValue(f)
-			}
-		}
-	case reflect.Interface:
-		if !v.IsNil() {
-			e := reflect.New(v.Elem().Type()).Elem()
-			e.Set(v.Elem())
-			deepCopyValue(e)
-			v.Set(e)
-		}
-	}
 }

@@ -579,11 +579,6 @@ var settingsTables = []string{"gateway_state", "setting_values", "charter_values
 // loopTables are the tables the loop read reads.
 var loopTables = []string{"setting_values", "agent_loops"}
 
-// agentListTables are the tables the agent list reads.
-var agentListTables = []string{"sessions", "nodes.id", "nodes.hostname", "apps",
-	"worker_assessments", "agents", "node_scopes", "repos", "setting_values",
-	"messages", "gateway_state"}
-
 var deliveryNodeKeys = map[string]string{
 	protocol.SettingWorkerSandbox: "workers.sandbox_level",
 	protocol.SettingAutonomy:      "charter.autonomy_mode",
