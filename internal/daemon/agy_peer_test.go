@@ -392,7 +392,7 @@ case "$1 $2" in
  "session list") printf '{"sessions":[{"name":"agent-net","running":true,"socket_path":"%s"}]}\n' "$FAKE_AGY_OWN" ;;
  "pane list") cat "$FAKE_AGY_HERDR/panes" ;;
  "pane process-info") cat "$FAKE_AGY_HERDR/info-$4" ;;
- "pane read") printf '%s\n' "$*" >> "$FAKE_AGY_HERDR/reads"; cat "$FAKE_AGY_HERDR/screen" ;;
+ "pane read") printf '%s\n' "$*" >> "$FAKE_AGY_HERDR/reads"; n=$(grep -c "pane read" "$FAKE_AGY_HERDR/reads"); if [ -e "$FAKE_AGY_HERDR/gate-$n" ]; then : > "$FAKE_AGY_HERDR/paused-$n"; while [ -e "$FAKE_AGY_HERDR/gate-$n" ]; do sleep 0.01; done; fi; cat "$FAKE_AGY_HERDR/screen" ;;
  "pane send-text"|"pane send-keys") printf '%s\n' "$*" >> "$FAKE_AGY_HERDR/sent" ;;
  *) exit 1 ;;
 esac
