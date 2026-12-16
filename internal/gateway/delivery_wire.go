@@ -11,6 +11,7 @@ import (
 	"errors"
 	"time"
 
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
@@ -29,7 +30,7 @@ func deliveryValue(snap settings.Snapshot, key, repo string) (string, error) {
 
 // The delivery SQL and key prefixes are shared with gateway statements.
 const (
-	unlinkedStepWhere = delivery.UnlinkedStepWhere
+	unlinkedStepWhere = dbdelivery.UnlinkedStepWhere
 	callerTaskOwner   = "/caller"
 	mergerTaskOwner   = "/merger"
 )
@@ -348,8 +349,8 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 
 // Package functions the gateway and its tests still call.
 
-func queryChange(q deliveryQuerier, where string, args ...any) (protocol.Change, bool, error) {
-	return delivery.QueryChange(q, where, args...)
+func queryChange(q deliveryQuerier, id string) (protocol.Change, bool, error) {
+	return delivery.ChangeByID(q, id)
 }
 
 func writeChange(tx *sql.Tx, c protocol.Change, insert bool) error {
@@ -375,7 +376,7 @@ func (s *Store) queueSteps(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, n
 }
 
 func endStepTasks(tx *sql.Tx, where string, args ...any) error {
-	return wrapDeliveryErr(delivery.EndStepTasks(tx, where, args...))
+	return wrapDeliveryErr(dbdelivery.EndStepTasks(tx, where, args...))
 }
 
 func retireUnlinkedStepMessages(ex sqlExecer) (int64, error) {

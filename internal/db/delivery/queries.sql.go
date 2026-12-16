@@ -7,7 +7,263 @@ package delivery
 
 import (
 	"context"
+	"database/sql"
 )
+
+const attachReviewerNotice = `-- name: AttachReviewerNotice :execresult
+UPDATE delivery_step_tasks SET notices=json_patch(notices,json_object(?1,?2)),last_notice_at=?3
+WHERE delivery_step_tasks.change_id=?4 AND delivery_step_tasks.revision=?5 AND delivery_step_tasks.step=?6 AND delivery_step_tasks.for_step=?7 AND delivery_step_tasks.after_merge=?8
+AND (delivery_step_tasks.claimed_by='' OR delivery_step_tasks.claimed_by=?9) AND delivery_step_tasks.owner_node=?10
+AND EXISTS(SELECT 1 FROM delivery_changes c WHERE c.id=delivery_step_tasks.change_id AND c.revision=delivery_step_tasks.revision
+AND ((delivery_step_tasks.after_merge=0 AND c.state='open') OR (delivery_step_tasks.after_merge=1 AND c.state='merged')))
+`
+
+type AttachReviewerNoticeParams struct {
+	Session    interface{}
+	MessageID  interface{}
+	At         int64
+	ChangeID   string
+	Revision   int64
+	Step       string
+	ForStep    string
+	AfterMerge int64
+	Reviewer   string
+	OwnerNode  string
+}
+
+func (q *Queries) AttachReviewerNotice(ctx context.Context, arg AttachReviewerNoticeParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, attachReviewerNotice,
+		arg.Session,
+		arg.MessageID,
+		arg.At,
+		arg.ChangeID,
+		arg.Revision,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+		arg.Reviewer,
+		arg.OwnerNode,
+	)
+}
+
+const attachStepNotice = `-- name: AttachStepNotice :execresult
+UPDATE delivery_step_tasks SET notices=json_patch(notices,json_object(?1,?2)),last_notice_at=?3
+WHERE delivery_step_tasks.change_id=?4 AND delivery_step_tasks.revision=?5 AND delivery_step_tasks.step=?6 AND delivery_step_tasks.for_step=?7 AND delivery_step_tasks.after_merge=?8
+AND delivery_step_tasks.claimed_by='' AND delivery_step_tasks.owner_node=?9
+AND EXISTS(SELECT 1 FROM delivery_changes c WHERE c.id=delivery_step_tasks.change_id AND c.revision=delivery_step_tasks.revision
+AND ((delivery_step_tasks.after_merge=0 AND c.state='open') OR (delivery_step_tasks.after_merge=1 AND c.state='merged')))
+`
+
+type AttachStepNoticeParams struct {
+	Session    interface{}
+	MessageID  interface{}
+	At         int64
+	ChangeID   string
+	Revision   int64
+	Step       string
+	ForStep    string
+	AfterMerge int64
+	OwnerNode  string
+}
+
+func (q *Queries) AttachStepNotice(ctx context.Context, arg AttachStepNoticeParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, attachStepNotice,
+		arg.Session,
+		arg.MessageID,
+		arg.At,
+		arg.ChangeID,
+		arg.Revision,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+		arg.OwnerNode,
+	)
+}
+
+const changeClaimants = `-- name: ChangeClaimants :many
+SELECT DISTINCT claimed_by FROM delivery_step_tasks WHERE change_id=?1 AND claimed_by<>'' ORDER BY claimed_by
+`
+
+func (q *Queries) ChangeClaimants(ctx context.Context, changeID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, changeClaimants, changeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var claimed_by string
+		if err := rows.Scan(&claimed_by); err != nil {
+			return nil, err
+		}
+		items = append(items, claimed_by)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const changeListHandbackChecks = `-- name: ChangeListHandbackChecks :many
+SELECT r.change_id, r.handback_check FROM json_each(?1) j
+JOIN delivery_revisions r ON r.change_id=json_extract(j.value,'$.id') AND r.number=json_extract(j.value,'$.revision')
+`
+
+type ChangeListHandbackChecksRow struct {
+	ChangeID      string
+	HandbackCheck string
+}
+
+func (q *Queries) ChangeListHandbackChecks(ctx context.Context, keys interface{}) ([]ChangeListHandbackChecksRow, error) {
+	rows, err := q.db.QueryContext(ctx, changeListHandbackChecks, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChangeListHandbackChecksRow
+	for rows.Next() {
+		var i ChangeListHandbackChecksRow
+		if err := rows.Scan(&i.ChangeID, &i.HandbackCheck); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const changeListTaskOwners = `-- name: ChangeListTaskOwners :many
+SELECT t.change_id, t.step, t.for_step, t.after_merge, t.owner_node, t.claimed_by
+FROM json_each(?1) j
+JOIN delivery_step_tasks t ON t.change_id=json_extract(j.value,'$.id') AND t.revision=json_extract(j.value,'$.revision')
+`
+
+type ChangeListTaskOwnersRow struct {
+	ChangeID   string
+	Step       string
+	ForStep    string
+	AfterMerge int64
+	OwnerNode  string
+	ClaimedBy  string
+}
+
+func (q *Queries) ChangeListTaskOwners(ctx context.Context, keys interface{}) ([]ChangeListTaskOwnersRow, error) {
+	rows, err := q.db.QueryContext(ctx, changeListTaskOwners, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChangeListTaskOwnersRow
+	for rows.Next() {
+		var i ChangeListTaskOwnersRow
+		if err := rows.Scan(
+			&i.ChangeID,
+			&i.Step,
+			&i.ForStep,
+			&i.AfterMerge,
+			&i.OwnerNode,
+			&i.ClaimedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const changeRevisions = `-- name: ChangeRevisions :many
+SELECT change_id, number, branch, commit_hash, uncommitted, at FROM delivery_revisions WHERE change_id = ?1 ORDER BY number
+`
+
+type ChangeRevisionsRow struct {
+	ChangeID    string
+	Number      int64
+	Branch      string
+	CommitHash  string
+	Uncommitted int64
+	At          int64
+}
+
+func (q *Queries) ChangeRevisions(ctx context.Context, changeID string) ([]ChangeRevisionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, changeRevisions, changeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChangeRevisionsRow
+	for rows.Next() {
+		var i ChangeRevisionsRow
+		if err := rows.Scan(
+			&i.ChangeID,
+			&i.Number,
+			&i.Branch,
+			&i.CommitHash,
+			&i.Uncommitted,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const changeSeq = `-- name: ChangeSeq :one
+SELECT seq FROM delivery_changes WHERE id = ?1
+`
+
+func (q *Queries) ChangeSeq(ctx context.Context, id string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, changeSeq, id)
+	var seq int64
+	err := row.Scan(&seq)
+	return seq, err
+}
+
+const claimStepTask = `-- name: ClaimStepTask :exec
+UPDATE delivery_step_tasks SET claimed_by=?1
+WHERE change_id=?2 AND revision=?3 AND step=?4 AND for_step=?5 AND after_merge=?6
+`
+
+type ClaimStepTaskParams struct {
+	Session    string
+	ChangeID   string
+	Revision   int64
+	Step       string
+	ForStep    string
+	AfterMerge int64
+}
+
+func (q *Queries) ClaimStepTask(ctx context.Context, arg ClaimStepTaskParams) error {
+	_, err := q.db.ExecContext(ctx, claimStepTask,
+		arg.Session,
+		arg.ChangeID,
+		arg.Revision,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+	)
+	return err
+}
 
 const claimedTestTask = `-- name: ClaimedTestTask :one
 SELECT t.change_id, t.revision, CASE WHEN c.head_commit=?1 THEN 0 ELSE 1 END AS head_rank
@@ -41,6 +297,38 @@ func (q *Queries) ClaimedTestTask(ctx context.Context, arg ClaimedTestTaskParams
 	var i ClaimedTestTaskRow
 	err := row.Scan(&i.ChangeID, &i.Revision, &i.HeadRank)
 	return i, err
+}
+
+const clearTaskUrgent = `-- name: ClearTaskUrgent :exec
+UPDATE delivery_step_tasks SET urgent=0 WHERE change_id=?1 AND revision=?2 AND step=?3 AND for_step=?4 AND after_merge=?5
+`
+
+type ClearTaskUrgentParams struct {
+	ChangeID   string
+	Revision   int64
+	Step       string
+	ForStep    string
+	AfterMerge int64
+}
+
+func (q *Queries) ClearTaskUrgent(ctx context.Context, arg ClearTaskUrgentParams) error {
+	_, err := q.db.ExecContext(ctx, clearTaskUrgent,
+		arg.ChangeID,
+		arg.Revision,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+	)
+	return err
+}
+
+const deleteStepNodeMarks = `-- name: DeleteStepNodeMarks :exec
+DELETE FROM gateway_state WHERE key GLOB ?1
+`
+
+func (q *Queries) DeleteStepNodeMarks(ctx context.Context, pattern string) error {
+	_, err := q.db.ExecContext(ctx, deleteStepNodeMarks, pattern)
+	return err
 }
 
 const expireConfiguredMergerNotices = `-- name: ExpireConfiguredMergerNotices :exec
@@ -149,6 +437,253 @@ func (q *Queries) FailedTestCommandsAtCommit(ctx context.Context, arg FailedTest
 	return items, nil
 }
 
+const insertChange = `-- name: InsertChange :exec
+INSERT INTO delivery_changes(id, project, machine, branch, target_branch, base_commit, head_commit, uncommitted, revision, origin, caller, title, difficulty, state, merged_commit, created_at, updated_at, done)
+VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)
+`
+
+type InsertChangeParams struct {
+	ID           string
+	Project      string
+	Machine      string
+	Branch       string
+	TargetBranch string
+	BaseCommit   string
+	HeadCommit   string
+	Uncommitted  int64
+	Revision     int64
+	Origin       string
+	Caller       string
+	Title        string
+	Difficulty   string
+	State        string
+	MergedCommit string
+	CreatedAt    int64
+	UpdatedAt    int64
+	Done         string
+}
+
+func (q *Queries) InsertChange(ctx context.Context, arg InsertChangeParams) error {
+	_, err := q.db.ExecContext(ctx, insertChange,
+		arg.ID,
+		arg.Project,
+		arg.Machine,
+		arg.Branch,
+		arg.TargetBranch,
+		arg.BaseCommit,
+		arg.HeadCommit,
+		arg.Uncommitted,
+		arg.Revision,
+		arg.Origin,
+		arg.Caller,
+		arg.Title,
+		arg.Difficulty,
+		arg.State,
+		arg.MergedCommit,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.Done,
+	)
+	return err
+}
+
+const insertClaimedStepTaskIgnore = `-- name: InsertClaimedStepTaskIgnore :exec
+INSERT OR IGNORE INTO delivery_step_tasks(change_id,revision,step,for_step,after_merge,owner_node,claimed_by,created_at)
+VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
+`
+
+type InsertClaimedStepTaskIgnoreParams struct {
+	ChangeID   string
+	Revision   int64
+	Step       string
+	ForStep    string
+	AfterMerge int64
+	OwnerNode  string
+	ClaimedBy  string
+	CreatedAt  int64
+}
+
+func (q *Queries) InsertClaimedStepTaskIgnore(ctx context.Context, arg InsertClaimedStepTaskIgnoreParams) error {
+	_, err := q.db.ExecContext(ctx, insertClaimedStepTaskIgnore,
+		arg.ChangeID,
+		arg.Revision,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+		arg.OwnerNode,
+		arg.ClaimedBy,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const insertEvidence = `-- name: InsertEvidence :exec
+INSERT INTO delivery_evidence(change_id, revision, step, for_step, after_merge, result, commit_hash, fields, by_session, reported_by, by_model, by_model_family, note, at)
+VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
+`
+
+type InsertEvidenceParams struct {
+	ChangeID      string
+	Revision      int64
+	Step          string
+	ForStep       string
+	AfterMerge    int64
+	Result        string
+	CommitHash    string
+	Fields        string
+	BySession     string
+	ReportedBy    string
+	ByModel       string
+	ByModelFamily string
+	Note          string
+	At            int64
+}
+
+func (q *Queries) InsertEvidence(ctx context.Context, arg InsertEvidenceParams) error {
+	_, err := q.db.ExecContext(ctx, insertEvidence,
+		arg.ChangeID,
+		arg.Revision,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+		arg.Result,
+		arg.CommitHash,
+		arg.Fields,
+		arg.BySession,
+		arg.ReportedBy,
+		arg.ByModel,
+		arg.ByModelFamily,
+		arg.Note,
+		arg.At,
+	)
+	return err
+}
+
+const insertMessage = `-- name: InsertMessage :exec
+INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
+VALUES(?1,?2,?3,?4,?5,?6,?7,0,?8,?9,?10,?11)
+`
+
+type InsertMessageParams struct {
+	ID             string
+	ConversationID string
+	ParentID       string
+	Sender         string
+	Recipient      string
+	Type           string
+	Body           string
+	IdemKey        string
+	CreatedAt      int64
+	ExpiresAt      int64
+	State          string
+}
+
+func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) error {
+	_, err := q.db.ExecContext(ctx, insertMessage,
+		arg.ID,
+		arg.ConversationID,
+		arg.ParentID,
+		arg.Sender,
+		arg.Recipient,
+		arg.Type,
+		arg.Body,
+		arg.IdemKey,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+		arg.State,
+	)
+	return err
+}
+
+const insertMessageOnce = `-- name: InsertMessageOnce :execresult
+INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
+VALUES(?1,?2,?3,?4,?5,?6,?7,0,?8,?9,?10,?11)
+ON CONFLICT(sender, idem_key) DO NOTHING
+`
+
+type InsertMessageOnceParams struct {
+	ID             string
+	ConversationID string
+	ParentID       string
+	Sender         string
+	Recipient      string
+	Type           string
+	Body           string
+	IdemKey        string
+	CreatedAt      int64
+	ExpiresAt      int64
+	State          string
+}
+
+func (q *Queries) InsertMessageOnce(ctx context.Context, arg InsertMessageOnceParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, insertMessageOnce,
+		arg.ID,
+		arg.ConversationID,
+		arg.ParentID,
+		arg.Sender,
+		arg.Recipient,
+		arg.Type,
+		arg.Body,
+		arg.IdemKey,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+		arg.State,
+	)
+}
+
+const insertRevision = `-- name: InsertRevision :exec
+INSERT INTO delivery_revisions(change_id, number, branch, commit_hash, uncommitted, at)
+VALUES(?1,?2,?3,?4,?5,?6)
+`
+
+type InsertRevisionParams struct {
+	ChangeID    string
+	Number      int64
+	Branch      string
+	CommitHash  string
+	Uncommitted int64
+	At          int64
+}
+
+func (q *Queries) InsertRevision(ctx context.Context, arg InsertRevisionParams) error {
+	_, err := q.db.ExecContext(ctx, insertRevision,
+		arg.ChangeID,
+		arg.Number,
+		arg.Branch,
+		arg.CommitHash,
+		arg.Uncommitted,
+		arg.At,
+	)
+	return err
+}
+
+const insertStepTaskIgnore = `-- name: InsertStepTaskIgnore :execresult
+INSERT OR IGNORE INTO delivery_step_tasks (change_id,revision,step,for_step,after_merge,owner_node,created_at)
+VALUES(?1,?2,?3,?4,?5,?6,?7)
+`
+
+type InsertStepTaskIgnoreParams struct {
+	ChangeID   string
+	Revision   int64
+	Step       string
+	ForStep    string
+	AfterMerge int64
+	OwnerNode  string
+	CreatedAt  int64
+}
+
+func (q *Queries) InsertStepTaskIgnore(ctx context.Context, arg InsertStepTaskIgnoreParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, insertStepTaskIgnore,
+		arg.ChangeID,
+		arg.Revision,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+		arg.OwnerNode,
+		arg.CreatedAt,
+	)
+}
+
 const insertTestRun = `-- name: InsertTestRun :exec
 INSERT OR IGNORE INTO delivery_test_runs
  (id,change_id,revision,session,command,cwd,head_commit,exit_code,duration_ms,started_at,at)
@@ -187,6 +722,39 @@ func (q *Queries) InsertTestRun(ctx context.Context, arg InsertTestRunParams) er
 	return err
 }
 
+const latestEvidenceOfStep = `-- name: LatestEvidenceOfStep :one
+SELECT result, commit_hash, CAST(COALESCE(NULLIF(reported_by,''),by_session) AS TEXT) AS reporter FROM delivery_evidence
+WHERE change_id=?1 AND revision=?2 AND step=?3 AND for_step=?4 AND after_merge=?5
+ORDER BY seq DESC LIMIT 1
+`
+
+type LatestEvidenceOfStepParams struct {
+	ChangeID   string
+	Revision   int64
+	Step       string
+	ForStep    string
+	AfterMerge int64
+}
+
+type LatestEvidenceOfStepRow struct {
+	Result     string
+	CommitHash string
+	Reporter   string
+}
+
+func (q *Queries) LatestEvidenceOfStep(ctx context.Context, arg LatestEvidenceOfStepParams) (LatestEvidenceOfStepRow, error) {
+	row := q.db.QueryRowContext(ctx, latestEvidenceOfStep,
+		arg.ChangeID,
+		arg.Revision,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+	)
+	var i LatestEvidenceOfStepRow
+	err := row.Scan(&i.Result, &i.CommitHash, &i.Reporter)
+	return i, err
+}
+
 const mergeQueueWaits = `-- name: MergeQueueWaits :many
 SELECT c.project, CAST(t.claimed_by<>'' AS INTEGER) AS claimed, t.created_at
 FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id
@@ -212,6 +780,123 @@ func (q *Queries) MergeQueueWaits(ctx context.Context, project string) ([]MergeQ
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mergerOnOtherNode = `-- name: MergerOnOtherNode :one
+SELECT EXISTS(SELECT 1 FROM repos WHERE id=?1 AND merger_session<>'' AND merger_node<>'' AND merger_node<>?2)
+`
+
+type MergerOnOtherNodeParams struct {
+	Project string
+	Machine string
+}
+
+func (q *Queries) MergerOnOtherNode(ctx context.Context, arg MergerOnOtherNodeParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, mergerOnOtherNode, arg.Project, arg.Machine)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const mergerOnline = `-- name: MergerOnline :one
+SELECT EXISTS(SELECT 1 FROM repos pm JOIN sessions s ON s.id=pm.merger_session WHERE pm.id=?1 AND s.online=1)
+`
+
+func (q *Queries) MergerOnline(ctx context.Context, project string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, mergerOnline, project)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const nameReviewerTask = `-- name: NameReviewerTask :execresult
+UPDATE delivery_step_tasks SET claimed_by=?1
+WHERE change_id=?2 AND revision=?3 AND step=?4 AND for_step=?5 AND after_merge=?6 AND owner_node=?7
+`
+
+type NameReviewerTaskParams struct {
+	Reviewer   string
+	ChangeID   string
+	Revision   int64
+	Step       string
+	ForStep    string
+	AfterMerge int64
+	OwnerNode  string
+}
+
+func (q *Queries) NameReviewerTask(ctx context.Context, arg NameReviewerTaskParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, nameReviewerTask,
+		arg.Reviewer,
+		arg.ChangeID,
+		arg.Revision,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+		arg.OwnerNode,
+	)
+}
+
+const obsoleteStepTaskChanges = `-- name: ObsoleteStepTaskChanges :many
+SELECT c.id, c.state FROM delivery_changes c
+WHERE c.id IN (SELECT change_id FROM delivery_step_tasks)
+AND (c.state IN ('done','stopped') OR (c.state='merged' AND EXISTS (
+  SELECT 1 FROM delivery_step_tasks t WHERE t.change_id=c.id AND t.after_merge=0)))
+`
+
+type ObsoleteStepTaskChangesRow struct {
+	ID    string
+	State string
+}
+
+func (q *Queries) ObsoleteStepTaskChanges(ctx context.Context) ([]ObsoleteStepTaskChangesRow, error) {
+	rows, err := q.db.QueryContext(ctx, obsoleteStepTaskChanges)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ObsoleteStepTaskChangesRow
+	for rows.Next() {
+		var i ObsoleteStepTaskChangesRow
+		if err := rows.Scan(&i.ID, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const onlineMergerProjects = `-- name: OnlineMergerProjects :many
+SELECT pm.id FROM repos pm JOIN sessions s ON s.id=pm.merger_session AND s.online=1
+WHERE pm.id IN (SELECT value FROM json_each(?1))
+`
+
+func (q *Queries) OnlineMergerProjects(ctx context.Context, projects interface{}) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, onlineMergerProjects, projects)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -295,6 +980,31 @@ func (q *Queries) OpenChangeFileStats(ctx context.Context, project string) ([]Op
 	return items, nil
 }
 
+const otherOwnerTaskExists = `-- name: OtherOwnerTaskExists :one
+SELECT EXISTS(SELECT 1 FROM delivery_step_tasks WHERE change_id=?1 AND revision=?2 AND step=?3 AND for_step=?4 AND after_merge=0 AND owner_node<>?5)
+`
+
+type OtherOwnerTaskExistsParams struct {
+	ChangeID  string
+	Revision  int64
+	Step      string
+	ForStep   string
+	OwnerNode string
+}
+
+func (q *Queries) OtherOwnerTaskExists(ctx context.Context, arg OtherOwnerTaskExistsParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, otherOwnerTaskExists,
+		arg.ChangeID,
+		arg.Revision,
+		arg.Step,
+		arg.ForStep,
+		arg.OwnerNode,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const reassignConfiguredMergerTasks = `-- name: ReassignConfiguredMergerTasks :exec
 UPDATE delivery_step_tasks SET owner_node='/merger',notices='{}',claimed_by='',urgent=1
 WHERE change_id IN (SELECT id FROM delivery_changes WHERE project=?1)
@@ -317,6 +1027,24 @@ func (q *Queries) ReassignConfiguredMergerTasks(ctx context.Context, arg Reassig
 		arg.AfterMerge,
 	)
 	return err
+}
+
+const recentStepNotice = `-- name: RecentStepNotice :one
+SELECT EXISTS(SELECT 1 FROM messages m
+WHERE m.recipient=?1 AND m.sender='agent-net' AND m.idem_key GLOB 'step_*' AND m.state<>'expired'
+AND m.created_at>=?2)
+`
+
+type RecentStepNoticeParams struct {
+	Recipient string
+	Since     int64
+}
+
+func (q *Queries) RecentStepNotice(ctx context.Context, arg RecentStepNoticeParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, recentStepNotice, arg.Recipient, arg.Since)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const releaseTagsInWindow = `-- name: ReleaseTagsInWindow :many
@@ -361,6 +1089,22 @@ func (q *Queries) ReleaseTagsInWindow(ctx context.Context, arg ReleaseTagsInWind
 	return items, nil
 }
 
+const repoMergerIs = `-- name: RepoMergerIs :one
+SELECT EXISTS(SELECT 1 FROM repos WHERE id=?1 AND merger_session=?2)
+`
+
+type RepoMergerIsParams struct {
+	Project string
+	Session string
+}
+
+func (q *Queries) RepoMergerIs(ctx context.Context, arg RepoMergerIsParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, repoMergerIs, arg.Project, arg.Session)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const resetStoppedMergerTasks = `-- name: ResetStoppedMergerTasks :exec
 UPDATE delivery_step_tasks SET owner_node=?1,notices='{}',claimed_by='',urgent=1
 WHERE owner_node='/merger'
@@ -375,6 +1119,367 @@ type ResetStoppedMergerTasksParams struct {
 func (q *Queries) ResetStoppedMergerTasks(ctx context.Context, arg ResetStoppedMergerTasksParams) error {
 	_, err := q.db.ExecContext(ctx, resetStoppedMergerTasks, arg.OwnerNode, arg.Project)
 	return err
+}
+
+const resetTrainFails = `-- name: ResetTrainFails :exec
+UPDATE repos SET train_fails=0,train_last_run=?1 WHERE id=?2
+`
+
+type ResetTrainFailsParams struct {
+	TrainLastRun string
+	ID           string
+}
+
+func (q *Queries) ResetTrainFails(ctx context.Context, arg ResetTrainFailsParams) error {
+	_, err := q.db.ExecContext(ctx, resetTrainFails, arg.TrainLastRun, arg.ID)
+	return err
+}
+
+const reviewerStepTaskDeliverable = `-- name: ReviewerStepTaskDeliverable :one
+SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t
+JOIN delivery_changes c ON c.id=t.change_id
+WHERE t.change_id=?1 AND t.revision=?2 AND t.step=?3 AND t.for_step=?4 AND t.after_merge=?5
+AND t.revision=c.revision AND (t.claimed_by='' OR t.claimed_by=?6) AND t.owner_node=?7
+AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged')))
+`
+
+type ReviewerStepTaskDeliverableParams struct {
+	ChangeID   string
+	Revision   int64
+	Step       string
+	ForStep    string
+	AfterMerge int64
+	Session    string
+	OwnerNode  string
+}
+
+func (q *Queries) ReviewerStepTaskDeliverable(ctx context.Context, arg ReviewerStepTaskDeliverableParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, reviewerStepTaskDeliverable,
+		arg.ChangeID,
+		arg.Revision,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+		arg.Session,
+		arg.OwnerNode,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const reviewerTaskRevision = `-- name: ReviewerTaskRevision :one
+SELECT c.revision FROM delivery_step_tasks t
+JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
+WHERE t.change_id=?1 AND t.step=?2 AND t.for_step=?3 AND t.after_merge=?4 AND t.claimed_by=?5 AND t.owner_node=?6
+`
+
+type ReviewerTaskRevisionParams struct {
+	ChangeID   string
+	Step       string
+	ForStep    string
+	AfterMerge int64
+	ClaimedBy  string
+	OwnerNode  string
+}
+
+func (q *Queries) ReviewerTaskRevision(ctx context.Context, arg ReviewerTaskRevisionParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, reviewerTaskRevision,
+		arg.ChangeID,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+		arg.ClaimedBy,
+		arg.OwnerNode,
+	)
+	var revision int64
+	err := row.Scan(&revision)
+	return revision, err
+}
+
+const revisionDiffStat = `-- name: RevisionDiffStat :one
+SELECT diff_stat FROM delivery_revisions WHERE change_id=?1 AND number=?2
+`
+
+type RevisionDiffStatParams struct {
+	ChangeID string
+	Number   int64
+}
+
+func (q *Queries) RevisionDiffStat(ctx context.Context, arg RevisionDiffStatParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, revisionDiffStat, arg.ChangeID, arg.Number)
+	var diff_stat string
+	err := row.Scan(&diff_stat)
+	return diff_stat, err
+}
+
+const revisionHandbackCheck = `-- name: RevisionHandbackCheck :one
+SELECT handback_check FROM delivery_revisions WHERE change_id=?1 AND number=?2
+`
+
+type RevisionHandbackCheckParams struct {
+	ChangeID string
+	Number   int64
+}
+
+func (q *Queries) RevisionHandbackCheck(ctx context.Context, arg RevisionHandbackCheckParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, revisionHandbackCheck, arg.ChangeID, arg.Number)
+	var handback_check string
+	err := row.Scan(&handback_check)
+	return handback_check, err
+}
+
+const revisionTaskOwners = `-- name: RevisionTaskOwners :many
+SELECT step, for_step, after_merge, owner_node FROM delivery_step_tasks
+WHERE change_id=?1 AND revision=?2
+`
+
+type RevisionTaskOwnersParams struct {
+	ChangeID string
+	Revision int64
+}
+
+type RevisionTaskOwnersRow struct {
+	Step       string
+	ForStep    string
+	AfterMerge int64
+	OwnerNode  string
+}
+
+func (q *Queries) RevisionTaskOwners(ctx context.Context, arg RevisionTaskOwnersParams) ([]RevisionTaskOwnersRow, error) {
+	rows, err := q.db.QueryContext(ctx, revisionTaskOwners, arg.ChangeID, arg.Revision)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RevisionTaskOwnersRow
+	for rows.Next() {
+		var i RevisionTaskOwnersRow
+		if err := rows.Scan(
+			&i.Step,
+			&i.ForStep,
+			&i.AfterMerge,
+			&i.OwnerNode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sameAgentSession = `-- name: SameAgentSession :one
+SELECT EXISTS(SELECT 1 FROM sessions r, sessions m WHERE r.id=?1 AND m.id=?2
+  AND (r.id=m.id OR (m.agent_id<>'' AND r.agent_id=m.agent_id)))
+`
+
+type SameAgentSessionParams struct {
+	Reviewer string
+	Caller   string
+}
+
+func (q *Queries) SameAgentSession(ctx context.Context, arg SameAgentSessionParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, sameAgentSession, arg.Reviewer, arg.Caller)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const sessionExists = `-- name: SessionExists :one
+SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1)
+`
+
+func (q *Queries) SessionExists(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, sessionExists, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const sessionNodeHarness = `-- name: SessionNodeHarness :one
+SELECT s.node_id, s.harness, s.model, s.worker FROM sessions s JOIN nodes n ON n.id = s.node_id WHERE s.id = ?1
+`
+
+type SessionNodeHarnessRow struct {
+	NodeID  string
+	Harness string
+	Model   string
+	Worker  string
+}
+
+func (q *Queries) SessionNodeHarness(ctx context.Context, id string) (SessionNodeHarnessRow, error) {
+	row := q.db.QueryRowContext(ctx, sessionNodeHarness, id)
+	var i SessionNodeHarnessRow
+	err := row.Scan(
+		&i.NodeID,
+		&i.Harness,
+		&i.Model,
+		&i.Worker,
+	)
+	return i, err
+}
+
+const sessionNodeID = `-- name: SessionNodeID :one
+SELECT node_id FROM sessions WHERE id=?1
+`
+
+func (q *Queries) SessionNodeID(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, sessionNodeID, id)
+	var node_id string
+	err := row.Scan(&node_id)
+	return node_id, err
+}
+
+const sessionWorkerHarness = `-- name: SessionWorkerHarness :one
+SELECT worker, harness FROM sessions WHERE id=?1
+`
+
+type SessionWorkerHarnessRow struct {
+	Worker  string
+	Harness string
+}
+
+func (q *Queries) SessionWorkerHarness(ctx context.Context, id string) (SessionWorkerHarnessRow, error) {
+	row := q.db.QueryRowContext(ctx, sessionWorkerHarness, id)
+	var i SessionWorkerHarnessRow
+	err := row.Scan(&i.Worker, &i.Harness)
+	return i, err
+}
+
+const setGatewayState = `-- name: SetGatewayState :exec
+INSERT INTO gateway_state(key,value,updated_at) VALUES(?1,?2,?3)
+ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+`
+
+type SetGatewayStateParams struct {
+	Key       string
+	Value     string
+	UpdatedAt int64
+}
+
+func (q *Queries) SetGatewayState(ctx context.Context, arg SetGatewayStateParams) error {
+	_, err := q.db.ExecContext(ctx, setGatewayState, arg.Key, arg.Value, arg.UpdatedAt)
+	return err
+}
+
+const setRevisionDiffStat = `-- name: SetRevisionDiffStat :execresult
+UPDATE delivery_revisions SET diff_stat=?1 WHERE change_id=?2 AND number=?3
+`
+
+type SetRevisionDiffStatParams struct {
+	Value    string
+	ChangeID string
+	Number   int64
+}
+
+func (q *Queries) SetRevisionDiffStat(ctx context.Context, arg SetRevisionDiffStatParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, setRevisionDiffStat, arg.Value, arg.ChangeID, arg.Number)
+}
+
+const setRevisionHandbackCheck = `-- name: SetRevisionHandbackCheck :execresult
+UPDATE delivery_revisions SET handback_check=?1 WHERE change_id=?2 AND number=?3
+`
+
+type SetRevisionHandbackCheckParams struct {
+	Value    string
+	ChangeID string
+	Number   int64
+}
+
+func (q *Queries) SetRevisionHandbackCheck(ctx context.Context, arg SetRevisionHandbackCheckParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, setRevisionHandbackCheck, arg.Value, arg.ChangeID, arg.Number)
+}
+
+const stepTaskDeliverable = `-- name: StepTaskDeliverable :one
+SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t
+JOIN delivery_changes c ON c.id=t.change_id
+WHERE t.change_id=?1 AND t.revision=?2 AND t.step=?3 AND t.for_step=?4 AND t.after_merge=?5
+AND t.revision=c.revision AND t.claimed_by='' AND t.owner_node=?6
+AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged')))
+`
+
+type StepTaskDeliverableParams struct {
+	ChangeID   string
+	Revision   int64
+	Step       string
+	ForStep    string
+	AfterMerge int64
+	OwnerNode  string
+}
+
+func (q *Queries) StepTaskDeliverable(ctx context.Context, arg StepTaskDeliverableParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, stepTaskDeliverable,
+		arg.ChangeID,
+		arg.Revision,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+		arg.OwnerNode,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const stepTaskQueued = `-- name: StepTaskQueued :one
+SELECT EXISTS(SELECT 1 FROM delivery_step_tasks WHERE change_id=?1 AND revision=?2 AND step=?3 AND for_step=?4 AND after_merge=?5)
+`
+
+type StepTaskQueuedParams struct {
+	ChangeID   string
+	Revision   int64
+	Step       string
+	ForStep    string
+	AfterMerge int64
+}
+
+func (q *Queries) StepTaskQueued(ctx context.Context, arg StepTaskQueuedParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, stepTaskQueued,
+		arg.ChangeID,
+		arg.Revision,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const taskOwnerClaim = `-- name: TaskOwnerClaim :one
+SELECT owner_node, claimed_by FROM delivery_step_tasks WHERE change_id=?1 AND revision=?2 AND step=?3 AND for_step=?4 AND after_merge=?5
+`
+
+type TaskOwnerClaimParams struct {
+	ChangeID   string
+	Revision   int64
+	Step       string
+	ForStep    string
+	AfterMerge int64
+}
+
+type TaskOwnerClaimRow struct {
+	OwnerNode string
+	ClaimedBy string
+}
+
+func (q *Queries) TaskOwnerClaim(ctx context.Context, arg TaskOwnerClaimParams) (TaskOwnerClaimRow, error) {
+	row := q.db.QueryRowContext(ctx, taskOwnerClaim,
+		arg.ChangeID,
+		arg.Revision,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+	)
+	var i TaskOwnerClaimRow
+	err := row.Scan(&i.OwnerNode, &i.ClaimedBy)
+	return i, err
 }
 
 const testRunsOfRevision = `-- name: TestRunsOfRevision :many
@@ -423,4 +1528,148 @@ func (q *Queries) TestRunsOfRevision(ctx context.Context, arg TestRunsOfRevision
 		return nil, err
 	}
 	return items, nil
+}
+
+const trainState = `-- name: TrainState :one
+SELECT train_fails, train_last_run FROM repos WHERE id=?1
+`
+
+type TrainStateRow struct {
+	TrainFails   int64
+	TrainLastRun string
+}
+
+func (q *Queries) TrainState(ctx context.Context, id string) (TrainStateRow, error) {
+	row := q.db.QueryRowContext(ctx, trainState, id)
+	var i TrainStateRow
+	err := row.Scan(&i.TrainFails, &i.TrainLastRun)
+	return i, err
+}
+
+const trainTipCandidates = `-- name: TrainTipCandidates :many
+WITH mc(id, project, revision, merged_commit) AS (
+  SELECT id, project, revision, merged_commit FROM delivery_changes WHERE project=?4
+  UNION ALL SELECT CAST(?5 AS TEXT), CAST(?4 AS TEXT), CAST(?6 AS INTEGER), CAST(?7 AS TEXT))
+SELECT mc.id FROM mc WHERE mc.merged_commit<>''
+AND NOT EXISTS (SELECT 1 FROM delivery_evidence x WHERE x.change_id=mc.id AND x.step=?1 AND x.after_merge=1 AND x.commit_hash=mc.merged_commit)
+AND EXISTS (SELECT 1 FROM delivery_evidence e WHERE e.change_id=mc.id AND e.revision=mc.revision AND e.step=?1 AND e.after_merge=0 AND e.result=?2
+  AND json_extract(e.fields,'$.suite')=?3
+  AND (COALESCE(NULLIF(json_extract(e.fields,'$.tested_commit'),''),e.commit_hash)=mc.merged_commit OR EXISTS (
+    SELECT 1 FROM mc d JOIN delivery_evidence de ON de.change_id=d.id AND de.revision=d.revision
+    WHERE d.project=mc.project AND d.merged_commit=COALESCE(NULLIF(json_extract(e.fields,'$.tested_commit'),''),e.commit_hash)
+    AND de.step=?1 AND de.after_merge=0 AND de.result=?2 AND json_extract(de.fields,'$.suite')=?3
+    AND COALESCE(NULLIF(json_extract(de.fields,'$.tested_commit'),''),de.commit_hash)=d.merged_commit)))
+`
+
+type TrainTipCandidatesParams struct {
+	Step         string
+	Result       string
+	Suite        string
+	Project      string
+	ChangeID     string
+	Revision     int64
+	MergedCommit string
+}
+
+func (q *Queries) TrainTipCandidates(ctx context.Context, arg TrainTipCandidatesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, trainTipCandidates,
+		arg.Step,
+		arg.Result,
+		arg.Suite,
+		arg.Project,
+		arg.ChangeID,
+		arg.Revision,
+		arg.MergedCommit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const updateChange = `-- name: UpdateChange :exec
+UPDATE delivery_changes SET machine=?1, branch=?2, target_branch=?3, base_commit=?4, head_commit=?5, uncommitted=?6, revision=?7,
+  origin=?8, title=?9, difficulty=?10, state=?11, merged_commit=?12, updated_at=?13, done=?14
+WHERE id=?15
+`
+
+type UpdateChangeParams struct {
+	Machine      string
+	Branch       string
+	TargetBranch string
+	BaseCommit   string
+	HeadCommit   string
+	Uncommitted  int64
+	Revision     int64
+	Origin       string
+	Title        string
+	Difficulty   string
+	State        string
+	MergedCommit string
+	UpdatedAt    int64
+	Done         string
+	ID           string
+}
+
+func (q *Queries) UpdateChange(ctx context.Context, arg UpdateChangeParams) error {
+	_, err := q.db.ExecContext(ctx, updateChange,
+		arg.Machine,
+		arg.Branch,
+		arg.TargetBranch,
+		arg.BaseCommit,
+		arg.HeadCommit,
+		arg.Uncommitted,
+		arg.Revision,
+		arg.Origin,
+		arg.Title,
+		arg.Difficulty,
+		arg.State,
+		arg.MergedCommit,
+		arg.UpdatedAt,
+		arg.Done,
+		arg.ID,
+	)
+	return err
+}
+
+const upsertTrainState = `-- name: UpsertTrainState :exec
+INSERT INTO repos(id,display_name,created_at,updated_at,train_fails,train_last_run)
+VALUES(?1,?2,?3,?4,?5,?6)
+ON CONFLICT(id) DO UPDATE SET train_fails=excluded.train_fails,train_last_run=excluded.train_last_run
+`
+
+type UpsertTrainStateParams struct {
+	ID           string
+	DisplayName  string
+	CreatedAt    int64
+	UpdatedAt    int64
+	TrainFails   int64
+	TrainLastRun string
+}
+
+func (q *Queries) UpsertTrainState(ctx context.Context, arg UpsertTrainStateParams) error {
+	_, err := q.db.ExecContext(ctx, upsertTrainState,
+		arg.ID,
+		arg.DisplayName,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.TrainFails,
+		arg.TrainLastRun,
+	)
+	return err
 }

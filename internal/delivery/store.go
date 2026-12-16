@@ -5,9 +5,9 @@
 package delivery
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -93,6 +93,9 @@ func NewStore(db DB, deps StoreDeps) *Store {
 	return &Store{db: db, deps: deps}
 }
 
+// q is the sqlc queries of the delivery tables over the store's database.
+func (s *Store) q() *dbdelivery.Queries { return dbdelivery.New(s.db) }
+
 func (s *Store) now() time.Time {
 	if s.deps.Now != nil {
 		return s.deps.Now()
@@ -147,24 +150,11 @@ func clip(s string, n int) string {
 }
 
 // stateSet writes key. updatedAt is a Unix nanosecond stamp.
-func stateSet(q interface {
-	Exec(string, ...any) (sql.Result, error)
-}, key, value string, updatedAt int64) error {
-	_, err := q.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES(?,?,?)
-		ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, key, value, updatedAt)
-	return err
+func stateSet(q dbdelivery.DBTX, key, value string, updatedAt int64) error {
+	return dbdelivery.New(q).SetGatewayState(context.Background(), dbdelivery.SetGatewayStateParams{Key: key, Value: value, UpdatedAt: updatedAt})
 }
 
 const ownerItemKeyPrefix = "owner_item:"
-
-func repoTopAgentQ(q Querier, repo string) (string, error) {
-	var v string
-	err := q.QueryRow(`SELECT `+dbdelivery.RepoTopAgentOfSQL("repos.id")+` FROM repos WHERE id=?`, repo).Scan(&v)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
-	}
-	return v, err
-}
 
 // ctoOpCallText is the exact CTO call an owner item or log line names:
 // cto_op with the method and its arguments.

@@ -59,7 +59,7 @@ func (s *Store) workers() *workers.Store {
 			AgentsBase:      s.agentsBase,
 			OpenChangeDiffs: s.openChangeDiffs,
 			LookupChangeTx: func(tx *sql.Tx, id string) (protocol.Change, bool, error) {
-				return queryChange(tx, `id = ?`, id)
+				return queryChange(tx, id)
 			},
 			OrderAbove: func(q workers.Querier, sender, recipient string, now time.Time) (protocol.OrderInfo, bool, error) {
 				return orderAbove(q, sender, recipient, now)

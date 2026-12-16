@@ -6,6 +6,7 @@ package delivery
 // evidence has passed.
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -56,17 +57,11 @@ func (s *Store) DeliveryNeedsPush(project, machine, caller string) (bool, error)
 			continue
 		}
 		seen[step.Owner.Node] = true
-		var found int
-		err := s.db.QueryRow(`SELECT EXISTS(
-			SELECT 1 FROM sessions s
-			WHERE `+dbdelivery.SessionRepoSQL+`=? AND s.node_id<>? AND s.worker=''
-			AND s.harness NOT IN ('owner','bot','cto')
-			UNION ALL SELECT 1 FROM projects WHERE name=? AND node_id<>? AND graph_excluded<>1)`,
-			step.Owner.Node, machine, step.Owner.Node, machine).Scan(&found)
+		off, err := dbdelivery.StepNodeOffMachine(s.db, step.Owner.Node, machine)
 		if err != nil {
 			return false, err
 		}
-		if found != 0 {
+		if off {
 			return true, nil
 		}
 	}
@@ -80,10 +75,7 @@ func (s *Store) DeliveryNeedsPush(project, machine, caller string) (bool, error)
 // other than machine. The merger fetches change branches from origin, so the
 // branch must be pushed when it does not run here.
 func (s *Store) mergerOnOtherMachine(project, machine string) (bool, error) {
-	var found int
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE id=? AND merger_session<>'' AND merger_node<>'' AND merger_node<>?)`,
-		project, machine).Scan(&found)
-	return found != 0, err
+	return s.q().MergerOnOtherNode(context.Background(), dbdelivery.MergerOnOtherNodeParams{Project: project, Machine: machine})
 }
 
 // Pipeline resolves the ordered delivery settings and overlays graph
@@ -103,24 +95,21 @@ func (s *Store) TrainRunNoticeTx(tx *sql.Tx, project string, e protocol.Evidence
 	}
 	switch {
 	case e.Result == protocol.StepResultPass:
-		_, err := tx.Exec(`UPDATE repos SET train_fails=0,train_last_run=? WHERE id=?`, run, project)
-		return err
+		return dbdelivery.New(tx).ResetTrainFails(context.Background(), dbdelivery.ResetTrainFailsParams{TrainLastRun: run, ID: project})
 	case e.Result != protocol.StepResultFail || e.Fields[protocol.FieldFlake] == protocol.FieldYes:
 		return nil
 	}
-	var fails int
-	var last string
-	err := tx.QueryRow(`SELECT train_fails,train_last_run FROM repos WHERE id=?`, project).Scan(&fails, &last)
+	state, err := dbdelivery.New(tx).TrainState(context.Background(), project)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	fails, last := int(state.TrainFails), state.TrainLastRun
 	if run != "" && run == last && fails > 0 {
 		return nil
 	}
 	fails++
-	if _, err := tx.Exec(`INSERT INTO repos(id,display_name,created_at,updated_at,train_fails,train_last_run) VALUES(?,?,?,?,?,?)
-		ON CONFLICT(id) DO UPDATE SET train_fails=excluded.train_fails,train_last_run=excluded.train_last_run`,
-		project, project, now.UnixNano(), now.UnixNano(), fails, run); err != nil {
+	if err := dbdelivery.New(tx).UpsertTrainState(context.Background(), dbdelivery.UpsertTrainStateParams{ID: project, DisplayName: project,
+		CreatedAt: now.UnixNano(), UpdatedAt: now.UnixNano(), TrainFails: int64(fails), TrainLastRun: run}); err != nil {
 		return err
 	}
 	if fails < mergeQueueFailRuns {
@@ -159,17 +148,17 @@ type Session struct {
 
 func (s *Store) Session(id string) (Session, bool, error) {
 	var d Session
-	var worker string
-	err := s.db.QueryRow(`SELECT s.node_id, s.harness, s.model, s.worker FROM sessions s JOIN nodes n ON n.id = s.node_id WHERE s.id = ?`, id).Scan(&d.Node, &d.Harness, &d.Model, &worker)
+	row, err := s.q().SessionNodeHarness(context.Background(), id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, false, nil
 	}
 	if err != nil {
 		return d, false, err
 	}
-	if worker != "" {
+	d.Node, d.Harness, d.Model = row.NodeID, row.Harness, row.Model
+	if row.Worker != "" {
 		var w protocol.WorkerInfo
-		if json.Unmarshal([]byte(worker), &w) == nil {
+		if json.Unmarshal([]byte(row.Worker), &w) == nil {
 			d.WorkerOwner = w.Owner
 		}
 	}
@@ -277,7 +266,7 @@ func (s *Store) SubmitChange(machine string, q protocol.ChangeSubmitRequest) (pr
 	var c protocol.Change
 	var found bool
 	if q.ChangeID != "" {
-		if c, found, err = QueryChange(tx, `id = ?`, q.ChangeID); err != nil {
+		if c, found, err = ChangeByID(tx, q.ChangeID); err != nil {
 			return protocol.ChangeSubmitResult{}, err
 		}
 		if !found {
@@ -289,7 +278,7 @@ func (s *Store) SubmitChange(machine string, q protocol.ChangeSubmitRequest) (pr
 		if c.Project != q.Project {
 			return protocol.ChangeSubmitResult{}, reject("change %s is for project %s, not %s", c.ID, c.Project, q.Project)
 		}
-	} else if c, found, err = QueryChange(tx, `project = ? AND branch = ? AND state = 'open'`, q.Project, q.Branch); err != nil {
+	} else if c, found, err = OpenChangeOnBranch(tx, q.Project, q.Branch); err != nil {
 		return protocol.ChangeSubmitResult{}, err
 	}
 	bumped, defectAdded := false, false
@@ -318,7 +307,7 @@ func (s *Store) SubmitChange(machine string, q protocol.ChangeSubmitRequest) (pr
 		}
 		bumped = b
 		if next.Branch != c.Branch {
-			other, taken, err := QueryChange(tx, `project = ? AND branch = ? AND state = 'open' AND id <> ?`, c.Project, next.Branch, c.ID)
+			other, taken, err := OtherOpenChangeOnBranch(tx, c.Project, next.Branch, c.ID)
 			if err != nil {
 				return protocol.ChangeSubmitResult{}, err
 			}
@@ -373,7 +362,7 @@ func (s *Store) SubmitChange(machine string, q protocol.ChangeSubmitRequest) (pr
 		c = next
 	}
 	if q.DiffStat != "" {
-		if err := setRevisionColumn(tx, c, "diff_stat", q.DiffStat); err != nil {
+		if err := setRevisionDiffStat(tx, c, q.DiffStat); err != nil {
 			return protocol.ChangeSubmitResult{}, err
 		}
 	}
@@ -382,7 +371,7 @@ func (s *Store) SubmitChange(machine string, q protocol.ChangeSubmitRequest) (pr
 		if err != nil {
 			return protocol.ChangeSubmitResult{}, err
 		}
-		if err := setRevisionColumn(tx, c, "handback_check", string(check)); err != nil {
+		if err := setRevisionHandbackCheck(tx, c, string(check)); err != nil {
 			return protocol.ChangeSubmitResult{}, err
 		}
 	}
@@ -429,7 +418,7 @@ func (s *Store) ReportStep(machine string, q protocol.StepReportRequest) (protoc
 // stays as it is, and the step keeps its own proof. The reply still names the
 // step and the result, so the reporter sees what was accepted.
 func (s *Store) reportStepWaiting(machine string, q protocol.StepReportRequest) (protocol.StepReportResult, error) {
-	c, ok, err := QueryChange(s.db, `id=?`, q.ChangeID)
+	c, ok, err := ChangeByID(s.db, q.ChangeID)
 	if err != nil {
 		return protocol.StepReportResult{}, err
 	}
@@ -445,7 +434,7 @@ func (s *Store) reportStepWaiting(machine string, q protocol.StepReportRequest) 
 		return protocol.StepReportResult{}, err
 	}
 	defer tx.Rollback()
-	c, _, err = QueryChange(tx, `id=?`, q.ChangeID)
+	c, _, err = ChangeByID(tx, q.ChangeID)
 	if err != nil {
 		return protocol.StepReportResult{}, err
 	}
@@ -502,7 +491,7 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest) (protoc
 		}
 		by, doer, reportedBy = q.DoneBy, w, q.SessionID
 	}
-	c, ok, err := QueryChange(s.db, `id = ?`, q.ChangeID)
+	c, ok, err := ChangeByID(s.db, q.ChangeID)
 	if err != nil {
 		return protocol.StepReportResult{}, err
 	}
@@ -521,7 +510,7 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest) (protoc
 	defer tx.Rollback()
 	// Read the change again in the transaction: a submit may have moved its
 	// head since.
-	if c, _, err = QueryChange(tx, `id = ?`, q.ChangeID); err != nil {
+	if c, _, err = ChangeByID(tx, q.ChangeID); err != nil {
 		return protocol.StepReportResult{}, err
 	}
 	if p, err = taskOwners(tx, c, p); err != nil {
@@ -746,16 +735,15 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest) (protoc
 // reopened this way: its pass moves the change. Another session's second
 // report stays refused. A claim passes an empty commit.
 func reopenReporterTask(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, ref protocol.StepRef, commit, session string, now int64) error {
-	var result, last, by string
-	err := tx.QueryRow(`SELECT result,commit_hash,COALESCE(NULLIF(reported_by,''),by_session) FROM delivery_evidence
-		WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=? ORDER BY seq DESC LIMIT 1`,
-		c.ID, c.Revision, ref.Step, ref.For, boolInt(ref.AfterMerge)).Scan(&result, &last, &by)
-	if errors.Is(err, sql.ErrNoRows) || by != session {
+	latest, err := dbdelivery.New(tx).LatestEvidenceOfStep(context.Background(), dbdelivery.LatestEvidenceOfStepParams{ChangeID: c.ID,
+		Revision: int64(c.Revision), Step: ref.Step, ForStep: ref.For, AfterMerge: int64(boolInt(ref.AfterMerge))})
+	if errors.Is(err, sql.ErrNoRows) || latest.Reporter != session {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	result, last := latest.Result, latest.CommitHash
 	if result != string(protocol.StepResultNeedsOwner) {
 		if commit == "" || ref.Step == protocol.StepMerge || last != commit {
 			return nil
@@ -794,7 +782,7 @@ func afterMergeDone(p protocol.Pipeline, c protocol.Change, evidence []protocol.
 // GetChange answers change.get: one change with its pipeline, revisions and
 // evidence of every revision.
 func (s *Store) GetChange(id string) (protocol.ChangeView, error) {
-	c, ok, err := QueryChange(s.db, `id = ?`, id)
+	c, ok, err := ChangeByID(s.db, id)
 	if err != nil {
 		return protocol.ChangeView{}, err
 	}
@@ -833,40 +821,25 @@ func (s *Store) ListChanges(q protocol.ChangeListRequest) (protocol.ChangeListRe
 }
 
 func (s *Store) listChanges(q protocol.ChangeListRequest) (protocol.ChangeListResult, error) {
-	where, args := "1=1", []any{}
+	f := dbdelivery.ChangeListFilter{Project: q.Project, Branch: q.Branch, Caller: q.Caller}
 	switch q.State {
 	case "", protocol.ChangeListActive:
-		where += ` AND state IN ('open', 'merged')`
+		f.Active = true
 	case protocol.ChangeListAny:
 	case protocol.ChangeOpen, protocol.ChangeMerged, protocol.ChangeDone, protocol.ChangeStopped:
-		where += ` AND state = ?`
-		args = append(args, q.State)
+		f.State = q.State
 	default:
 		return protocol.ChangeListResult{}, reject("state must be active, open, merged, done, stopped or any, not %q", q.State)
 	}
-	if q.Project != "" {
-		where += ` AND project = ?`
-		args = append(args, q.Project)
-	}
-	if q.Branch != "" {
-		where += ` AND (branch = ? OR EXISTS (SELECT 1 FROM delivery_revisions r WHERE r.change_id=delivery_changes.id AND r.branch=?))`
-		args = append(args, q.Branch, q.Branch)
-	}
-	if q.Caller != "" {
-		where += ` AND caller = ?`
-		args = append(args, q.Caller)
-	}
 	if q.After != "" {
-		var seq int64
-		err := s.db.QueryRow(`SELECT seq FROM delivery_changes WHERE id = ?`, q.After).Scan(&seq)
+		seq, err := s.q().ChangeSeq(context.Background(), q.After)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ChangeListResult{}, reject("unknown change %q in after", q.After)
 		}
 		if err != nil {
 			return protocol.ChangeListResult{}, err
 		}
-		where += ` AND seq < ?`
-		args = append(args, seq)
+		f.HasBefore, f.Before = true, seq
 	}
 	limit := q.Limit
 	if limit <= 0 {
@@ -875,7 +848,8 @@ func (s *Store) listChanges(q protocol.ChangeListRequest) (protocol.ChangeListRe
 	if limit > changeListMax {
 		limit = changeListMax
 	}
-	rows, err := s.db.Query(`SELECT `+dbdelivery.ChangeColumns+` FROM delivery_changes WHERE `+where+` ORDER BY seq DESC LIMIT ?`, append(args, limit+1)...)
+	f.Limit = limit
+	rows, err := dbdelivery.ChangeListRows(s.db, f)
 	if err != nil {
 		return protocol.ChangeListResult{}, err
 	}
@@ -1017,8 +991,13 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool, da
 					exists = 1
 				}
 			} else {
-				if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=0 AND owner_node<>?)`, c.ID, c.Revision, st.Step, st.For, callerTaskOwner).Scan(&exists); err != nil {
+				owned, err := s.q().OtherOwnerTaskExists(context.Background(), dbdelivery.OtherOwnerTaskExistsParams{ChangeID: c.ID,
+					Revision: int64(c.Revision), Step: st.Step, ForStep: st.For, OwnerNode: callerTaskOwner})
+				if err != nil {
 					return protocol.ChangeView{}, err
+				}
+				if owned {
+					exists = 1
 				}
 			}
 			if exists != 0 {
@@ -1053,9 +1032,7 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool, da
 				err = sql.ErrNoRows
 			}
 		} else {
-			err = s.db.QueryRow(`SELECT claimed_by FROM delivery_step_tasks
-				WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`,
-				c.ID, c.Revision, st.Step, st.For, boolInt(st.AfterMerge)).Scan(&claimed)
+			claimed, err = dbdelivery.StepClaimedBy(s.db, c.ID, c.Revision, st.Step, st.For, boolInt(st.AfterMerge))
 		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return protocol.ChangeView{}, err
@@ -1070,9 +1047,11 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool, da
 					online = 1
 				}
 			} else {
-				if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos pm JOIN sessions s ON s.id=pm.merger_session WHERE pm.id=? AND s.online=1)`, c.Project).Scan(&online); err != nil {
+				on, err := s.q().MergerOnline(context.Background(), c.Project)
+				if err != nil {
 					return protocol.ChangeView{}, err
 				}
+				online = boolInt(on)
 			}
 			if online == 0 {
 				st.State = protocol.StepStateWaiting
@@ -1108,18 +1087,18 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool, da
 			}
 			err = nil
 		} else if st.Owner.Kind == protocol.OwnerMerger {
-			err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos pm JOIN sessions s ON s.id=pm.merger_session WHERE pm.id=? AND s.online=1)`, c.Project).Scan(&online)
+			var on bool
+			on, err = s.q().MergerOnline(context.Background(), c.Project)
+			online = boolInt(on)
 		} else if st.Owner.Kind == protocol.OwnerCaller {
 			var holder CallerHolder
 			if holder, err = ResolveCallerHolder(s.db, c.Caller, st.Step, s.deps.MergerLeads); err == nil {
 				byParent = holder.ByParent
 				noLead = holder.Session == ""
-				err = s.db.QueryRow(`WITH holder(id) AS (VALUES(?)) SELECT `+dbdelivery.CallerHolderLive+` FROM delivery_changes c, holder h WHERE c.id=?`, holder.Session, c.ID).Scan(&online)
+				online, err = dbdelivery.CallerHolderOnline(s.db, holder.Session, c.ID)
 			}
 		} else {
-			err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions s
-				WHERE s.online=1 AND s.worker='' AND s.harness NOT IN ('owner','bot','cto')
-				AND `+dbdelivery.SessionRepoSQL+`=?)`, st.Owner.Node).Scan(&online)
+			online, err = dbdelivery.NodeOnline(s.db, st.Owner.Node)
 		}
 		if err != nil {
 			return protocol.ChangeView{}, err
@@ -1162,21 +1141,15 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool, da
 		return v, nil
 	}
 	v.Pipeline, v.Evidence = &p, evidence
-	rows, err := s.db.Query(`SELECT change_id, number, branch, commit_hash, uncommitted, at FROM delivery_revisions WHERE change_id = ? ORDER BY number`, c.ID)
+	revisions, err := s.q().ChangeRevisions(context.Background(), c.ID)
 	if err != nil {
 		return protocol.ChangeView{}, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var r protocol.Revision
-		var uncommitted int
-		if err := rows.Scan(&r.ChangeID, &r.Number, &r.Branch, &r.Commit, &uncommitted, &r.At); err != nil {
-			return protocol.ChangeView{}, err
-		}
-		r.Uncommitted = uncommitted != 0
-		v.Revisions = append(v.Revisions, r)
+	for _, r := range revisions {
+		v.Revisions = append(v.Revisions, protocol.Revision{ChangeID: r.ChangeID, Number: int(r.Number), Branch: r.Branch,
+			Commit: r.CommitHash, Uncommitted: r.Uncommitted != 0, At: r.At})
 	}
-	return v, rows.Err()
+	return v, nil
 }
 
 // ChangeDiffers reports whether a change made from another one differs in a
@@ -1189,8 +1162,23 @@ func ChangeDiffers(a, b protocol.Change) bool {
 	return !reflect.DeepEqual(a, b)
 }
 
-func QueryChange(q Querier, where string, args ...any) (protocol.Change, bool, error) {
-	c, err := ScanChange(q.QueryRow(`SELECT `+dbdelivery.ChangeColumns+` FROM delivery_changes WHERE `+where, args...))
+// ChangeByID reads change id. found is false when there is no such change.
+func ChangeByID(q Querier, id string) (protocol.Change, bool, error) {
+	return scanChangeRow(dbdelivery.ChangeRowByID(q, id))
+}
+
+// OpenChangeOnBranch reads the open change of project on branch.
+func OpenChangeOnBranch(q Querier, project, branch string) (protocol.Change, bool, error) {
+	return scanChangeRow(dbdelivery.OpenChangeOnBranchRow(q, project, branch))
+}
+
+// OtherOpenChangeOnBranch reads the open change of project on branch other than id.
+func OtherOpenChangeOnBranch(q Querier, project, branch, id string) (protocol.Change, bool, error) {
+	return scanChangeRow(dbdelivery.OtherOpenChangeOnBranchRow(q, project, branch, id))
+}
+
+func scanChangeRow(row *sql.Row) (protocol.Change, bool, error) {
+	c, err := ScanChange(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, false, nil
 	}
@@ -1228,24 +1216,39 @@ func WriteChange(tx *sql.Tx, c protocol.Change, insert bool) error {
 		}
 		done = string(raw)
 	}
+	q := dbdelivery.New(tx)
 	if insert {
-		_, err = tx.Exec(`INSERT INTO delivery_changes(`+dbdelivery.ChangeColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			c.ID, c.Project, c.Machine, c.Branch, c.TargetBranch, c.BaseCommit, c.HeadCommit, boolInt(c.Uncommitted), c.Revision,
-			string(origin), c.Caller, c.Title, c.Difficulty, c.State, c.MergedCommit, c.CreatedAt, c.UpdatedAt, done)
-		return err
+		return q.InsertChange(context.Background(), dbdelivery.InsertChangeParams{ID: c.ID, Project: c.Project, Machine: c.Machine,
+			Branch: c.Branch, TargetBranch: c.TargetBranch, BaseCommit: c.BaseCommit, HeadCommit: c.HeadCommit,
+			Uncommitted: int64(boolInt(c.Uncommitted)), Revision: int64(c.Revision), Origin: string(origin), Caller: c.Caller,
+			Title: c.Title, Difficulty: c.Difficulty, State: string(c.State), MergedCommit: c.MergedCommit,
+			CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Done: done})
 	}
-	_, err = tx.Exec(`UPDATE delivery_changes SET machine=?, branch=?, target_branch=?, base_commit=?, head_commit=?, uncommitted=?, revision=?,
-		origin=?, title=?, difficulty=?, state=?, merged_commit=?, updated_at=?, done=? WHERE id=?`,
-		c.Machine, c.Branch, c.TargetBranch, c.BaseCommit, c.HeadCommit, boolInt(c.Uncommitted), c.Revision,
-		string(origin), c.Title, c.Difficulty, c.State, c.MergedCommit, c.UpdatedAt, done, c.ID)
-	return err
+	return q.UpdateChange(context.Background(), dbdelivery.UpdateChangeParams{Machine: c.Machine, Branch: c.Branch,
+		TargetBranch: c.TargetBranch, BaseCommit: c.BaseCommit, HeadCommit: c.HeadCommit, Uncommitted: int64(boolInt(c.Uncommitted)),
+		Revision: int64(c.Revision), Origin: string(origin), Title: c.Title, Difficulty: c.Difficulty, State: string(c.State),
+		MergedCommit: c.MergedCommit, UpdatedAt: c.UpdatedAt, Done: done, ID: c.ID})
 }
 
-// setRevisionColumn stores the diff stat or the hand-back check of change c's
-// current revision on its revision row. The row is written with
-// the revision, so a missing one is a broken store, not something to skip.
-func setRevisionColumn(tx *sql.Tx, c protocol.Change, column, value string) error {
-	res, err := tx.Exec(`UPDATE delivery_revisions SET `+column+`=? WHERE change_id=? AND number=?`, value, c.ID, c.Revision)
+// setRevisionDiffStat stores the diff stat of change c's current revision on its
+// revision row.
+func setRevisionDiffStat(tx *sql.Tx, c protocol.Change, value string) error {
+	res, err := dbdelivery.New(tx).SetRevisionDiffStat(context.Background(), dbdelivery.SetRevisionDiffStatParams{Value: value,
+		ChangeID: c.ID, Number: int64(c.Revision)})
+	return revisionWritten(res, err, c, "diff_stat")
+}
+
+// setRevisionHandbackCheck stores the hand-back check of change c's current
+// revision on its revision row.
+func setRevisionHandbackCheck(tx *sql.Tx, c protocol.Change, value string) error {
+	res, err := dbdelivery.New(tx).SetRevisionHandbackCheck(context.Background(), dbdelivery.SetRevisionHandbackCheckParams{Value: value,
+		ChangeID: c.ID, Number: int64(c.Revision)})
+	return revisionWritten(res, err, c, "handback_check")
+}
+
+// revisionWritten checks that a write to a revision row found the row. The row is
+// written with the revision, so a missing one is a broken store, not something to skip.
+func revisionWritten(res sql.Result, err error, c protocol.Change, column string) error {
 	if err != nil {
 		return err
 	}
@@ -1263,9 +1266,8 @@ func insertRevision(tx *sql.Tx, c protocol.Change) error {
 	if at == 0 {
 		at = c.CreatedAt
 	}
-	_, err := tx.Exec(`INSERT INTO delivery_revisions(change_id, number, branch, commit_hash, uncommitted, at) VALUES(?,?,?,?,?,?)`,
-		c.ID, c.Revision, c.Branch, c.HeadCommit, boolInt(c.Uncommitted), at)
-	return err
+	return dbdelivery.New(tx).InsertRevision(context.Background(), dbdelivery.InsertRevisionParams{ChangeID: c.ID, Number: int64(c.Revision),
+		Branch: c.Branch, CommitHash: c.HeadCommit, Uncommitted: int64(boolInt(c.Uncommitted)), At: at})
 }
 
 // insertTrainTipPostMergeTest gives each change in a batch the after-merge test from its one run.
@@ -1279,40 +1281,14 @@ func (s *Store) insertTrainTipPostMergeTest(tx *sql.Tx, c protocol.Change, p pro
 	// A change with any after-merge test on its merged commit keeps it, pass or
 	// fail, and only its current revision's runs can credit it: an older run
 	// tested older code.
-	rows, err := tx.Query(`WITH mc(id, project, revision, merged_commit) AS (
-			SELECT id, project, revision, merged_commit FROM delivery_changes WHERE project=?
-			UNION ALL SELECT ?, ?, ?, ?)
-		SELECT mc.id FROM mc WHERE mc.merged_commit<>''
-		AND NOT EXISTS (SELECT 1 FROM delivery_evidence x WHERE x.change_id=mc.id AND x.step=? AND x.after_merge=1 AND x.commit_hash=mc.merged_commit)
-		AND EXISTS (SELECT 1 FROM delivery_evidence e WHERE e.change_id=mc.id AND e.revision=mc.revision AND e.step=? AND e.after_merge=0 AND e.result=?
-			AND json_extract(e.fields,'$.suite')=?
-			AND (COALESCE(NULLIF(json_extract(e.fields,'$.tested_commit'),''),e.commit_hash)=mc.merged_commit OR EXISTS (
-				SELECT 1 FROM mc d JOIN delivery_evidence de ON de.change_id=d.id AND de.revision=d.revision
-				WHERE d.project=mc.project AND d.merged_commit=COALESCE(NULLIF(json_extract(e.fields,'$.tested_commit'),''),e.commit_hash)
-				AND de.step=? AND de.after_merge=0 AND de.result=? AND json_extract(de.fields,'$.suite')=?
-				AND COALESCE(NULLIF(json_extract(de.fields,'$.tested_commit'),''),de.commit_hash)=d.merged_commit)))`,
-		c.Project, c.ID, c.Project, c.Revision, merged,
-		protocol.StepTest,
-		protocol.StepTest, protocol.StepResultPass, protocol.SuiteFull,
-		protocol.StepTest, protocol.StepResultPass, protocol.SuiteFull)
+	ids, err := dbdelivery.New(tx).TrainTipCandidates(context.Background(), dbdelivery.TrainTipCandidatesParams{
+		Step: string(protocol.StepTest), Result: string(protocol.StepResultPass), Suite: string(protocol.SuiteFull),
+		Project: c.Project, ChangeID: c.ID, Revision: int64(c.Revision), MergedCommit: merged})
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	rows.Close()
 	for _, id := range ids {
-		ch, ok, err := QueryChange(tx, `id = ?`, id)
+		ch, ok, err := ChangeByID(tx, id)
 		if err != nil || !ok {
 			return err
 		}
@@ -1364,17 +1340,16 @@ func InsertEvidence(tx *sql.Tx, e protocol.Evidence) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT INTO delivery_evidence(change_id, revision, step, for_step, after_merge, result, commit_hash, fields, by_session, reported_by, by_model, by_model_family, note, at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		e.ChangeID, e.Revision, e.Step, e.For, boolInt(e.AfterMerge), e.Result, e.Commit, string(fields), e.By, e.ReportedBy, e.ByModel, e.ByModelFamily, e.Note, e.At)
-	return err
+	return dbdelivery.New(tx).InsertEvidence(context.Background(), dbdelivery.InsertEvidenceParams{ChangeID: e.ChangeID,
+		Revision: int64(e.Revision), Step: e.Step, ForStep: e.For, AfterMerge: int64(boolInt(e.AfterMerge)), Result: string(e.Result),
+		CommitHash: e.Commit, Fields: string(fields), BySession: e.By, ReportedBy: e.ReportedBy, ByModel: e.ByModel,
+		ByModelFamily: e.ByModelFamily, Note: e.Note, At: e.At})
 }
 
 // changeHandbackCheck reads the pre-hand-back check stored with one revision.
 // A revision recorded before checks existed has none.
-func changeHandbackCheck(q Querier, id string, revision int) (*protocol.HandbackCheck, error) {
-	var raw string
-	err := q.QueryRow(`SELECT handback_check FROM delivery_revisions WHERE change_id=? AND number=?`, id, revision).Scan(&raw)
+func changeHandbackCheck(q dbdelivery.DBTX, id string, revision int) (*protocol.HandbackCheck, error) {
+	raw, err := dbdelivery.New(q).RevisionHandbackCheck(context.Background(), dbdelivery.RevisionHandbackCheckParams{ChangeID: id, Number: int64(revision)})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1416,31 +1391,24 @@ func (s *Store) changeListHandbackChecks(changes []protocol.Change) (map[string]
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT r.change_id,r.handback_check FROM json_each(?) j
-		JOIN delivery_revisions r ON r.change_id=json_extract(j.value,'$.id') AND r.number=json_extract(j.value,'$.revision')`, string(raw))
+	rows, err := s.q().ChangeListHandbackChecks(context.Background(), string(raw))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, data string
-		if err := rows.Scan(&id, &data); err != nil {
-			return nil, err
-		}
-		check, err := parseHandbackCheck(data)
+	for _, row := range rows {
+		check, err := parseHandbackCheck(row.HandbackCheck)
 		if err != nil {
 			return nil, err
 		}
-		out[id] = check
+		out[row.ChangeID] = check
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // ChangeEvidence is every piece of evidence of change id, oldest first, so
 // that among results with the same time the later report counts.
 func ChangeEvidence(q Querier, id string) ([]protocol.Evidence, error) {
-	rows, err := q.Query(`SELECT change_id, revision, step, for_step, after_merge, result, commit_hash, fields, by_session, reported_by, by_model, by_model_family, note, at
-		FROM delivery_evidence WHERE change_id = ? ORDER BY seq`, id)
+	rows, err := dbdelivery.ChangeEvidenceRows(q, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1486,8 +1454,7 @@ func (s *Store) changeListEvidence(changes []protocol.Change) (map[string][]prot
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT change_id, revision, step, for_step, after_merge, result, commit_hash, fields, by_session, reported_by, by_model, by_model_family, note, at
-		FROM delivery_evidence WHERE change_id IN (SELECT value FROM json_each(?)) ORDER BY seq`, string(raw))
+	rows, err := dbdelivery.ChangeListEvidenceRows(s.db, string(raw))
 	if err != nil {
 		return nil, err
 	}

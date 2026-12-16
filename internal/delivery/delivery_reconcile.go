@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"time"
@@ -39,7 +40,7 @@ func (s *Store) ReconcileChange(machine string, q protocol.ChangeReconcileReques
 	}
 	// Read the pipeline before the transaction. A PR merge needs it to leave
 	// the after-merge steps (verify among them) for the caller.
-	pre, found, err := QueryChange(s.db, `id = ?`, q.ChangeID)
+	pre, found, err := ChangeByID(s.db, q.ChangeID)
 	if err != nil {
 		return protocol.ChangeView{}, err
 	}
@@ -55,7 +56,7 @@ func (s *Store) ReconcileChange(machine string, q protocol.ChangeReconcileReques
 		return protocol.ChangeView{}, err
 	}
 	defer tx.Rollback()
-	c, ok, err := QueryChange(tx, `id = ?`, q.ChangeID)
+	c, ok, err := ChangeByID(tx, q.ChangeID)
 	if err != nil {
 		return protocol.ChangeView{}, err
 	}
@@ -239,17 +240,15 @@ func (s *Store) callerNoticeTx(tx *sql.Tx, c protocol.Change, key, body string) 
 	if c.Caller == "" {
 		return protocol.Message{}, nil
 	}
-	var ok int
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?)`, c.Caller).Scan(&ok); err != nil || ok == 0 {
+	exists, err := dbdelivery.New(tx).SessionExists(context.Background(), c.Caller)
+	if err != nil || !exists {
 		return protocol.Message{}, err
 	}
 	now := s.now().UTC()
 	m := protocol.Message{ID: protocol.NewID("m"), ConversationID: protocol.NewID("c"), From: "agent-net", FromName: "agent-net", FromHarness: "agent-net",
 		To: c.Caller, Type: protocol.TypeNotification, Body: body, IdempotencyKey: key,
 		CreatedAt: now, ExpiresAt: now.Add(protocol.DefaultTTL), State: protocol.StateStored}
-	res, err := tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
-		VALUES(?,?,?,?,?,?,?,0,?,?,?,?) ON CONFLICT(sender, idem_key) DO NOTHING`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body,
-		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State)
+	res, err := insertNoticeOnce(tx, m)
 	if err != nil {
 		return protocol.Message{}, err
 	}
