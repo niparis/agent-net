@@ -167,9 +167,11 @@ func TestFrictionReportHasGroupAndNewStatus(t *testing.T) {
 	}
 }
 
-// FrictionFind's main page read must use a covering index on friction and
-// never do a full table scan of friction.
-func TestFrictionFindUsesCoveringIndex(t *testing.T) {
+// FrictionFind's main page read must never sort friction, and a filtered read
+// must walk the index on its filter in id DESC order, so the LIMIT stops it
+// after one page. The unfiltered read needs no index: it walks the table
+// backwards by id, which the LIMIT also stops early.
+func TestFrictionFindWalksIndexInIDOrder(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	for _, tc := range []struct {
@@ -177,11 +179,12 @@ func TestFrictionFindUsesCoveringIndex(t *testing.T) {
 		project string
 		area    string
 		status  string
+		index   string
 	}{
 		{name: "all"},
-		{name: "project", project: "demo"},
-		{name: "area", area: protocol.FrictionCI},
-		{name: "status", status: protocol.FrictionNew},
+		{name: "project", project: "demo", index: "friction_project_id"},
+		{name: "area", area: protocol.FrictionCI, index: "friction_area_id"},
+		{name: "status", status: protocol.FrictionNew, index: "friction_status_id"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			where, args := frictionFilter(tc.project, tc.area, tc.status, "", 0, 0)
@@ -202,13 +205,11 @@ func TestFrictionFindUsesCoveringIndex(t *testing.T) {
 			}
 			rows.Close()
 			joined := strings.Join(plan, "\n")
-			for _, d := range plan {
-				if d == "SCAN f" || strings.HasPrefix(d, "SCAN friction") {
-					t.Fatalf("main query does a full scan of friction:\n%s", joined)
-				}
+			if strings.Contains(joined, "TEMP B-TREE") {
+				t.Fatalf("main query sorts friction instead of walking an index:\n%s", joined)
 			}
-			if !strings.Contains(joined, "USING COVERING INDEX friction_") {
-				t.Fatalf("main query does not use a covering index on friction:\n%s", joined)
+			if tc.index != "" && !strings.Contains(joined, "USING INDEX "+tc.index) {
+				t.Fatalf("main query does not walk %s:\n%s", tc.index, joined)
 			}
 		})
 	}
