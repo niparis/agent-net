@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -550,6 +551,9 @@ func machineStateName(n protocol.NodeView, online bool) string {
 
 // FindMachines answers agent_machines_find.
 func (g *Gateway) FindMachines(p protocol.MachinesFindRequest) (protocol.MachinesPage, error) {
+	if slices.Contains(p.Include, "prices") {
+		return g.findMachinePrices(p)
+	}
 	if p.Machine != "" {
 		if len(p.Include) > 1 {
 			return protocol.MachinesPage{}, fmt.Errorf("agent_machines_find takes at most one include category, because the cursor pages that category. Example: {\"machine\":\"research\",\"include\":[\"models\"]}")
@@ -626,6 +630,39 @@ func (g *Gateway) FindMachines(p protocol.MachinesFindRequest) (protocol.Machine
 	page := protocol.MachinesPage{Items: []protocol.MachineRow{}, Total: total, NextCursor: next}
 	page.Items = append(page.Items, rows[start:end]...)
 	page.Note = pageNote(len(page.Items), total, next)
+	return page, nil
+}
+
+// findMachinePrices answers include ["prices"]: the machine rows, narrowed by
+// machine when one is named, with the prices view beside them. The view is
+// built once for the whole answer and lists every machine, so it takes no other
+// category. The rows page as usual; naming a machine keeps only its row.
+func (g *Gateway) findMachinePrices(p protocol.MachinesFindRequest) (protocol.MachinesPage, error) {
+	if len(p.Include) > 1 {
+		return protocol.MachinesPage{}, fmt.Errorf("include prices takes no other category. Example: {\"include\":[\"prices\"]}")
+	}
+	prices, err := g.Prices(p.Project, p.Machine)
+	if err != nil {
+		return protocol.MachinesPage{}, err
+	}
+	rows := protocol.MachinesFindRequest{Online: p.Online, Detail: p.Detail, Limit: p.Limit, Cursor: p.Cursor, Caller: p.Caller}
+	if p.Machine != "" {
+		rows.Limit, rows.Cursor = readMaxLimit, ""
+	}
+	page, err := g.FindMachines(rows)
+	if err != nil {
+		return protocol.MachinesPage{}, err
+	}
+	if p.Machine != "" {
+		kept := page.Items[:0]
+		for _, row := range page.Items {
+			if equalFoldAny(row.Name, p.Machine) || equalFoldAny(row.ID, p.Machine) {
+				kept = append(kept, row)
+			}
+		}
+		page.Items, page.Total, page.NextCursor, page.Note = kept, len(kept), "", ""
+	}
+	page.Prices = prices
 	return page, nil
 }
 
