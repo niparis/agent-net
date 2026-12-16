@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -180,8 +181,7 @@ func (s *Store) applyStartedAgent(q AskDB, node string, in protocol.SessionInfo,
 		held, args := s.heldSQL("sessions")
 		return dbsessions.ClearHeldAgent(q, id, held, args)
 	}
-	var active bool
-	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, a.agent).Scan(&active)
+	active, err := dborg.AgentIsLive(q, a.agent)
 	switch {
 	case err != nil:
 	case known || in.Worker != nil:
@@ -304,8 +304,7 @@ func (s *Store) agentChoiceFailureText(q Queryer, ref, harness, project, id stri
 			}
 		}
 	}
-	var name string
-	if err := q.QueryRow(`SELECT COALESCE(a.display_name,r.lead_agent_id,'unassigned Agent') FROM repos r LEFT JOIN agents a ON a.id=r.lead_agent_id WHERE r.id=?`, project).Scan(&name); err == nil && name != "" {
+	if name, err := dborg.RepoLeadDisplayName(q, project); err == nil && name != "" {
 		agent = name
 	}
 	return fmt.Sprintf("Agent choice for %s failed; %s uses the default %s", ref, label, agent)

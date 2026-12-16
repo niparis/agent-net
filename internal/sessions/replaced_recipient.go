@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -49,12 +50,8 @@ func (s *Store) RedirectReplaced(m protocol.Message) (protocol.Message, bool, er
 	if err != nil || !ok || live == m.To {
 		return m, false, err
 	}
-	res, err := s.db.Exec(`UPDATE messages SET recipient=? WHERE id=? AND recipient=? AND state IN ('held','stored','dispatched','failed')`,
-		live, m.ID, m.To)
-	if err != nil {
-		return m, false, err
-	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
+	n, err := dbmessages.RedirectUndelivered(s.db, m.ID, m.To, live)
+	if err != nil || n != 1 {
 		return m, false, err
 	}
 	m.To = live

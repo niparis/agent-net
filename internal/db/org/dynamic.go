@@ -1041,3 +1041,63 @@ func GraphNodes(q Queryer) ([]GraphNode, error) {
 // StepTasksOfStep selects the unclaimed tasks of one delivery step in one
 // project, as the delivery step-owner write hands them to endStepTasks.
 const StepTasksOfStep = `t.claimed_by='' AND t.step=? AND t.for_step=? AND t.after_merge=? AND t.change_id IN (SELECT id FROM delivery_changes WHERE project=?)`
+
+// AgentOption is an agent a session may be given.
+type AgentOption struct{ ID, DisplayName, Role string }
+
+// AssignableAgents lists the agents a session may be given, by display name. The
+// CTO and the bot apps are never given to a session, and a tombstoned agent is
+// gone.
+func AssignableAgents(q Queryer) ([]AgentOption, error) {
+	rows, err := q.Query(`SELECT id,display_name,role FROM agents WHERE tombstone=0 AND role NOT IN ('cto','bot') ORDER BY display_name,id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AgentOption
+	for rows.Next() {
+		var a AgentOption
+		if err := rows.Scan(&a.ID, &a.DisplayName, &a.Role); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// AgentIsLive says whether an agent with id exists and is not tombstoned.
+func AgentIsLive(q RowQueryer, id string) (bool, error) {
+	var live bool
+	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, id).Scan(&live)
+	return live, err
+}
+
+// RepoLeadDisplayName is the name of the lead Agent of a repo: its display name,
+// else its ID, else "unassigned Agent". It returns sql.ErrNoRows for an unknown
+// repo.
+func RepoLeadDisplayName(q RowQueryer, repo string) (string, error) {
+	var name string
+	err := q.QueryRow(`SELECT COALESCE(a.display_name,r.lead_agent_id,'unassigned Agent') FROM repos r LEFT JOIN agents a ON a.id=r.lead_agent_id WHERE r.id=?`, repo).Scan(&name)
+	return name, err
+}
+
+// RegisteredMergers counts the repos that have a merger session.
+func RegisteredMergers(q RowQueryer) (int, error) {
+	var n int
+	err := q.QueryRow(`SELECT COUNT(*) FROM repos WHERE merger_session<>''`).Scan(&n)
+	return n, err
+}
+
+// RunsMerger says whether session is the merger of some repo.
+func RunsMerger(q RowQueryer, session string) (bool, error) {
+	var merger bool
+	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE merger_session=?)`, session).Scan(&merger)
+	return merger, err
+}
+
+// LeadSeatHeld says whether session holds the lead seat of some Agent.
+func LeadSeatHeld(q RowQueryer, session string) (bool, error) {
+	var seat bool
+	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE lead_session=?)`, session).Scan(&seat)
+	return seat, err
+}

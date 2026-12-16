@@ -267,6 +267,20 @@ func (q *Queries) ArchiveSubagent(ctx context.Context, arg ArchiveSubagentParams
 	return err
 }
 
+const assignableAgentExists = `-- name: AssignableAgentExists :one
+
+SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1 AND tombstone=0 AND role NOT IN ('cto','bot')) AS assignable
+`
+
+// A session that replaces another takes its merger and lead seats. The merger
+// seat moves only when the replacer merges no other repo.
+func (q *Queries) AssignableAgentExists(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, assignableAgentExists, id)
+	var assignable bool
+	err := row.Scan(&assignable)
+	return assignable, err
+}
+
 const botOrMergerRole = `-- name: BotOrMergerRole :one
 SELECT CAST(COALESCE((SELECT role FROM agents WHERE id = ?1 AND role IN ('bot','merger')),'') AS TEXT) AS role
 `
@@ -1154,6 +1168,38 @@ func (q *Queries) MergerStepEdges(ctx context.Context, target string) ([]MergerS
 		return nil, err
 	}
 	return items, nil
+}
+
+const moveAgentLeads = `-- name: MoveAgentLeads :execrows
+UPDATE agents SET lead_session=?1 WHERE lead_session=?2
+`
+
+type MoveAgentLeadsParams struct {
+	NewSession sql.NullString
+	OldSession sql.NullString
+}
+
+func (q *Queries) MoveAgentLeads(ctx context.Context, arg MoveAgentLeadsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, moveAgentLeads, arg.NewSession, arg.OldSession)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const moveRepoMerger = `-- name: MoveRepoMerger :exec
+UPDATE repos SET merger_session=?1
+WHERE repos.merger_session=?2 AND NOT EXISTS (SELECT 1 FROM repos other WHERE other.merger_session=?1)
+`
+
+type MoveRepoMergerParams struct {
+	NewSession string
+	OldSession string
+}
+
+func (q *Queries) MoveRepoMerger(ctx context.Context, arg MoveRepoMergerParams) error {
+	_, err := q.db.ExecContext(ctx, moveRepoMerger, arg.NewSession, arg.OldSession)
+	return err
 }
 
 const newestSessionOfAgent = `-- name: NewestSessionOfAgent :one

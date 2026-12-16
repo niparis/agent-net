@@ -1097,3 +1097,52 @@ func PendingRequests(q rowsQuerier, scope string, args ...any) ([]PendingRequest
 	}
 	return out, rows.Err()
 }
+
+// Execer is a caller that runs one statement: a store, a transaction or a
+// narrow writer.
+type Execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+// RowQueryer is a caller that reads one row.
+type RowQueryer interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// The redirects below run on a store that offers only Exec or QueryRow, so
+// sqlc cannot take them and they are written by hand.
+
+// RedirectUndelivered moves message id from recipient from to recipient to, when
+// the message is still undelivered to from. It returns the rows moved.
+func RedirectUndelivered(q Execer, id, from, to string) (int64, error) {
+	res, err := q.Exec(`UPDATE messages SET recipient=? WHERE id=? AND recipient=? AND state IN ('held','stored','dispatched','failed')`, to, id, from)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// RedirectUndeliveredWithNote is RedirectUndelivered that also stores the note
+// the recipient sees about the move.
+func RedirectUndeliveredWithNote(q Execer, id, from, to, note string) (int64, error) {
+	res, err := q.Exec(`UPDATE messages SET recipient=?, redirect_note=? WHERE id=? AND recipient=? AND state IN ('held','stored','dispatched','failed')`, to, note, id, from)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// RedirectState reads where message id is addressed, and whether a redirect note
+// was stored with it. It returns sql.ErrNoRows for an unknown message.
+func RedirectState(q RowQueryer, id string) (recipient string, redirected bool, err error) {
+	err = q.QueryRow(`SELECT recipient, redirect_note<>'' FROM messages WHERE id=?`, id).Scan(&recipient, &redirected)
+	return recipient, redirected, err
+}
+
+// RedirectNote is the stored redirect note of message id. It returns
+// sql.ErrNoRows for an unknown message.
+func RedirectNote(q RowQueryer, id string) (string, error) {
+	var note string
+	err := q.QueryRow(`SELECT redirect_note FROM messages WHERE id=?`, id).Scan(&note)
+	return note, err
+}

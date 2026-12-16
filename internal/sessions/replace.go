@@ -7,7 +7,11 @@ import (
 	"strconv"
 	"strings"
 
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -222,8 +226,7 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 	}
 	// A merger place follows the conversation, unless the new record is
 	// already the merger of another project.
-	if _, err := tx.Exec(`UPDATE repos SET merger_session=? WHERE merger_session=? AND NOT EXISTS (SELECT 1 FROM repos WHERE merger_session=?)`,
-		newSessionID, sessionID, newSessionID); err != nil {
+	if err := dborg.New(tx).MoveRepoMerger(stmtCtx, dborg.MoveRepoMergerParams{NewSession: newSessionID, OldSession: sessionID}); err != nil {
 		return false, "", err
 	}
 	// The caller role of running and queued workers and the ratings that were
@@ -237,7 +240,7 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 	if err := q.MoveWorkerStarts(stmtCtx, dbsessions.MoveWorkerStartsParams{NewOwner: newSessionID, OldOwner: sessionID}); err != nil {
 		return false, "", err
 	}
-	if _, err := tx.Exec(`UPDATE worker_runs SET caller_session_id=? WHERE caller_session_id=?`, newSessionID, sessionID); err != nil {
+	if err := dbworkers.New(tx).MoveWorkerRunCaller(stmtCtx, dbworkers.MoveWorkerRunCallerParams{NewSession: newSessionID, OldSession: sessionID}); err != nil {
 		return false, "", err
 	}
 	// Delivery ownership moves before the inbox, so an old duplicate step
@@ -247,7 +250,7 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 	}
 	// The inbox: anything the session has not been given yet follows the new
 	// record.
-	if _, err := tx.Exec(`UPDATE messages SET recipient=? WHERE recipient=? AND state IN `+UndeliveredStates, newSessionID, sessionID); err != nil {
+	if err := dbmessages.New(tx).MoveUndeliveredRecipient(stmtCtx, dbmessages.MoveUndeliveredRecipientParams{NewRecipient: newSessionID, OldRecipient: sessionID}); err != nil {
 		return false, "", err
 	}
 	// The name belongs to the conversation, so both records carry it: the live
@@ -302,7 +305,7 @@ func (s *Store) moveSessionBindingsTx(tx *sql.Tx, oldID, newID, oldAgent, oldRep
 		}
 		changed += n
 	}
-	n, err := rowsChanged(tx.Exec(`UPDATE agents SET lead_session=? WHERE lead_session=?`, newID, oldID))
+	n, err := dborg.New(tx).MoveAgentLeads(stmtCtx, dborg.MoveAgentLeadsParams{NewSession: sql.NullString{String: newID, Valid: true}, OldSession: sql.NullString{String: oldID, Valid: true}})
 	return changed + n, err
 }
 
@@ -311,34 +314,19 @@ func (s *Store) moveSessionBindingsTx(tx *sql.Tx, oldID, newID, oldAgent, oldRep
 // still has work only while it is open or merged; done and stopped changes
 // keep their history under the old caller.
 func moveDeliveryOwnershipTx(tx *sql.Tx, oldID, newID string, now int64) (int64, error) {
-	notices, err := moveStepNotices(tx, oldID, newID)
+	notices, err := dbdelivery.MoveStepNotices(tx, oldID, newID)
 	if err != nil {
 		return 0, err
 	}
-	owned, err := execCounted(tx, []txStep{
-		{`UPDATE delivery_changes SET caller=?, updated_at=? WHERE caller=? AND state IN ('open','merged')`, []any{newID, now, oldID}},
-		{`UPDATE delivery_step_tasks SET claimed_by=? WHERE claimed_by=? AND change_id IN (SELECT id FROM delivery_changes WHERE state IN ('open','merged'))`, []any{newID, oldID}},
-	})
-	return notices + owned, err
-}
-
-// txStep is one statement of a move.
-type txStep struct {
-	query string
-	args  []any
-}
-
-// execCounted runs the steps in order and counts the rows they changed.
-func execCounted(tx *sql.Tx, steps []txStep) (int64, error) {
-	var changed int64
-	for _, step := range steps {
-		n, err := rowsChanged(tx.Exec(step.query, step.args...))
-		if err != nil {
-			return 0, err
-		}
-		changed += n
+	changes, err := dbdelivery.New(tx).MoveChangeCaller(stmtCtx, dbdelivery.MoveChangeCallerParams{NewCaller: newID, Now: now, OldCaller: oldID})
+	if err != nil {
+		return 0, err
 	}
-	return changed, nil
+	steps, err := dbdelivery.New(tx).MoveStepClaims(stmtCtx, dbdelivery.MoveStepClaimsParams{NewSession: newID, OldSession: oldID})
+	if err != nil {
+		return 0, err
+	}
+	return notices + changes + steps, nil
 }
 
 // rowsChanged is the number of rows a statement changed.
@@ -347,32 +335,6 @@ func rowsChanged(res sql.Result, err error) (int64, error) {
 		return 0, err
 	}
 	return res.RowsAffected()
-}
-
-// UndeliveredStates are the message states a session has not been given yet.
-const UndeliveredStates = `('held','stored','dispatched','failed')`
-
-// moveStepNotices moves the old session's notices of steps that still have
-// work to the new session, and reports how many rows it changed. Decision 0148
-// sends a caller step to any live session of the agent, so both sessions can
-// hold a notice for the same step. The new session's notice stays. The old
-// one is expired and dropped, so it neither wakes the old session nor reaches
-// the new one twice.
-func moveStepNotices(tx *sql.Tx, oldID, newID string) (int64, error) {
-	const (
-		oldNotice = `json_extract(notices,'$."'||?||'"')`
-		newNotice = oldNotice
-		live      = `change_id IN (SELECT id FROM delivery_changes WHERE state IN ('open','merged'))`
-		duplicate = live + ` AND ` + oldNotice + ` IS NOT NULL AND ` + newNotice + ` IS NOT NULL`
-	)
-	if _, err := tx.Exec(`UPDATE messages SET state='expired' WHERE state IN `+UndeliveredStates+`
-		AND id IN (SELECT `+oldNotice+` FROM delivery_step_tasks WHERE `+duplicate+`)`, oldID, oldID, newID); err != nil {
-		return 0, err
-	}
-	return execCounted(tx, []txStep{
-		{`UPDATE delivery_step_tasks SET notices=json_remove(notices,'$."'||?||'"') WHERE ` + duplicate, []any{oldID, oldID, newID}},
-		{`UPDATE delivery_step_tasks SET notices=json_set(json_remove(notices,'$."'||?||'"'),'$."'||?||'"',` + oldNotice + `) WHERE ` + live + ` AND ` + oldNotice + ` IS NOT NULL`, []any{oldID, newID, oldID, oldID}},
-	})
 }
 
 // ReplaceSessionForOwner is the owner's repair for a restart that already
@@ -452,7 +414,5 @@ func (s *Store) keepsLeadAgentQ(q AskDB, oldAgent, newSession string) (bool, err
 	if err != nil || leads {
 		return false, err
 	}
-	var seat bool
-	err = q.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE lead_session=?)`, newSession).Scan(&seat)
-	return seat, err
+	return dborg.LeadSeatHeld(q, newSession)
 }

@@ -473,3 +473,42 @@ func AttachCallerNotice(ex Execer, leads, to, msgID string, at int64, change str
 	}
 	return res.RowsAffected()
 }
+
+// MoveStepNotices moves the notices that oldID holds on the steps of open and
+// merged changes to newID, and reports how many step tasks it changed. Decision
+// 0148 sends a caller step to any live session of the agent, so both sessions can
+// hold a notice for the same step. The notice of newID stays. The notice of oldID
+// for such a step expires and is dropped, so it neither wakes the old session nor
+// reaches the new one twice.
+func MoveStepNotices(q Execer, oldID, newID string) (int64, error) {
+	const (
+		oldNotice = `json_extract(notices,'$."'||?||'"')`
+		newNotice = oldNotice
+		live      = `change_id IN (SELECT id FROM delivery_changes WHERE state IN ('open','merged'))`
+		duplicate = live + ` AND ` + oldNotice + ` IS NOT NULL AND ` + newNotice + ` IS NOT NULL`
+	)
+	if _, err := q.Exec(`UPDATE messages SET state='expired' WHERE state IN ('held','stored','dispatched','failed')
+		AND id IN (SELECT `+oldNotice+` FROM delivery_step_tasks WHERE `+duplicate+`)`, oldID, oldID, newID); err != nil {
+		return 0, err
+	}
+	steps := []struct {
+		query string
+		args  []any
+	}{
+		{`UPDATE delivery_step_tasks SET notices=json_remove(notices,'$."'||?||'"') WHERE ` + duplicate, []any{oldID, oldID, newID}},
+		{`UPDATE delivery_step_tasks SET notices=json_set(json_remove(notices,'$."'||?||'"'),'$."'||?||'"',` + oldNotice + `) WHERE ` + live + ` AND ` + oldNotice + ` IS NOT NULL`, []any{oldID, newID, oldID, oldID}},
+	}
+	var changed int64
+	for _, step := range steps {
+		res, err := q.Exec(step.query, step.args...)
+		if err != nil {
+			return 0, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		changed += n
+	}
+	return changed, nil
+}

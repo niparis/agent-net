@@ -213,6 +213,25 @@ func (q *Queries) ExpireMessage(ctx context.Context, arg ExpireMessageParams) (s
 	return q.db.ExecContext(ctx, expireMessage, arg.ID, arg.ExpiresAt)
 }
 
+const extendWakeExpiry = `-- name: ExtendWakeExpiry :exec
+
+UPDATE messages SET expires_at=MAX(expires_at,CAST(?1 AS INTEGER))
+WHERE recipient=?2 AND state IN ('stored','dispatched','failed') AND expires_at>?3
+`
+
+type ExtendWakeExpiryParams struct {
+	Until     int64
+	Recipient string
+	Now       int64
+}
+
+// A wake keeps the queued messages of a session until the wake has had time to
+// register it. Only messages that are still undelivered and not yet expired move.
+func (q *Queries) ExtendWakeExpiry(ctx context.Context, arg ExtendWakeExpiryParams) error {
+	_, err := q.db.ExecContext(ctx, extendWakeExpiry, arg.Until, arg.Recipient, arg.Now)
+	return err
+}
+
 const failClaimedRetry = `-- name: FailClaimedRetry :exec
 UPDATE messages SET state='failed' WHERE id=? AND state='dispatched'
 `
@@ -728,6 +747,24 @@ func (q *Queries) MessageRecipient(ctx context.Context, id string) (string, erro
 	return recipient, err
 }
 
+const moveUndeliveredRecipient = `-- name: MoveUndeliveredRecipient :exec
+
+UPDATE messages SET recipient=?1
+WHERE recipient=?2 AND state IN ('held','stored','dispatched','failed')
+`
+
+type MoveUndeliveredRecipientParams struct {
+	NewRecipient string
+	OldRecipient string
+}
+
+// A session that is replaced hands its undelivered messages to the new session.
+// A message the old session has already been given stays where it is.
+func (q *Queries) MoveUndeliveredRecipient(ctx context.Context, arg MoveUndeliveredRecipientParams) error {
+	_, err := q.db.ExecContext(ctx, moveUndeliveredRecipient, arg.NewRecipient, arg.OldRecipient)
+	return err
+}
+
 const noticeByKey = `-- name: NoticeByKey :one
 SELECT id FROM messages WHERE sender=? AND idem_key=?
 `
@@ -776,6 +813,38 @@ func (q *Queries) RetryAttempts(ctx context.Context, messageID string) (int64, e
 	var attempts int64
 	err := row.Scan(&attempts)
 	return attempts, err
+}
+
+const storedSenders = `-- name: StoredSenders :many
+SELECT DISTINCT sender FROM messages WHERE recipient=?1 AND state='stored' AND expires_at>?2
+`
+
+type StoredSendersParams struct {
+	Recipient string
+	Now       int64
+}
+
+func (q *Queries) StoredSenders(ctx context.Context, arg StoredSendersParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, storedSenders, arg.Recipient, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var sender string
+		if err := rows.Scan(&sender); err != nil {
+			return nil, err
+		}
+		items = append(items, sender)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const threadReplyState = `-- name: ThreadReplyState :exec
