@@ -46,9 +46,7 @@ func bloatTasks(t *testing.T, outside bool) (*deliveryRig, []nodeTaskTarget) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := r.s.db.Exec(`UPDATE sessions SET online=0 WHERE id=?`, r.caller); err != nil {
-		t.Fatal(err)
-	}
+	quietDispatch(t, r)
 	q := r.workerSubmit("feature/bloat", commitA)
 	q.Done = []string{"First outcome", "Second outcome", "Third outcome", "Fourth outcome", "Fifth outcome"}
 	c := r.submit(r.a, q).Change.Change
@@ -67,6 +65,11 @@ func bloatTasks(t *testing.T, outside bool) (*deliveryRig, []nodeTaskTarget) {
 
 func TestBatchAcceptReviewDeduplicatesInstructions(t *testing.T) {
 	r, targets := bloatTasks(t, true)
+	// The caller wrote the done list, so its batch carries none. The
+	// dedupe applies to a session that did not write the brief.
+	for i := range targets {
+		targets[i].session = r.sonnet
+	}
 	m, err := r.s.storeStepTaskMessagesInternal(targets, true)
 	if err != nil {
 		t.Fatal(err)
