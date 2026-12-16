@@ -160,20 +160,7 @@ func (m Model) renderView() string {
 			out = append(out, m.titleLine(w))
 			out = append(out, m.sessionsArchiveView(w, contentHeight-1)...)
 		case m.mode == modeSessionForm:
-			// The New session form replaces the Graph card too, so n on the
-			// card keeps the Graph tab and Esc returns to the card.
 			out = append(out, m.mainView(w, contentHeight)...)
-		case m.mode == modeLeadPicker:
-			out = append(out, m.titleLine(w))
-			out = append(out, m.leadPickerView(w, contentHeight-1)...)
-		case m.mode == modeCharterForm:
-			out = append(out, m.titleLine(w))
-			out = append(out, m.charterFormView(w, contentHeight-1)...)
-		case m.mapOn:
-			out = append(out, m.titleLine(w))
-			out = append(out, m.mapView(w, contentHeight-1)...)
-		case m.tab == graphTab:
-			out = append(out, m.graphView(w, contentHeight)...)
 		case m.tab == messagesTab:
 			out = append(out, m.messagesView(w, contentHeight)...)
 		case m.tab == quotasTab:
@@ -272,10 +259,9 @@ func (m Model) mainView(w, h int) []string {
 
 const (
 	sessionsTab = 0
-	graphTab    = 1
-	quotasTab   = 2
-	messagesTab = 3
-	settingsTab = 4
+	quotasTab   = 1
+	messagesTab = 2
+	settingsTab = 3
 )
 
 func (m Model) composeView(w, room int) []string {
@@ -318,7 +304,7 @@ func (m Model) titleLine(w int) string {
 
 	var tabs []string
 	names := tabNames
-	fullWidth := ansi.StringWidth(strings.Join(tabNames, " ")) + len("1 2 3 4 5 6 7 ")
+	fullWidth := ansi.StringWidth(strings.Join(tabNames, " ")) + len("1 2 3 4 ")
 	onlineCount := 0
 	for _, a := range m.snap.Agents {
 		if !protocol.IsOwner(a.Harness) && a.Online {
@@ -419,17 +405,6 @@ func (m Model) titleLine(w int) string {
 	if !m.haveData && m.problem == ProblemNone {
 		right = "loading…"
 	}
-	if m.mapOn {
-		mid = fmt.Sprintf("%d nodes, %d edges", len(m.mp.nodes), len(m.mp.edges))
-		switch {
-		case m.mp.loading:
-			right = "reading..."
-		case m.mp.loaded:
-			right = "updated " + m.clock(m.mp.at)
-		default:
-			right = ""
-		}
-	}
 	used := ansi.StringWidth(left) + 3 + ansi.StringWidth(mid) + 2 + ansi.StringWidth(right)
 	if used > w && !m.haveData && ansi.StringWidth(left)+3+ansi.StringWidth(right) <= w {
 		return clip(left+" │ "+sDim.Render(right), w)
@@ -439,7 +414,7 @@ func (m Model) titleLine(w int) string {
 		right = strings.TrimPrefix(right, "updated ")
 		used = ansi.StringWidth(left) + 3 + ansi.StringWidth(mid) + 2 + ansi.StringWidth(right)
 	}
-	if used > w && w <= 80 && m.usage.counts != nil && len(filters) == 0 && !m.mapOn {
+	if used > w && w <= 80 && m.usage.counts != nil && len(filters) == 0 {
 		short := fmt.Sprintf("%d online", m.usage.counts.Online)
 		if ansi.StringWidth(left)+3+ansi.StringWidth(short) <= w {
 			return clip(left+" │ "+short, w)
@@ -450,7 +425,7 @@ func (m Model) titleLine(w int) string {
 		right = ""
 		used = ansi.StringWidth(left) + 3 + ansi.StringWidth(mid)
 	}
-	if used > w && !m.mapOn && len(filters) == 0 {
+	if used > w && len(filters) == 0 {
 		mid = compact
 		used = ansi.StringWidth(left) + 3 + ansi.StringWidth(mid)
 	}
@@ -1561,6 +1536,16 @@ func (m Model) sessionNameCellPlain(a protocol.AgentView, mk treeMark, w int) st
 	}
 	fitted := m.leadNameColour(a, strings.TrimRight(cellDots(name, w-ansi.StringWidth(tag)), " ")) + sDim.Render(tag)
 	return fitted + strings.Repeat(" ", max(0, w-ansi.StringWidth(fitted)))
+}
+
+// sessionByID finds a session in the snapshot, ended ones included.
+func (m Model) sessionByID(id string) (protocol.AgentView, bool) {
+	for _, a := range m.snap.Agents {
+		if a.SessionID == id {
+			return a, true
+		}
+	}
+	return protocol.AgentView{}, false
 }
 
 // leadNameColour paints the name of a session whose Agent's pinned lead

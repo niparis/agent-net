@@ -7,7 +7,7 @@ const slowText = "slow, retrying"
 
 // screenNames are the names of the tabs in tabNames, as the daemon log and the
 // gateway counters show them.
-var screenNames = []string{"sessions", "graph", "quotas", "messages", "settings"}
+var screenNames = []string{"sessions", "quotas", "messages", "settings"}
 
 // screenName names the tab or view that is on screen.
 func (m Model) screenName() string {

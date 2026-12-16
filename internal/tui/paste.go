@@ -14,23 +14,17 @@ func (m Model) paste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 		m.compose, cmd = m.compose.Update(msg)
 	case modeSessionForm:
 		return m.sessionFormInput(msg)
-	case modeCharterForm:
-		m.charterForm.input, cmd = m.charterForm.input.Update(msg)
-		return m, cmd
 	case modeDefectNote:
 		m.defect, cmd = m.defect.Update(msg)
 	case modeDefectSeverity:
 		m.defectSeverity, cmd = m.defectSeverity.Update(msg)
-	case modeRename, modeProjectRename, modeTimeZone, modeSettingValue, modeSettingRepo, modeQuotaFloor:
+	case modeRename, modeTimeZone, modeSettingValue, modeSettingRepo, modeQuotaFloor:
 		m.rename, cmd = m.rename.Update(msg)
 	case modeApps:
 		return m.pasteApps(msg)
 	case modeNormal:
 		switch {
 		case m.help || (m.qualityDetail && m.tab == quotasTab):
-		case m.tab == graphTab && m.mp.finding:
-			m.mp.findQuery += sanitize(msg.Content)
-		case m.mapOn:
 		case m.filtering:
 			m.input, cmd = m.input.Update(msg)
 			m.filter = m.input.Value()

@@ -87,7 +87,7 @@ Real asks from daily use, lightly edited:
 
 Cloud agents such as Grok Bot can use agent-net too, through MCP.
 
-1. In the TUI, open Settings (tab 5) and select Connected apps. Press `p` to turn internet access on. With Tailscale, agent-net sets up the route for you. The status line shows the public MCP URL.
+1. In the TUI, open Settings (tab 4) and select Connected apps. Press `p` to turn internet access on. With Tailscale, agent-net sets up the route for you. The status line shows the public MCP URL.
 2. In Grok, add an MCP connector with that URL.
 3. Grok shows a code. Approve it in Connected apps, as a **bot** (it acts under its own name, with a small set of tools) or as an **owner app** (it acts as you).
 

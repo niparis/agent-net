@@ -73,26 +73,6 @@ func TestMessagesFilterCyclesWithOneKey(t *testing.T) {
 	}
 }
 
-// The keys that drew the picture are gone: zoom, pan, orbit, pause, traffic,
-// focus and the link jumps. On the list they do nothing.
-func TestGraphRemovedKeysDoNothing(t *testing.T) {
-	m := graphModel(120, 34)
-	m.mp.selected = "project-03"
-	removed := []string{"o", " ", "0", "+", "-", "f", "m", "shift+left", "left", "right"}
-	for _, key := range removed[:3] {
-		if got := keyAction(contextGraph, key); got != "" {
-			t.Errorf("removed graph key %q still does %q", key, got)
-		}
-	}
-	m = keys(m, removed...)
-	if m.tab != graphTab || m.mp.selected != "project-03" {
-		t.Fatalf("a removed graph key changed the list: tab %v selected %q", m.tab, m.mp.selected)
-	}
-	if keyAction(contextCard, "!") != "" {
-		t.Fatal("the card still binds the legend toggle")
-	}
-}
-
 // helpContent is built from the table: the current screen first, then the
 // fixed Global keys.
 func TestHelpSectionsFollowTheCurrentTab(t *testing.T) {
@@ -102,10 +82,9 @@ func TestHelpSectionsFollowTheCurrentTab(t *testing.T) {
 		name string
 	}{
 		{sessionsTab, "1", "Sessions"},
-		{graphTab, "2", "Graph"},
-		{quotasTab, "3", "Quotas"},
-		{messagesTab, "4", "Messages"},
-		{settingsTab, "5", "Settings"},
+		{quotasTab, "2", "Quotas"},
+		{messagesTab, "3", "Messages"},
+		{settingsTab, "4", "Settings"},
 	} {
 		m := keys(newModel(120, 40), tc.key, "?")
 		text := ansi.Strip(strings.Join(m.helpContent(120), "\n"))
@@ -170,7 +149,7 @@ func TestHelpSubsectionsHaveBlankLines(t *testing.T) {
 	m.helpAll = true
 	view := ansi.Strip(strings.Join(m.helpContent(120), "\n"))
 	for _, heading := range []string{
-		"Agent card",
+		"Workers log",
 	} {
 		if !strings.Contains(view, "\n\n "+heading+"\n") {
 			t.Errorf("help has no blank line before %q", heading)
@@ -232,19 +211,5 @@ func TestHelpSaysCOpensTheCTO(t *testing.T) {
 		if strings.Contains(text, gone) {
 			t.Errorf("help still says %q, but the CTO box is gone", gone)
 		}
-	}
-}
-
-// The card legend moved into the help overlay.
-func TestHelpCarriesTheAgentCardLegend(t *testing.T) {
-	m := keys(newModel(120, 40), "2", "?")
-	text := ansi.Strip(strings.Join(m.helpContent(120), "\n"))
-	for _, want := range []string{"Legend", "consumer uses provider", "deployer runs the app's deploys"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("help legend lacks %q", want)
-		}
-	}
-	if strings.Contains(text, "! legend") {
-		t.Error("help still offers the removed legend key")
 	}
 }

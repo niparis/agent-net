@@ -6,9 +6,10 @@ agent-net is running on laptop.
 What you have now
 1 See   No agent sessions yet. Start claude, codex, pi or opencode in
         a project: it shows up here by itself.
-4 Talk  Your agents will be able to ask each other.
+3 Talk  Your agents will be able to ask each other.
 c CTO   Your CTO runs the network for you. Ask it in plain words.
-2 Graph No projects yet. Each project you work in becomes one.
+Graph   No projects yet. Each project you work in becomes one.
+        Read it with agent-net graph.
 
 Do this first
 ! Install a harness such as Codex, OpenCode or Claude Code, then sign in.

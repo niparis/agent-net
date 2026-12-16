@@ -41,7 +41,7 @@ func TestTabTableMatchesTabBar(t *testing.T) {
 		}
 	}
 	for name, index := range map[string]int{
-		"Sessions": sessionsTab, "Graph": graphTab, "Quotas": quotasTab, "Messages": messagesTab,
+		"Sessions": sessionsTab, "Quotas": quotasTab, "Messages": messagesTab,
 		"Settings": settingsTab,
 	} {
 		if tabs.All[index].Name != name {
@@ -52,12 +52,12 @@ func TestTabTableMatchesTabBar(t *testing.T) {
 
 func TestTabSwitching(t *testing.T) {
 	m := newModel(80, 24)
-	if !strings.HasPrefix(ansi.Strip(m.titleLine(80)), "1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │") {
+	if !strings.HasPrefix(ansi.Strip(m.titleLine(80)), "1 Sessions 2 Quotas 3 Messages 4 Settings │") {
 		t.Fatal(ansi.Strip(m.titleLine(80)))
 	}
-	m = keys(m, "3")
+	m = keys(m, "2")
 	if m.tab != quotasTab {
-		t.Fatal("3 did not select quotas")
+		t.Fatal("2 did not select quotas")
 	}
 	m = keys(m, "1")
 	if m.tab != sessionsTab {
@@ -69,18 +69,18 @@ func TestTabSwitching(t *testing.T) {
 	}
 }
 
-func TestNumberKeysOpenGraphAndMessages(t *testing.T) {
+func TestNumberKeysOpenQuotasAndMessages(t *testing.T) {
 	m := newModel(80, 24)
 	m = keys(m, "2")
-	if m.tab != graphTab {
-		t.Fatalf("2 opened tab %d, not Graph (%d)", m.tab, graphTab)
+	if m.tab != quotasTab {
+		t.Fatalf("2 opened tab %d, not Quotas (%d)", m.tab, quotasTab)
 	}
-	m = keys(m, "4")
+	m = keys(m, "3")
 	if m.tab != messagesTab {
-		t.Fatalf("4 opened tab %d, not Messages (%d)", m.tab, messagesTab)
+		t.Fatalf("3 opened tab %d, not Messages (%d)", m.tab, messagesTab)
 	}
 	if m.focus != focusFeed {
-		t.Fatal("4 did not focus the message thread")
+		t.Fatal("3 did not focus the message thread")
 	}
 }
 
@@ -106,7 +106,7 @@ func TestQuotaViewGoldens(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 34}} {
 		stale := false
 		m := newModel(size[0], size[1])
-		m.tab = 2
+		m.tab = quotasTab
 		m.snap.Nodes[0].Harnesses = []protocol.HarnessInfo{{Name: "codex", Models: []string{"gpt-6.1-terra", "gpt-6.1-sol", "unknown"}}, {Name: "claude", Models: []string{"claude-opus-5-5"}}, {Name: "pi", Models: []string{"openai/gpt-6.1-terra"}}}
 		m.snap.Nodes[1].Harnesses = []protocol.HarnessInfo{{Name: "pi", Models: []string{"openai/gpt-6.1-terra"}}}
 		available := true
@@ -208,7 +208,7 @@ func TestQuotaViewFillsTheWorkersBox(t *testing.T) {
 
 func TestQuotaViewKeepsFooterWithManyRows(t *testing.T) {
 	m := newModel(80, 24)
-	m.tab = 2
+	m.tab = quotasTab
 	q := &protocol.Quotas{GeneratedAt: t0.Unix()}
 	for i := 0; i < 30; i++ {
 		q.Providers = append(q.Providers, protocol.QuotaProvider{Provider: fmt.Sprintf("provider%d", i), Windows: []protocol.QuotaWindow{{ID: "week", PercentUsed: 50}}})
@@ -249,7 +249,7 @@ func TestQuotaViewClosesPanelAtCTOWhenRowsOverflow(t *testing.T) {
 
 func TestQuotaViewScrolls(t *testing.T) {
 	m := newModel(80, 24)
-	m.tab = 2
+	m.tab = quotasTab
 	q := &protocol.Quotas{}
 	for i := 0; i < 30; i++ {
 		q.Providers = append(q.Providers, protocol.QuotaProvider{Provider: fmt.Sprintf("p%02d", i), Windows: []protocol.QuotaWindow{{ID: "week"}}})
@@ -269,7 +269,7 @@ func TestQuotaViewScrolls(t *testing.T) {
 
 func TestQuotaEmptyAndMachineErrors(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	v := ansi.Strip(m.testView())
 	if !strings.Contains(v, "No machine reads quotas yet: quota-axi is not installed on any machine (see docs/setup.md, Quota).") || strings.Contains(v, "PROVIDER") {
 		t.Fatal(v)
@@ -283,7 +283,7 @@ func TestQuotaEmptyAndMachineErrors(t *testing.T) {
 
 func TestQuotaEmptyStateReportsMissingNode(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	m.usage.raw.Local.QuotaNote = quotaaxi.NeedNodeMessage
 	v := ansi.Strip(m.testView())
 	if !strings.Contains(v, quotaaxi.NeedNodeMessage) {
@@ -299,11 +299,11 @@ func TestTabStyleAndTitleSeparator(t *testing.T) {
 		t.Fatal("active tab must be bold with a background")
 	}
 	m := newModel(80, 24)
-	if !strings.HasPrefix(ansi.Strip(m.titleLine(80)), "1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │") {
+	if !strings.HasPrefix(ansi.Strip(m.titleLine(80)), "1 Sessions 2 Quotas 3 Messages 4 Settings │") {
 		t.Fatal(ansi.Strip(m.titleLine(80)))
 	}
-	m.tab = 2
-	if !strings.HasPrefix(ansi.Strip(m.titleLine(80)), "1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │") {
+	m.tab = quotasTab
+	if !strings.HasPrefix(ansi.Strip(m.titleLine(80)), "1 Sessions 2 Quotas 3 Messages 4 Settings │") {
 		t.Fatal(ansi.Strip(m.titleLine(80)))
 	}
 }
@@ -313,12 +313,12 @@ func TestTabsMoveFeedToMessages(t *testing.T) {
 	if !strings.Contains(m.testView(), "1 Sess") {
 		t.Fatal("sessions tab missing")
 	}
-	m = keys(m, "4")
-	if !strings.Contains(m.testView(), "4 Messages") || !strings.Contains(m.testView(), "Messages") {
+	m = keys(m, "3")
+	if !strings.Contains(m.testView(), "3 Messages") || !strings.Contains(m.testView(), "Messages") {
 		t.Fatal("messages tab missing")
 	}
-	m = keys(m, "3")
-	if !strings.Contains(m.testView(), "3 Quota") {
+	m = keys(m, "2")
+	if !strings.Contains(m.testView(), "2 Quota") {
 		t.Fatal("quotas tab missing")
 	}
 }
@@ -338,7 +338,7 @@ func detailText(m Model) string { return testOutput(strings.Join(m.detailLines(m
 
 func TestLayoutGoldens(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 34}} {
-		m := keys(newModel(size[0], size[1]), "4")
+		m := keys(newModel(size[0], size[1]), "3")
 		for id, body := range map[string]string{
 			"m_1": "Can you check the latest deployment plan?\nThe release is planned for tonight.",
 			"m_2": "The deployment plan looks good.\nI checked the rollback steps too.",
@@ -390,7 +390,7 @@ func TestLayoutGoldens(t *testing.T) {
 
 func TestQuotaModelsSection(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	m.snap.Nodes[0].Harnesses = []protocol.HarnessInfo{{Name: "codex", Models: []string{"gpt-6.1-terra", "unknown-model"}}}
 	m.snap.WorkerProfiles = []protocol.WorkerProfile{{Name: "terra", Harness: "codex", Model: "gpt-6.1-terra", Effort: "high"}, {Name: "unscored", Harness: "codex", Model: "unknown-model"}}
 	v := ansi.Strip(m.testView())
@@ -403,7 +403,7 @@ func TestQuotaModelsSection(t *testing.T) {
 
 func TestQuotaShowsExcludedRegisteredWorker(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	m.snap.Nodes[0].Harnesses = []protocol.HarnessInfo{{Name: "opencode", Models: []string{"openrouter/anthropic/claude-opus-5.5"}}}
 	m.snap.WorkerProfiles = []protocol.WorkerProfile{{Name: "router", Harness: "opencode", Model: "openrouter/anthropic/claude-opus-5.5", Effort: "high"}}
 	v := ansi.Strip(m.testView())
@@ -414,7 +414,7 @@ func TestQuotaShowsExcludedRegisteredWorker(t *testing.T) {
 
 func TestQuotaShowsOnlyWorkerProfiles(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	m.snap.Nodes[0].Harnesses = []protocol.HarnessInfo{{Name: "codex", Models: []string{"gpt-6.1-terra", "gpt-6.1-sol"}}}
 	m.snap.WorkerProfiles = []protocol.WorkerProfile{{Name: "my worker", Harness: "codex", Model: "gpt-6.1-terra", Effort: "high"}}
 	v := ansi.Strip(m.testView())
@@ -429,7 +429,7 @@ func TestQuotaShowsOnlyWorkerProfiles(t *testing.T) {
 }
 
 func TestMessagesHintShowsCTOFocus(t *testing.T) {
-	m := keys(newModel(120, 34), "4")
+	m := keys(newModel(120, 34), "3")
 	if !strings.Contains(ansi.Strip(m.helpLine(120)), "c CTO") {
 		t.Fatal("Messages help omits CTO focus")
 	}
@@ -438,7 +438,7 @@ func TestMessagesHintShowsCTOFocus(t *testing.T) {
 func TestSubscriptionPanelAndUsageRoles(t *testing.T) {
 	m := newModel(120, 34)
 	m.quotaShowUnset = true
-	m.tab = 2
+	m.tab = quotasTab
 	m.usage.raw.Local.Quotas = &protocol.Quotas{GeneratedAt: t0.Add(-40 * time.Second).Unix(), Providers: []protocol.QuotaProvider{{Provider: "test", Windows: []protocol.QuotaWindow{{ID: "low", PercentUsed: 30, Pace: protocol.QuotaPaceBehind}, {ID: "mid", PercentUsed: 70, Pace: protocol.QuotaPaceAhead}, {ID: "high", PercentUsed: 90}}}}}
 	v := strings.Join(m.quotasView(120, 40), "\n")
 	plain := ansi.Strip(v)
@@ -454,7 +454,7 @@ func TestSubscriptionPanelAndUsageRoles(t *testing.T) {
 
 func TestWorkerPanelPicksAndTrackRecord(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	m.snap.Nodes[0].Harnesses = []protocol.HarnessInfo{{Name: "codex", Models: []string{"fake/a"}}}
 	m.snap.Nodes[0].Tracks = []protocol.TrackRecord{{Harness: "codex", Model: "fake/a", Runs: 12, Complete: 10, Failed: 2, Continue: 3, Fix: 1}}
 	m.snap.WorkerProfiles = []protocol.WorkerProfile{{Name: "a", Harness: "codex", Model: "fake/a"}}
@@ -476,7 +476,7 @@ func TestWorkersPanelRedesign(t *testing.T) {
 	setTestColorProfile(termenv.TrueColor)
 	defer setTestColorProfile(profile)
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	m.snap.Nodes[0].Harnesses = []protocol.HarnessInfo{{Name: "codex", Models: []string{"openai/gpt-6-luna", "openai-codex/gpt-6.1-terra", "openrouter/anthropic/claude-opus-5.5"}}}
 	m.snap.WorkerProfiles = []protocol.WorkerProfile{
 		{Name: "luna codex", Harness: "codex", Model: "openai/gpt-6-luna", Effort: "xhigh"},
@@ -519,7 +519,7 @@ func TestWorkersPanelRedesign(t *testing.T) {
 
 func TestWorkersPanelShowsGatewayPreview(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	m.snap.Nodes[0].Harnesses = []protocol.HarnessInfo{{Name: "codex", Models: []string{"openai-codex/gpt-6.1-terra", "openai/gpt-6-luna"}}}
 	m.snap.Nodes[0].Harnesses[0].ModelDefaultEfforts = map[string]string{"openai-codex/gpt-6.1-terra": "high", "openai/gpt-6-luna": "xhigh"}
 	m.snap.WorkerProfiles = []protocol.WorkerProfile{
@@ -546,7 +546,7 @@ func TestWorkersPanelKeyAndLinesFitResponsiveWidths(t *testing.T) {
 	legend := []string{"T:trivial S:simple N:normal H:hard V:very complex", "picker preview at the middle"}
 	for _, width := range []int{80, 100, 120} {
 		m := newModel(width, 34)
-		m.tab = 2
+		m.tab = quotasTab
 		view := strings.Join(m.quotaModelsView(width), "\n")
 		plain := ansi.Strip(view)
 		for _, line := range strings.Split(view, "\n") {
@@ -564,7 +564,7 @@ func TestWorkersPanelKeyAndLinesFitResponsiveWidths(t *testing.T) {
 
 func TestWorkersSummaryIsInTitle(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	v := ansi.Strip(strings.Join(m.quotaModelsView(120), "\n"))
 	if !strings.Contains(v, "Workers · 0 registered · 0 running") || strings.Contains(v, "workers now:") {
 		t.Fatalf("workers summary title missing or old footer remains:\n%s", v)
@@ -573,7 +573,7 @@ func TestWorkersSummaryIsInTitle(t *testing.T) {
 
 func TestQuotaUnconfiguredFold(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	m.usage.raw.Local.Quotas = &protocol.Quotas{Providers: []protocol.QuotaProvider{{Provider: "inactive", Error: "credential_unavailable"}, {Provider: "active", Windows: []protocol.QuotaWindow{{ID: "week", PercentUsed: 5}}}}}
 	v := ansi.Strip(strings.Join(m.quotasView(120, 30), "\n"))
 	if !strings.Contains(v, "2 other subscriptions · s to show") || strings.Contains(v, "inactive") {
@@ -589,7 +589,7 @@ func TestQuotaUnconfiguredFold(t *testing.T) {
 func TestQuotaReadingSourceLabels(t *testing.T) {
 	m := newModel(120, 34)
 	m.quotaShowUnset = true
-	m.tab = 2
+	m.tab = quotasTab
 	m.usage.raw.Hostname = "research"
 	m.usage.raw.Gateway.Nodes = nil
 	p := protocol.QuotaProvider{Provider: "codex", Windows: []protocol.QuotaWindow{{ID: "week", PercentUsed: 20}}}
@@ -651,7 +651,7 @@ func TestQuotaErrorLabels(t *testing.T) {
 func TestQuotaEmptyTrack(t *testing.T) {
 	m := newModel(120, 34)
 	m.quotaShowUnset = true
-	m.tab = 2
+	m.tab = quotasTab
 	m.usage.raw.Local.Quotas = &protocol.Quotas{Providers: []protocol.QuotaProvider{{Provider: "test", Windows: []protocol.QuotaWindow{{ID: "week"}}}}}
 	v := ansi.Strip(strings.Join(m.quotasView(120, 30), "\n"))
 	if !strings.Contains(v, "──────────") {
@@ -665,7 +665,7 @@ func TestQuotaEmptyTrack(t *testing.T) {
 func TestQuotaLongWindowNames(t *testing.T) {
 	m := newModel(80, 24)
 	m.quotaShowUnset = true
-	m.tab = 2
+	m.tab = quotasTab
 	m.usage.raw.Local.Quotas = &protocol.Quotas{Providers: []protocol.QuotaProvider{{Provider: "test", Windows: []protocol.QuotaWindow{{Label: "Fable week"}, {Label: "completions"}, {Label: "premium interactions"}}}}}
 	v := ansi.Strip(strings.Join(m.quotasView(80, 40), "\n"))
 	for _, name := range []string{"Fable", "complet", "premium"} {
@@ -677,7 +677,7 @@ func TestQuotaLongWindowNames(t *testing.T) {
 
 func TestQuotaMachineErrorAtPanelFooter(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	m.usage.raw.Local.Quotas = &protocol.Quotas{Providers: []protocol.QuotaProvider{{Provider: "active", Windows: []protocol.QuotaWindow{{ID: "week"}}}}}
 	m.usage.raw.Gateway.Nodes = append(m.usage.raw.Gateway.Nodes, protocol.UsageNode{NodeID: "err", Hostname: "laptop", Usage: protocol.UsageReport{QuotaError: "exit status 2"}})
 	v := ansi.Strip(strings.Join(m.quotasView(120, 30), "\n"))
@@ -689,7 +689,7 @@ func TestQuotaMachineErrorAtPanelFooter(t *testing.T) {
 func TestQuotaLiveFixtureGoldens(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 34}} {
 		m := newModel(size[0], size[1])
-		m.tab = 2
+		m.tab = quotasTab
 		m.usage.raw.Hostname = "research"
 		m.usage.raw.Gateway.Nodes = []protocol.UsageNode{{NodeID: "laptop", Hostname: "laptop", Usage: protocol.UsageReport{QuotaError: "exit status 2"}}}
 		q := &protocol.Quotas{GeneratedAt: t0.Add(-40 * time.Second).Unix(), Providers: []protocol.QuotaProvider{
@@ -714,7 +714,7 @@ func TestQuotaLiveFixtureGoldens(t *testing.T) {
 
 func TestQuotaDoesNotShowOrphanWorkerFooter(t *testing.T) {
 	m := newModel(80, 24)
-	m.tab = 2
+	m.tab = quotasTab
 	q := &protocol.Quotas{}
 	for i := 0; i < 12; i++ {
 		q.Providers = append(q.Providers, protocol.QuotaProvider{Provider: fmt.Sprintf("p%02d", i), Windows: []protocol.QuotaWindow{{ID: "week"}}})
@@ -728,7 +728,7 @@ func TestQuotaDoesNotShowOrphanWorkerFooter(t *testing.T) {
 
 func TestQuotaHintsShowScrollAndExpansion(t *testing.T) {
 	m := newModel(80, 24)
-	m.tab = 2
+	m.tab = quotasTab
 	v := ansi.Strip(m.helpLine(80))
 	if !strings.Contains(v, "up/down select") || !strings.Contains(v, "s show") {
 		t.Fatal(v)
@@ -737,7 +737,7 @@ func TestQuotaHintsShowScrollAndExpansion(t *testing.T) {
 
 func TestQuotaSourcesAgreeAcrossPlans(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	providers := []protocol.QuotaProvider{{Provider: "codex", Plan: "a", Windows: []protocol.QuotaWindow{{ID: "week"}}}, {Provider: "codex", Plan: "b", Windows: []protocol.QuotaWindow{{ID: "week"}}}}
 	m.usage.raw.Local.Quotas = &protocol.Quotas{Providers: providers}
 	m.usage.raw.Gateway.Nodes = []protocol.UsageNode{{NodeID: "other", Hostname: "other", Usage: protocol.UsageReport{Quotas: &protocol.Quotas{Providers: providers}}}}
@@ -749,7 +749,7 @@ func TestQuotaSourcesAgreeAcrossPlans(t *testing.T) {
 
 func TestQuotaShowsLiveUnusedSubscriptionsByDefault(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	m.snap.WorkerProfiles = []protocol.WorkerProfile{{Harness: "codex", Model: "gpt-6"}}
 	m.usage.raw.Local.Quotas = &protocol.Quotas{Providers: []protocol.QuotaProvider{{Provider: "codex", Windows: []protocol.QuotaWindow{{ID: "week"}}}, {Provider: "copilot", Windows: []protocol.QuotaWindow{{ID: "week"}}}}}
 	v := ansi.Strip(strings.Join(m.quotasView(120, 30), "\n"))
@@ -764,7 +764,7 @@ func TestQuotaShowsLiveUnusedSubscriptionsByDefault(t *testing.T) {
 
 func TestQuotaReadingPreventsProviderFromFoldingAsNotSetUp(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	m.usage.raw.Local.Quotas = &protocol.Quotas{Providers: []protocol.QuotaProvider{
 		{Provider: "cursor", Plan: "Premium", Windows: []protocol.QuotaWindow{{ID: "month", PercentUsed: 100, Exhausted: true}}},
 		{Provider: "cursor", Plan: "api", Error: "credential_unavailable"},
@@ -802,7 +802,7 @@ func TestProtectedQuotaProfileMark(t *testing.T) {
 func TestProtectedQuotaGoldens(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 34}} {
 		m := newModel(size[0], size[1])
-		m.tab = 2
+		m.tab = quotasTab
 		m.snap.ProtectedProviders = protocol.ProtectedProviders{Providers: []string{"anthropic"}, Reason: "saved for your orchestrator"}
 		m.snap.Nodes[0].Harnesses = []protocol.HarnessInfo{{Name: "claude", Models: []string{"claude-sonnet-4"}}}
 		m.snap.WorkerProfiles = []protocol.WorkerProfile{{Name: "sonnet", Harness: "claude", Model: "claude-sonnet-4"}}
@@ -840,7 +840,7 @@ func TestProtectedQuotaGoldens(t *testing.T) {
 func TestQuotaFailedReadingHasNoBar(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 34}} {
 		m := newModel(size[0], size[1])
-		m.tab = 2
+		m.tab = quotasTab
 		m.quotaShowUnset = true
 		m.usage.raw.Local.Quotas = &protocol.Quotas{GeneratedAt: t0.Unix(), Copy: &protocol.QuotaCopy{Version: "0.1.66", Dir: "/opt/homebrew/bin"}, Providers: []protocol.QuotaProvider{{Provider: "opencode-go", Error: "provider_auth_rejected", NeedsAttention: true}}}
 		view := ansi.Strip(m.testView())
@@ -857,7 +857,7 @@ func TestQuotaFailedReadingHasNoBar(t *testing.T) {
 
 func TestQuotaProtectedSummary(t *testing.T) {
 	m := newModel(80, 24)
-	m.tab = 2
+	m.tab = quotasTab
 	if v := ansi.Strip(m.testView()); !strings.Contains(v, "no provider protected") {
 		t.Fatalf("missing empty summary: %s", v)
 	}
@@ -869,7 +869,7 @@ func TestQuotaProtectedSummary(t *testing.T) {
 
 func TestQuotaProtectionConfirm(t *testing.T) {
 	m := newModel(80, 24)
-	m.tab = 2
+	m.tab = quotasTab
 	m.usage.raw.Local.Quotas = &protocol.Quotas{Providers: []protocol.QuotaProvider{{Provider: "claude", Windows: []protocol.QuotaWindow{{ID: "week"}}}}}
 	m = keys(m, "s", "p")
 	if v := ansi.Strip(m.testView()); !strings.Contains(v, "workers use others first") {
@@ -883,7 +883,7 @@ func TestQuotaProtectionConfirm(t *testing.T) {
 
 func TestQuotaSelectionVisible(t *testing.T) {
 	m := newModel(80, 24)
-	m.tab = 2
+	m.tab = quotasTab
 	m.quotaShowUnset = true
 	m.usage.raw.Local.Quotas = &protocol.Quotas{Providers: []protocol.QuotaProvider{{Provider: "claude", Windows: []protocol.QuotaWindow{{ID: "week"}}}, {Provider: "codex", Windows: []protocol.QuotaWindow{{ID: "week"}}}}}
 	v := ansi.Strip(m.testView())
@@ -899,7 +899,7 @@ func TestQuotaSelectionVisible(t *testing.T) {
 
 func TestQuotaCopyAndAttention(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	m.quotaShowUnset = true
 	m.usage.raw.Local.Quotas = &protocol.Quotas{Copy: &protocol.QuotaCopy{Version: "0.1.66", Dir: "/opt/homebrew/bin"}, Providers: []protocol.QuotaProvider{{Provider: "opencode-go", Error: "provider_auth_rejected", NeedsAttention: true}}}
 	view := ansi.Strip(m.testView())
@@ -917,7 +917,7 @@ func TestQuotaCopyAndAttention(t *testing.T) {
 
 func TestQuotaCopyShownBeforeFirstReading(t *testing.T) {
 	m := newModel(120, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	m.usage.raw.Local.Quotas = nil
 	m.usage.raw.Local.QuotaCopy = &protocol.QuotaCopy{Version: "0.1.66", Dir: "/opt/homebrew/bin"}
 	m.usage.raw.Local.QuotaError = "it failed"
@@ -991,7 +991,7 @@ func TestTabBarKeepsSeparatorAt80(t *testing.T) {
 	if strings.Contains(line, "Desk") {
 		t.Errorf("80 column tab bar shows the Desk: %q", line)
 	}
-	for _, want := range []string{"1 Sessions", "2 Graph", "3 Quotas", "4 Messages", "5 Settings", "│ 12 online"} {
+	for _, want := range []string{"1 Sessions", "2 Quotas", "3 Messages", "4 Settings", "│ 12 online"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("80 column tab bar is missing %q: %q", want, line)
 		}
@@ -1002,7 +1002,7 @@ func TestTabBarKeepsSeparatorAt80(t *testing.T) {
 	if ansi.StringWidth(line) > 80 {
 		t.Errorf("tab bar is %d columns wide: %q", ansi.StringWidth(line), line)
 	}
-	if wide := ansi.Strip(m.titleLine(120)); !strings.Contains(wide, "1 Sessions 2 Graph 3 Quotas 4 Messages") {
+	if wide := ansi.Strip(m.titleLine(120)); !strings.Contains(wide, "1 Sessions 2 Quotas 3 Messages") {
 		t.Errorf("120 column tab bar lost its full names: %q", wide)
 	}
 }
@@ -1047,7 +1047,7 @@ func TestFullTabNamesFitWithCompactStatus(t *testing.T) {
 	for _, width := range []int{80, 100} {
 		line := ansi.Strip(m.titleLine(width))
 		t.Logf("title %d: %s", width, line)
-		if !strings.Contains(line, "1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │") {
+		if !strings.Contains(line, "1 Sessions 2 Quotas 3 Messages 4 Settings │") {
 			t.Errorf("width %d: %s", width, line)
 		}
 		if width > 80 && !strings.Contains(line, "12") {

@@ -6,11 +6,12 @@ agent-net is running on laptop.
 What you have now
 1 See   4 sessions on laptop: 3 claude, 1 codex. 2 busy.
         Your other machines appear when you add them.
-4 Talk  Your agents can now ask each other. New sessions get the
+3 Talk  Your agents can now ask each other. New sessions get the
         tools; open ones get them after a restart.
 c CTO   Your CTO runs the network for you. Ask it in plain words.
-2 Graph 8 projects seen. None has a charter yet: the CTO drafts
+Graph   8 projects seen. None has a charter yet: the CTO drafts
         them with you.
+        Read it with agent-net graph.
 
 Do this first
 ! Restart 2 pi sessions so they get the agent-net tools.

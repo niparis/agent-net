@@ -97,7 +97,6 @@ func TestEachScreenReadsWhatItShows(t *testing.T) {
 		{"sessions with the detail pane open", func(m *Model) { m.expand = true }, append(base, protocol.OpGraphGet)},
 		{"sessions with a selected cell", func(m *Model) { m.sessionCell = 1 }, append(base, protocol.OpGraphGet)},
 		{"sessions with help open", func(m *Model) { m.help = true }, append(base, protocol.OpGraphGet)},
-		{"graph tab", func(m *Model) { m.tab = graphTab }, base},
 		{"messages tab", func(m *Model) { m.tab, m.focus = messagesTab, focusFeed }, base},
 		{"quotas tab", func(m *Model) { m.tab = quotasTab }, quotas},
 		{"quotas workers log", func(m *Model) { m.tab, m.workersLog = quotasTab, true }, append(quotas, protocol.OpWorkerLog)},

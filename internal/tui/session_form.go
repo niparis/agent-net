@@ -19,7 +19,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// The "New session" form of the Sessions tab and the Graph card. It starts an
+// The "New session" form of the Sessions tab. It starts an
 // owner session, not a worker: project, harness, model, a fixed project folder
 // and an optional first message. See docs/design/start-sessions.md.
 //
@@ -280,62 +280,6 @@ func (m Model) usableSessionHarness(want, nodeID string) string {
 	return want
 }
 
-// sessionDefaultsFor picks the most-used harness and model on the project's
-// machine. Ties go to the most recently seen session.
-func (m Model) sessionDefaultsFor(project, nodeID string) (string, string) {
-	harness := m.topSessionValue(
-		func(a protocol.AgentView) bool { return sessionAgentOf(a, project, nodeID) },
-		func(a protocol.AgentView) string {
-			if protocol.IsOwner(a.Harness) {
-				return ""
-			}
-			return a.Harness
-		})
-	if harness != "" {
-		if usable := m.usableSessionHarness(harness, nodeID); usable != harness {
-			return usable, ""
-		}
-		model := m.topSessionValue(
-			func(a protocol.AgentView) bool {
-				return a.Harness == harness && sessionAgentOf(a, project, nodeID)
-			},
-			func(a protocol.AgentView) string { return a.Model })
-		return harness, model
-	}
-	return m.usableSessionHarness("", nodeID), ""
-}
-
-// topSessionValue is the value that the most agents that match have, counted
-// over the agents with a non-empty value. Ties go to the most recently seen
-// agent, then to the lower name.
-func (m Model) topSessionValue(match func(protocol.AgentView) bool, value func(protocol.AgentView) string) string {
-	type count struct {
-		n      int
-		newest int64
-	}
-	counts := map[string]count{}
-	for _, a := range m.snap.Agents {
-		v := value(a)
-		if v == "" || !match(a) {
-			continue
-		}
-		c := counts[v]
-		c.n++
-		if a.LastSeen > c.newest {
-			c.newest = a.LastSeen
-		}
-		counts[v] = c
-	}
-	best := ""
-	var top count
-	for name, c := range counts {
-		if c.n > top.n || (c.n == top.n && (c.newest > top.newest || (c.newest == top.newest && name < best))) {
-			best, top = name, c
-		}
-	}
-	return best
-}
-
 // startSessionForm opens the form filled from the selected row.
 func (m Model) startSessionForm() (Model, tea.Cmd) {
 	a, ok := m.selectedAgent()
@@ -345,7 +289,7 @@ func (m Model) startSessionForm() (Model, tea.Cmd) {
 	}
 	project := firstNonEmpty(a.Repo.Project, a.Profile.Project)
 	if project == "" {
-		m.fail("That session has no project: pick a project row or a node on the Graph.")
+		m.fail("That session has no project: pick a project row.")
 		return m, nil
 	}
 	host := m.nodeName(a.NodeID, a.Hostname)
@@ -355,50 +299,6 @@ func (m Model) startSessionForm() (Model, tea.Cmd) {
 	f.in[sProject].SetValue(m.sessionProjectValue(project, a.NodeID, host))
 	f.initialProject = f.value(sProject)
 	f.in[sHarness].SetValue(m.usableSessionHarness(a.Harness, a.NodeID))
-	return m.openSessionForm(f), textinput.Blink
-}
-
-// startSessionFormFromNode opens the same form filled from the Graph card.
-func (m Model) startSessionFormFromNode() (Model, tea.Cmd) {
-	node, ok := m.mapNode(m.mp.selected)
-	if !ok || node.Kind == "agent" {
-		m.fail("Pick a project to start a session in.")
-		return m, nil
-	}
-	var hit *protocol.ProjectView
-	for _, p := range m.projectRows() {
-		if !strings.EqualFold(p.Name, node.Name) {
-			continue
-		}
-		copy := p
-		if p.NodeID == m.snap.NodeID {
-			hit = &copy
-			break
-		}
-		if hit == nil {
-			hit = &copy
-		}
-	}
-	nodeID, host, path := "", "", ""
-	if hit != nil {
-		nodeID, host, path = hit.NodeID, hit.Hostname, hit.Path
-	}
-	if nodeID == "" {
-		for _, a := range m.snap.Agents {
-			if firstNonEmpty(a.Repo.Project, a.Profile.Project) == node.Name {
-				nodeID, host = a.NodeID, m.nodeName(a.NodeID, a.Hostname)
-				path = firstNonEmpty(a.Repo.Root, a.Cwd)
-				break
-			}
-		}
-	}
-	f := newSessionForm()
-	f.nodeID, f.hostname, f.path = nodeID, host, path
-	f.in[sProject].SetValue(m.sessionProjectValue(node.Name, nodeID, host))
-	f.initialProject = f.value(sProject)
-	harness, model := m.sessionDefaultsFor(node.Name, nodeID)
-	f.in[sHarness].SetValue(harness)
-	f.in[sModel].SetValue(model)
 	return m.openSessionForm(f), textinput.Blink
 }
 

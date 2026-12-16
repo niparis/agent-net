@@ -31,9 +31,6 @@ const (
 	contextSettings       keyContext = "Settings"
 	contextQuotas         keyContext = "Quotas"
 	contextQualityDetails keyContext = "Quality details"
-	contextGraph          keyContext = "Graph"
-	contextGraphFind      keyContext = "Graph find"
-	contextCard           keyContext = "agent card"
 	contextHelp           keyContext = "help"
 	contextConfirm        keyContext = "confirmations"
 	contextForm           keyContext = "forms"
@@ -43,7 +40,7 @@ const (
 var allKeyContexts = []keyContext{
 	contextGlobal, contextWorkersLog, contextSessions,
 	contextMessages, contextBody,
-	contextSettings, contextApps, contextQuotas, contextQualityDetails, contextGraph, contextGraphFind, contextCard,
+	contextSettings, contextApps, contextQuotas, contextQualityDetails,
 	contextHelp, contextConfirm, contextForm, contextFinder,
 }
 
@@ -66,7 +63,7 @@ func withLocal(b keyBinding) keyBinding {
 // globalHelpRows is the fixed Global keys list. It is written once here and
 // never built by joining other contexts' labels.
 var globalHelpRows = []struct{ keys, help string }{
-	{"1-5", "switch tabs: Sessions, Graph, Quotas, Messages, Settings"},
+	{"1-4", "switch tabs: Sessions, Quotas, Messages, Settings"},
 	{"enter", "go into the selected thing"},
 	{"arrows, j/k", "move"},
 	{"esc", "back; first clears a filter you typed"},
@@ -81,7 +78,7 @@ var globalHelpRows = []struct{ keys, help string }{
 // globalSameKeys are the keys the Global list describes. A tab section hides
 // one unless the binding is marked local and so means something different.
 var globalSameKeys = []string{
-	"1", "2", "3", "4", "5", "enter", "up", "down", "left", "right", "j", "k",
+	"1", "2", "3", "4", "enter", "up", "down", "left", "right", "j", "k",
 	"esc", "/", "R", "c", "?", "q", "ctrl+c", "ctrl+p",
 }
 
@@ -109,10 +106,9 @@ var keyBindings = []keyBinding{
 	bind(contextWorkersLog, "q|ctrl+c", "quit", "quit", 5),
 	bind(contextQuotas, "tab|shift+tab", "workers log", "Quotas / Workers log / Quality", 0),
 	bind(contextGlobal, "1", "sessions tab", "Sessions", -1),
-	bind(contextGlobal, "2", "graph tab", "Graph", -1),
-	bind(contextGlobal, "3", "quotas tab", "Quotas", -1),
-	bind(contextGlobal, "4", "messages tab", "Messages", -1),
-	bind(contextGlobal, "5", "settings tab", "Settings", -1),
+	bind(contextGlobal, "2", "quotas tab", "Quotas", -1),
+	bind(contextGlobal, "3", "messages tab", "Messages", -1),
+	bind(contextGlobal, "4", "settings tab", "Settings", -1),
 	withHelp(bind(contextGlobal, tabs.CTOKey, "open CTO", "open CTO", -1), "open the CTO session"),
 	withHelp(bind(contextGlobal, "ctrl+p", "find session", "find session", -1), "find a session by name, project, folder, machine or task"),
 	bind(contextGlobal, "ctrl+c", actQuit, "quit", -1),
@@ -221,38 +217,6 @@ var keyBindings = []keyBinding{
 	bind(contextQualityDetails, "w", "weekly", "weekly table", 1),
 	bind(contextQualityDetails, "R", "refresh", "refresh", 1),
 	bind(contextQuotas, "?", "help", "help", 2),
-	withHelp(bind(contextGraph, "d", "dormant", "dormant", 0), "show or hide dormant nodes"),
-	withHelp(bind(contextGraph, "x", "remove dormant", "remove dormant", -1), "archive the selected dormant repo and tombstone its agent after confirmation"),
-	withHelp(bind(contextGraph, "X", "remove all dormant", "remove all dormant", -1), "confirm removal of every dormant node"),
-	bind(contextGraph, "q", actQuit, "quit", 0),
-	bind(contextGraph, "?", "help", "help", 0),
-	withLocal(withHelp(bind(contextGraph, "/", "find", "find", -1), "find a node; enter selects the first match")),
-	withHelp(bind(contextGraph, "up", "select up", "select", 1), "move the selection up one row"),
-	withHelp(bind(contextGraph, "down", "select down", "select", 1), "move the selection down one row"),
-	withHelp(bind(contextGraph, ",", "previous row", "previous", -1), "select the row above"),
-	withHelp(bind(contextGraph, ".", "next row", "next", -1), "select the row below"),
-	withHelp(bind(contextGraph, "n", "new session", "new", -1), "start a session in this project"),
-	withLocal(withHelp(bind(contextGraph, "enter", "open card", "card", -1), "open the selected agent card")),
-	bind(contextGraph, "e", "edit charter", "charter", -1),
-	bind(contextGraph, "R", "refresh", "refresh", -1),
-	bind(contextGraphFind, "esc", "clear or back", "clear or back", 1),
-	withLocal(withHelp(bind(contextGraphFind, "enter", "select match", "select", 1), "select the first match")),
-	bind(contextGraphFind, "backspace|ctrl+h", "delete text", "delete", -1),
-	bind(contextCard, "e", "edit charter", "charter", -1),
-	bind(contextCard, "q", actQuit, "quit", 0),
-	bind(contextCard, "esc", "back", "Graph", 0),
-	withLocal(withHelp(bind(contextCard, "enter", "sessions", "sessions", 1), "open Sessions filtered to this agent's project")),
-	withHelp(bind(contextCard, "n", "new session", "new", 1), "start a new session in this project (the same form, filled from here)"),
-	withHelp(bind(contextCard, "a", "autonomy", "autonomy", -1), "toggle autonomy off or wake (wakes on messages)"),
-	withHelp(bind(contextCard, "L", "loop", "loop", -1), "cycle the standing loop: off, 1h, 4h, 12h, 24h (wakes the lead on a clock)"),
-	withHelp(bind(contextCard, "D", "rename project", "name project", -1), "name this project"),
-	withHelp(bind(contextCard, "l", "lead", "lead", -1), "choose or clear the repo lead"),
-	bind(contextCard, "?", "help", "help", 0),
-	withHelp(bind(contextCard, "h", "hide project", "hide", -1), "hide or unhide this project"),
-	withHelp(bind(contextCard, "H", "show hidden", "show hidden", -1), "show hidden projects"),
-	withHelp(bind(contextCard, "ctrl+d|pgdown", actPageDown, "scroll", 1), "scroll the card: charter and rules"),
-	withHelp(bind(contextCard, "ctrl+u|pgup", actPageUp, "scroll", 1), "scroll the card: charter and rules"),
-	bind(contextCard, "R", "refresh", "refresh", -1),
 	{contextHelp, []string{"q"}, actQuit, "quit", "", false, 1},
 	{contextHelp, []string{"esc"}, actClose, "close", "", false, 1},
 	{contextHelp, []string{"?"}, actAllScreens, "all screens", "", false, 1},

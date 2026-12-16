@@ -8,7 +8,7 @@ import (
 )
 
 func TestHelpListsSettings(t *testing.T) {
-	m := keys(newModel(80, 24), "5", "?")
+	m := keys(newModel(80, 24), "4", "?")
 	text := strings.Join(strings.Fields(ansi.Strip(strings.Join(m.helpContent(80), "\n"))), " ")
 	for _, want := range []string{"Settings", "integrations", "desktop notifications"} {
 		if !strings.Contains(text, want) {

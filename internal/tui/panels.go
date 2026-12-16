@@ -8,15 +8,6 @@ package tui
 const (
 	panelMachines        = "Machines"
 	panelSelectedSession = "Selected session"
-	panelLegend          = "Legend"
-	panelPlace           = "PLACE"
-	panelCharter         = "Charter"
-	panelLoop            = "Loop"
-	panelRules           = "Rules"
-	panelLocations       = "Locations"
-	panelLiveSessions    = "Live sessions"
-	panelEdges           = "Edges"
-	panelLastChanges     = "Last changes"
 	panelSubscriptions   = "Subscriptions"
 	panelFriction        = "Friction"
 	panelWorkers         = "Workers"
@@ -49,16 +40,6 @@ type panelSpec struct {
 var panelTable = []panelSpec{
 	{tab: sessionsTab, title: panelMachines},
 	{tab: sessionsTab, title: panelSelectedSession, note: "in the expanded view"},
-
-	{tab: graphTab, title: panelLegend},
-	{tab: graphTab, view: contextCard, title: panelPlace},
-	{tab: graphTab, view: contextCard, title: panelCharter},
-	{tab: graphTab, view: contextCard, title: panelLoop},
-	{tab: graphTab, view: contextCard, title: panelRules},
-	{tab: graphTab, view: contextCard, title: panelLocations},
-	{tab: graphTab, view: contextCard, title: panelLiveSessions},
-	{tab: graphTab, view: contextCard, title: panelEdges},
-	{tab: graphTab, view: contextCard, title: panelLastChanges},
 
 	{tab: quotasTab, title: panelSubscriptions},
 	{tab: quotasTab, title: panelFriction},

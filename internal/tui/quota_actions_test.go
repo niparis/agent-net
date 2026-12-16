@@ -25,7 +25,7 @@ func TestQuotaProtectionSavesAndRefreshes(t *testing.T) {
 	m := newModel(80, 24)
 	source := &quotaActionSource{fakeSource: &fakeSource{}}
 	m.src = source
-	m.tab = 2
+	m.tab = quotasTab
 	m.quotaShowUnset = true
 	m.usage.raw.Local.Quotas = &protocol.Quotas{Providers: []protocol.QuotaProvider{{Provider: "claude", Windows: []protocol.QuotaWindow{{ID: "week"}}}}}
 	m = keys(m, "p")
@@ -61,7 +61,7 @@ func TestQuotaSShowsAndHidesUnsetSubscriptions(t *testing.T) {
 
 func TestQuotaSelectionMapsProfileProvider(t *testing.T) {
 	m := newModel(80, 24)
-	m.tab = 2
+	m.tab = quotasTab
 	m.quotaShowUnset = true
 	m.snap.WorkerProfiles = []protocol.WorkerProfile{{Harness: "opencode", Model: "google/gemini"}}
 	m.usage.raw.Local.Quotas = &protocol.Quotas{Providers: []protocol.QuotaProvider{{Provider: "agy", Windows: []protocol.QuotaWindow{{ID: "week"}}}}}

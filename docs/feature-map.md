@@ -9,10 +9,9 @@ Use these names for screens, panels, keys and tools. The owner may say "the Fric
 | key | tab | action |
 |---|---|---|
 | `1` | Sessions | `sessions tab` |
-| `2` | Graph | `graph tab` |
-| `3` | Quotas | `quotas tab` |
-| `4` | Messages | `messages tab` |
-| `5` | Settings | `settings tab` |
+| `2` | Quotas | `quotas tab` |
+| `3` | Messages | `messages tab` |
+| `4` | Settings | `settings tab` |
 
 The key `c` opens the CTO session from any tab. The CTO is not a tab.
 
@@ -50,63 +49,9 @@ Key `1` opens it.
 | p | pin or unpin the selected session so it stays visible in Idle |
 | d | show or hide the selected session details |
 
-## 2. Graph
+## 2. Quotas
 
 Key `2` opens it.
-
-### Panels
-
-- `Legend`
-- `PLACE`, in Agent card
-- `Charter`, in Agent card
-- `Loop`, in Agent card
-- `Rules`, in Agent card
-- `Locations`, in Agent card
-- `Live sessions`, in Agent card
-- `Edges`, in Agent card
-- `Last changes`, in Agent card
-
-### Keys
-
-#### Graph
-
-| keys | what it does |
-|---|---|
-| d | show or hide dormant nodes |
-| x | archive the selected dormant repo and tombstone its agent after confirmation |
-| X | confirm removal of every dormant node |
-| / | find a node; enter selects the first match |
-| , | select the row above |
-| . | select the row below |
-| n | start a session in this project |
-| enter | open the selected agent card |
-| e | charter |
-
-#### Graph find
-
-| keys | what it does |
-|---|---|
-| enter | select the first match |
-| backspace, ctrl+h | delete |
-
-#### Agent card
-
-| keys | what it does |
-|---|---|
-| e | charter |
-| enter | open Sessions filtered to this agent's project |
-| n | start a new session in this project (the same form, filled from here) |
-| a | toggle autonomy off or wake (wakes on messages) |
-| L | cycle the standing loop: off, 1h, 4h, 12h, 24h (wakes the lead on a clock) |
-| D | name this project |
-| l | choose or clear the repo lead |
-| h | hide or unhide this project |
-| H | show hidden projects |
-| ctrl+u/d, pgup/pgdn | scroll the card: charter and rules |
-
-## 3. Quotas
-
-Key `3` opens it.
 
 ### Panels
 
@@ -138,9 +83,9 @@ Key `3` opens it.
 | pgup | page up |
 | pgdown | page down |
 
-## 4. Messages
+## 3. Messages
 
-Key `4` opens it.
+Key `3` opens it.
 
 ### Panels
 
@@ -169,9 +114,9 @@ Key `4` opens it.
 | x | stop the selected worker or session |
 | d | show or hide details |
 
-## 5. Settings
+## 4. Settings
 
-Key `5` opens it.
+Key `4` opens it.
 
 ### Panels
 
@@ -204,7 +149,7 @@ Key `5` opens it.
 
 | keys | what it does |
 |---|---|
-| 1-5 | switch tabs: Sessions, Graph, Quotas, Messages, Settings |
+| 1-4 | switch tabs: Sessions, Quotas, Messages, Settings |
 | enter | go into the selected thing |
 | arrows, j/k | move |
 | esc | back; first clears a filter you typed |

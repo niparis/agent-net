@@ -96,7 +96,7 @@ func TestQuotaOverflowPreservesAllPanelBordersAcrossHeights(t *testing.T) {
 func TestQuotaCalibrationGoldens(t *testing.T) {
 	for _, size := range [][2]int{{80, 40}, {120, 34}} {
 		m := newModel(size[0], size[1])
-		m.tab = 2
+		m.tab = quotasTab
 		view := m.testView()
 		for _, line := range lines(view) {
 			if ansi.StringWidth(line) > size[0] {

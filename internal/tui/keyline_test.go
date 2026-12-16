@@ -12,8 +12,7 @@ import (
 // list lives in the help overlay; Sessions keeps eight hints with tree controls; other tabs keep seven.
 func TestKeyLineHasBoundedHintsOnEveryTab(t *testing.T) {
 	for _, tc := range []struct{ name, key string }{
-		{"Sessions", "1"}, {"Messages", "4"}, {"Quotas", "3"},
-		{"Graph", "2"},
+		{"Sessions", "1"}, {"Quotas", "2"}, {"Messages", "3"}, {"Settings", "4"},
 	} {
 		m := keys(newModel(120, 34), tc.key)
 		line := ansi.Strip(m.helpLine(120))
@@ -21,6 +20,9 @@ func TestKeyLineHasBoundedHintsOnEveryTab(t *testing.T) {
 		limit := 7
 		if tc.key == "1" {
 			limit = 8
+		}
+		if tc.key == "4" {
+			limit = 10 // Settings lists the row and section keys at 120 columns
 		}
 		if len(hints) > limit {
 			t.Errorf("%s: %d hints: %q", tc.name, len(hints), line)
@@ -40,9 +42,8 @@ func TestKeyLineHasBoundedHintsOnEveryTab(t *testing.T) {
 func TestKeyLineContentPerTab(t *testing.T) {
 	for _, tc := range []struct{ name, key, want string }{
 		{"Sessions", "1", "up/down select  enter open (ctrl+] back)  m msg  x stop or remove  G groups  p pin  ? help  q quit"},
-		{"Messages", "4", "up/down thread  left/right msg  enter body  end latest  c CTO  ? help  q quit"},
-		{"Quotas", "3", "up/down select  p protect  s show unset  c CTO  ? help  q quit"},
-		{"Graph", "2", "1-5 tabs  c CTO  ? help  q quit"},
+		{"Quotas", "2", "up/down select  p protect  s show unset  c CTO  ? help  q quit"},
+		{"Messages", "3", "up/down thread  left/right msg  enter body  end latest  c CTO  ? help  q quit"},
 	} {
 		m := keys(newModel(120, 34), tc.key)
 		if got := ansi.Strip(m.helpLine(120)); got != tc.want {
@@ -69,24 +70,5 @@ func TestSessionKeyLineShowsTheRelevantRowAction(t *testing.T) {
 	waiting.selected = waiting.snap.Agents[0].SessionID
 	if line := ansi.Strip(waiting.helpLine(120)); !strings.Contains(line, "enter answer") {
 		t.Errorf("waiting row: %q", line)
-	}
-}
-
-func TestGraphKeyLineIsShortAndHelpKeepsTheRest(t *testing.T) {
-	line := ansi.Strip(graphHintLine(120))
-	if hints := strings.Split(strings.TrimSpace(line), "  "); len(hints) > 7 {
-		t.Errorf("graph key line: %d hints: %q", len(hints), line)
-	}
-	if !strings.Contains(line, "? help") {
-		t.Errorf("graph key line has no ? help: %q", line)
-	}
-
-	m := graphModel(120, 34)
-	m = keys(m, "?")
-	help := ansi.Strip(strings.Join(m.helpContent(120), " "))
-	for _, want := range []string{"select the row above", "open the selected agent card", "quit"} {
-		if !strings.Contains(help, want) {
-			t.Errorf("graph help does not list %q: %s", want, help)
-		}
 	}
 }

@@ -240,11 +240,8 @@ func (m *Model) clampFinder() {
 }
 
 func (m Model) finderKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	switch k.String() {
-	case "esc", "ctrl+p":
-		m.finder, m.finderQuery = false, ""
-		return m, nil
-	case "enter":
+	switch keyAction(contextFinder, k.String()) {
+	case "open":
 		rows := m.rankedSessions()
 		if len(rows) == 0 {
 			return m, nil
@@ -253,31 +250,39 @@ func (m Model) finderKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.finder, m.finderQuery, m.finderSel, m.finderTop = false, "", 0, 0
 		m.selected = a.SessionID
 		return m.startEnterID(a.SessionID)
-	case "up":
+	case "close":
+		m.finder, m.finderQuery = false, ""
+		return m, nil
+	case actUp:
 		m.finderSel--
 		m.clampFinder()
-	case "down":
+	case actDown:
 		m.finderSel++
 		m.clampFinder()
-	case "pgup":
+	case actPageUp:
 		m.finderSel -= m.finderRoom()
 		m.clampFinder()
-	case "pgdown":
+	case actPageDown:
 		m.finderSel += m.finderRoom()
 		m.clampFinder()
-	case "home":
-		m.finderSel = 0
-		m.clampFinder()
-	case "end":
-		m.finderSel = 1 << 20
-		m.clampFinder()
-	case "backspace", "ctrl+h":
+	case "delete text":
 		m.finderQuery = trimLastRune(m.finderQuery)
 		m.finderSel, m.finderTop = 0, 0
 	default:
-		if k.Text != "" && k.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
-			m.finderQuery += k.Text
-			m.finderSel, m.finderTop = 0, 0
+		switch k.String() {
+		case "home":
+			m.finderSel = 0
+			m.clampFinder()
+		case "end":
+			m.finderSel = 1 << 20
+			m.clampFinder()
+		case "ctrl+p":
+			m.finder, m.finderQuery = false, ""
+		default:
+			if k.Text != "" && k.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
+				m.finderQuery += k.Text
+				m.finderSel, m.finderTop = 0, 0
+			}
 		}
 	}
 	return m, nil

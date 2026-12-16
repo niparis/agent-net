@@ -109,7 +109,8 @@ These files record how the project was planned and built. They are kept for cont
 - [0035](decisions/0035-cto-is-a-standard-agent.md): the CTO becomes a standard agent with a session; every owner-only change is a proposal the owner approves, and it reads only public data. Design: [design/cto-as-agent.md](design/cto-as-agent.md).
 - [0025](decisions/0025-install-quota-axi.md): agent-net installs a pinned quota-axi in its own data folder; an owner-installed copy always wins.
 - [0042](decisions/0042-graph-pixel-renderer.md): superseded by [0219](decisions/0219-graph-tab-is-a-list.md). It drew the Graph tab as a kitty or Braille picture.
-- [0219](decisions/0219-graph-tab-is-a-list.md): the Graph tab is a list in org order; the picture, its renderers, pan, zoom, focus, mouse and animation are removed.
+- [0219](decisions/0219-graph-tab-is-a-list.md): the Graph tab is a list in org order; the picture, its renderers, pan, zoom, focus, mouse and animation are removed. Superseded by [0234](decisions/0234-remove-the-graph-tab.md).
+- [0234](decisions/0234-remove-the-graph-tab.md): the Graph tab, agent card, Graph find, charter form and their keys are removed; the TUI has four tabs and the backend graph reads stay.
 - [0027](decisions/0027-skills-and-mcp-management.md): skills and MCP servers across machines: inventory, a private skill store, owner-gated assignments with undo, scoped MCP federation, and guarded removal of native MCP entries. Retired by [0169](decisions/0169-skill-archive.md) task 5: the Tools tab and its rollout are gone; the decision text is history. Current behavior: [skill archive](reference.md#skill-archive), [shared MCP servers](mcp-registry.md).
 - [0028](decisions/0028-tui-hidden-items.md): shared hide preferences for TUI sessions and project nodes, stored in the gateway's owner settings.
 - [0015](decisions/0015-machine-display-name.md): machine display name (the owner names a machine once, from the TUI; every machine shows it).

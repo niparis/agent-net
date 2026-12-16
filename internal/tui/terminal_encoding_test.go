@@ -292,10 +292,9 @@ func TestNumberKeysEncodings(t *testing.T) {
 
 	cases := []keyCase{
 		{sessionsTab, "1_sessions", "1", "\x1b[27;1;49~", "\x1b[49u"},
-		{graphTab, "2_graph", "2", "\x1b[27;1;50~", "\x1b[50u"},
-		{quotasTab, "3_quotas", "3", "\x1b[27;1;51~", "\x1b[51u"},
-		{messagesTab, "4_messages", "4", "\x1b[27;1;52~", "\x1b[52u"},
-		{settingsTab, "5_settings", "5", "\x1b[27;1;53~", "\x1b[53u"},
+		{quotasTab, "2_quotas", "2", "\x1b[27;1;50~", "\x1b[50u"},
+		{messagesTab, "3_messages", "3", "\x1b[27;1;51~", "\x1b[51u"},
+		{settingsTab, "4_settings", "4", "\x1b[27;1;52~", "\x1b[52u"},
 	}
 
 	for _, tc := range cases {
@@ -308,7 +307,7 @@ func TestNumberKeysEncodings(t *testing.T) {
 				m := newModel(80, 24)
 				// Start from a different tab so we can observe the switch
 				if tc.tab == sessionsTab {
-					m.tab = graphTab
+					m.tab = quotasTab
 				} else {
 					m.tab = sessionsTab
 				}
@@ -320,20 +319,4 @@ func TestNumberKeysEncodings(t *testing.T) {
 			})
 		}
 	}
-}
-
-// 6. Mouse: the Graph list takes no mouse. A wheel or a click there changes nothing.
-func TestMouseEncodings(t *testing.T) {
-	t.Run("graph_list_ignores_mouse", func(t *testing.T) {
-		m := graphModel(80, 24)
-		if m.View().MouseMode != tea.MouseModeNone {
-			t.Fatalf("the Graph list asked for mouse capture: %v", m.View().MouseMode)
-		}
-		m.mp.selected = "project-03"
-		// Wheel up, then a click and its release, inside the list.
-		res, _ := runEncodingProgram(t, m, "\x1b[<64;20;10M\x1b[<0;20;10M\x1b[<0;20;10m", 3)
-		if res.tab != graphTab || res.mp.selected != "project-03" {
-			t.Fatalf("a mouse event changed the Graph list: tab %v selected %q", res.tab, res.mp.selected)
-		}
-	})
 }

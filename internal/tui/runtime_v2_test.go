@@ -13,10 +13,10 @@ import (
 )
 
 func TestV2ViewDeclaresTerminalModes(t *testing.T) {
-	m := graphModel(80, 24)
+	m := newModel(80, 24)
 	v := m.View()
 	if !v.AltScreen || v.MouseMode != tea.MouseModeNone {
-		t.Fatalf("graph terminal modes: %+v", v)
+		t.Fatalf("screen terminal modes: %+v", v)
 	}
 	m.mode = modeSessionForm
 	if v = m.View(); v.MouseMode != tea.MouseModeNone {

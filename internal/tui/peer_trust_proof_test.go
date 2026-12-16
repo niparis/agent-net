@@ -37,13 +37,3 @@ func TestPeerTrustProofScenario(t *testing.T) {
 		writeProofFrame(t, "peer-trust", 120, 34, step, action, want, frame)
 	}
 }
-
-func TestGraphPeerRulesProofScenario(t *testing.T) {
-	m := openMap(t, mapModel(120, 34, richGraph()))
-	m.mp.selected = "tenebrae"
-	frame := ansi.Strip(m.testView())
-	if !strings.Contains(frame, "depends") || strings.Contains(frame, "depends ask") {
-		t.Fatalf("graph did not show plain edges:\n%s", frame)
-	}
-	writeProofFrame(t, "peer-trust", 120, 34, "graph", "open the graph card for the project", "edges show their kind without request rules", frame)
-}

@@ -27,8 +27,6 @@ func (m Model) hints() []hint {
 	cto.label, cto.prio = m.ctoTitle(), 2
 	sessionHelp, sessionQuit := bindingHint(contextSessions, "help"), bindingHint(contextSessions, actQuit)
 	switch {
-	case m.mp.removal != nil:
-		return []hint{{key: "enter/y", label: "yes"}, {key: "esc/n", label: "no"}}
 	case m.help:
 		toggle := bindingHint(contextHelp, actAllScreens)
 		if m.helpAll {
@@ -54,12 +52,6 @@ func (m Model) hints() []hint {
 			}
 			return append(hs, bindingHint(contextApps, "back"))
 		}
-	case m.mapOn:
-		hs := []hint{bindingHint(contextCard, "sessions")}
-		if node, ok := m.mapNode(m.mp.selected); ok && node.Ref != nil && node.Ref.Kind == "repo" {
-			hs = append(hs, bindingHint(contextCard, "lead"))
-		}
-		return append(hs, bindingHint(contextCard, "back"), bindingPairHint(contextCard, actPageUp, actPageDown), bindingHint(contextCard, "new session"), bindingHint(contextCard, "help"), bindingHint(contextCard, actQuit))
 	case m.open != nil:
 		return []hint{bindingPairHint(contextBody, actUp, actDown), bindingHint(contextBody, actClose), bindingHint(contextBody, actQuit)}
 	case m.tab == messagesTab:
@@ -96,9 +88,6 @@ func (m Model) hints() []hint {
 			return []hint{bindingPairHint(contextSettings, actUp, actDown), {key: "tab/[ ]", label: "section"}, bindingHint(contextSettings, "open"), bindingHint(contextSettings, "toggle"), bindingHint(contextSettings, "public"), bindingHint(contextSettings, "url"), bindingHint(contextSettings, "add"), bindingHint(contextSettings, "revoke"), bindingHint(contextSettings, "help"), bindingHint(contextSettings, actQuit)}
 		}
 		return []hint{bindingPairHint(contextSettings, actUp, actDown), {key: "tab/[ ]", label: "section"}, bindingHint(contextSettings, "open"), bindingHint(contextSettings, "toggle"), bindingHint(contextSettings, "help"), bindingHint(contextSettings, actQuit)}
-	case m.tab == graphTab:
-		tabs := hint{key: bindingHint(contextGlobal, "sessions tab").key + "-" + bindingHint(contextGlobal, "settings tab").key, label: "tabs", prio: 1}
-		return []hint{tabs, cto, bindingHint(contextGraph, "help"), bindingHint(contextGraph, actQuit)}
 	}
 	if m.tab == sessionsTab && m.sessionCell > 0 {
 		if a, ok := m.selectedAgent(); ok && !protocol.IsOwner(a.Harness) && a.Harness != "bot" {
@@ -151,9 +140,6 @@ func (m Model) helpLine(w int) string {
 	if line, ok := m.noticeLine(w); ok {
 		return line
 	}
-	if m.tab == graphTab && m.mp.finding {
-		return clip("find: "+sanitize(m.mp.findQuery)+sDim.Render("  enter focus  esc cancel"), w)
-	}
 	if m.filtering {
 		return clip(m.input.View()+sDim.Render("   enter keeps the filter, esc clears and leaves"), w)
 	}
@@ -162,10 +148,6 @@ func (m Model) helpLine(w int) string {
 		return clip(m.compose.View()+sDim.Render("   enter sends, esc cancels"), w)
 	case modeSessionForm:
 		return sDim.Render(clip("up/down field · left/right change · enter start · esc cancel", w))
-	case modeLeadPicker:
-		return sDim.Render(clip("up/down select · enter save · esc cancel", w))
-	case modeCharterForm:
-		return sDim.Render(clip("enter saves · empty clears · esc returns", w))
 	case modeQuotaConfirm:
 		target := sanitize(m.quotaConfirm)
 		if m.quotaConfirmDisplay != "" && !strings.EqualFold(m.quotaConfirmDisplay, m.quotaConfirm) {
@@ -210,8 +192,6 @@ func (m Model) helpLine(w int) string {
 		return clip(m.defect.View()+sDim.Render("   enter asks for severity, esc cancels"), w)
 	case modeDefectSeverity:
 		return clip(m.defectSeverity.View()+sDim.Render("   enter asks to confirm, esc cancels"), w)
-	case modeProjectRename:
-		return clip(m.rename.View()+sDim.Render("   enter saves, empty clears, esc cancels"), w)
 	case modeSettingRepo:
 		return clip(m.rename.View()+sDim.Render("   enter selects, empty selects network, esc cancels"), w)
 	case modeSettingValue:
@@ -311,12 +291,6 @@ func (m Model) helpSectionContent(section helpSection, w int) []string {
 		out = append(out, m.helpRow("⚙", "a worker agent-net started; it always runs in the background", w)...)
 		out = append(out, m.helpRow("★", "repo lead; dim when no lead session is live", w)...)
 	}
-	if section.title == "Graph" {
-		out = append(out, "")
-		out = append(out, m.helpRow("live state", "needs you: highlighted; busy: bright; idle: normal; offline: dim", w)...)
-		out = append(out, m.helpRow("dormant", "no online session or activity in 30 days, archived, or a temporary name", w)...)
-		out = append(out, mapLegendLines(w)...)
-	}
 	return out
 }
 
@@ -343,10 +317,6 @@ func (m Model) currentHelpSection() helpSection {
 		return m.helpContextSection(contextBody)
 	case m.tab == quotasTab && m.workersLog:
 		return m.helpContextSection(contextWorkersLog)
-	case m.mapOn:
-		return m.helpContextSection(contextCard)
-	case m.tab == graphTab && m.mp.finding:
-		return m.helpContextSection(contextGraphFind)
 	}
 	return helpTabSection(m.tab)
 }
@@ -358,7 +328,6 @@ func (m Model) helpContextSection(context keyContext) helpSection {
 func helpSections() []helpSection {
 	return []helpSection{
 		{"Sessions", []keyContext{contextSessions}},
-		{"Graph", []keyContext{contextGraph, contextGraphFind, contextCard}},
 		{"Quotas", []keyContext{contextQuotas, contextWorkersLog}},
 		{"Messages", []keyContext{contextMessages}},
 		{"Settings", []keyContext{contextSettings}},
@@ -406,8 +375,6 @@ func (m Model) globalHelpLines(w int) []string {
 
 func (m Model) helpSubsectionTitle(context keyContext) string {
 	switch context {
-	case contextCard:
-		return "Agent card"
 	case contextBody:
 		return "Message body"
 	case contextApps:

@@ -10,7 +10,7 @@ import (
 
 func TestSettingsWithoutGatewayNotesFrames(t *testing.T) {
 	for _, size := range []struct{ w, h int }{{80, 24}, {120, 34}} {
-		m := keys(newModel(size.w, size.h), "5")
+		m := keys(newModel(size.w, size.h), "4")
 		m, _ = m.onAppsResult(appsResult{op: "apps.list", raw: []byte(`{"apps":[]}`)})
 		next, _ := m.Update(settingValuesMsg{rows: []protocol.SettingView{{Key: "charter.wake_on_message", Value: []byte(`"off"`), Source: "network"}}})
 		m = next.(Model)

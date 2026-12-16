@@ -101,7 +101,7 @@ func quotaConfirmModel(t *testing.T) (Model, *quotaActionSource) {
 	m := newModel(120, 34)
 	source := &quotaActionSource{fakeSource: &fakeSource{snap: fakeSnapshot()}}
 	m.src = source
-	m.tab = 2
+	m.tab = quotasTab
 	m.quotaShowUnset = true
 	m.usage.raw.Local.Quotas = &protocol.Quotas{Providers: []protocol.QuotaProvider{{Provider: "claude", Windows: []protocol.QuotaWindow{{ID: "week"}}}}}
 	m = keys(m, "p")
@@ -166,7 +166,7 @@ func TestQuotaUnprotectConfirmKeys(t *testing.T) {
 			source := &quotaActionSource{fakeSource: &fakeSource{snap: fakeSnapshot()}}
 			source.fakeSource.snap.ProtectedProviders = protocol.ProtectedProviders{Providers: []string{"anthropic"}}
 			m.src = source
-			m.tab = 2
+			m.tab = quotasTab
 			m.quotaShowUnset = true
 			m.usage.raw.Local.Quotas = &protocol.Quotas{Providers: []protocol.QuotaProvider{{Provider: "claude", Windows: []protocol.QuotaWindow{{ID: "week"}}}}}
 			m.snap.ProtectedProviders = protocol.ProtectedProviders{Providers: []string{"anthropic"}}

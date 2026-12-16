@@ -7,7 +7,7 @@ import (
 
 func TestRestartOnBinaryChangeWaitsForFormAndKeepsTab(t *testing.T) {
 	m := New(nil)
-	m.tab = graphTab
+	m.tab = quotasTab
 	m.restart = &restartState{changed: func() bool { return true }}
 	m.mode = modeSessionForm
 	next, _ := m.update(tickMsg{})
@@ -18,7 +18,7 @@ func TestRestartOnBinaryChangeWaitsForFormAndKeepsTab(t *testing.T) {
 	m.mode = modeNormal
 	next, _ = m.update(tickMsg{})
 	got := next.(Model)
-	if !got.restart.requested || got.tab != graphTab {
+	if !got.restart.requested || got.tab != quotasTab {
 		t.Fatal("restart did not preserve tab")
 	}
 }
@@ -50,7 +50,7 @@ func TestRestartOnNewerDaemon(t *testing.T) {
 
 func TestRestartExecPreservesArgumentsAndTab(t *testing.T) {
 	m := New(nil)
-	m.tab = graphTab
+	m.tab = quotasTab
 	m.restart = &restartState{target: "v1.2.3"}
 	called := false
 	err := m.execUpdate("/fake/agent-net", []string{"agent-net", "tui"}, func(path string, args, env []string) error {

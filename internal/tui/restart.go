@@ -37,7 +37,7 @@ func (m *Model) restartTick() bool {
 			r.target = m.snap.Version
 		}
 	}
-	if !r.pending || m.mode != modeNormal || m.filtering || m.finder || m.help || m.archive != nil || m.resumeConfirm != nil || m.moveConfirm != nil || m.sessionPending != nil || m.open != nil || m.mp.finding || m.mp.removal != nil {
+	if !r.pending || m.mode != modeNormal || m.filtering || m.finder || m.help || m.archive != nil || m.resumeConfirm != nil || m.moveConfirm != nil || m.sessionPending != nil || m.open != nil {
 		return false
 	}
 	r.requested = true

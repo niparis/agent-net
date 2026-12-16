@@ -6,11 +6,12 @@ merger model          kept existing model list
 [1mWhat you have now[0m
 [36m1 See[0m   4 sessions on laptop: 3 claude, 1 codex. 2 busy.
         [2mYour other machines appear when you add them.[0m
-[36m4 Talk[0m  Your agents can now ask each other. New sessions get the
+[36m3 Talk[0m  Your agents can now ask each other. New sessions get the
         [2mtools; open ones get them after a restart.[0m
 [36mc CTO[0m   Your CTO runs the network for you. Ask it in plain words.
-[36m2 Graph[0m 8 projects seen. None has a charter yet: the CTO drafts
+[36mGraph[0m   8 projects seen. None has a charter yet: the CTO drafts
         [2mthem with you.[0m
+        [2mRead it with agent-net graph.[0m
 
 [33;1mDo this first[0m
 [33m![0m Restart 2 pi sessions so they get the agent-net tools.

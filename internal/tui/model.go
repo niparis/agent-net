@@ -173,7 +173,6 @@ type Model struct {
 	pendingStops              map[string]pendingStop
 	hiddenNodes               map[string]bool
 	showHiddenSessions        bool
-	showHiddenNodes           bool
 	settingsRow               int
 	settingValues             []protocol.SettingView
 	settingEdit               int
@@ -199,7 +198,6 @@ type Model struct {
 	composeTo       string          // session ID the message goes to
 	composeName     string
 	sform           sessionForm
-	leadPicker      leadPicker
 	sessionPending  *sessionAsk // the create or trust question of a start
 	confirmID       string      // session the stop question is about
 	confirmClose    bool        // selected owner session closes in the OpenCode service
@@ -232,11 +230,6 @@ type Model struct {
 	usage usageData
 	// top caches the top processes of sessions that were selected.
 	top map[string]*topEntry
-	// mapOn shows the read-only graph map instead of the session list, and mp
-	// is its data (map.go).
-	mapOn       bool
-	mp          mapState
-	charterForm charterForm
 	// help shows the key overlay; expand gives the detail pane the room of
 	// the message feed.
 	help       bool
@@ -427,7 +420,7 @@ func (m Model) screenTopicChanged() bool {
 // does not include the first read of the time zone, which is not a change of
 // view.
 func (m Model) topicViewKey() string {
-	return fmt.Sprintf("%d:%d:%t:%t:%t:%t:%t", m.tab, m.focus, m.workersLog, m.mapOn, m.expand, m.sessionCell != 0, m.help)
+	return fmt.Sprintf("%d:%d:%t:%t:%t:%t", m.tab, m.focus, m.workersLog, m.expand, m.sessionCell != 0, m.help)
 }
 
 // snapshotReads is the set of reads of a Snapshot that the screen shows now.
@@ -684,19 +677,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	nm.tellScreen()
 	cmds := []tea.Cmd{cmd}
 
-	if !nm.mapOn {
-		if c := nm.wantTop(); c != nil {
-			cmds = append(cmds, c)
-		}
-		if c := nm.wantSnippets(); c != nil {
-			cmds = append(cmds, c)
-		}
-		if c := nm.wantConversations(); c != nil {
-			cmds = append(cmds, c)
-		}
-		if c := nm.wantConversationDetails(); c != nil {
-			cmds = append(cmds, c)
-		}
+	if c := nm.wantTop(); c != nil {
+		cmds = append(cmds, c)
+	}
+	if c := nm.wantSnippets(); c != nil {
+		cmds = append(cmds, c)
+	}
+	if c := nm.wantConversations(); c != nil {
+		cmds = append(cmds, c)
+	}
+	if c := nm.wantConversationDetails(); c != nil {
+		cmds = append(cmds, c)
 	}
 	return nm, tea.Batch(cmds...)
 }
@@ -705,8 +696,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case removeSessionsMsg:
 		return m.removeSessionsResult(msg)
-	case graphRemovedMsg:
-		return m.onGraphRemoved(msg)
 	case sessionsArchiveMsg:
 		return m.sessionsArchiveResult(msg)
 	case sessionPinMsg:
@@ -776,18 +765,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.topicSubscribing = true
 				cmds = append(cmds, m.subscribeTopicsCmd())
 			}
-		}
-		mapDue := !m.topicActive || !m.mp.loaded || m.now().Sub(m.topicLastFull) >= safetyRefreshEvery || m.topicView != m.topicViewKey()
-		for _, topic := range []string{protocol.TopicGraph, protocol.TopicAgents, protocol.TopicNodes} {
-			if v, ok := m.topicVersions[topic]; ok {
-				if old, seen := m.mp.topicVersions[topic]; !seen || old != v {
-					mapDue = true
-				}
-			}
-		}
-		if (m.mapOn || m.tab == graphTab) && !m.mp.loading && mapDue {
-			m.mp.loading = true
-			cmds = append(cmds, m.mapCmd())
 		}
 		if c := m.ctoNameTick(); c != nil {
 			cmds = append(cmds, c)
@@ -931,14 +908,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.setHiddenItems(msg.items)
 		m.ensureSelection()
 		m.fixScroll()
-		if m.mapOn {
-			m.mapEnsureSelection()
-		}
 		m.say("Hidden items saved for every machine.")
-		return m, nil
-
-	case mapMsg:
-		m.applyMap(msg)
 		return m, nil
 
 	case enterMsg:
@@ -951,16 +921,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onResume(msg)
 	case sessionStartedMsg:
 		return m.onSessionStarted(msg)
-	case charterSavedMsg:
-		if msg.err != nil {
-			m.charterForm.err = msg.err.Error()
-			return m, nil
-		}
-		m.mode = modeNormal
-		m.say("Charter field saved.")
-		return m, m.mapCmd()
-	case leadSavedMsg:
-		return m.onLeadSaved(msg)
 	case actionMsg:
 		return m.onAction(msg)
 	case settingValuesMsg:
@@ -1071,9 +1031,6 @@ func (m *Model) applyFetch(r fetchedMsg) {
 	m.problem, m.problemT = ProblemNone, ""
 	m.snap, m.haveData, m.lastOK = r.snap, true, r.at
 	m.prunePendingStops()
-	if m.mp.loaded {
-		m.applyGraphView()
-	}
 	m.applyTimeZone()
 	m.updateSessionOrder(r.events)
 	if r.hiddenErr == nil {
@@ -1166,9 +1123,6 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.quitting = true
 		return m, tea.Quit
 	}
-	if m.mp.removal != nil {
-		return m.graphRemovalKey(k)
-	}
 	if m.finder {
 		return m.finderKey(k)
 	}
@@ -1215,8 +1169,6 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.trustKey(k)
 	case modeRename:
 		return m.renameKey(k)
-	case modeProjectRename:
-		return m.projectRenameKey(k)
 	case modeTimeZone:
 		return m.timeZoneKey(k)
 	case modeSettingValue:
@@ -1225,10 +1177,6 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.settingRepoKey(k)
 	case modeIntegrations:
 		return m.integrationsKey(k)
-	case modeLeadPicker:
-		return m.leadPickerKey(k)
-	case modeCharterForm:
-		return m.charterFormKey(k)
 	case modeApps:
 		next, cmd := m.appsKey(k)
 		updated := next.(Model)
@@ -1311,25 +1259,11 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.tab == graphTab && m.mp.finding {
-		return m.graphKey(k)
-	}
 	// c selects the CTO's row and enters it, the same as Enter on that row.
 	if keyAction(contextGlobal, k.String()) == "open CTO" && !m.filtering {
 		id := m.ctoSessionID()
 		m.selectSession(id)
 		return m.openCTO(id)
-	}
-	if !m.filtering && m.open == nil {
-		switch keyAction(contextGlobal, k.String()) {
-		case "graph tab":
-			return m.startGraph()
-		case "sessions tab", "quotas tab", "messages tab", "settings tab":
-			m.mapOn = false
-		}
-	}
-	if m.mapOn {
-		return m.mapKey(k)
 	}
 	if m.tab == sessionsTab && m.focus == focusSessions && m.sessionCell != 0 && k.Code == tea.KeyEsc {
 		m.sessionCell = 0
@@ -1412,9 +1346,6 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-	}
-	if m.tab == graphTab {
-		return m.graphKey(k)
 	}
 	if m.tab == settingsTab {
 		return m.settingsKey(k)
@@ -2389,7 +2320,7 @@ func (m Model) applyCTOUI(q protocol.UIRequest) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	m.help, m.mapOn = false, false
+	m.help = false
 	m.open = nil
 	m.mode = modeNormal
 	m.filtering = false
@@ -2406,34 +2337,6 @@ func (m Model) applyCTOUI(q protocol.UIRequest) (tea.Model, tea.Cmd) {
 		m.focus = focusFeed
 	case "quotas":
 		m.tab = quotasTab
-	case "graph", "map":
-		m.tab = graphTab
-		m.mapOn = false
-		if q.Select != "" {
-			m.mp.selected = q.Select
-			for _, a := range m.snap.Agents {
-				if (strings.EqualFold(q.Select, a.SessionID) || strings.EqualFold(q.Select, a.Profile.Name)) && a.Repo.Project != "" {
-					m.mp.selected = a.Repo.Project
-					break
-				}
-			}
-			for _, node := range m.mp.nodes {
-				if strings.EqualFold(node.Name, m.mp.selected) {
-					m.mp.selected = node.Name
-					break
-				}
-			}
-		}
-		if !m.mp.loading {
-			m.mp.loading = true
-			cmd = tea.Batch(cmd, m.mapCmd())
-		}
-		if q.Select == "" && q.Filter != "" {
-			if nodes := m.mapProjectNodes(); len(nodes) > 0 {
-				m.mp.selected = nodes[0].Name
-			}
-		}
-		m.mp.pendingSelection = m.mp.selected
 	}
 	if q.Tab == "sessions" || q.Tab == "messages" {
 		for _, a := range m.snap.Agents {

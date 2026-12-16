@@ -7,6 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/niparis/agent-net/internal/tui/tabs"
 )
 
 func TestKeyBindingsUnique(t *testing.T) {
@@ -100,6 +102,11 @@ func TestKeyBindingsEveryActionHasAHandler(t *testing.T) {
 		actQuit:  true,
 		actClose: true, actAllScreens: true, actDown: true, actUp: true, actPageDown: true,
 		actPageUp: true, actFirst: true, actLast: true,
+	}
+	// The tab keys are handled by the loop over tabs.All, which reads each
+	// tab's action from the table, so no literal sits in a handler.
+	for _, tab := range tabs.All {
+		shared[actionID(tab.Action)] = true
 	}
 	entries, err := os.ReadDir(".")
 	if err != nil {

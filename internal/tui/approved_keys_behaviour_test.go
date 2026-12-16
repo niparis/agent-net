@@ -35,17 +35,6 @@ func TestApproved01RefreshOnEveryScreen(t *testing.T) {
 	if _, cmd := pressRune(quotas, "r"); cmd != nil {
 		t.Fatal("r still refreshes Quotas")
 	}
-
-	card := keys(graphModel(120, 34), "enter")
-	if !card.mapOn {
-		t.Fatal("enter did not open the agent card")
-	}
-	if _, cmd := pressRune(card, "R"); cmd == nil {
-		t.Fatal("R did not refresh the agent card")
-	}
-	if _, cmd := pressRune(card, "r"); cmd != nil {
-		t.Fatal("r still refreshes the agent card")
-	}
 }
 
 func TestApproved05SessionEIsNotEnter(t *testing.T) {
@@ -81,31 +70,6 @@ func TestApproved12MessageVIsNotTheBody(t *testing.T) {
 	next, cmd := press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil || next.open == nil {
 		t.Fatal("enter no longer opens the message body")
-	}
-}
-
-func TestApproved17GraphCommaSelectsThePreviousNode(t *testing.T) {
-	m := graphModel(120, 34)
-	start := m.mp.selected
-	m = keys(m, ",")
-	if m.mp.selected == start {
-		t.Fatal("comma did not select a linked node")
-	}
-}
-
-func TestApproved18CardBracketsDoNotScroll(t *testing.T) {
-	m := openMap(t, mapModel(80, 24, richGraph()))
-	m.mp.selected = "tenebrae"
-	if m.mp.charterScroll != 0 {
-		t.Fatalf("card starts at %d", m.mp.charterScroll)
-	}
-	m = keys(m, "[", "]")
-	if m.mp.charterScroll != 0 {
-		t.Fatalf("brackets still scroll the card: %d", m.mp.charterScroll)
-	}
-	m = keys(m, "ctrl+d")
-	if m.mp.charterScroll == 0 {
-		t.Fatal("ctrl+d no longer scrolls the card")
 	}
 }
 

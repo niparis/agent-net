@@ -11,7 +11,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// The "n" form on Sessions and on the Graph card (docs/design/start-sessions.md,
+// The "n" form on Sessions (docs/design/start-sessions.md,
 // build plan part 2). It starts an owner session, not a worker.
 
 func sessionKey() tea.KeyPressMsg {
@@ -224,27 +224,6 @@ func TestNewSessionEscCancels(t *testing.T) {
 	}
 }
 
-func TestNewSessionFromTheGraphCard(t *testing.T) {
-	m := openMap(t, mapModel(120, 34, fakeGraph()))
-	m.mp.selected = "tenebrae"
-	m, _ = press(m, sessionKey())
-	if m.mode != modeSessionForm {
-		t.Fatalf("n on the card opened mode %v", m.mode)
-	}
-	if got := m.sform.value(sProject); got != "tenebrae" {
-		t.Errorf("project %q", got)
-	}
-	if got := m.sform.value(sHarness); got != "claude" {
-		t.Errorf("harness %q", got)
-	}
-	if m.sform.cur != sFirstMessage {
-		t.Errorf("focus %v", m.sform.cur)
-	}
-	if v := m.testView(); !strings.Contains(v, "New session") {
-		t.Errorf("the card did not open the form:\n%s", v)
-	}
-}
-
 func TestNewSessionFormGoldens(t *testing.T) {
 	for _, size := range []struct{ w, h int }{{80, 24}, {120, 34}} {
 		name := func(s string) string { return "view_" + itoa(size.w) + "x" + itoa(size.h) + "_" + s }
@@ -285,13 +264,6 @@ func TestNewSessionKeyIsInTheKeyLineAndHelp(t *testing.T) {
 	help := ansi.Strip(strings.Join(m.helpContent(120), "\n"))
 	if !strings.Contains(help, "start a session in herdr") {
 		t.Errorf("Sessions help does not list n:\n%s", help)
-	}
-	card := openMap(t, mapModel(120, 34, fakeGraph()))
-	if line := ansi.Strip(card.helpLine(120)); !strings.Contains(line, "n new") {
-		t.Errorf("Graph card key line does not show n: %q", line)
-	}
-	if help := ansi.Strip(strings.Join(card.helpContent(120), "\n")); !strings.Contains(help, "filled from here") {
-		t.Errorf("Graph card help does not list n:\n%s", help)
 	}
 }
 
@@ -388,68 +360,6 @@ func TestNewSessionCodexGoldens(t *testing.T) {
 		m, _ = press(m, sessionKey())
 		m.sform.in[sHarness].SetValue("codex")
 		golden(t, "view_"+itoa(size.w)+"x"+itoa(size.h)+"_new_session_codex", m.testView())
-	}
-}
-
-func TestNewSessionFromGraphNodeAndCard(t *testing.T) {
-	for _, card := range []bool{false, true} {
-		t.Run(itoa(map[bool]int{false: 0, true: 1}[card]), func(t *testing.T) {
-			m := openMap(t, mapModel(120, 34, fakeGraph()))
-			m.mapOn = card
-			m.mp.selected = "tenebrae"
-			m.mp.selected = "tenebrae"
-			a := m.snap.Agents[0]
-			a.Repo.Project, a.NodeID, a.Harness, a.Model, a.LastSeen = "tenebrae", m.snap.NodeID, "codex", "model-a", 1
-			b, c := a, a
-			b.LastSeen, c.LastSeen, c.Harness, c.Model = 2, 3, "claude", "model-b"
-			m.snap.Agents = []protocol.AgentView{a, b, c}
-			for i := range m.snap.Nodes {
-				if m.snap.Nodes[i].NodeID == a.NodeID {
-					m.snap.Nodes[i].Harnesses = append(m.snap.Nodes[i].Harnesses, protocol.HarnessInfo{Name: "codex", SignedIn: "yes"})
-				}
-			}
-			m, _ = press(m, sessionKey())
-			if m.mode != modeSessionForm {
-				t.Fatalf("n did not open form: %v", m.mode)
-			}
-			if m.sform.value(sProject) != "tenebrae" || m.sform.nodeID != a.NodeID || m.sform.value(sHarness) != "codex" || m.sform.value(sModel) != "model-a" {
-				t.Fatalf("defaults: project %q node %q harness %q model %q", m.sform.value(sProject), m.sform.nodeID, m.sform.value(sHarness), m.sform.value(sModel))
-			}
-		})
-	}
-}
-
-func TestNewSessionFromGraphNodeWithoutSessions(t *testing.T) {
-	m := openMap(t, mapModel(120, 34, fakeGraph()))
-	m.mapOn = false
-	m.snap.Agents = nil
-	m.mp.selected = "shop"
-	m, _ = press(m, sessionKey())
-	if m.mode != modeSessionForm || m.sform.value(sProject) != "shop" {
-		t.Fatalf("mode %v project %q", m.mode, m.sform.value(sProject))
-	}
-}
-
-func TestGraphNewSessionHelp(t *testing.T) {
-	m := openMap(t, mapModel(120, 34, fakeGraph()))
-	m.mapOn = false
-	m = keys(m, "?")
-	if !strings.Contains(ansi.Strip(strings.Join(m.helpContent(120), "\n")), "start a new session") {
-		t.Fatalf("Graph help: %s", m.testView())
-	}
-	m.mapOn, m.help = true, false
-	if !strings.Contains(ansi.Strip(strings.Join(m.helpContent(120), "\n")), "n") || !strings.Contains(ansi.Strip(strings.Join(m.helpContent(120), "\n")), "filled from here") {
-		t.Fatal("card help missing new session")
-	}
-}
-
-func TestNewSessionGraphGoldens(t *testing.T) {
-	for _, size := range []struct{ w, h int }{{80, 24}, {120, 34}} {
-		m := openMap(t, mapModel(size.w, size.h, fakeGraph()))
-		m.mapOn = false
-		m.mp.selected = "tenebrae"
-		m, _ = press(m, sessionKey())
-		golden(t, "view_"+itoa(size.w)+"x"+itoa(size.h)+"_new_session_graph", m.testView())
 	}
 }
 

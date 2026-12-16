@@ -16,10 +16,10 @@ func TestApprovedKeyMapContract(t *testing.T) {
 		name   string
 		checks []check
 	}{
-		{"01_refresh", []check{{contextSessions, "R", "refresh"}, {contextMessages, "R", "refresh"}, {contextQuotas, "R", "refresh"}, {contextCard, "R", "refresh"}, {contextSessions, "r", ""}}},
-		{"02_graph_aliases", []check{{contextGlobal, "2", "graph tab"}, {contextGlobal, "M", ""}, {contextGlobal, "G", ""}, {contextHelp, "G", actLast}}},
-		{"03_escape_filter", []check{{contextSessions, "esc", "back"}, {contextGraphFind, "esc", "clear or back"}}},
-		{"04_shared_graph_help", []check{{contextGraph, "?", "help"}}},
+		{"01_refresh", []check{{contextSessions, "R", "refresh"}, {contextMessages, "R", "refresh"}, {contextQuotas, "R", "refresh"}, {contextSessions, "r", ""}}},
+		{"02_tab_keys", []check{{contextGlobal, "1", "sessions tab"}, {contextGlobal, "2", "quotas tab"}, {contextGlobal, "3", "messages tab"}, {contextGlobal, "4", "settings tab"}, {contextGlobal, "5", ""}, {contextGlobal, "M", ""}, {contextGlobal, "G", ""}, {contextHelp, "G", actLast}}},
+		{"03_escape_filter", []check{{contextSessions, "esc", "back"}}},
+		{"04_shared_help", []check{{contextSessions, "?", "help"}}},
 		{"05_no_session_e", []check{{contextSessions, "e", ""}}},
 		{"06_view_v", []check{{contextSessions, "v", "cycle view"}, {contextSessions, "A", ""}, {contextSessions, "a", "archive offline"}}},
 		{"10_message_enter", []check{{contextMessages, "enter", "message body"}}},
@@ -27,9 +27,6 @@ func TestApprovedKeyMapContract(t *testing.T) {
 		{"12_no_message_v", []check{{contextMessages, "v", ""}}},
 		{"13_body_close", []check{{contextBody, "esc", actClose}, {contextBody, "enter", actClose}, {contextBody, "m", ""}, {contextBody, "backspace", ""}}},
 		{"15_quota_enter", []check{{contextQuotas, "enter", ""}}},
-		{"16_graph_no_pan", []check{{contextGraph, "shift+left", ""}, {contextGraph, "h", ""}, {contextGraph, "j", ""}, {contextGraph, "k", ""}, {contextGraph, "l", ""}}},
-		{"17_graph_rows", []check{{contextGraph, ",", "previous row"}, {contextGraph, ".", "next row"}, {contextGraph, "[", ""}, {contextGraph, "]", ""}}},
-		{"18_card_scroll", []check{{contextCard, "ctrl+u", actPageUp}, {contextCard, "ctrl+d", actPageDown}, {contextCard, "[", ""}, {contextCard, "]", ""}}},
 		{"26_help_close", []check{{contextHelp, "esc", actClose}, {contextHelp, "?", actAllScreens}, {contextHelp, "enter", ""}, {contextHelp, "backspace", ""}}},
 		{"27_notifications", []check{{contextHelp, "N", ""}, {contextHelp, "n", ""}}},
 		{"28_confirm", []check{{contextConfirm, "enter", "yes"}, {contextConfirm, "y", "yes"}, {contextConfirm, "esc", "no"}, {contextConfirm, "n", "no"}}},
@@ -42,24 +39,6 @@ func TestApprovedKeyMapContract(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestApprovedGraphKeys(t *testing.T) {
-	m := graphModel(120, 34)
-	start := m.mp.selected
-	m = keys(m, ".")
-	if m.mp.selected == start {
-		t.Fatal("period did not select the next row")
-	}
-	selected := m.mp.selected
-	m = keys(m, "[", "]", "h", "j", "k", "l")
-	if m.mp.selected != selected {
-		t.Fatal("removed graph aliases changed the selected node")
-	}
-	m = keys(m, "?")
-	if !m.help {
-		t.Fatal("graph did not open the shared help overlay")
 	}
 }
 

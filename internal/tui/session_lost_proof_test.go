@@ -33,7 +33,7 @@ func TestSessionLostFeedProofScenario(t *testing.T) {
 		m.loc, m.now = time.UTC, func() time.Time { return t0 }
 		m = send(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		m = refresh(m, src)
-		m = keys(m, "4", "tab", "tab")
+		m = keys(m, "3", "tab", "tab")
 		m = drainSnippets(t, m)
 		frame := ansi.Strip(m.testView())
 		if !strings.Contains(frame, "strategies went offline: process gone") {

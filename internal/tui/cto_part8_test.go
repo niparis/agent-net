@@ -54,51 +54,6 @@ func TestCTOSessionsRowShowsTheOwnersTitle(t *testing.T) {
 	}
 }
 
-// ctoGraphFixture has the fixed CTO node, an edge to it with a request rule,
-// and one approved and one plain CTO message.
-func ctoGraphFixture() protocol.GraphView {
-	return protocol.GraphView{
-		Nodes: []protocol.Node{
-			{Name: "project-01", Kind: "component", SessionCount: 1, Sessions: []protocol.GraphSession{{ID: "session-1", Status: "idle"}}},
-			{Name: "project-02", Kind: "component", SessionCount: 1, Sessions: []protocol.GraphSession{{ID: "session-2", Status: "idle"}}},
-			{Name: protocol.CTONodeName, Kind: "cto"},
-		},
-		Edges: []protocol.Edge{
-			{From: "project-01", To: protocol.CTONodeName, Kind: "depends", Rule: "ask"},
-			{From: "project-01", To: "project-02", Kind: "depends", Rule: "normal"},
-		},
-	}
-}
-
-func ctoGraphModel(w, h int) Model {
-	m := mapModel(w, h, ctoGraphFixture())
-	m.applyMap(mapMsg{view: ctoGraphFixture(), at: t0})
-	m.tab = graphTab
-	return m
-}
-
-// The CTO is the top row of the Graph list, above the projects it talks to.
-func TestGraphShowsTheCTONodeAndItsRequestRule(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {120, 34}} {
-		m := ctoGraphModel(size[0], size[1])
-		rows := m.graphRows()
-		if len(rows) == 0 || rows[0].key != protocol.CTONodeName {
-			t.Fatalf("%dx%d: the CTO is not the top row: %+v", size[0], size[1], rows)
-		}
-		golden(t, fmt.Sprintf("graph_cto_%dx%d", size[0], size[1]), m.testView())
-	}
-}
-
-func TestCTOCardShowsTheRequestRule(t *testing.T) {
-	m := ctoGraphModel(120, 34)
-	m.mp.selected = protocol.CTONodeName
-	m.mapOn = true
-	view := ansi.Strip(m.testView())
-	if !strings.Contains(view, "project-01") {
-		t.Fatalf("the CTO card does not show the incoming edge:\n%s", view)
-	}
-}
-
 // Enter on the CTO row and c ask the daemon for the same plan.
 func TestEnterOnTheCTORowAndCGiveTheSamePlan(t *testing.T) {
 	snap := ctoSnapshot()
