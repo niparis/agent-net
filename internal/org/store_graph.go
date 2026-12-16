@@ -1,6 +1,7 @@
 package org
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
@@ -34,31 +36,14 @@ func GraphKind(q RowQuerier, name string) (string, error) {
 	}
 	// A repo with a charter value or an edge is a node even with no folder or
 	// session (it was an explicit row of graph_nodes).
-	var exists int
-	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM projects WHERE name=? UNION ALL SELECT 1 FROM sessions WHERE repo_project=?
- UNION ALL SELECT 1 FROM charter_values WHERE level='repo' AND scope=?
- UNION ALL SELECT 1 FROM graph_edges WHERE (source=? OR target=?) AND kind<>'reports_to')`, name, name, name, name, name).Scan(&exists)
+	kind, err := dborg.GraphNodeKind(q, name)
 	if err != nil {
 		return "", err
 	}
-	if exists != 0 {
-		return "component", nil
+	if kind == "" {
+		return "", reject("unknown node %q", name)
 	}
-	var repo bool
-	if err = q.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE id=? AND `+graphRefGateSQL+`='1' AND archived=0)`, name).Scan(&repo); err != nil {
-		return "", err
-	}
-	if repo {
-		return "component", nil
-	}
-	var agent bool
-	if err = q.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, name).Scan(&agent); err != nil {
-		return "", err
-	}
-	if agent {
-		return "agent", nil
-	}
-	return "", reject("unknown node %q", name)
+	return kind, nil
 }
 
 // AddNode adds a named agent identity to the graph. The name is its own id.
@@ -83,8 +68,7 @@ func (s *Store) AddNode(name, actor string, validate ...bool) error {
 		return err
 	}
 	now := s.now().UnixNano()
-	if _, err = tx.Exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES(?,?,'',?,?,0)
- ON CONFLICT(id) DO UPDATE SET tombstone=0, updated_at=excluded.updated_at`, name, name, now, now); err != nil {
+	if err = dborg.New(tx).UpsertLiveAgent(context.Background(), dborg.UpsertLiveAgentParams{ID: name, DisplayName: name, Role: "", CreatedAt: now, UpdatedAt: now}); err != nil {
 		return err
 	}
 	if len(validate) > 0 && validate[0] {
@@ -109,21 +93,22 @@ func (s *Store) RemoveNode(name, actor string, validate ...bool) error {
 		return err
 	}
 	defer tx.Rollback()
-	var live bool
-	if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, name).Scan(&live); err != nil {
+	q := dborg.New(tx)
+	live, err := q.AgentLive(context.Background(), name)
+	if err != nil {
 		return err
 	}
 	if !live {
 		return reject("unknown agent %q", name)
 	}
-	var n int
-	if err = tx.QueryRow(`SELECT COUNT(*) FROM graph_edges WHERE (source=? OR target=?) AND kind<>'reports_to'`, name, name).Scan(&n); err != nil {
+	n, err := q.NodeEdgeCount(context.Background(), name)
+	if err != nil {
 		return err
 	}
 	if n != 0 {
 		return reject("node has edges")
 	}
-	if _, err = tx.Exec(`DELETE FROM charter_values WHERE level='repo' AND scope=?`, name); err != nil {
+	if err = q.DeleteRepoCharterValues(context.Background(), name); err != nil {
 		return err
 	}
 	// Legacy node settings are kept as a downgrade backup.
@@ -131,11 +116,11 @@ func (s *Store) RemoveNode(name, actor string, validate ...bool) error {
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`UPDATE repos SET lead_agent_id=NULL WHERE lead_agent_id=?`, name); err != nil {
+	if err = q.ClearRepoLeadsOfAgent(context.Background(), name); err != nil {
 		return err
 	}
 	now := s.now().UnixNano()
-	if _, err = tx.Exec(`UPDATE agents SET tombstone=1, updated_at=? WHERE id=?`, now, name); err != nil {
+	if err = q.TombstoneAgent(context.Background(), dborg.TombstoneAgentParams{UpdatedAt: now, ID: name}); err != nil {
 		return err
 	}
 	if len(validate) > 0 && validate[0] {
@@ -246,14 +231,13 @@ func (s *Store) setNodeSetting(node, level, setting, value, actor string, valida
 		return err
 	}
 	if key, moved := deliveryNodeKeys[setting]; moved {
-		var prior sql.NullString
-		err = tx.QueryRow(`SELECT value FROM setting_values WHERE key=? AND level=? AND scope=? AND item=''`, key, targetLevel, node).Scan(&prior)
+		prior, err := dborg.New(tx).LegacySettingValue(context.Background(), dborg.LegacySettingValueParams{Key: key, Level: targetLevel, Scope: node})
 		if err != nil && err != sql.ErrNoRows {
 			return err
 		}
 		change := SettingsChange{Key: key, Level: targetLevel, Scope: node}
-		if prior.Valid {
-			change.Expect = json.RawMessage(prior.String)
+		if err == nil {
+			change.Expect = json.RawMessage(prior)
 		}
 		if value == "" {
 			change.Delete = true
@@ -288,8 +272,8 @@ func settingLevel(tx *sql.Tx, node, level string) (string, error) {
 		_, err := GraphKind(tx, node)
 		return "repo", err
 	}
-	var agentExists bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, node).Scan(&agentExists); err != nil {
+	agentExists, err := dborg.New(tx).AgentLive(context.Background(), node)
+	if err != nil {
 		return "", err
 	}
 	if level == "agent" {
@@ -345,8 +329,7 @@ func (s *Store) nodeSettingsAt(node, level string) (protocol.NodeSettingsResult,
 		return out, reject("unknown repo %q", node)
 	}
 	if !found {
-		var agentExists bool
-		err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, node).Scan(&agentExists)
+		agentExists, err := s.q().AgentLive(context.Background(), node)
 		if err != nil {
 			return out, err
 		}
@@ -429,23 +412,13 @@ func (s *Store) SetDeliveryOwner(q protocol.DeliveryOwnerSetRequest, actor strin
 	if projectKind != "component" {
 		return reject("delivery owners are assigned to a project")
 	}
-	rows, err := tx.Query(`SELECT source,mode,rule FROM graph_edges WHERE target=? AND kind=? ORDER BY source`, q.Project, kind)
+	rows, err := dborg.New(tx).EdgesToTarget(context.Background(), dborg.EdgesToTargetParams{Target: q.Project, Kind: kind})
 	if err != nil {
 		return err
 	}
 	var existing []protocol.Edge
-	for rows.Next() {
-		e := protocol.Edge{To: q.Project, Kind: kind}
-		if err := rows.Scan(&e.From, &e.Mode, &e.Rule); err != nil {
-			rows.Close()
-			return err
-		}
-		existing = append(existing, e)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
+	for _, row := range rows {
+		existing = append(existing, protocol.Edge{From: row.Source, To: q.Project, Kind: kind, Mode: row.Mode, Rule: row.Rule})
 	}
 	if len(existing) > 1 {
 		return reject("%s has more than one %s edge; resolve the edges first", q.Project, kind)
@@ -461,7 +434,7 @@ func (s *Store) SetDeliveryOwner(q protocol.DeliveryOwnerSetRequest, actor strin
 		return nil
 	}
 	if current != "" {
-		if _, err := tx.Exec(`DELETE FROM graph_edges WHERE source=? AND target=? AND kind=?`, current, q.Project, kind); err != nil {
+		if err := dborg.New(tx).DeleteEdge(context.Background(), dborg.DeleteEdgeParams{Source: current, Target: q.Project, Kind: kind}); err != nil {
 			return err
 		}
 	}
@@ -472,17 +445,14 @@ func (s *Store) SetDeliveryOwner(q protocol.DeliveryOwnerSetRequest, actor strin
 	} else if err := BumpSettingsRevision(tx); err != nil {
 		return err
 	}
-	_, err = tx.Exec(`UPDATE messages SET state='expired' WHERE state IN ('stored','dispatched') AND id IN
-        (SELECT d.value FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id JOIN json_each(t.notices) d
-        WHERE c.project=? AND t.step=? AND t.for_step=? AND t.after_merge=? AND t.claimed_by='')`, q.Project, q.Step, q.For, BoolInt(q.AfterMerge))
-	if err != nil {
+	if err = dborg.New(tx).ExpireStepNotices(context.Background(), dborg.ExpireStepNoticesParams{Project: q.Project, Step: q.Step, ForStep: q.For, AfterMerge: int64(BoolInt(q.AfterMerge))}); err != nil {
 		return err
 	}
 	owner := protocol.DeliveryOwnerFromSource(node)
 	if owner.Kind == protocol.OwnerNode && node != "" {
-		_, err = tx.Exec(`UPDATE delivery_step_tasks SET owner_node=?, urgent=1 WHERE claimed_by='' AND step=? AND for_step=? AND after_merge=? AND change_id IN (SELECT id FROM delivery_changes WHERE project=?)`, node, q.Step, q.For, BoolInt(q.AfterMerge), q.Project)
+		err = dborg.New(tx).ReassignStepTasks(context.Background(), dborg.ReassignStepTasksParams{OwnerNode: node, Step: q.Step, ForStep: q.For, AfterMerge: int64(BoolInt(q.AfterMerge)), Project: q.Project})
 	} else {
-		err = s.endStepTasks(tx, `t.claimed_by='' AND t.step=? AND t.for_step=? AND t.after_merge=? AND t.change_id IN (SELECT id FROM delivery_changes WHERE project=?)`, q.Step, q.For, BoolInt(q.AfterMerge), q.Project)
+		err = s.endStepTasks(tx, dborg.StepTasksOfStep, q.Step, q.For, BoolInt(q.AfterMerge), q.Project)
 	}
 	if err != nil {
 		return err
@@ -523,16 +493,8 @@ func SetEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 			if ref.Kind == "special" {
 				continue
 			}
-			table := "repos"
-			if ref.Kind == "agent" {
-				table = "agents"
-			}
-			var exists bool
-			live := " AND archived=0"
-			if ref.Kind == "agent" {
-				live = " AND tombstone=0"
-			}
-			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM `+table+` WHERE id=?`+live+`)`, ref.ID).Scan(&exists); err != nil {
+			exists, err := dborg.EndpointLive(tx, ref.Kind, ref.ID)
+			if err != nil {
 				return err
 			}
 			if !exists {
@@ -600,8 +562,8 @@ func SetEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 		if to != "component" || (from != "component" && from != "agent") {
 			return reject("delivery owner requires a component or agent to a component")
 		}
-		var count int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM graph_edges WHERE target=? AND kind=? AND source<>?`, e.To, e.Kind, e.From).Scan(&count); err != nil {
+		count, err := dborg.New(tx).EdgeOwnerCount(context.Background(), dborg.EdgeOwnerCountParams{Target: e.To, Kind: e.Kind, Source: e.From})
+		if err != nil {
 			return err
 		}
 		if count != 0 {
@@ -617,9 +579,10 @@ func storeEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 	old.From = e.From
 	old.To = e.To
 	old.Kind = e.Kind
-	err := tx.QueryRow(`SELECT mode,rule FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind).Scan(&old.Mode, &old.Rule)
+	oldRow, err := dborg.New(tx).EdgeModeRule(context.Background(), dborg.EdgeModeRuleParams{Source: e.From, Target: e.To, Kind: e.Kind})
 	previous := ""
 	if err == nil {
+		old.Mode, old.Rule = oldRow.Mode, oldRow.Rule
 		b, _ := json.Marshal(old)
 		previous = string(b)
 	} else if err != sql.ErrNoRows {
@@ -629,7 +592,7 @@ func storeEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 	if previous == string(b) {
 		return nil
 	}
-	if _, err = tx.Exec(`INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES(?,?,?,?,?) ON CONFLICT(source,target,kind) DO UPDATE SET mode=excluded.mode,rule=excluded.rule`, e.From, e.To, e.Kind, e.Mode, e.Rule); err != nil {
+	if err = dborg.New(tx).PutEdge(context.Background(), dborg.PutEdgeParams{Source: e.From, Target: e.To, Kind: e.Kind, Mode: e.Mode, Rule: e.Rule}); err != nil {
 		return err
 	}
 	if protocol.DeliveryEdgeStep(e.Kind) != "" {
@@ -665,11 +628,12 @@ func (s *Store) RemoveEdge(e protocol.Edge, actor string, validate ...bool) erro
 		return err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRow(`SELECT mode,rule FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind).Scan(&e.Mode, &e.Rule)
+	oldRow, err := dborg.New(tx).EdgeModeRule(context.Background(), dborg.EdgeModeRuleParams{Source: e.From, Target: e.To, Kind: e.Kind})
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`DELETE FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind); err != nil {
+	e.Mode, e.Rule = oldRow.Mode, oldRow.Rule
+	if err = dborg.New(tx).DeleteEdge(context.Background(), dborg.DeleteEdgeParams{Source: e.From, Target: e.To, Kind: e.Kind}); err != nil {
 		return err
 	}
 	if protocol.DeliveryEdgeStep(e.Kind) != "" {
@@ -725,17 +689,6 @@ func (s *Store) Graph() (protocol.Graph, error) {
 	return CopyOf(v.(protocol.Graph)), nil
 }
 
-// explicitNodesSQL lists the repos that have a charter value. A repo kept
-// visible by an edge is not here, because the edge branches of the node read
-// already list it. The columns are name, kind, created_at (the time of the repo,
-// 0 when it has no repos row) and a rank.
-const explicitNodesSQL = `SELECT c.scope AS name,'component' AS kind,COALESCE(r.created_at,0) AS created_at,1 AS rank FROM (SELECT DISTINCT scope FROM charter_values WHERE level='repo') c LEFT JOIN repos r ON r.id=c.scope`
-
-// chartedSQL lists the repos that have a charter value. The other branches of
-// the node read leave them out with NOT IN, which is cheaper than one lookup of
-// charter_values for each session row.
-const chartedSQL = `SELECT scope FROM charter_values WHERE level='repo'`
-
 // GraphNodes lists the explicit and implicit nodes, ordered by name, without
 // their charters and edges.
 func (s *Store) GraphNodes() ([]protocol.Node, error) {
@@ -743,37 +696,21 @@ func (s *Store) GraphNodes() ([]protocol.Node, error) {
 	// name, and the last column puts the explicit rows first. Sessions are the
 	// long branch, so it leaves out the repos with a charter in SQL. The small
 	// branches (projects, edges) send their rows and the loop drops the repeats.
-	rows, err := s.db.Query(`SELECT name,kind,created_at,1,'',2,rank FROM (` + explicitNodesSQL + `)
- UNION ALL SELECT name,'component',0,0,path,graph_excluded,2 FROM projects WHERE graph_excluded<>1
- UNION ALL SELECT DISTINCT repo_project,'component',0,0,repo_root,graph_excluded,2 FROM sessions WHERE archived_at=0 AND graph_excluded<>1 AND repo_project<>'' AND repo_project NOT IN (` + chartedSQL + `)
- UNION ALL SELECT source,'component',0,1,'',2,2 FROM graph_edges WHERE kind<>'reports_to' AND source<>'*' AND source NOT LIKE '/delivery/%'
- UNION ALL SELECT target,'component',0,1,'',2,2 FROM graph_edges WHERE kind<>'reports_to' ORDER BY 1,7`)
+	rows, err := dborg.GraphNodes(s.db)
 	if err != nil {
 		return nil, err
 	}
 	out := []protocol.Node{}
 	seen := map[string]bool{}
-	for rows.Next() {
-		var n protocol.Node
-		var root string
-		var explicit, checked, rank int
-		if err = rows.Scan(&n.Name, &n.Kind, &n.CreatedAt, &explicit, &root, &checked, &rank); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if explicit == 0 && (root == "" || (checked == 0 && !s.graphProjectRoot(root))) {
+	for _, row := range rows {
+		if row.Explicit == 0 && (row.Root == "" || (row.Checked == 0 && !s.graphProjectRoot(row.Root))) {
 			continue
 		}
-		if seen[n.Name] {
+		if seen[row.Name] {
 			continue
 		}
-		seen[n.Name] = true
-		out = append(out, n)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
+		seen[row.Name] = true
+		out = append(out, protocol.Node{Name: row.Name, Kind: row.Kind, CreatedAt: row.CreatedAt})
 	}
 	return out, nil
 }
@@ -787,8 +724,7 @@ func (s *Store) GraphWith(snapshot *settings.Snapshot) (protocol.Graph, error) {
 		return g, err
 	}
 	g.Nodes = nodes
-	charterQuery := `SELECT scope,attr,value FROM charter_values WHERE level='repo'`
-	rows, err := s.db.Query(charterQuery)
+	charters, err := s.q().CharterValuesByLevel(context.Background(), "repo")
 	if err != nil {
 		return g, err
 	}
@@ -799,25 +735,14 @@ func (s *Store) GraphWith(snapshot *settings.Snapshot) (protocol.Graph, error) {
 		byLower[strings.ToLower(g.Nodes[i].Name)] = &g.Nodes[i]
 	}
 	byNodeValues := map[string][]charterValue{}
-	for rows.Next() {
-		var name, attr, value string
-		if err = rows.Scan(&name, &attr, &value); err != nil {
-			rows.Close()
-			return g, err
+	for _, row := range charters {
+		if byName[row.Scope] == nil {
+			return g, fmt.Errorf("orphan charter: %s", row.Scope)
 		}
-		if byName[name] == nil {
-			rows.Close()
-			return g, fmt.Errorf("orphan charter: %s", name)
-		}
-		byNodeValues[name] = append(byNodeValues[name], charterValue{attr: attr, value: value})
+		byNodeValues[row.Scope] = append(byNodeValues[row.Scope], charterValue{attr: row.Attr, value: row.Value})
 	}
 	for name, vals := range byNodeValues {
 		byName[name].Charter.Purpose = flattenCharterValues(vals)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return g, err
 	}
 	if err = s.applyEffectiveCharters(&g); err != nil {
 		return g, err
@@ -862,17 +787,12 @@ func (s *Store) GraphWith(snapshot *settings.Snapshot) (protocol.Graph, error) {
 	}
 	// The org tree (reports_to) is read on its own; the Graph shows it once
 	// its readers move (decision 0160).
-	rows, err = s.db.Query(`SELECT source,target,kind,mode,rule FROM graph_edges WHERE kind<>'reports_to' ORDER BY source,target,kind`)
+	edges, err := s.q().GraphEdgesAll(context.Background())
 	if err != nil {
 		return g, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var e protocol.Edge
-		if err = rows.Scan(&e.From, &e.To, &e.Kind, &e.Mode, &e.Rule); err != nil {
-			return g, err
-		}
-		g.Edges = append(g.Edges, e)
+	for _, row := range edges {
+		g.Edges = append(g.Edges, protocol.Edge{From: row.Source, To: row.Target, Kind: row.Kind, Mode: row.Mode, Rule: row.Rule})
 	}
-	return g, rows.Err()
+	return g, nil
 }

@@ -137,6 +137,71 @@ func TestStateValueAndPutState(t *testing.T) {
 	}
 }
 
+func TestGraphNodeKindPrefersAComponentOverAnAgent(t *testing.T) {
+	_, db := newTestQueries(t)
+	exec(t, db, `INSERT INTO agents(id,display_name,role,created_at,updated_at) VALUES('same','same','',0,0)`)
+	exec(t, db, `INSERT INTO projects(node_id,path,name,added_at,checked_at) VALUES('n1','/work/same','same',0,0)`)
+	exec(t, db, `INSERT INTO repos(id,display_name,created_at,updated_at,archived) VALUES('gated','gated',0,0,0)`)
+
+	// A project wins over the agent of the same name.
+	if kind, err := GraphNodeKind(db, "same"); err != nil || kind != "component" {
+		t.Fatalf("project and agent = %q, %v; want component", kind, err)
+	}
+	if kind, err := GraphNodeKind(db, "gated"); err != nil || kind != "" {
+		t.Fatalf("repo behind the gate = %q, %v; want empty", kind, err)
+	}
+	exec(t, db, `INSERT INTO gateway_state(key,value,updated_at) VALUES('graph_ref_gate','1',0)
+		ON CONFLICT(key) DO UPDATE SET value='1'`)
+	if kind, err := GraphNodeKind(db, "gated"); err != nil || kind != "component" {
+		t.Fatalf("repo with the gate on = %q, %v; want component", kind, err)
+	}
+	if kind, err := GraphNodeKind(db, "unknown"); err != nil || kind != "" {
+		t.Fatalf("unknown name = %q, %v; want empty", kind, err)
+	}
+}
+
+func TestPlaceRowOfReadsTheWorkerOwnerAndBothPins(t *testing.T) {
+	_, db := newTestQueries(t)
+	exec(t, db, `INSERT INTO gateway_state(key,value,updated_at) VALUES('cto_session','cto-session',0)`)
+	exec(t, db, `INSERT INTO sessions(id,node_id,harness,native_id,last_seen,online) VALUES
+		('lead','n1','claude','n1',1,1),('caller','n1','claude','n2',1,1),('cto-session','n1','cto','n3',1,1)`)
+	exec(t, db, `INSERT INTO agents(id,display_name,role,created_at,updated_at,lead_session) VALUES('a1','a1','',0,0,'lead')`)
+	exec(t, db, `INSERT INTO repos(id,display_name,created_at,updated_at,lead_agent_id) VALUES('r1','Repo One',0,0,'a1')`)
+	exec(t, db, `INSERT INTO sessions(id,node_id,harness,native_id,last_seen,online,worker,agent_id,repo_id) VALUES
+		('w1','n1','claude','n4',2,1,'{"owner":"caller"}','a1','r1')`)
+
+	row, err := PlaceRowOf(db, "w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !row.IsWorker || row.Worker != "caller" {
+		t.Fatalf("worker = %v %q; want true caller", row.IsWorker, row.Worker)
+	}
+	if row.Agent != "a1" || row.Repo != "r1" || row.RepoName != "Repo One" || row.RepoLeadAgent != "a1" {
+		t.Fatalf("place = %+v; want agent a1, Repo One led by a1", row)
+	}
+	if row.Pin != "lead" || row.RepoPin != "lead" || row.CTO != "cto-session" || row.CTOGone {
+		t.Fatalf("pins = %+v; want both pins on lead and a live CTO", row)
+	}
+	if _, err := PlaceRowOf(db, "missing"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("missing session error = %v; want sql.ErrNoRows", err)
+	}
+}
+
+func TestRepoTopsFollowsTheLeadColumn(t *testing.T) {
+	_, db := newTestQueries(t)
+	exec(t, db, `INSERT INTO repos(id,display_name,created_at,updated_at,lead_agent_id) VALUES
+		('led','led',0,0,'a1'),('owner','owner',0,0,NULL),('cleared','cleared',0,0,'')`)
+
+	tops, err := RepoTops(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tops["led"] != "a1" || tops["owner"] != "" || tops["cleared"] != "" {
+		t.Fatalf("tops = %v; want led=a1 and the other two empty", tops)
+	}
+}
+
 func TestSessionNameFallsBackToID(t *testing.T) {
 	_, db := newTestQueries(t)
 	exec(t, db, `INSERT INTO sessions(id,node_id,harness,native_id,last_seen,name) VALUES('s1','n1','claude','n1',0,''),('s2','n1','claude','n2',0,'Named')`)

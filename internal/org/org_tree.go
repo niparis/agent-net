@@ -1,10 +1,12 @@
 package org
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strings"
 
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -20,55 +22,28 @@ import (
 
 // AgentParentsQ computes the parent of every live Agent.
 func AgentParentsQ(q Querier) (map[string]string, error) {
-	type agentRow struct{ id, role string }
-	rows, err := q.Query(`SELECT id, role FROM agents WHERE tombstone=0 ORDER BY id`)
+	agents, err := dborg.LiveAgents(q)
 	if err != nil {
 		return nil, err
 	}
-	var agents []agentRow
-	for rows.Next() {
-		var a agentRow
-		if err = rows.Scan(&a.id, &a.role); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		agents = append(agents, a)
-	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-
 	repoLead := map[string]string{}
 	leadsRepo := map[string]bool{}
-	rows, err = q.Query(`SELECT id, COALESCE(lead_agent_id,''), archived FROM repos ORDER BY id`)
+	repos, err := dborg.RepoLeads(q)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var id, lead string
-		var archived int
-		if err = rows.Scan(&id, &lead, &archived); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		repoLead[id] = lead
-		if lead != "" && archived == 0 {
-			leadsRepo[lead] = true
+	for _, r := range repos {
+		repoLead[r.ID] = r.Lead
+		if r.Lead != "" && !r.Archived {
+			leadsRepo[r.Lead] = true
 		}
 	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
 
-	mergerRepo, err := OrgPairs(q, `SELECT s.agent_id, MIN(r.id) FROM repos r JOIN sessions s ON s.id=r.merger_session WHERE s.agent_id IS NOT NULL GROUP BY s.agent_id`)
+	mergerRepo, err := dborg.MergerRepos(q)
 	if err != nil {
 		return nil, err
 	}
-	scoped, err := OrgPairs(q, `SELECT node, MIN(SUBSTR(over_ref,6)) FROM node_scopes WHERE kind='merge' AND over_ref LIKE 'repo:%' GROUP BY node`)
+	scoped, err := dborg.MergeScopes(q)
 	if err != nil {
 		return nil, err
 	}
@@ -85,51 +60,39 @@ func AgentParentsQ(q Querier) (map[string]string, error) {
 	// decides even when it has no lead: the Agent then sits under the CTO.
 	workLead := map[string]string{}
 	decided := map[string]bool{}
-	rows, err = q.Query(`SELECT s.agent_id, s.repo_id FROM sessions s
-		WHERE s.worker='' AND s.archived_at=0 AND s.agent_id IS NOT NULL AND s.agent_id<>'' AND s.repo_id IS NOT NULL AND s.repo_id<>''
-		ORDER BY s.online DESC, s.last_active DESC, s.id`)
+	sessions, err := dborg.SessionWorkRepos(q)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var agent, repo string
-		if err = rows.Scan(&agent, &repo); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if decided[agent] {
+	for _, s := range sessions {
+		if decided[s.Agent] {
 			continue
 		}
-		decided[agent] = true
-		if lead := repoLead[repo]; lead != "" && lead != agent && leadsRepo[lead] {
-			workLead[agent] = lead
+		decided[s.Agent] = true
+		if lead := repoLead[s.Repo]; lead != "" && lead != s.Agent && leadsRepo[lead] {
+			workLead[s.Agent] = lead
 		}
 	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
 
 	parents := make(map[string]string, len(agents))
 	for _, a := range agents {
 		switch {
-		case a.id == "cto":
-			parents[a.id] = protocol.OrgRoot
-		case a.role == "merger":
-			repo := mergerRepo[a.id]
-			if repo == "" && strings.HasSuffix(a.id, "-merger") {
-				repo = strings.TrimSuffix(a.id, "-merger")
+		case a.ID == "cto":
+			parents[a.ID] = protocol.OrgRoot
+		case a.Role == "merger":
+			repo := mergerRepo[a.ID]
+			if repo == "" && strings.HasSuffix(a.ID, "-merger") {
+				repo = strings.TrimSuffix(a.ID, "-merger")
 			}
-			if lead := repoLead[repo]; lead != "" && lead != a.id {
-				parents[a.id] = lead
+			if lead := repoLead[repo]; lead != "" && lead != a.ID {
+				parents[a.ID] = lead
 			}
-		case leadsRepo[a.id]:
-			parents[a.id] = "cto"
-		case workLead[a.id] != "":
-			parents[a.id] = workLead[a.id]
+		case leadsRepo[a.ID]:
+			parents[a.ID] = "cto"
+		case workLead[a.ID] != "":
+			parents[a.ID] = workLead[a.ID]
 		default:
-			parents[a.id] = "cto"
+			parents[a.ID] = "cto"
 		}
 	}
 	return parents, nil
@@ -141,12 +104,11 @@ func AgentParentsQ(q Querier) (map[string]string, error) {
 // Repo's Agent, so it is never taken for the Repo lead.
 func BindMergerAgentTx(tx *sql.Tx, project, session string, now int64) error {
 	agent := project + "-merger"
-	if _, err := tx.Exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES(?,?,'merger',?,?,0)
-		ON CONFLICT(id) DO UPDATE SET role='merger',tombstone=0,updated_at=excluded.updated_at`, agent, project+" merger", now, now); err != nil {
+	q := dborg.New(tx)
+	if err := q.UpsertMergerAgent(context.Background(), dborg.UpsertMergerAgentParams{ID: agent, DisplayName: project + " merger", CreatedAt: now, UpdatedAt: now}); err != nil {
 		return err
 	}
-	_, err := tx.Exec(`UPDATE sessions SET agent_id=? WHERE id=?`, agent, session)
-	return err
+	return q.SetSessionAgent(context.Background(), dborg.SetSessionAgentParams{AgentID: sql.NullString{String: agent, Valid: true}, ID: session})
 }
 
 // setAgentLeadSessionTx makes session the lead session of agent. The session
@@ -155,8 +117,8 @@ func BindMergerAgentTx(tx *sql.Tx, project, session string, now int64) error {
 // and reports it on every sync, so only a replace, which tells that daemon,
 // moves them.
 func (s *Store) SetAgentLeadSessionTx(q ReadWriter, agent, session string) error {
-	var previous string
-	if err := q.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, agent).Scan(&previous); err != nil && err != sql.ErrNoRows {
+	previous, err := dborg.AgentLeadPinValue(q, agent)
+	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
 	if previous != session {
@@ -167,16 +129,17 @@ func (s *Store) SetAgentLeadSessionTx(q ReadWriter, agent, session string) error
 			return err
 		}
 	}
-	_, err := q.Exec(`UPDATE agents SET lead_session=? WHERE id=?`, session, agent)
-	return err
+	return dborg.SetAgentLeadSession(q, agent, session)
 }
 
 // StoredEdge reads an edge back as stored, with typed endpoints.
 func (s *Store) StoredEdge(e protocol.Edge) (protocol.Edge, error) {
 	e = LegacyRefEdge(e)
-	if err := s.db.QueryRow(`SELECT mode,rule FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind).Scan(&e.Mode, &e.Rule); err != nil {
+	row, err := s.q().EdgeModeRule(context.Background(), dborg.EdgeModeRuleParams{Source: e.From, Target: e.To, Kind: e.Kind})
+	if err != nil {
 		return e, err
 	}
+	e.Mode, e.Rule = row.Mode, row.Rule
 	typedEdge(&e)
 	return e, nil
 }
@@ -189,10 +152,10 @@ func (s *Store) StoredLead(ref protocol.GraphRef) (protocol.LeadSetResult, error
 	var err error
 	switch ref.Kind {
 	case "repo":
-		err = s.db.QueryRow(`SELECT `+repoTopAgentExpr+`,
-			(SELECT a.lead_session FROM agents a WHERE a.id=`+repoTopAgentExpr+`) FROM repos WHERE id=?`, ref.ID).Scan(&agent, &session)
+		agent, session, err = dborg.RepoLeadAndSession(s.db, ref.ID)
 	default:
-		err = s.db.QueryRow(`SELECT id,lead_session FROM agents WHERE id=?`, ref.ID).Scan(&agent, &session)
+		agent = sql.NullString{String: ref.ID, Valid: true}
+		session, err = s.q().AgentLeadSessionLive(context.Background(), ref.ID)
 	}
 	out.Agent, out.LeadSession = agent.String, session.String
 	return out, err
@@ -200,7 +163,7 @@ func (s *Store) StoredLead(ref protocol.GraphRef) (protocol.LeadSetResult, error
 
 // OrgSessionNameSQL names session x the way the graph lists a session: its
 // name, else its harness title.
-const OrgSessionNameSQL = `COALESCE(NULLIF(x.name,''),x.title,'')`
+const OrgSessionNameSQL = dborg.OrgSessionNameSQL
 
 // addOrgTree puts the org tree on the Agent nodes of a typed read: the
 // parent, the lead session, who started each listed session, and the
@@ -216,44 +179,17 @@ func (s *Store) AddOrgTree(byRef map[protocol.GraphRef]*protocol.Node) error {
 			n.ReportsTo = parent
 		}
 	}
-	rows, err := s.db.Query(`SELECT a.id, a.lead_session, ` + OrgSessionNameSQL + `, COALESCE(x.online,0), COALESCE(x.started_by,'')
-		FROM agents a
-		LEFT JOIN sessions x ON x.id=a.lead_session
-		WHERE a.tombstone=0 AND a.lead_session IS NOT NULL`)
+	leads, err := dborg.AgentLeadSessions(s.db)
 	if err != nil {
 		return err
 	}
-	for rows.Next() {
-		var id string
-		var lead protocol.GraphSession
-		if err = rows.Scan(&id, &lead.ID, &lead.Name, &lead.Online, &lead.StartedBy); err != nil {
-			rows.Close()
-			return err
-		}
-		if n := agent(id); n != nil && lead.ID != "" {
+	for _, row := range leads {
+		lead := protocol.GraphSession{ID: row.Session.String, Name: row.Name, Online: row.Online != 0, StartedBy: row.StartedBy}
+		if n := agent(row.ID); n != nil && lead.ID != "" {
 			n.LeadSession = &lead
 		}
 	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	rows, err = s.db.Query(`SELECT id, started_by FROM sessions WHERE online=1 AND agent_id IS NOT NULL`)
-	if err != nil {
-		return err
-	}
-	startedBy := map[string]string{}
-	for rows.Next() {
-		var id, by string
-		if err = rows.Scan(&id, &by); err != nil {
-			rows.Close()
-			return err
-		}
-		startedBy[id] = by
-	}
-	err = rows.Err()
-	rows.Close()
+	startedBy, err := dborg.OnlineSessionStarters(s.db)
 	if err != nil {
 		return err
 	}
@@ -329,8 +265,7 @@ func (s *Store) SessionOrgLines(a protocol.AgentView) (reportsTo, also string, e
 	case a.NoParent != "":
 		reportsTo = "no parent: " + a.NoParent
 	case a.Parent != "":
-		var who, name string
-		err = s.db.QueryRow(`SELECT COALESCE(x.agent_id,''), `+OrgSessionNameSQL+` FROM sessions x WHERE x.id=?`, a.Parent).Scan(&who, &name)
+		who, name, err := dborg.SessionAgentAndName(s.db, a.Parent)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return "", "", err
 		}
@@ -342,30 +277,23 @@ func (s *Store) SessionOrgLines(a protocol.AgentView) (reportsTo, also string, e
 	default:
 		reportsTo = a.ReportsTo
 	}
-	rows, err := s.db.Query(`SELECT ns.node, ns.kind FROM node_scopes ns WHERE ns.node<>?1 AND (ns.over_ref='all'
-		OR ns.over_ref='agent:'||?1 OR ns.over_ref='repo:'||?2)
-		ORDER BY ns.node, ns.kind`, agent, repo)
+	scopes, err := dborg.ScopesOver(s.db, agent, repo)
 	if err != nil {
 		return "", "", err
 	}
-	defer rows.Close()
 	var holders []string
 	kinds := map[string][]string{}
-	for rows.Next() {
-		var node, kind string
-		if err := rows.Scan(&node, &kind); err != nil {
-			return "", "", err
+	for _, s := range scopes {
+		if kinds[s.Node] == nil {
+			holders = append(holders, s.Node)
 		}
-		if kinds[node] == nil {
-			holders = append(holders, node)
-		}
-		kinds[node] = append(kinds[node], kind)
+		kinds[s.Node] = append(kinds[s.Node], s.Kind)
 	}
 	parts := make([]string, 0, len(holders))
 	for _, node := range holders {
 		parts = append(parts, node+" ("+strings.Join(kinds[node], ", ")+")")
 	}
-	return reportsTo, strings.Join(parts, ", "), rows.Err()
+	return reportsTo, strings.Join(parts, ", "), nil
 }
 
 // Why a session was stood down. The value is stored in sessions.stood_down.
@@ -384,8 +312,7 @@ func StandDownTx(q Execer, session, why, successor string) error {
 	if session == "" || session == successor {
 		return nil
 	}
-	_, err := q.Exec(`UPDATE sessions SET stood_down=?, stood_down_for=? WHERE id=? AND stood_down='' AND worker=''`, why, successor, session)
-	return err
+	return dborg.StandDown(q, session, why, successor)
 }
 
 // ClearStoodDownTx ends the mark of a session the owner or the CTO gives a
@@ -394,6 +321,5 @@ func ClearStoodDownTx(q Execer, session string) error {
 	if session == "" {
 		return nil
 	}
-	_, err := q.Exec(`UPDATE sessions SET stood_down='', stood_down_for='' WHERE id=? AND stood_down<>''`, session)
-	return err
+	return dborg.ClearStoodDown(q, session)
 }

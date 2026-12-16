@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"time"
+
+	dborg "github.com/niparis/agent-net/internal/db/org"
 )
 
 // The org tree is how the gateway learns who reports to whom (decision 0160).
@@ -13,18 +15,11 @@ type MergerLeads map[string]string
 // LoadMergerLeads uses the same tree as the session view, then checks all
 // candidate parents together so the number of reads does not grow per merger.
 func LoadMergerLeads(q Querier, caller string) (MergerLeads, error) {
-	query := `SELECT DISTINCT s.id,COALESCE(s.agent_id,''),COALESCE(s.repo_id,'')
-		FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id
-		JOIN sessions s ON s.id=c.caller LEFT JOIN agents a ON a.id=s.agent_id
-		WHERE t.step IN ('accept','review') AND (COALESCE(a.role,'')='merger' OR EXISTS(SELECT 1 FROM repos r WHERE r.merger_session=s.id))`
-	var args []any
-	if caller != "" {
-		query = `SELECT s.id,COALESCE(s.agent_id,''),COALESCE(s.repo_id,'') FROM sessions s
-			LEFT JOIN agents a ON a.id=s.agent_id WHERE s.id=?
-			AND (COALESCE(a.role,'')='merger' OR EXISTS(SELECT 1 FROM repos r WHERE r.merger_session=s.id))`
-		args = append(args, caller)
+	sessions, err := dborg.MergerLeadSessions(q, caller)
+	if err != nil {
+		return nil, err
 	}
-	return loadMergerLeads(q, query, args...)
+	return loadMergerLeads(q, sessions)
 }
 
 // LoadMergerLeadsForCallers resolves only the callers on a change-list page.
@@ -36,31 +31,17 @@ func LoadMergerLeadsForCallers(q Querier, callers []string) (MergerLeads, error)
 	if err != nil {
 		return nil, err
 	}
-	return loadMergerLeads(q, `SELECT s.id,COALESCE(s.agent_id,''),COALESCE(s.repo_id,'') FROM sessions s
-		LEFT JOIN agents a ON a.id=s.agent_id WHERE s.id IN (SELECT value FROM json_each(?))
-		AND (COALESCE(a.role,'')='merger' OR EXISTS(SELECT 1 FROM repos r WHERE r.merger_session=s.id))`, string(raw))
-}
-
-func loadMergerLeads(q Querier, query string, args ...any) (MergerLeads, error) {
-	rows, err := q.Query(query, args...)
+	sessions, err := dborg.MergerLeadSessionsOfCallers(q, string(raw))
 	if err != nil {
 		return nil, err
 	}
+	return loadMergerLeads(q, sessions)
+}
+
+func loadMergerLeads(q Querier, sessions []dborg.MergerSession) (MergerLeads, error) {
 	var mergers []PlaceSession
-	for rows.Next() {
-		var p PlaceSession
-		if err := rows.Scan(&p.ID, &p.Agent, &p.Repo); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		mergers = append(mergers, p)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
+	for _, s := range sessions {
+		mergers = append(mergers, PlaceSession{ID: s.ID, Agent: s.Agent, Repo: s.Repo})
 	}
 	parents := MergerLeads{}
 	if len(mergers) == 0 {
@@ -78,17 +59,13 @@ func loadMergerLeads(q Querier, query string, args ...any) (MergerLeads, error) 
 	if err != nil {
 		return nil, err
 	}
-	var validated string
-	err = q.QueryRow(`SELECT json_group_object(j.key,COALESCE(s.id,'')) FROM json_each(?) j
-		LEFT JOIN sessions s ON s.id=j.value AND s.worker='' AND s.harness NOT IN ('owner','bot','cto')`, string(data)).Scan(&validated)
+	validated, err := dborg.ValidatedSessionParents(q, string(data))
 	if err != nil {
 		return nil, err
 	}
 	err = json.Unmarshal([]byte(validated), &parents)
 	return parents, err
 }
-
-var repoTopAgentSQL = `SELECT ` + repoTopAgentExpr + ` FROM repos WHERE id=?`
 
 // RepoSchema is the Repo layout of one store. A store from before the repo fold
 // keeps a Repo's lead in repo_leads and its archive flag in archived_repos; one
@@ -98,9 +75,8 @@ var repoTopAgentSQL = `SELECT ` + repoTopAgentExpr + ` FROM repos WHERE id=?`
 type RepoSchema struct{ Folded, Mergers, Unified bool }
 
 func RepoSchemaOf(q Querier) (RepoSchema, error) {
-	var hasLead, hasMerger, hasOwner int
-	err := q.QueryRow(`SELECT COUNT(*) FILTER (WHERE name='lead_agent_id'), COUNT(*) FILTER (WHERE name='merger_session'), COUNT(*) FILTER (WHERE name='owner_agent_id') FROM pragma_table_info('repos')`).Scan(&hasLead, &hasMerger, &hasOwner)
-	return RepoSchema{Folded: hasLead > 0, Mergers: hasMerger > 0, Unified: hasLead > 0 && hasOwner == 0}, err
+	hasLead, hasMerger, hasOwner, err := dborg.RepoColumns(q)
+	return RepoSchema{Folded: hasLead, Mergers: hasMerger, Unified: hasLead && !hasOwner}, err
 }
 
 // lead is RepoTopAgentOfSQL for this store's layout.
@@ -144,46 +120,24 @@ func (r RepoSchema) Live() string {
 
 // MergerAgentSQL is true when the session alias runs as a merger Agent.
 func MergerAgentSQL(alias string) string {
-	return `EXISTS(SELECT 1 FROM agents ma WHERE ma.id=` + alias + `.agent_id AND ma.role='merger')`
+	return dborg.MergerAgentSQL(alias)
 }
 
 // RegisteredMergerSQL is a merger Agent with a live registration.
 func RegisteredMergerSQL(alias string) string {
-	return `(` + MergerAgentSQL(alias) + ` AND EXISTS(SELECT 1 FROM repos pm WHERE pm.merger_session=` + alias + `.id))`
+	return dborg.RegisteredMergerSQL(alias)
 }
 
 func OrgPairs(q Querier, query string, args ...any) (map[string]string, error) {
-	rows, err := q.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]string{}
-	for rows.Next() {
-		var k, v string
-		if err := rows.Scan(&k, &v); err != nil {
-			return nil, err
-		}
-		out[k] = v
-	}
-	return out, rows.Err()
-}
-
-func OrgValue(q Querier, query string, args ...any) (string, error) {
-	var v string
-	err := q.QueryRow(query, args...).Scan(&v)
-	if err == sql.ErrNoRows {
-		err = nil
-	}
-	return v, err
+	return dborg.Pairs(q, query, args...)
 }
 
 func RepoTopAgentQ(q Querier, repo string) (string, error) {
-	return OrgValue(q, repoTopAgentSQL, repo)
+	return dborg.RepoTopAgent(q, repo)
 }
 
 func AgentLeadSessionQ(q Querier, agent string) (string, error) {
-	return OrgValue(q, `SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, agent)
+	return dborg.AgentLeadSession(q, agent)
 }
 
 // IsLeadSessionQ says whether a session is the lead's: only the Agent's pinned
@@ -204,12 +158,7 @@ func IsLeadSessionQ(q Querier, lead, session string) (bool, error) {
 // LiveLeadSessionQ picks a live session of a lead: not over its limit first,
 // and never one that waits for its user's answer.
 func LiveLeadSessionQ(q Querier, agent, repo string, now time.Time) (id, name string, err error) {
-	err = q.QueryRow(`SELECT s.id,a.display_name FROM sessions s JOIN agents a ON a.id=s.agent_id
-		WHERE s.agent_id=? AND s.online=1 AND s.archived_at=0 AND s.replaced_by='' AND s.worker='' AND s.harness NOT IN ('owner','cto') AND a.role<>'merger'
-		AND COALESCE(s.waiting,'')=''
-		ORDER BY CASE WHEN s.limited_until>? THEN 1 ELSE 0 END,CASE WHEN s.id=COALESCE(a.lead_session,'') THEN 0 ELSE 1 END,
-		CASE WHEN s.repo_id=? THEN 0 ELSE 1 END,s.last_seen DESC,s.id LIMIT 1`, agent, now.Unix(), repo).Scan(&id, &name)
-	return
+	return dborg.LiveLeadSession(q, agent, repo, now.Unix())
 }
 
 // LeadPin is a lead Agent's pinned lead session as a message to the lead reads
@@ -221,13 +170,11 @@ type LeadPin struct {
 }
 
 func LeadPinInfoQ(q Querier, agent string, now time.Time) (p LeadPin, err error) {
-	err = q.QueryRow(`SELECT COALESCE(a.lead_session,''),COALESCE(NULLIF(a.display_name,''),a.id),s.id IS NOT NULL,
-		COALESCE(s.online,0)<>0,COALESCE(s.waiting,'')<>'',COALESCE(s.limited_until,0)>?
-		FROM agents a LEFT JOIN sessions s ON s.id=a.lead_session AND s.archived_at=0 AND s.replaced_by=''
-		WHERE a.id=?`, now.Unix(), agent).Scan(&p.Session, &p.Name, &p.Exists, &p.Online, &p.Waiting, &p.Limited)
+	got, err := dborg.LeadPinOf(q, agent, now.Unix())
 	if err == sql.ErrNoRows {
 		return LeadPin{}, nil
 	}
+	p = LeadPin{Session: got.Session, Name: got.Name, Exists: got.Exists, Online: got.Online, Waiting: got.Waiting, Limited: got.Limited}
 	return p, err
 }
 
@@ -291,47 +238,29 @@ func ResolveLeadSession(q Querier, agent, repo string, now time.Time) (string, e
 	if pin.Exists {
 		return pin.Session, nil
 	}
-	pick := func(where string, args ...any) (string, error) {
-		var id string
-		err := q.QueryRow(`SELECT s.id FROM sessions s JOIN agents a ON a.id=s.agent_id WHERE `+where+` ORDER BY s.last_seen DESC,s.id LIMIT 1`, args...).Scan(&id)
-		return id, err
-	}
-	base := `s.agent_id=? AND s.worker='' AND s.archived_at=0 AND s.replaced_by='' AND s.harness NOT IN ('owner','cto') AND a.role<>'merger'`
-	if repo != "" {
-		if id, err := pick(base+` AND s.repo_id=?`, agent, repo); err == nil {
-			return id, nil
-		} else if err != sql.ErrNoRows {
-			return "", err
-		}
-	}
-	return pick(base, agent)
+	return dborg.LeadFallbackSession(q, agent, repo)
 }
 
 type RepoRef struct{ ID, Name string }
 
 func LedReposQ(q Querier, agent string) ([]RepoRef, error) {
-	rows, err := q.Query(`SELECT id,display_name FROM repos WHERE archived=0 AND `+repoTopAgentExpr+`=? ORDER BY id`, agent)
+	repos, err := dborg.LedRepos(q, agent)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []RepoRef
-	for rows.Next() {
-		var r RepoRef
-		if err := rows.Scan(&r.ID, &r.Name); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
+	for _, r := range repos {
+		out = append(out, RepoRef{ID: r.ID, Name: r.Name})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func SessionLeadsNamedRepoQ(q Querier, name, agent, session string) (bool, error) {
-	repos, err := OrgPairs(q, `SELECT id,id FROM repos WHERE (id=? OR display_name=? COLLATE NOCASE) AND archived=0`, name, name)
+	repos, err := dborg.ReposNamed(q, name)
 	if err != nil {
 		return false, err
 	}
-	for repo := range repos {
+	for _, repo := range repos {
 		top, err := RepoTopAgentQ(q, repo)
 		if err != nil {
 			return false, err
@@ -349,22 +278,7 @@ func SessionLeadsNamedRepoQ(q Querier, name, agent, session string) (bool, error
 // LeadAddressSessionQ resolves a repo: address to its lead's session.
 func LeadAddressSessionQ(q Querier, name string, now time.Time) (string, error) {
 	const kind = "repo"
-	rows, err := q.Query(`SELECT id,`+repoTopAgentExpr+` FROM repos WHERE (id=? OR display_name=? COLLATE NOCASE) AND archived=0`, name, name)
-	if err != nil {
-		return "", err
-	}
-	type address struct{ id, lead string }
-	var found []address
-	for rows.Next() {
-		var a address
-		if err := rows.Scan(&a.id, &a.lead); err != nil {
-			rows.Close()
-			return "", err
-		}
-		found = append(found, a)
-	}
-	err = rows.Err()
-	rows.Close()
+	found, err := dborg.ReposNamedWithLeads(q, name)
 	if err != nil {
 		return "", err
 	}
@@ -373,11 +287,11 @@ func LeadAddressSessionQ(q Querier, name string, now time.Time) (string, error) 
 		return "", reject("unknown %s %q", kind, name)
 	case len(found) > 1:
 		return "", reject("ambiguous %s %q; use its ID", kind, name)
-	case found[0].lead == "":
+	case found[0].Lead == "":
 		return "", reject("%s %s has no lead", kind, name)
 	}
 	a := found[0]
-	session, err := ResolveLeadSession(q, a.lead, a.id, now)
+	session, err := ResolveLeadSession(q, a.Lead, a.ID, now)
 	if err == sql.ErrNoRows {
 		return "", reject("%s %s lead has no session", kind, name)
 	}

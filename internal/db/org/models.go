@@ -4,6 +4,16 @@
 
 package org
 
+type GraphEdge struct {
+	Source     string
+	Target     string
+	Kind       string
+	Mode       string
+	Rule       string
+	SourceKind string
+	TargetKind string
+}
+
 type NodeScope struct {
 	Node    string
 	Kind    string

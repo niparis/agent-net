@@ -1,11 +1,13 @@
 package org
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
 
 	delegated "github.com/niparis/agent-net/internal/authority"
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -46,21 +48,17 @@ func (s *Store) GraphLifecycle(action string, p protocol.GraphLifecycleRequest, 
 			return reject("invalid agent role")
 		}
 		id = p.Name
-		table := "repos"
-		if kind == "agent" {
-			table = "agents"
-		}
-		var exists bool
-		if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM `+table+` WHERE id=? OR display_name=? COLLATE NOCASE)`, id, p.Name).Scan(&exists); err != nil {
+		exists, err := dborg.DisplayNameTaken(tx, kind, id, p.Name)
+		if err != nil {
 			return err
 		}
 		if exists {
 			return reject("%s name or identity already exists: %q", kind, p.Name)
 		}
 		if kind == "repo" {
-			_, err = tx.Exec(`INSERT INTO repos(id,display_name,created_at,updated_at) VALUES(?,?,?,?)`, id, p.Name, now, now)
+			err = dborg.New(tx).CreateRepo(context.Background(), dborg.CreateRepoParams{ID: id, DisplayName: p.Name, CreatedAt: now, UpdatedAt: now})
 		} else {
-			_, err = tx.Exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at) VALUES(?,?,?,?,?)`, id, p.Name, p.Role, now, now)
+			err = dborg.New(tx).CreateAgent(context.Background(), dborg.CreateAgentParams{ID: id, DisplayName: p.Name, Role: p.Role, CreatedAt: now, UpdatedAt: now})
 		}
 		if err != nil {
 			return err
@@ -91,11 +89,12 @@ func setLifecycleTx(tx *sql.Tx, kind, id, expected, next, actor string, now int6
 	}
 	var inactive bool
 	var err error
+	q := dborg.New(tx)
 	switch kind {
 	case "repo":
-		err = tx.QueryRow(`SELECT archived<>0 FROM repos WHERE id=?`, id).Scan(&inactive)
+		inactive, err = q.RepoArchived(context.Background(), id)
 	case "agent":
-		err = tx.QueryRow(`SELECT tombstone FROM agents WHERE id=?`, id).Scan(&inactive)
+		inactive, err = q.AgentTombstoned(context.Background(), id)
 	default:
 		return reject("invalid lifecycle kind")
 	}
@@ -113,8 +112,8 @@ func setLifecycleTx(tx *sql.Tx, kind, id, expected, next, actor string, now int6
 		return reject("%s state changed before this operation", kind)
 	}
 	if kind == "agent" && next == "inactive" {
-		var bot bool
-		if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND role='bot')`, id).Scan(&bot); err != nil {
+		bot, err := q.AgentIsBot(context.Background(), id)
+		if err != nil {
 			return err
 		}
 		if bot {
@@ -132,12 +131,12 @@ func setLifecycleTx(tx *sql.Tx, kind, id, expected, next, actor string, now int6
 	}
 	if kind == "repo" {
 		if next == "inactive" {
-			_, err = tx.Exec(`UPDATE repos SET archived=1 WHERE id=?`, id)
+			err = q.ArchiveRepo(context.Background(), id)
 		} else {
-			_, err = tx.Exec(`UPDATE repos SET archived=0 WHERE id=?`, id)
+			err = q.UnarchiveRepo(context.Background(), id)
 		}
 	} else {
-		_, err = tx.Exec(`UPDATE agents SET tombstone=?,updated_at=? WHERE id=?`, next == "inactive", now, id)
+		err = q.SetAgentTombstone(context.Background(), dborg.SetAgentTombstoneParams{Tombstone: int64(BoolInt(next == "inactive")), UpdatedAt: now, ID: id})
 	}
 	if err != nil {
 		return err
@@ -148,51 +147,62 @@ func setLifecycleTx(tx *sql.Tx, kind, id, expected, next, actor string, now int6
 // Only active references block deactivation. Charters, settings and historical
 // sessions/runs/changes stay attached, as does an archived repo's owner.
 func lifecycleReferences(tx *sql.Tx, kind, id string) ([]string, error) {
-	type query struct {
-		label, sql string
-		args       []any
+	q := dborg.New(tx)
+	var refs []string
+	add := func(label string, rows []string, err error) error {
+		if err != nil {
+			return err
+		}
+		for _, v := range rows {
+			refs = append(refs, fmt.Sprintf("%s %s", label, v))
+		}
+		return nil
 	}
-	queries := []query{
-		{"edge", `SELECT source||' -> '||target||' ('||kind||')' FROM graph_edges WHERE (source_kind=? AND source=?) OR (target_kind=? AND target=?) ORDER BY source,target,kind`, []any{kind, id, kind, id}},
+	edges, err := q.LifecycleEdgeRefs(context.Background(), dborg.LifecycleEdgeRefsParams{Kind: kind, ID: id})
+	if err = add("edge", edges, err); err != nil {
+		return nil, err
 	}
 	if kind == "repo" {
-		queries = append(queries,
-			query{"session", `SELECT id FROM sessions WHERE repo_id=? AND online=1 ORDER BY id`, []any{id}},
-			query{"checkout", `SELECT node_id FROM projects WHERE name=? ORDER BY node_id,path`, []any{id}},
-			query{"delivery change", `SELECT id FROM delivery_changes WHERE project=? AND state IN ('open','merged') ORDER BY id`, []any{id}},
-			query{"merger", `SELECT merger_node||':'||merger_session FROM repos WHERE id=? AND merger_session<>''`, []any{id}},
-			query{"worker start", `SELECT ref FROM worker_starts WHERE project=? AND state='open' ORDER BY ref`, []any{id}},
-		)
-	} else {
-		if id == "cto" {
-			return []string{"the CTO identity"}, nil
+		sessions, err := q.LifecycleRepoSessionRefs(context.Background(), id)
+		if err = add("session", sessions, err); err != nil {
+			return nil, err
 		}
-		queries = append(queries,
-			query{"repo lead", `SELECT id FROM repos WHERE lead_agent_id=? ORDER BY id`, []any{id}},
-			query{"session", `SELECT id FROM sessions WHERE agent_id=? AND online=1 ORDER BY id`, []any{id}},
-			query{"delivery task", `SELECT change_id||':'||step FROM delivery_step_tasks WHERE owner_node=? ORDER BY change_id,step`, []any{id}},
-			query{"worker start", `SELECT ref FROM worker_starts WHERE caller_agent_id=? AND state='open' ORDER BY ref`, []any{id}},
-		)
+		checkouts, err := q.LifecycleRepoCheckoutRefs(context.Background(), id)
+		if err = add("checkout", checkouts, err); err != nil {
+			return nil, err
+		}
+		changes, err := q.LifecycleRepoChangeRefs(context.Background(), id)
+		if err = add("delivery change", changes, err); err != nil {
+			return nil, err
+		}
+		mergers, err := q.LifecycleRepoMergerRefs(context.Background(), id)
+		if err = add("merger", mergers, err); err != nil {
+			return nil, err
+		}
+		workers, err := q.LifecycleRepoWorkerRefs(context.Background(), id)
+		if err = add("worker start", workers, err); err != nil {
+			return nil, err
+		}
+		return refs, nil
 	}
-	var refs []string
-	for _, q := range queries {
-		rows, err := tx.Query(q.sql, q.args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var v string
-			if err = rows.Scan(&v); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			refs = append(refs, fmt.Sprintf("%s %s", q.label, v))
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, err
-		}
+	if id == "cto" {
+		return []string{"the CTO identity"}, nil
+	}
+	leads, err := q.LifecycleRepoLeadRefs(context.Background(), id)
+	if err = add("repo lead", leads, err); err != nil {
+		return nil, err
+	}
+	sessions, err := q.LifecycleAgentSessionRefs(context.Background(), id)
+	if err = add("session", sessions, err); err != nil {
+		return nil, err
+	}
+	tasks, err := q.LifecycleAgentTaskRefs(context.Background(), id)
+	if err = add("delivery task", tasks, err); err != nil {
+		return nil, err
+	}
+	workers, err := q.LifecycleAgentWorkerRefs(context.Background(), id)
+	if err = add("worker start", workers, err); err != nil {
+		return nil, err
 	}
 	return refs, nil
 }
@@ -207,12 +217,8 @@ func liveEdgeEndpoints(tx *sql.Tx, e protocol.Edge) error {
 		if r.kind == "agent" && r.id == protocol.CTONodeName {
 			r.id = "cto"
 		}
-		table, live := "repos", " AND archived=0"
-		if r.kind == "agent" {
-			table, live = "agents", " AND tombstone=0"
-		}
-		var found bool
-		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM `+table+` WHERE id=?`+live+`)`, r.id).Scan(&found); err != nil {
+		found, err := dborg.EndpointLive(tx, r.kind, r.id)
+		if err != nil {
 			return err
 		}
 		if !found {

@@ -3,8 +3,8 @@ package org
 import (
 	"database/sql"
 	"errors"
-	"strings"
 
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -94,48 +94,27 @@ func memberLead(s PlaceSession, g PlaceGraph) string {
 // LoadPlaceGraph reads what SessionParent needs.
 func LoadPlaceGraph(q Querier) (PlaceGraph, error) {
 	g := PlaceGraph{Lead: map[string]string{}, Leads: map[string]bool{}, RepoLead: map[string]string{}}
-	rows, err := q.Query(`SELECT a.id, a.lead_session FROM agents a JOIN sessions s ON s.id=a.lead_session
-		WHERE a.tombstone=0 AND s.archived_at=0 AND s.replaced_by=''`)
+	pins, err := dborg.LeadPins(q)
 	if err != nil {
 		return g, err
 	}
-	for rows.Next() {
-		var agent, session string
-		if err := rows.Scan(&agent, &session); err != nil {
-			rows.Close()
-			return g, err
-		}
+	for agent, session := range pins {
 		g.Lead[agent] = session
 	}
-	if err := rows.Close(); err != nil {
-		return g, err
-	}
-	rows, err = q.Query(`SELECT r.id, COALESCE(r.lead_agent_id,'') FROM repos r WHERE r.archived=0`)
+	leads, err := dborg.LiveRepoLeads(q)
 	if err != nil {
 		return g, err
 	}
-	for rows.Next() {
-		var repo, agent string
-		if err := rows.Scan(&repo, &agent); err != nil {
-			rows.Close()
-			return g, err
-		}
+	for repo, agent := range leads {
 		if agent != "" {
 			g.RepoLead[repo], g.Leads[agent] = agent, true
 		}
 	}
-	if err := rows.Close(); err != nil {
-		return g, err
-	}
 	if err := LoadDrawnLeads(q, g); err != nil {
 		return g, err
 	}
-	err = q.QueryRow(`SELECT COALESCE((SELECT s.id FROM gateway_state st JOIN sessions s ON s.id=st.value
-		WHERE st.key='cto_session' AND s.archived_at=0 AND s.replaced_by=''),'')`).Scan(&g.CTO)
-	if err != nil {
-		return g, err
-	}
-	return g, nil
+	g.CTO, err = dborg.CTOSession(q)
+	return g, err
 }
 
 // LoadDrawnLeads applies rule 5 for drawing only: an Agent that leads
@@ -155,48 +134,26 @@ func LoadDrawnLeads(q Querier, g PlaceGraph) error {
 	if len(missing) == 0 {
 		return nil
 	}
-	live := map[string]bool{}
-	rows, err := q.Query(`SELECT DISTINCT agent_id FROM sessions WHERE online=1 AND archived_at=0 AND replaced_by='' AND agent_id<>''`)
+	live, err := dborg.OnlineAgentIDs(q)
 	if err != nil {
 		return err
 	}
-	for rows.Next() {
-		var agent string
-		if err := rows.Scan(&agent); err != nil {
-			rows.Close()
-			return err
-		}
-		live[agent] = true
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	var args []any
+	var args []string
 	for _, agent := range missing {
 		if !live[agent] {
 			args = append(args, agent)
 		}
 	}
-	if len(args) == 0 {
-		return nil
-	}
-	rows, err = q.Query(`SELECT s.agent_id, s.id FROM sessions s WHERE s.agent_id IN (?`+strings.Repeat(",?", len(args)-1)+`)
-		AND `+LeadCandidateOfSQL("s.agent_id")+`
-		ORDER BY MAX(s.last_active, s.last_seen) DESC, s.id`, args...)
+	drawn, err := dborg.DrawnLeads(q, args)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var agent, session string
-		if err := rows.Scan(&agent, &session); err != nil {
-			return err
-		}
+	for agent, session := range drawn {
 		if g.Lead[agent] == "" {
 			g.Lead[agent] = session
 		}
 	}
-	return rows.Err()
+	return nil
 }
 
 // PlaceOf is what the rule reads from a session row.
@@ -212,7 +169,7 @@ func PlaceOf(a protocol.AgentView) PlaceSession {
 // LoadCallers reads the sessions that started the workers in rows. It costs
 // no query when no row is a worker.
 func LoadCallers(q Querier, rows []protocol.AgentView, g *PlaceGraph) error {
-	var ids []any
+	var ids []string
 	seen := map[string]bool{}
 	for _, a := range rows {
 		if a.Worker != nil && a.Worker.Owner != "" && !seen[a.Worker.Owner] {
@@ -220,27 +177,17 @@ func LoadCallers(q Querier, rows []protocol.AgentView, g *PlaceGraph) error {
 			ids = append(ids, a.Worker.Owner)
 		}
 	}
-	if len(ids) == 0 {
-		return nil
-	}
-	r, err := q.Query(`SELECT id,COALESCE(agent_id,''),COALESCE(repo_id,''),harness,
-		COALESCE(CASE WHEN json_valid(worker) THEN json_extract(worker,'$.owner') END,'')
-		FROM sessions WHERE id IN (?`+strings.Repeat(",?", len(ids)-1)+`)`, ids...)
+	found, err := dborg.CallerSessions(q, ids)
 	if err != nil {
 		return err
 	}
-	defer r.Close()
 	g.Callers = map[string]PlaceSession{}
-	for r.Next() {
-		var c PlaceSession
-		var harness string
-		if err := r.Scan(&c.ID, &c.Agent, &c.Repo, &harness, &c.Worker); err != nil {
-			return err
-		}
-		c.Root = protocol.IsOwner(harness) || harness == "cto" || harness == "bot"
-		g.Callers[c.ID] = c
+	for _, c := range found {
+		place := PlaceSession{ID: c.ID, Agent: c.Agent, Repo: c.Repo, Worker: c.Worker,
+			Root: protocol.IsOwner(c.Harness) || c.Harness == "cto" || c.Harness == "bot"}
+		g.Callers[place.ID] = place
 	}
-	return r.Err()
+	return nil
 }
 
 // FillPlacement gives each row its place in the Sessions tree (Parent) and
@@ -294,35 +241,21 @@ type SessionLeadInfo struct {
 	Pin, RepoPin string
 }
 
-// sessionLeadRowSQL reads one session and both lead pins the rule may need, by
-// primary key only.
-const sessionLeadRowSQL = `SELECT COALESCE(s.agent_id,''), COALESCE(s.repo_id,''), s.harness, COALESCE(NULLIF(s.name,''),s.id),
-	s.worker<>'', COALESCE(CASE WHEN json_valid(s.worker) THEN json_extract(s.worker,'$.owner') END,''),
-	s.online<>0, s.archived_at<>0, s.replaced_by<>'', n.id IS NULL, (COALESCE(a.role,'')='merger' OR EXISTS(SELECT 1 FROM repos m WHERE m.merger_session=s.id AND m.merger_session<>'')),
-	COALESCE(NULLIF(r.display_name,''),s.repo_id,''), COALESCE(CASE WHEN r.archived=0 THEN r.lead_agent_id END,''), COALESCE(r.archived,0)<>0,
-	COALESCE(ct.value,''), c.id IS NULL, COALESCE(p.id,''), COALESCE(rp.id,'')
-	FROM sessions s
-	LEFT JOIN nodes n ON n.id=s.node_id
-	LEFT JOIN agents a ON a.id=s.agent_id
-	LEFT JOIN sessions p ON p.id=a.lead_session AND a.tombstone=0 AND p.archived_at=0 AND p.replaced_by=''
-	LEFT JOIN repos r ON r.id=s.repo_id
-	LEFT JOIN agents ra ON ra.id=r.lead_agent_id AND r.archived=0 AND ra.tombstone=0
-	LEFT JOIN sessions rp ON rp.id=ra.lead_session AND rp.archived_at=0 AND rp.replaced_by=''
-	LEFT JOIN gateway_state ct ON ct.key='cto_session'
-	LEFT JOIN sessions c ON c.id=ct.value AND c.archived_at=0 AND c.replaced_by=''
-	WHERE s.id=?`
-
 func sessionLeadRowQ(q Querier, session string) (i SessionLeadInfo, ok bool, err error) {
-	err = q.QueryRow(sessionLeadRowSQL, session).Scan(&i.Agent, &i.Repo, &i.Harness, &i.Name,
-		&i.IsWorker, &i.Worker, &i.Online, &i.Archived, &i.Replaced, &i.NoNode, &i.Merger,
-		&i.RepoName, &i.RepoLeadAgent, &i.RepoArchived, &i.CTO, &i.CTOGone, &i.Pin, &i.RepoPin)
+	row, err := dborg.PlaceRowOf(q, session)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SessionLeadInfo{}, false, nil
 	}
 	if err != nil {
 		return SessionLeadInfo{}, false, err
 	}
-	i.ID = session
+	i.PlaceSession = PlaceSession{ID: session, Agent: row.Agent, Repo: row.Repo, Worker: row.Worker}
+	i.Name, i.Harness = row.Name, row.Harness
+	i.IsWorker, i.Merger = row.IsWorker, row.Merger
+	i.RepoName, i.RepoLeadAgent, i.RepoArchived = row.RepoName, row.RepoLeadAgent, row.RepoArchived
+	i.CTO, i.CTOGone = row.CTO, row.CTOGone
+	i.Pin, i.RepoPin = row.Pin, row.RepoPin
+	i.Online, i.Archived, i.Replaced, i.NoNode = row.Online, row.Archived, row.Replaced, row.NoNode
 	i.Root = protocol.IsOwner(i.Harness) || i.Harness == "cto" || i.Harness == "bot"
 	return i, true, nil
 }
@@ -392,12 +325,10 @@ func AddLeads(q Querier, g PlaceGraph, s SessionLeadInfo) (err error) {
 }
 
 // DrawnLeadSQL is LoadDrawnLeads for one Agent with no lead pin.
-var DrawnLeadSQL = `SELECT s.id FROM sessions s WHERE ` + LeadCandidateSQL + `
-	AND NOT EXISTS(SELECT 1 FROM sessions o WHERE o.agent_id=s.agent_id AND o.online=1 AND o.archived_at=0 AND o.replaced_by='')
-	ORDER BY MAX(s.last_active, s.last_seen) DESC, s.id LIMIT 1`
+var DrawnLeadSQL = dborg.DrawnLeadSQL
 
 func DrawnLeadQ(q Querier, agent string) (string, error) {
-	return OrgValue(q, DrawnLeadSQL, agent)
+	return dborg.DrawnLead(q, agent)
 }
 
 // SessionLeadQ is the lead of one session (decision 0205): its parent in the

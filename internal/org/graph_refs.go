@@ -1,10 +1,12 @@
 package org
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
 
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -96,37 +98,23 @@ func (s *Store) graphForRefRecords(ref *protocol.GraphRef, places bool) (protoco
 	g := protocol.Graph{Nodes: []protocol.Node{}, Edges: []protocol.Edge{}}
 	for _, table := range []string{"repos", "agents"} {
 		// An archived agent keeps its name, so a new bot may reuse it.
-		live := ""
-		if table == "agents" {
-			live = " WHERE tombstone=0"
-		}
-		rows, err := s.db.Query(`SELECT display_name,group_concat(id, ', ') FROM ` + table + live + ` GROUP BY display_name COLLATE NOCASE HAVING COUNT(*)>1 ORDER BY display_name`)
+		dups, err := dborg.DuplicateNames(s.db, table)
 		if err != nil {
 			return g, err
 		}
-		for rows.Next() {
-			var name, ids string
-			if err = rows.Scan(&name, &ids); err != nil {
-				rows.Close()
-				return g, err
-			}
-			g.Warnings = append(g.Warnings, fmt.Sprintf("duplicate %s display name %q: %s; rename these records", table, name, ids))
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return g, err
+		for _, d := range dups {
+			g.Warnings = append(g.Warnings, fmt.Sprintf("duplicate %s display name %q: %s; rename these records", table, d.Name, d.IDs))
 		}
 	}
 	byLegacy := map[string]protocol.Node{}
 	for _, n := range legacy.Nodes {
 		byLegacy[n.Name] = n
 	}
-	tops, err := orgPairs(s.db, `SELECT r.id,`+RepoTopAgentOfSQL("r.id")+` FROM repos r`)
+	tops, err := dborg.RepoTops(s.db)
 	if err != nil {
 		return g, err
 	}
-	pins, err := orgPairs(s.db, `SELECT id,COALESCE(lead_session,'') FROM agents`)
+	pins, err := dborg.AgentLeadPins(s.db)
 	if err != nil {
 		return g, err
 	}
@@ -166,67 +154,32 @@ func (s *Store) graphForRefRecords(ref *protocol.GraphRef, places bool) (protoco
 	for i := range g.Nodes {
 		byRef[*g.Nodes[i].Ref] = &g.Nodes[i]
 	}
-	rows, err := s.db.Query(`SELECT scope,attr,value FROM charter_values WHERE level='repo'`)
-	if err != nil {
-		return g, err
-	}
-	for rows.Next() {
-		var id, attr, value string
-		if err = rows.Scan(&id, &attr, &value); err != nil {
-			rows.Close()
+	for _, level := range []string{"repo", "agent"} {
+		rows, err := s.q().CharterValuesByLevel(context.Background(), level)
+		if err != nil {
 			return g, err
 		}
-		if n := byRef[protocol.GraphRef{Kind: "repo", ID: id}]; n != nil {
-			b, _ := json.Marshal(map[string]string{attr: value})
-			if err = json.Unmarshal(b, &n.Charter); err != nil {
-				rows.Close()
-				return g, err
+		for _, row := range rows {
+			if n := byRef[protocol.GraphRef{Kind: level, ID: row.Scope}]; n != nil {
+				b, _ := json.Marshal(map[string]string{row.Attr: row.Value})
+				if err = json.Unmarshal(b, &n.Charter); err != nil {
+					return g, err
+				}
 			}
 		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return g, err
-	}
-	rows, err = s.db.Query(`SELECT scope,attr,value FROM charter_values WHERE level='agent'`)
-	if err != nil {
-		return g, err
-	}
-	for rows.Next() {
-		var id, attr, value string
-		if err = rows.Scan(&id, &attr, &value); err != nil {
-			rows.Close()
-			return g, err
-		}
-		if n := byRef[protocol.GraphRef{Kind: "agent", ID: id}]; n != nil {
-			b, _ := json.Marshal(map[string]string{attr: value})
-			if err = json.Unmarshal(b, &n.Charter); err != nil {
-				rows.Close()
-				return g, err
-			}
-		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return g, err
 	}
 	if err = s.applyEffectiveCharters(&g); err != nil {
 		return g, err
 	}
 
-	rows, err = s.db.Query(`SELECT source,target,kind,mode,rule,source_kind,target_kind FROM graph_edges WHERE kind<>'reports_to' ORDER BY source_kind,source,target_kind,target,kind`)
+	edges, err := s.q().TypedEdges(context.Background())
 	if err != nil {
 		return g, err
 	}
-	for rows.Next() {
+	for _, row := range edges {
 		var e protocol.Edge
 		var f, t protocol.GraphRef
-		if err = rows.Scan(&e.From, &e.To, &e.Kind, &e.Mode, &e.Rule, &f.Kind, &t.Kind); err != nil {
-			rows.Close()
-			return g, err
-		}
+		e.From, e.To, e.Kind, e.Mode, e.Rule, f.Kind, t.Kind = row.Source, row.Target, row.Kind, row.Mode, row.Rule, row.SourceKind, row.TargetKind
 		f.ID, t.ID = e.From, e.To
 		if e.From == "*" {
 			f.Kind = "special"
@@ -239,15 +192,9 @@ func (s *Store) graphForRefRecords(ref *protocol.GraphRef, places bool) (protoco
 		}
 		e.FromRef, e.ToRef = &f, &t
 		if (f.Kind != "special" && byRef[f] == nil) || byRef[t] == nil {
-			rows.Close()
 			return g, reject("unresolved typed edge %s -> %s (%s)", e.From, e.To, e.Kind)
 		}
 		g.Edges = append(g.Edges, e)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return g, err
 	}
 	if err = s.addBotGraph(&g, byRef); err != nil {
 		return g, err
@@ -360,8 +307,8 @@ func (s *Store) setRefCharter(ref protocol.GraphRef, attr, value, actor string, 
 		return err
 	}
 	if ref.Kind == "repo" {
-		var exists bool
-		if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE id=? AND archived=0)`, ref.ID).Scan(&exists); err != nil {
+		exists, err := s.q().RepoLive(context.Background(), ref.ID)
+		if err != nil {
 			return err
 		}
 		if !exists {
@@ -389,8 +336,8 @@ func (s *Store) setRefCharter(ref protocol.GraphRef, attr, value, actor string, 
 	if _, err := protocol.CleanCharterValue(attr, value); err != nil {
 		return err
 	}
-	var live bool
-	if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, ref.ID).Scan(&live); err != nil {
+	live, err := s.q().AgentLive(context.Background(), ref.ID)
+	if err != nil {
 		return err
 	}
 	if !live {
@@ -449,8 +396,7 @@ func typedEdge(e *protocol.Edge) {
 // same hello.
 func (s *Store) SetNodeGraphRefs(node, version string, supported bool) error {
 	supported = supported && s.isReleaseVersion(version)
-	_, err := s.db.Exec(`UPDATE nodes SET graph_refs_supported=? WHERE id=?`, supported, node)
-	return err
+	return s.q().SetNodeGraphRefs(context.Background(), dborg.SetNodeGraphRefsParams{Supported: int64(BoolInt(supported)), ID: node})
 }
 
 // EnableTypedGraph is called once when the gateway process starts. Tests that
