@@ -457,7 +457,7 @@ UPDATE sessions SET worker=json_set(worker,'$.owner',CAST(sqlc.arg(new_owner) AS
 UPDATE gateway_worker_queue SET owner=sqlc.arg(new_owner), caller=COALESCE((SELECT node_id FROM sessions WHERE sessions.id=sqlc.arg(new_owner)),caller), request=json_set(request,'$.owner_session',sqlc.arg(new_owner)) WHERE owner=sqlc.arg(old_owner) AND json_valid(request);
 
 -- name: MoveWorkerStarts :exec
-UPDATE worker_starts SET owner=sqlc.arg(new_owner), caller_agent_id=(SELECT agent_id FROM sessions WHERE sessions.id=sqlc.arg(new_owner)) WHERE owner=sqlc.arg(old_owner) AND state IN ('open','starting');
+UPDATE worker_starts SET owner=sqlc.arg(new_owner), caller_agent_id=(SELECT agent_id FROM sessions WHERE sessions.id=sqlc.arg(new_owner)) WHERE owner=sqlc.arg(old_owner) AND state IN ('open','starting','not_started');
 
 -- name: TakeName :exec
 UPDATE sessions SET name=sqlc.arg(name), name_fixed=CASE WHEN sqlc.arg(name)=CAST(sqlc.arg(old_name) AS TEXT) THEN (SELECT o.name_fixed FROM sessions o WHERE o.id=sqlc.arg(old_id)) ELSE name_fixed END WHERE sessions.id=sqlc.arg(new_id);

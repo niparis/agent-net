@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -114,23 +115,33 @@ func (d *Daemon) startWithinBudget(ctx context.Context, caller string, p protoco
 		budget = d.cfg.testStartBudget
 	}
 	id := protocol.NewID("a")
+	runCtx, cancelRun := context.WithCancel(d.ctoCtx)
+	// Tracked from the first moment, so that a cancel cannot come between the
+	// answer and the launch.
+	d.trackStart(id, &acceptedStart{Caller: caller, Project: p.Project, Harness: p.Harness, Model: p.Model,
+		Title: protocol.WorkerTitle(p.Title, p.BriefText(), ""), At: time.Now().Unix(), cancel: cancelRun})
+	began := time.Now()
+	var mu sync.Mutex
+	detached := false
 	defer func() {
+		if detached {
+			return
+		}
 		// A fast answer may leave the launch running too. A notice from an older
 		// launching machine carries this reference, so it must resolve just like
 		// an accepted one.
 		if err == nil && result != nil && result.Status == "starting" {
-			d.noteAccepted(id)
 			d.settleAccepted(id, result, nil)
+		} else {
+			d.forgetStart(id)
 		}
 	}()
-	began := time.Now()
-	var mu sync.Mutex
-	detached := false
 	done := make(chan startOutcome, 1)
 	d.goBackground(func() {
 		// The start outlives the request: the caller may already have its
 		// answer, or have gone.
-		res, err := run(context.WithValue(d.ctoCtx, startNoticeIDKey{}, id))
+		defer cancelRun()
+		res, err := run(context.WithValue(runCtx, startNoticeIDKey{}, id))
 		d.slowCall("worker_start.background", began, ph)
 		mu.Lock()
 		if !detached {
@@ -172,14 +183,14 @@ func (d *Daemon) startWithinBudget(ctx context.Context, caller string, p protoco
 		return nil, ctxErr
 	}
 	return &protocol.WorkerStartResult{Status: "accepted", StartID: id, Project: p.Project, Harness: p.Harness, Model: p.Model,
-		Note: "the start is accepted: the difficulty judge and the launch go on in the background. A worker notice arrives in your inbox when the worker finishes, blocks or fails to start. agent_workers_find shows when it is queued or running. Do not start it again."}, nil
+		Note: "the start is accepted: the difficulty judge and the launch go on in the background. A worker notice arrives in your inbox when the worker finishes, blocks or fails to start. agent_workers_find shows it as judging, queued, running or failed, and agent_worker_stop with this start id cancels it. Do not start it again."}, nil
 }
 
 // reportAcceptedStart tells the caller when an accepted start did not start. A
 // start that began or waits in the queue sends nothing: the caller hears from
 // the worker when it finishes or blocks.
 func (d *Daemon) reportAcceptedStart(id, caller string, p protocol.WorkerStartRequest, res *protocol.WorkerStartResult, err error) {
-	if err == nil {
+	if err == nil || errors.Is(err, errStartCancelled) {
 		// Retire this daemon's restart fallback: it says the start was lost.
 		d.st.dropStartOutcome(startReportOutcomeKey(id))
 		return
@@ -187,7 +198,7 @@ func (d *Daemon) reportAcceptedStart(id, caller string, p protocol.WorkerStartRe
 	ctx, cancel := context.WithTimeout(d.ctoCtx, 30*time.Second)
 	defer cancel()
 	d.Logf("worker.not_started start=%s project=%s harness=%s reason=%q", id, p.Project, p.Harness, err.Error())
-	d.startReport(ctx, protocol.WorkerStartReport{ID: id, Owner: caller, Project: p.Project, Harness: p.Harness, Status: protocol.StartReportNotStarted, Note: err.Error()})
+	d.startReport(ctx, protocol.WorkerStartReport{ID: id, Owner: caller, Project: p.Project, Harness: p.Harness, Status: protocol.StartReportNotStarted, Note: err.Error(), Title: protocol.WorkerTitle(p.Title, p.BriefText(), "")})
 }
 
 // startReport sends the gateway the end of an accepted start, which makes the
@@ -198,23 +209,170 @@ func (d *Daemon) startReport(ctx context.Context, r protocol.WorkerStartReport) 
 }
 
 // acceptedStart is what the daemon that took an accepted start knows of it, so
-// that agent_worker_stop can act on the start id the caller was given. Settled
-// is false while the judge or the launch runs. A settled start is queued (Queue
-// names it), has a worker (Session), or did not start (neither).
+// that agent_workers_find can list it and agent_worker_stop can act on the
+// start id the caller was given. Settled is false while the judge or the launch
+// runs. A settled start is queued (Queue names it), has a worker (Session), was
+// cancelled, or did not start (Failed says why).
 type acceptedStart struct {
-	Queue, Session string
-	Settled        bool
+	Caller, Project, Harness, Model, Title string
+	// At is when it was asked for, or when it failed.
+	At int64
+
+	Queue, Session, Failed string
+	// Listed is set once the caller holds the start id.
+	Listed, Settled bool
+	// Launching is set once the gateway was asked to launch: from then on a
+	// cancel takes back what the launch made.
+	Launching, Cancelled bool
+	cancel               context.CancelFunc // ends the judge of a cancelled start
 }
 
-// noteAccepted records an accepted start. It is called before the answer goes
-// out, so a stop that follows the answer finds the start.
-func (d *Daemon) noteAccepted(id string) {
+var errStartCancelled = errors.New("the start was cancelled")
+
+func (d *Daemon) trackStart(id string, e *acceptedStart) {
 	d.acceptedMu.Lock()
 	defer d.acceptedMu.Unlock()
 	if d.accepted == nil {
 		d.accepted = map[string]*acceptedStart{}
 	}
-	d.accepted[id] = &acceptedStart{}
+	d.accepted[id] = e
+}
+
+// forgetStart drops a start that was answered in full, so nobody holds its id.
+func (d *Daemon) forgetStart(id string) {
+	d.acceptedMu.Lock()
+	defer d.acceptedMu.Unlock()
+	delete(d.accepted, id)
+}
+
+// noteAccepted records that the caller holds the start id. It is called before
+// the answer goes out, so a stop that follows the answer finds the start.
+func (d *Daemon) noteAccepted(id string) {
+	d.acceptedMu.Lock()
+	defer d.acceptedMu.Unlock()
+	if e := d.accepted[id]; e != nil {
+		e.Listed = true
+	}
+}
+
+// beginLaunch marks that the gateway is about to be asked to launch. It is
+// false for a cancelled start, which must not be launched.
+func (d *Daemon) beginLaunch(id string) bool {
+	d.acceptedMu.Lock()
+	defer d.acceptedMu.Unlock()
+	e := d.accepted[id]
+	if e == nil {
+		return true
+	}
+	e.Launching = !e.Cancelled
+	return e.Launching
+}
+
+// landStart records what the gateway made of a launch, and tells whether the
+// start was cancelled meanwhile. A later stop acts on what is recorded here.
+func (d *Daemon) landStart(id, queue, session string) (cancelled bool) {
+	d.acceptedMu.Lock()
+	defer d.acceptedMu.Unlock()
+	e := d.accepted[id]
+	if e == nil {
+		return false
+	}
+	e.Queue, e.Session = queue, session
+	if e.Cancelled && session != "" {
+		d.holdBackTaskLocked(session)
+	}
+	return e.Cancelled
+}
+
+// holdBackTaskLocked makes this machine refuse the task of a cancelled start's
+// worker. The caller holds acceptedMu.
+func (d *Daemon) holdBackTaskLocked(session string) {
+	if d.cancelledSessions == nil {
+		d.cancelledSessions = map[string]bool{}
+	}
+	d.cancelledSessions[session] = true
+}
+
+func (d *Daemon) taskHeldBack(session string) bool {
+	d.acceptedMu.Lock()
+	defer d.acceptedMu.Unlock()
+	return d.cancelledSessions[session]
+}
+
+// cancelStartingWorker cancels a start the gateway could not stop because its
+// worker is still being checked out, so it is not a session there yet. This
+// machine sends the task of its callers' starts: it holds the task back, and
+// the worker's machine then ends the worker.
+func (d *Daemon) cancelStartingWorker(ctx context.Context, requester, session, target string) (res protocol.WorkerStopResult, ok bool) {
+	held, err := decodeReply[protocol.PendingStarts](d.call(ctx, protocol.FrameQueryStarts, struct{}{}))
+	if err != nil {
+		return res, false
+	}
+	for _, s := range held.Starts {
+		if s.State != protocol.StartStarting || (s.ID != target && s.SessionID != target) {
+			continue
+		}
+		local := d.sessionByID(s.Owner) != nil || s.Owner == d.ctoSessionID()
+		if !local || (requester != s.Owner && requester != d.ownerSessionID() && requester != d.ctoSessionID()) {
+			return res, false
+		}
+		d.acceptedMu.Lock()
+		defer d.acceptedMu.Unlock()
+		if _, e := d.startOfLocked(s); e != nil {
+			e.Cancelled = true
+		}
+		d.holdBackTaskLocked(s.SessionID)
+		return protocol.WorkerStopResult{Session: session, Stopped: true, Pending: true,
+			Note: "the worker is still starting: it gets no task, and its machine ends it"}, true
+	}
+	return res, false
+}
+
+// takeBackStart stops what a cancelled start's launch made.
+func (d *Daemon) takeBackStart(ctx context.Context, caller, target string) {
+	if _, err := d.call(withCallWait(ctx, 30*time.Second), "worker.stop", protocol.WorkerStopFrame{Session: target, Requester: caller}); err != nil {
+		// The worker stays in the list, where it can be stopped again.
+		d.Logf("worker.cancel_stop_refused target=%s reason=%q", target, err.Error())
+	}
+}
+
+// cancelStart is agent_worker_stop for a start id that has nothing to stop yet.
+// handled is false when the start has a queued start or a worker to act on.
+func (d *Daemon) cancelStart(requester, id string) (res protocol.WorkerStopResult, handled bool, err error) {
+	person, cto := d.ownerSessionID(), d.ctoSessionID()
+	judging := false
+	defer func() {
+		// The report of a restart must not say that a cancelled start was lost.
+		// It is dropped after the lock is released.
+		if judging {
+			d.st.dropStartOutcome(startReportOutcomeKey(id))
+		}
+	}()
+	d.acceptedMu.Lock()
+	defer d.acceptedMu.Unlock()
+	e := d.accepted[id]
+	if e == nil || !e.Listed {
+		return res, false, nil
+	}
+	res = protocol.WorkerStopResult{Session: id, Stopped: true}
+	if !e.Cancelled && (e.Settled || e.Queue != "" || e.Session != "") {
+		return res, false, nil
+	}
+	if requester != e.Caller && requester != person && requester != cto {
+		return res, true, errors.New("only the worker's owner or the person at the command line can stop it")
+	}
+	if e.Cancelled {
+		return res, true, nil
+	}
+	e.Cancelled = true
+	if e.Launching {
+		res.Pending = true
+		res.Note = "the launch is under way: whatever it starts is stopped as soon as the machine answers"
+		return res, true, nil
+	}
+	e.cancel()
+	judging = true
+	return res, true, nil
 }
 
 // settleAccepted records how an accepted start ended.
@@ -227,10 +385,15 @@ func (d *Daemon) settleAccepted(id string, res *protocol.WorkerStartResult, err 
 	}
 	e.Settled = true
 	switch {
-	case err != nil || res == nil:
-		// Did not start: nothing is queued and no worker exists.
+	case e.Cancelled:
+		// What it made is kept, to match the gateway's record of it.
+	case err != nil:
+		e.Queue, e.Session, e.Failed, e.At = "", "", err.Error(), time.Now().Unix()
 	case res.Status == "queued":
-		e.Queue = res.QueueID
+		// The queued start may have begun already.
+		if e.Session == "" {
+			e.Queue = res.QueueID
+		}
 	default:
 		e.Session = res.SessionID
 	}
@@ -266,14 +429,76 @@ func (d *Daemon) startTarget(id string) (string, error) {
 	}
 	d.acceptedMu.Unlock()
 	switch {
-	case ok && !st.Settled:
-		return "", fmt.Errorf("start %s is still being judged or launched: stop it again once agent_workers_find shows it queued or running", id)
+	case ok && st.Cancelled:
+		return "", fmt.Errorf("start %s was cancelled", id)
 	case ok && st.Session != "":
 		return st.Session, nil
 	case ok && st.Queue != "":
 		return st.Queue, nil
+	case ok && !st.Settled:
+		return "", fmt.Errorf("start %s is still being judged or launched: try again once agent_workers_find shows it queued or running", id)
 	case ok:
 		return "", fmt.Errorf("start %s did not start, so there is nothing to stop", id)
 	}
 	return "", fmt.Errorf("%s is a start id this daemon does not track: it was given by an earlier run of this daemon, or it never existed. Use the queue id (q_...) or the worker's session id from agent_workers_find", id)
+}
+
+// pendingStarts lists the starts without a worker: the ones this daemon is
+// judging or saw fail, and the queued and failed ones the gateway holds. A
+// gateway that cannot be asked does not fail the call: the list of workers
+// must not depend on this read.
+func (d *Daemon) pendingStarts(ctx context.Context) protocol.PendingStarts {
+	held, err := decodeReply[protocol.PendingStarts](d.call(ctx, protocol.FrameQueryStarts, struct{}{}))
+	out := protocol.PendingStarts{Starts: []protocol.PendingStart{}}
+	// A gateway that does not know the frame holds nothing to add.
+	if err != nil && !strings.Contains(err.Error(), "unknown frame type") {
+		out.Unread, held.Starts = err.Error(), nil
+	}
+	d.acceptedMu.Lock()
+	defer d.acceptedMu.Unlock()
+	seen := map[string]bool{}
+	for _, s := range held.Starts {
+		if d.cancelledSessions[s.SessionID] {
+			continue
+		}
+		id, e := d.startOfLocked(s)
+		switch {
+		case e != nil && e.Cancelled:
+			continue
+		case e != nil:
+			s.ID, seen[id] = id, true
+		case s.State == protocol.StartStarting:
+			// A start answered in full gave the caller its session id.
+			s.ID = s.SessionID
+		}
+		out.Starts = append(out.Starts, s)
+	}
+	for id, e := range d.accepted {
+		if !e.Listed || e.Cancelled || seen[id] {
+			continue
+		}
+		s := protocol.PendingStart{ID: id, SessionID: e.Session, Owner: e.Caller, Project: e.Project, Harness: e.Harness,
+			Model: e.Model, Title: e.Title, At: e.At}
+		switch {
+		case e.Failed != "":
+			s.State, s.Reason = protocol.StartFailed, e.Failed
+		case !e.Settled && e.Queue == "" && e.Session == "":
+			s.State = protocol.StartJudging
+		default:
+			continue
+		}
+		out.Starts = append(out.Starts, s)
+	}
+	return out
+}
+
+// startOfLocked finds the accepted start a gateway record is about. The caller
+// holds acceptedMu.
+func (d *Daemon) startOfLocked(s protocol.PendingStart) (string, *acceptedStart) {
+	for id, e := range d.accepted {
+		if e.Listed && (s.ID == id || s.StartID == id || s.ID == e.Queue || (s.SessionID != "" && s.SessionID == e.Session)) {
+			return id, e
+		}
+	}
+	return "", nil
 }

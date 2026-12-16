@@ -367,8 +367,30 @@ SELECT ref, node_id, owner, project, harness, permissions, state
 FROM worker_starts WHERE ref=sqlc.arg(ref) AND node_id=sqlc.arg(node_id);
 
 -- name: DeclareStartNotStarted :exec
-UPDATE worker_starts SET state='not_started', closed_at=sqlc.arg(closed_at)
+UPDATE worker_starts SET state='not_started', closed_at=sqlc.arg(closed_at), reason=sqlc.arg(reason)
 WHERE ref=sqlc.arg(ref) AND state IN ('open', 'starting');
+
+-- name: SetStartTitle :exec
+UPDATE worker_starts SET title=sqlc.arg(title) WHERE ref=sqlc.arg(ref);
+
+-- A start that failed before or without a machine has no row yet. A closed
+-- start has a running worker, so it did not fail.
+-- name: RecordFailedStart :exec
+INSERT INTO worker_starts(ref,node_id,owner,project,harness,state,created_at,closed_at,caller_agent_id,title,reason)
+VALUES(sqlc.arg(ref),sqlc.arg(node_id),sqlc.arg(owner),sqlc.arg(project),sqlc.arg(harness),'not_started',sqlc.arg(at),sqlc.arg(at),(SELECT agent_id FROM sessions WHERE id=sqlc.arg(owner)),sqlc.arg(title),sqlc.arg(reason))
+ON CONFLICT(ref) DO UPDATE SET state='not_started', closed_at=excluded.closed_at, reason=excluded.reason,
+ title=CASE WHEN excluded.title='' THEN worker_starts.title ELSE excluded.title END
+WHERE worker_starts.state<>'closed';
+
+-- A start whose launch named a session and has not ended: its worktree is
+-- being checked out, or its task is on the way.
+-- name: StartingStarts :many
+SELECT ref, owner, session_id, project, harness, title, created_at FROM worker_starts
+WHERE state IN ('open', 'starting') AND session_id<>'' ORDER BY created_at, ref;
+
+-- name: FailedStarts :many
+SELECT ref, owner, session_id, project, harness, title, reason, closed_at FROM worker_starts
+WHERE state='not_started' AND reason<>'' ORDER BY closed_at, ref;
 
 -- name: OpenStartCount :one
 SELECT COUNT(*) FROM worker_starts WHERE state IN ('open', 'starting');

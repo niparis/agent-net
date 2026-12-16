@@ -55,6 +55,8 @@ func (f *roFakeDaemon) call(_ context.Context, method string, params any) (json.
 		}}})
 	case "list":
 		return json.Marshal(protocol.AgentsResult{Agents: f.agents})
+	case protocol.MethodPendingStarts:
+		return json.Marshal(protocol.PendingStarts{})
 	case "pick_quota":
 		var q protocol.QueryPickQuota
 		json.Unmarshal(raw, &q)

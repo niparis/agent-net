@@ -70,8 +70,8 @@ func TestMigration281SlimsFriction(t *testing.T) {
 			}
 		}
 	})
-	if v, err := s.SchemaVersion(); err != nil || v != baselineSchemaVersion+1 {
-		t.Fatalf("schema version = %d, %v; want %d", v, err, baselineSchemaVersion+1)
+	if v, err := s.SchemaVersion(); err != nil || v < baselineSchemaVersion+1 {
+		t.Fatalf("schema version = %d, %v; want at least %d", v, err, baselineSchemaVersion+1)
 	}
 	if got := queryStrings(t, s, `SELECT name FROM pragma_table_info('friction') WHERE name='digest_id'`); len(got) != 0 {
 		t.Fatalf("friction still has digest_id")

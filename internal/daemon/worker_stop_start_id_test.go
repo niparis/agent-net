@@ -44,8 +44,7 @@ func awaitStartTarget(w *workerNode, t *testing.T, startID, prefix string) {
 }
 
 // An accepted start that waits for room is cancelled with the start id the
-// caller got from worker_start. Until the start is queued, there is nothing to
-// cancel yet, and the stop says so.
+// caller got from worker_start.
 func TestStopByStartIDCancelsAQueuedStart(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
@@ -70,9 +69,6 @@ func TestStopByStartIDCancelsAQueuedStart(t *testing.T) {
 	res := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
 	if res.Status != "accepted" || res.StartID == "" {
 		t.Fatalf("start: %+v", res)
-	}
-	if _, err := pi.call("worker_stop", protocol.WorkerStopRequest{Session: res.StartID}); err == nil || !strings.Contains(err.Error(), "still") {
-		t.Fatalf("a start that is still being judged: stop error %v", err)
 	}
 	close(release)
 	awaitStartTarget(w, t, res.StartID, protocol.QueueIDPrefix)

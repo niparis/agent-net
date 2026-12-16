@@ -974,10 +974,26 @@ func StartRecord(q DBTX, ref, nodeID string) (StartRecordView, error) {
 }
 
 // DeclareStartNotStarted ends an open or starting start that never became a
-// worker.
-func DeclareStartNotStarted(q DBTX, ref string, closedAt int64) error {
-	return New(q).DeclareStartNotStarted(stmtCtx, DeclareStartNotStartedParams{ClosedAt: closedAt, Ref: ref})
+// worker, and keeps why.
+func DeclareStartNotStarted(q DBTX, ref string, closedAt int64, reason string) error {
+	return New(q).DeclareStartNotStarted(stmtCtx, DeclareStartNotStartedParams{ClosedAt: closedAt, Reason: reason, Ref: ref})
 }
+
+// SetStartTitle keeps the title of a tracked start.
+func SetStartTitle(q DBTX, ref, title string) error {
+	return New(q).SetStartTitle(stmtCtx, SetStartTitleParams{Title: title, Ref: ref})
+}
+
+// RecordFailedStart keeps a start that never became a worker, with its reason.
+func RecordFailedStart(q DBTX, in RecordFailedStartParams) error {
+	return New(q).RecordFailedStart(stmtCtx, in)
+}
+
+// StartingStarts lists the launched starts that have not ended, oldest first.
+func StartingStarts(q DBTX) ([]StartingStartsRow, error) { return New(q).StartingStarts(stmtCtx) }
+
+// FailedStarts lists the kept failed starts, oldest first.
+func FailedStarts(q DBTX) ([]FailedStartsRow, error) { return New(q).FailedStarts(stmtCtx) }
 
 // OpenStartCount counts the starts that are open or starting.
 func OpenStartCount(q DBTX) (int, error) {

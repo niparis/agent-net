@@ -134,6 +134,9 @@ func (d *Daemon) sendQueuedTask(ctx context.Context, p protocol.WorkerQueuedStar
 	if p.Owner == "" || p.SessionID == "" || (d.sessionByID(p.Owner) == nil && p.Owner != d.ctoSessionID()) {
 		return errors.New("the owner of this queued start is not a session of this machine")
 	}
+	if d.taskHeldBack(p.SessionID) {
+		return errStartCancelled
+	}
 	key := ""
 	if p.Ref != "" {
 		// One key per start: a relayed task that is sent again stores once.

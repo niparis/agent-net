@@ -1971,7 +1971,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_worker_stop",
-    "description": "Stop a worker you started, or cancel a queued start. Its worktree is kept.",
+    "description": "Stop a worker you started, or cancel a start that is still being judged, queued or starting. Its worktree is kept.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1995,7 +1995,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_workers_find",
-    "description": "Find workers with their caller, model, difficulty, state and run time. detail full adds the start time and the recorded cause of the latest run's failure or rework. Defaults to running workers you started.",
+    "description": "Find workers with their caller, model, difficulty, state and run time. Starts with no worker yet are listed too, with state judging, queued (with position), starting or failed (with reason); their id (a_... or q_...) is also what cancels them. detail full adds the start time and the recorded cause of the latest run's failure or rework. Defaults to running workers and pending starts that you asked for.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2015,7 +2015,7 @@ export const TOOL_CATALOG = [
             "ended",
             "any"
           ],
-          "description": "Filter by current state.",
+          "description": "running includes starts that are still judging, queued or starting; ended includes starts that failed.",
           "default": "running"
         },
         "project": {

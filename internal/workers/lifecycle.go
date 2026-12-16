@@ -99,6 +99,11 @@ func (c *Coordinator) StartReport(ctx context.Context, nodeID string, p protocol
 	if !ok || owner.NodeID != nodeID {
 		return reject("owner session %q does not belong to this node", p.Owner)
 	}
+	if p.Status == protocol.StartReportNotStarted {
+		if err := c.store.RecordFailedStart(nodeID, p.ID, p.Owner, p.Project, p.Harness, p.Title, p.Note); err != nil {
+			return protocol.RetryableError{Err: err}
+		}
+	}
 	c.event("worker.start_report", nodeID, p.Owner, "",
 		strings.TrimPrefix(c.deps.Pairs("project", p.Project, "harness", p.Harness, "status", p.Status, "note", oneLine(p.Note, maxNotStartedReason)), " "))
 	if owner.Harness == "bot" || protocol.IsOwner(owner.Harness) {
