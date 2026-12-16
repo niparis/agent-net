@@ -210,6 +210,10 @@ func TestOfflineStepWakeDoesNotLoadAgentPlacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The submit asks for a dispatch pass of its own, and that pass loads the
+	// owner's agent too. Run it and wait here, so the counts below cover the
+	// wake call alone.
+	r.g.dispatchStepTasks(context.Background())
 	var reads, agents int
 	r.s.connector.SetObserver(func(st sqlitecache.Statement) {
 		if strings.Contains(st.Query, "WHERE s.archived_at=0 AND s.id = ?") {
