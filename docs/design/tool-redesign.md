@@ -389,8 +389,9 @@ identical. Do not use a resource link for essential content.
 
 The `detail` parameter on lists selects concise or full records. Concise records
 contain all fields marked required; full records add the optional fields defined
-for that row when available. Message search never includes full bodies; use
-`agent_message_get` for chunks. Full session detail adds folder, branch, remote, function, expertise, capabilities,
+for that row when available. A full message row carries the body, cut at
+`max_bytes`; `truncated` says when it was cut, and reading the message by ID
+pages the rest. Full session detail adds folder, branch, remote, function, expertise, capabilities,
 purpose, rules, delegation and worker facts where applicable. Concise session
 rows retain all required fields and omit those additions. `task_started` is the
 recorded start of the announced task, not last activity; use null when unknown.
@@ -530,7 +531,7 @@ CTO input schema (all other fields and the output are identical):
 
 ### agent_messages_find
 
-Find messages by conversation, peer, direction or time. Rows hold a short text preview; use agent_message_get for the full body.
+Find messages by conversation, peer, direction or time. Rows hold a short text preview; detail full carries the body, cut at max_bytes.
 
 Roles: agent, worker, CTO. Hints: `R-I-`.
 

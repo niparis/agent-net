@@ -278,3 +278,61 @@ func TestMessagesFindLargePeerHistoryPagesMatches(t *testing.T) {
 		t.Fatalf("messages calls = %d, want 2", calls)
 	}
 }
+
+// A list in full detail carries each message's whole body; concise keeps the
+// first line. A body over max_bytes comes back as one chunk, marked cut.
+func TestMessagesFindFullDetailReturnsWholeBody(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "n_me")
+	f := roReadFixture()
+	body := "first line\nsecond line\nthird line"
+	f.messages = []protocol.Message{roMessageAt("m_full", time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC), "s_peer", "s_me", body)}
+	cs := connect(t, f.call)
+
+	concise := roPageItems(t, roCall(t, cs, "agent_messages_find", map[string]any{}))[0]
+	roFrame(t, "list (concise) row", concise)
+	if concise["text"] != "first line" || concise["truncated"] != true {
+		t.Errorf("concise row text = %q truncated = %v, want the first line, cut", concise["text"], concise["truncated"])
+	}
+	full := roPageItems(t, roCall(t, cs, "agent_messages_find", map[string]any{"detail": "full"}))[0]
+	roFrame(t, "list (detail full) row", full)
+	if full["text"] != body || full["truncated"] != false {
+		t.Errorf("full row text = %q truncated = %v, want the whole body, not cut", full["text"], full["truncated"])
+	}
+
+	long := strings.Repeat("aé日🙂z", 1000)
+	f.messages = []protocol.Message{roMessageAt("m_long", time.Date(2026, 1, 1, 11, 0, 1, 0, time.UTC), "s_peer", "s_me", long)}
+	cut := roPageItems(t, roCall(t, cs, "agent_messages_find", map[string]any{"detail": "full", "max_bytes": 256}))[0]
+	roFrame(t, "list (detail full, max_bytes 256) row", cut)
+	text, _ := cut["text"].(string)
+	if len(text) > 256 || !utf8.ValidString(text) || cut["truncated"] != true {
+		t.Errorf("a %d-byte body at max_bytes 256 came back as %d bytes (valid %v), truncated %v", len(long), len(text), utf8.ValidString(text), cut["truncated"])
+	}
+}
+
+// The by-id read names both parties with their current session names, as the
+// list does, not with the name stored when the message was sent.
+func TestMessageReadNamesUseCurrentSessionNames(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "n_me")
+	f := roReadFixture()
+	message := roMessageAt("m_renamed", time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC), "s_peer", "s_me", "hello")
+	message.FromName = "Video Rendering Script Execution Status"
+	f.messages = []protocol.Message{message}
+	f.message = message
+	cs := connect(t, f.call)
+
+	listed := roPageItems(t, roCall(t, cs, "agent_messages_find", map[string]any{}))[0]
+	roFrame(t, "list row", listed)
+	if from := listed["from"].(map[string]any); from["name"] != "peer" {
+		t.Fatalf("list names the sender %q, want the current name peer", from["name"])
+	}
+	out := roCall(t, cs, "agent_messages_find", map[string]any{"id": "m_renamed"})
+	roFrame(t, "read by id", out)
+	for name, row := range map[string]map[string]any{"items[0]": roPageItems(t, out)[0], "message": out["message"].(map[string]any)} {
+		if from := row["from"].(map[string]any); from["name"] != "peer" {
+			t.Errorf("%s names the sender %q, want the current name peer", name, from["name"])
+		}
+		if to := row["to"].(map[string]any); to["name"] != "me" {
+			t.Errorf("%s names the recipient %q, want the current name me", name, to["name"])
+		}
+	}
+}
