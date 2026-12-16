@@ -19,6 +19,10 @@ import (
 const callerTaskOwner = "/caller"
 const mergerTaskOwner = "/merger"
 
+// stepClaimLine keeps a finished step to one call: a report takes an unclaimed
+// step, so a claim is for work that others must not start meanwhile.
+const stepClaimLine = "Report from your session with agent_step_report; it needs no claim first. Call agent_step_claim only before long work, so no other session starts it (agent-net test-run records a run only under a claimed test step), or to name a reviewer."
+
 // runHasTest says whether a handed-out run includes the test step before
 // merge, whose task carries the test history and machine facts.
 func runHasTest(run []protocol.StepRef) bool {
@@ -621,7 +625,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 				if doneText := changeDoneText(c, t.session, []protocol.StepRef{t.ref}); doneText != "" {
 					body += "\n" + doneText
 				}
-				body += "\nClaim the task with agent_step_claim before starting, then report the result with agent_step_report from your session."
+				body += "\n" + stepClaimLine
 			}
 			if doneLine := changeDoneLine(c, t.session, []protocol.StepRef{t.ref}); doneLine != "" {
 				line += doneLine
@@ -677,7 +681,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 		if doneText := changeDoneText(c, t.session, run); doneText != "" {
 			body += "\n" + doneText
 		}
-		body += "\nClaim and report each step in order: " + order + "."
+		body += "\nReport each step in order: " + order + ".\n" + stepClaimLine
 		if doneLine := changeDoneLine(c, t.session, run); doneLine != "" {
 			line += doneLine
 		}
@@ -757,9 +761,9 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 			if len(included) > 1 {
 				prefix = "Change " + item.targets[0].id + ": "
 			}
-			lines = append(lines, prefix+"Claim and report each step in order: "+item.order+".")
+			lines = append(lines, prefix+"Report each step in order: "+item.order+".")
 		}
-		lines = append(lines, "Claim each task with agent_step_claim before starting, then report the result with agent_step_report from your session. Use agent_changes_find for change details.", protocol.FrictionReportLine)
+		lines = append(lines, stepClaimLine+" Use agent_changes_find for change details.", protocol.FrictionReportLine)
 		m.Body = strings.Join(lines, "\n")
 	}
 	if err = insertNotice(tx, m); err != nil {

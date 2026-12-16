@@ -125,7 +125,7 @@ func TestStepPairReleaseVerifyOneMessage(t *testing.T) {
 	if !strings.Contains(body, "steps: release, verify (after merge)") {
 		t.Fatalf("pair line missing from:\n%s", body)
 	}
-	if !strings.Contains(body, "Claim and report each step in order: release, then verify.") {
+	if !strings.Contains(body, "Report each step in order: release, then verify.") {
 		t.Fatalf("order guidance missing from:\n%s", body)
 	}
 	if !strings.HasSuffix(strings.TrimSpace(body), protocol.FrictionReportLine) {
@@ -300,7 +300,7 @@ func TestStepPairAfterMergePairsOnlyNextStep(t *testing.T) {
 	if !strings.Contains(bodies[0], "steps: test, release (after merge)") {
 		t.Fatalf("pair line missing from:\n%s", bodies[0])
 	}
-	if !strings.Contains(bodies[0], "Claim and report each step in order: test, then release.") {
+	if !strings.Contains(bodies[0], "Report each step in order: test, then release.") {
 		t.Fatalf("order guidance missing from:\n%s", bodies[0])
 	}
 	var verifyTasks int
