@@ -44,7 +44,9 @@ delivered and returns them in the answer. Pi appends the text to the tool
 result, which the model reads next. OpenCode has no hook that changes a tool
 result, so the plugin holds the text and adds it to the system prompt of the
 next model request, as it does for hints. Each plugin keeps the IDs it showed
-and never shows one twice. Nothing is pushed to the plugin for it.
+and never shows one twice. Nothing is pushed to the plugin for it. On
+OpenCode only the main session asks and gets the text: a tool call of a
+subagent leaves the message held.
 
 **c3. Codex is pushed by the daemon.** Codex has no hook at a tool call, but its
 app server takes input into the running turn with `turn/steer`. The daemon keeps

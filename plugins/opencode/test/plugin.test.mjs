@@ -1616,7 +1616,7 @@ async function withToolHooks(fn) {
   const stop = await plugin.setup(c.ctx);
   await until("hello for " + sid, () => registered(sid));
   try {
-    await fn(hooked, sid);
+    await fn(hooked, sid, sessions, c);
   } finally {
     stop();
   }
@@ -1636,6 +1636,33 @@ await test("an urgent message is collected after a tool call and goes into the n
       const again = { sessionID: sid, system: [{ type: "text", text: "x" }] };
       hooked.context(again);
       if (again.system.some((p) => p.text.includes("STOP copying"))) throw new Error("shown twice");
+    } finally {
+      urgentReply = {};
+    }
+  });
+});
+
+await test("a subagent neither takes nor sees an urgent message; the main session gets it (decision 0180)", async () => {
+  await withToolHooks(async (hooked, sid, sessions, c) => {
+    const child = sid + "_child";
+    sessions.set(child, session(child, "/work/h", 0, { parentID: sid }));
+    c.emit({ type: "session.execution.started", data: { sessionID: child } });
+    await until("the child is known as a subagent", () => statuses.some((s) => s.id === sid));
+    urgentReply = { messages: [{ message_id: "m_00000000000000u2", sender_name: "chief", sender_session_id: "s_c", sender_harness: "claude", message_type: "request", body: "STOP the release" }] };
+    const toolDone = (sessionID) => hooked["tool:execute.after"]({ tool: "read", sessionID, id: "c1", input: {}, status: "completed", result: { content: "x" } });
+    const nextRequest = (sessionID) => {
+      const input = { sessionID, system: [{ type: "text", text: "You are OpenCode." }] };
+      hooked.context(input);
+      return input.system.map((p) => p.text).join("\n");
+    };
+    try {
+      const before = calls.length;
+      await toolDone(child);
+      if (calls.slice(before).some(([m]) => m === "urgent_take")) throw new Error("the subagent took the message");
+      // A subagent runs in the background, so it can ask the model first.
+      await toolDone(sid);
+      if (nextRequest(child).includes("STOP the release")) throw new Error("the subagent got the message");
+      if (!nextRequest(sid).includes("STOP the release")) throw new Error("the main session lost the message");
     } finally {
       urgentReply = {};
     }
