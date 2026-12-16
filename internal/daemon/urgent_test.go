@@ -348,6 +348,26 @@ func TestUrgentTakePastItsDeadlineDeliversTheNormalWay(t *testing.T) {
 	})
 }
 
+// A hook inside a subagent cannot show the message to the main conversation, so
+// its take sends it to the inbox and answers with nothing.
+func TestUrgentTakeForTheInboxDeliversTheNormalWay(t *testing.T) {
+	t.Parallel()
+	g, n, fa, _, stop := busyWithUrgent(t, nil)
+	raw := cliClient(t, n).mustCall(protocol.MethodUrgentTake, protocol.UrgentTakeRequest{Harness: "fake", NativeID: "nc", ToInbox: true})
+	var res protocol.UrgentTakeResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Text != "" || len(res.Messages) != 0 || len(fa.collected()) != 0 {
+		t.Fatalf("answer %+v and inline %+v, want nothing shown to the caller", res, fa.collected())
+	}
+	eventually(t, "the message is in the inbox and delivered at the gateway", func() bool {
+		m, ok, err := g.gw.Store().Message(stop)
+		got := fa.delivered()
+		return err == nil && ok && m.State == protocol.StateDelivered && len(got) == 1 && got[0].ID == stop
+	})
+}
+
 // The cost of one urgent_take that finds nothing, as a Pi or OpenCode plugin
 // pays it after every tool call: one request on its open local socket.
 // It only measures, so it runs on request:

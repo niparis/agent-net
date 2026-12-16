@@ -38,6 +38,10 @@ type UrgentTakeRequest struct {
 	// hands a message over after it, so a caller that gave up has not left a
 	// message marked delivered that nobody saw. 0 means the daemon's own limit.
 	DeadlineMS int `json:"deadline_ms,omitempty"`
+	// ToInbox asks for the normal delivery, to the session's inbox, and an
+	// empty answer: the caller runs in a place where the main conversation
+	// would not read what it is shown.
+	ToInbox bool `json:"to_inbox,omitempty"`
 }
 
 // UrgentTakeResult is the answer to MethodUrgentTake. A Claude Code hook gets
