@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -126,7 +127,7 @@ func externalReconcile(c protocol.Change) protocol.ChangeReconcileRequest {
 func stepClosedNotices(t *testing.T, r *deliveryRig, session string) int {
 	t.Helper()
 	var n int
-	if err := r.s.db.QueryRow(`SELECT count(*) FROM messages WHERE recipient=? AND body LIKE '%step closed%'`, session).Scan(&n); err != nil {
+	if err := r.s.db.QueryRow(`SELECT count(*) FROM messages WHERE recipient=? AND body LIKE '[agent-net step closed]%'`, session).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -421,7 +422,7 @@ func noWorkReconcile(c protocol.Change) protocol.ChangeReconcileRequest {
 
 func noWorkNotices(t *testing.T, r *deliveryRig, session string) []string {
 	t.Helper()
-	rows, err := r.s.db.Query(`SELECT body FROM messages WHERE recipient=? AND body LIKE '%no work recorded%'`, session)
+	rows, err := r.s.db.Query(`SELECT body FROM messages WHERE recipient=? AND body LIKE '[agent-net no work recorded]%'`, session)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -534,8 +535,15 @@ func TestDeliveryReconcileExternalMergeTellsCaller(t *testing.T) {
 	if _, err := deliveryCall[protocol.ChangeView](r, r.a, protocol.FrameChangeReconcile, externalPRReconcile(c, true)); err != nil {
 		t.Fatal(err)
 	}
+	// The after-merge step tasks for the caller are written by a dispatch pass
+	// that runs after the reconcile. Force that pass here, so the step tasks
+	// message exists before the notices are read.
+	r.g.dispatchStepTasks(context.Background())
+	r.g.flushStepTaskBatches()
+	// Match the notice by its own header. A step tasks message quotes the merge
+	// note as evidence, so a phrase match would count it too.
 	var bodies []string
-	rows, err := r.s.db.Query(`SELECT body FROM messages WHERE recipient=? AND body LIKE '%merged outside agent-net%' AND sender='agent-net'`, c.Caller)
+	rows, err := r.s.db.Query(`SELECT body FROM messages WHERE recipient=? AND body LIKE '[agent-net merged outside]%' AND sender='agent-net'`, c.Caller)
 	if err != nil {
 		t.Fatal(err)
 	}
