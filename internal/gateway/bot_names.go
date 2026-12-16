@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -108,13 +110,12 @@ func (s *Store) touchBotNamed(app App, raw string) (string, error) {
 		return "", err
 	}
 	id := protocol.NewID("s")
-	if _, err = tx.Exec(`INSERT INTO sessions (id,node_id,harness,native_id,name,status,last_seen,last_active,online,created_at,agent_id)
-		VALUES (?,?,'bot',?,?,'idle',?,?,1,?,?)
-		ON CONFLICT (node_id,harness,native_id) DO UPDATE SET last_seen=excluded.last_seen, last_active=excluded.last_active, online=1, agent_id=excluded.agent_id`,
-		id, app.ID, botNativePrefix+key, display, now, now, now, agent); err != nil {
+	q := dbsessions.On(tx)
+	if err = q.TouchBotAliasSession(stmtCtx, dbsessions.TouchBotAliasSessionParams{ID: id, NodeID: app.ID, NativeID: botNativePrefix + key, Name: display,
+		LastSeen: now, LastActive: now, CreatedAt: now, AgentID: sql.NullString{String: agent, Valid: true}}); err != nil {
 		return "", err
 	}
-	if err = tx.QueryRow(`SELECT id FROM sessions WHERE node_id=? AND harness='bot' AND native_id=?`, app.ID, botNativePrefix+key).Scan(&id); err != nil {
+	if id, err = q.BotSessionID(stmtCtx, dbsessions.BotSessionIDParams{NodeID: app.ID, NativeID: botNativePrefix + key}); err != nil {
 		return "", err
 	}
 	return id, tx.Commit()
@@ -122,18 +123,13 @@ func (s *Store) touchBotNamed(app App, raw string) (string, error) {
 
 // botNames lists the names each app has used, sorted, without the app suffix.
 func (s *Store) botNames() (map[string][]string, error) {
-	rows, err := s.db.Query(`SELECT s.node_id, s.name, a.name FROM sessions s JOIN apps a ON a.id=s.node_id WHERE s.harness='bot' AND substr(s.native_id,1,3)='as:' ORDER BY lower(s.name), s.id`)
+	rows, err := dbsessions.On(s.db).BotAliasNames(stmtCtx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string][]string{}
-	for rows.Next() {
-		var app, display, appName string
-		if err = rows.Scan(&app, &display, &appName); err != nil {
-			return nil, err
-		}
-		out[app] = append(out[app], strings.TrimSuffix(display, " ("+appName+")"))
+	for _, r := range rows {
+		out[r.NodeID] = append(out[r.NodeID], strings.TrimSuffix(r.Name, " ("+r.AppName+")"))
 	}
-	return out, rows.Err()
+	return out, nil
 }

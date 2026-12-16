@@ -8,6 +8,7 @@ import (
 	"time"
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/temppath"
 )
@@ -111,24 +112,18 @@ func sortProjects(out []protocol.ProjectView) {
 // send no repository info are grouped by working folder and named after it.
 // name, when set, keeps only projects with that name (case-insensitive).
 func (s *Store) seenProjects(name string) ([]protocol.ProjectView, error) {
-	rows, err := s.db.Query(`SELECT s.node_id, n.hostname, s.harness, s.cwd, s.online, s.last_seen,
-		s.repo_root, s.repo_project, s.repo_remote, s.repo_worktree, s.no_project
-		FROM sessions s JOIN nodes n ON n.id = s.node_id WHERE s.archived_at=0 AND s.harness != 'owner' ORDER BY s.last_seen DESC, s.id`)
+	rows, err := dbsessions.On(s.db).SeenSessionFolders(stmtCtx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	type key struct{ node, path string }
 	byKey := map[key]*protocol.ProjectView{}
 	harness := map[key]map[string]bool{}
 	var order []key
-	for rows.Next() {
-		var node, host, h, cwd, root, project, remote, worktree string
-		var online, noProject int
-		var seen int64
-		if err := rows.Scan(&node, &host, &h, &cwd, &online, &seen, &root, &project, &remote, &worktree, &noProject); err != nil {
-			return nil, err
-		}
+	for _, row := range rows {
+		node, host, h, cwd := row.NodeID, row.Hostname, row.Harness, row.Cwd
+		root, project, remote, worktree := row.RepoRoot, row.RepoProject, row.RepoRemote, row.RepoWorktree
+		online, noProject, seen := int(row.Online), int(row.NoProject), row.LastSeen
 		path := root
 		if path == "" {
 			path = cwd
@@ -169,9 +164,6 @@ func (s *Store) seenProjects(name string) ([]protocol.ProjectView, error) {
 			p.Online++
 		}
 		harness[k][h] = true
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	out := make([]protocol.ProjectView, 0, len(order))
 	for _, k := range order {
@@ -484,7 +476,7 @@ func (s *Store) Prune(r Retention) (PruneResult, error) {
 		if err != nil {
 			return res, err
 		}
-		result, err := tx.Exec(`DELETE FROM sessions WHERE archived_at=0 AND pinned_at=0 AND owner_used_at < ? AND last_active < ? AND harness <> 'bot' AND worker_retained = 0 AND online = 0 AND last_seen < ?`, cut, cut, cut)
+		result, err := dbsessions.On(tx).DeleteAgedSessions(stmtCtx, dbsessions.DeleteAgedSessionsParams{OwnerUsedAt: cut, LastActive: cut, LastSeen: cut})
 		if err != nil {
 			return res, err
 		}
@@ -548,23 +540,15 @@ func contains(list []string, s string) bool {
 // and were seen within the last window. A resolved model name prefers the one
 // the machine uses most (protocol.ResolveModel).
 func (s *Store) ModelUsage(nodeID, harness string, window time.Duration) (map[string]int, error) {
-	rows, err := s.db.Query(`SELECT model, COUNT(*) FROM sessions
-		WHERE node_id = ? AND harness = ? AND model != '' AND last_seen >= ? GROUP BY model`,
-		nodeID, harness, s.now().Add(-window).UnixNano())
+	rows, err := dbsessions.On(s.db).ModelUsage(stmtCtx, dbsessions.ModelUsageParams{NodeID: nodeID, Harness: harness, LastSeen: s.now().Add(-window).UnixNano()})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]int{}
-	for rows.Next() {
-		var m string
-		var n int
-		if err := rows.Scan(&m, &n); err != nil {
-			return nil, err
-		}
-		out[m] = n
+	for _, r := range rows {
+		out[r.Model] = int(r.N)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // RecordModelFailure notes that a worker on a node failed on a model call

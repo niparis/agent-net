@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -40,7 +41,7 @@ func (s *Store) RegisterCTOSession(node string) (string, error) {
 	if id == "" {
 		id = protocol.NewID("s")
 	}
-	if _, err = tx.Exec(`UPDATE sessions SET node_id=? WHERE id=? AND harness='cto'`, node, id); err != nil {
+	if err = dbsessions.On(tx).MoveCTOSession(stmtCtx, dbsessions.MoveCTOSessionParams{NodeID: node, ID: id}); err != nil {
 		return "", err
 	}
 	id, _, err = s.upsertSessionTx(tx, node, protocol.SessionInfo{SessionID: id, Harness: "cto", NativeID: "cto", Name: "CTO", Status: "idle", Delivery: "cto"}, true)
@@ -50,7 +51,7 @@ func (s *Store) RegisterCTOSession(node string) (string, error) {
 	if _, err = tx.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES('cto_session',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, id, s.now().UnixNano()); err != nil {
 		return "", err
 	}
-	if _, err = tx.Exec(`UPDATE sessions SET name_fixed=0, function='', announced_project='', capabilities='[]', task='', expertise='', task_started=0, announced_at=0 WHERE id=?`, id); err != nil {
+	if err = dbsessions.On(tx).ResetCTOProfile(stmtCtx, id); err != nil {
 		return "", err
 	}
 	if err := tx.Commit(); err != nil {
@@ -78,6 +79,5 @@ func (s *Store) RoleNetwork() (protocol.RoleNetwork, error) {
 // SetCTOPresence records the CTO's runtime state. Only the host of the
 // registered CTO can report it.
 func (s *Store) SetCTOPresence(nodeID, sessionID, status string) error {
-	_, err := s.db.Exec(`UPDATE sessions SET status=?, last_seen=? WHERE id=? AND node_id=? AND harness='cto' AND id=(SELECT value FROM gateway_state WHERE key='cto_session')`, status, s.now().UnixNano(), sessionID, nodeID)
-	return err
+	return dbsessions.On(s.db).SetCTOPresence(stmtCtx, dbsessions.SetCTOPresenceParams{Status: status, LastSeen: s.now().UnixNano(), ID: sessionID, NodeID: nodeID})
 }

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -38,16 +39,8 @@ func (s *Store) ArchiveSessions(q protocol.SessionsArchiveRequest) (protocol.Ses
 		return out, err
 	}
 	defer tx.Rollback()
-	where := "s.archived_at=0"
-	if q.Restore {
-		where = "s.archived_at<>0"
-	}
-	var args []any
-	if q.Project != nil {
-		where += ` AND CASE WHEN s.no_project<>0 THEN '' ELSE COALESCE(NULLIF(s.repo_project,''),s.announced_project) END=?`
-		args = append(args, *q.Project)
-	}
-	agents, err := s.queryAgentsTx(tx, where+` AND (n.id IS NOT NULL OR s.harness='bot')`, args...)
+	where, args := dbsessions.ArchiveScopeWhere(q.Restore, q.Project)
+	agents, err := s.queryAgentsTx(tx, where, args...)
 	if err != nil {
 		return out, err
 	}
@@ -95,12 +88,11 @@ func (s *Store) ArchiveSessions(q protocol.SessionsArchiveRequest) (protocol.Ses
 		kept := out.Sessions[:0]
 		ids = ids[:0]
 		for _, a := range out.Sessions {
-			var ended bool
-			err = tx.QueryRow(`SELECT worker_run_active=0 AND EXISTS(SELECT 1 FROM worker_runs WHERE session_id=sessions.id AND ended_at>0) FROM sessions WHERE id=?`, a.SessionID).Scan(&ended)
+			ended, err := dbsessions.On(tx).HasEndedRun(stmtCtx, a.SessionID)
 			if err != nil {
 				return out, err
 			}
-			if ended {
+			if ended.Bool {
 				kept = append(kept, a)
 				ids = append(ids, a.SessionID)
 			}
@@ -109,9 +101,11 @@ func (s *Store) ArchiveSessions(q protocol.SessionsArchiveRequest) (protocol.Ses
 	}
 	for i := range out.Sessions {
 		a := &out.Sessions[i]
-		if err := tx.QueryRow(`SELECT CASE WHEN s.no_project<>0 THEN '' ELSE COALESCE(NULLIF(s.repo_project,''),s.announced_project) END FROM sessions s WHERE s.id=?`, a.SessionID).Scan(&a.Project); err != nil {
+		project, err := dbsessions.On(tx).ArchiveProject(stmtCtx, a.SessionID)
+		if err != nil {
 			return out, err
 		}
+		a.Project = project
 	}
 	out.Count = len(out.Sessions)
 	if q.Expected != nil {
@@ -135,7 +129,7 @@ func (s *Store) ArchiveSessions(q protocol.SessionsArchiveRequest) (protocol.Ses
 		stamp = 0
 	}
 	for _, id := range ids {
-		if _, err = tx.Exec(`UPDATE sessions SET archived_at=? WHERE id=?`, stamp, id); err != nil {
+		if err = dbsessions.On(tx).SetArchivedAt(stmtCtx, dbsessions.SetArchivedAtParams{ArchivedAt: stamp, ID: id}); err != nil {
 			return out, err
 		}
 		if q.Restore {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -55,7 +56,7 @@ func (s *Store) removeMachine(id string) error {
 	if n != 1 {
 		return reject("unknown or removed machine")
 	}
-	if _, err = tx.Exec(`UPDATE sessions SET online=0 WHERE node_id=?`, id); err != nil {
+	if err = dbsessions.On(tx).DisconnectRemovedMachine(stmtCtx, id); err != nil {
 		return err
 	}
 	return tx.Commit()

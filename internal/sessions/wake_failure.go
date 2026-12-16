@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -84,7 +85,7 @@ func (s *Store) FailWake(session, attempt, reason string) ([]protocol.Message, e
 	}
 	defer tx.Rollback()
 	now := s.now()
-	if _, err := tx.Exec(`UPDATE sessions SET wake_failed_at=?, wake_failed_reason=? WHERE id=?`, now.UnixNano(), reason, session); err != nil {
+	if err := dbsessions.On(tx).RecordWakeFailure(stmtCtx, dbsessions.RecordWakeFailureParams{WakeFailedAt: now.UnixNano(), WakeFailedReason: reason, ID: session}); err != nil {
 		return nil, err
 	}
 	rows, err := tx.Query(`SELECT DISTINCT sender FROM messages WHERE recipient=? AND state='stored' AND expires_at>?`, session, now.UnixNano())
@@ -129,8 +130,7 @@ func (s *Store) wakeFailureNotice(tx *sql.Tx, to, session, attempt, reason strin
 	if to == "agent-net" {
 		return none, false, nil
 	}
-	var harness string
-	err := tx.QueryRow(`SELECT harness FROM sessions WHERE id=?`, to).Scan(&harness)
+	harness, err := dbsessions.On(tx).SessionHarness(stmtCtx, to)
 	if errors.Is(err, sql.ErrNoRows) {
 		return none, false, nil
 	}
@@ -169,16 +169,14 @@ func (s *Store) wakeFailureNotice(tx *sql.Tx, to, session, attempt, reason strin
 func WakeNoticeName(q interface {
 	QueryRow(query string, args ...any) *sql.Row
 }, session string) (string, error) {
-	var name string
-	err := q.QueryRow(`SELECT COALESCE((SELECT NULLIF(name,'') FROM sessions WHERE id=?),?)`, session, session).Scan(&name)
-	return name, err
+	return dbsessions.On(q).NoticeName(stmtCtx, session)
 }
 
 // WakeFailure returns the reason of a session's last failed wake, if it has
 // not been cleared by a wake that worked.
 func (s *Store) WakeFailure(session string) (string, bool) {
-	var reason string
-	if err := s.db.QueryRow(`SELECT wake_failed_reason FROM sessions WHERE id=? AND wake_failed_at>0`, session).Scan(&reason); err != nil {
+	reason, err := dbsessions.On(s.db).WakeFailureReason(stmtCtx, session)
+	if err != nil {
 		return "", false
 	}
 	return reason, true
@@ -186,6 +184,5 @@ func (s *Store) WakeFailure(session string) (string, bool) {
 
 // ClearWakeFailure forgets a session's failed wake after a wake worked.
 func (s *Store) ClearWakeFailure(session string) error {
-	_, err := s.db.Exec(`UPDATE sessions SET wake_failed_at=0,wake_failed_reason='' WHERE id=? AND wake_failed_at>0`, session)
-	return err
+	return dbsessions.On(s.db).ClearWakeFailure(stmtCtx, session)
 }

@@ -1,6 +1,9 @@
 package gateway
 
-import "github.com/niparis/agent-net/internal/protocol"
+import (
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
+	"github.com/niparis/agent-net/internal/protocol"
+)
 
 // RestoreMergerRegistrations restores registrations without changing routing
 // edges or pipeline settings.
@@ -17,8 +20,8 @@ func (s *Store) RestoreMergerRegistrations(project string, saved []protocol.Merg
 		if q.Project != project || q.NodeID == "" || q.SessionID == "" {
 			return reject("invalid merger snapshot")
 		}
-		var valid bool
-		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=? AND s.node_id=? AND `+sessionRepoSQL+`=? AND s.worker='')`, q.SessionID, q.NodeID, project).Scan(&valid); err != nil {
+		valid, err := dbsessions.On(tx).IsRepoSession(stmtCtx, repoSession(q.SessionID, q.NodeID, project))
+		if err != nil {
 			return err
 		}
 		if !valid {

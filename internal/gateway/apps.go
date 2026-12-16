@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -227,7 +228,7 @@ func (s *Store) RenameApp(id, name string) error {
 	} else if n == 0 {
 		return sql.ErrNoRows
 	}
-	if _, err = tx.Exec("UPDATE sessions SET name=? WHERE harness='bot' AND native_id=?", name, id); err != nil {
+	if err = dbsessions.On(tx).RenameBotSessions(stmtCtx, dbsessions.RenameBotSessionsParams{Name: name, NativeID: id}); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {

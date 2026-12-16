@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -75,15 +75,12 @@ func (s *Store) ReserveSessionAgent(node string, p protocol.SessionAgentReservat
 		}
 		return reject("Agent choice for %s failed; session uses the Repo-owner default", p.Ref)
 	}
-	var allowed, registered bool
-	var existing, role string
-	if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0),
-		EXISTS(SELECT 1 FROM sessions WHERE node_id=? AND harness=? AND native_id=?),
-		(SELECT COALESCE(json_group_array(id),'[]') FROM sessions WHERE node_id=?),
-		COALESCE((SELECT role FROM agents WHERE id=?),'')`, p.AgentID, node, p.Harness, p.NativeID, node, p.AgentID).Scan(&allowed, &registered, &existing, &role); err != nil {
+	state, err := dbsessions.On(tx).AgentStartState(stmtCtx, dbsessions.AgentStartStateParams{Agent: p.AgentID, NodeID: node, Harness: p.Harness, NativeID: p.NativeID})
+	if err != nil {
 		return err
 	}
-	if !allowed {
+	role := state.Role
+	if !state.Allowed {
 		return reject("unknown or tombstoned Agent %q", p.AgentID)
 	}
 	// I5 (decision 0193): the one start refused is one that breaks the tree.
@@ -100,10 +97,10 @@ func (s *Store) ReserveSessionAgent(node string, p protocol.SessionAgentReservat
 	case p.Ref != "" && p.Cwd == "":
 		return reject("pending start needs cwd")
 	case p.Ref != "":
-		_ = json.Unmarshal([]byte(existing), &a.existing)
+		_ = json.Unmarshal([]byte(state.Existing), &a.existing)
 	case p.NativeID == "":
 		return nil
-	case registered:
+	case state.Registered:
 		return reject("session is already registered; its Agent cannot be selected at start")
 	default:
 		a.ref = p.NativeID
@@ -153,8 +150,7 @@ func (s *Store) heldSQL(alias string) (string, []any) {
 	h := &s.holds
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	var parts []string
-	var args []any
+	var holds []dbsessions.Hold
 	for _, a := range h.agents {
 		if a.native != "" {
 			continue
@@ -165,15 +161,9 @@ func (s *Store) heldSQL(alias string) (string, []any) {
 				failed = append(failed, f.native)
 			}
 		}
-		existing, _ := json.Marshal(a.existing)
-		natives, _ := json.Marshal(failed)
-		parts = append(parts, `(`+alias+`.node_id=? AND `+alias+`.harness=? AND `+alias+`.worker='' AND `+alias+`.id NOT IN (SELECT value FROM json_each(?)) AND `+alias+`.native_id NOT IN (SELECT value FROM json_each(?)))`)
-		args = append(args, a.node, a.harness, string(existing), string(natives))
+		holds = append(holds, dbsessions.Hold{Node: a.node, Harness: a.harness, Existing: a.existing, Failed: failed})
 	}
-	if len(parts) == 0 {
-		return "0", nil
-	}
-	return "(" + strings.Join(parts, " OR ") + ")", args
+	return dbsessions.HeldWhere(alias, holds)
 }
 
 // ApplyStartedAgent gives a new session the Agent its launch reserved.
@@ -188,8 +178,7 @@ func (s *Store) applyStartedAgent(q AskDB, node string, in protocol.SessionInfo,
 	if a == nil {
 		// A pending launch must not temporarily impersonate the Repo's default Agent.
 		held, args := s.heldSQL("sessions")
-		_, err := q.Exec(`UPDATE sessions SET agent_id=NULL WHERE id=? AND `+held, append([]any{id}, args...)...)
-		return err
+		return dbsessions.ClearHeldAgent(q, id, held, args)
 	}
 	var active bool
 	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, a.agent).Scan(&active)
@@ -200,8 +189,7 @@ func (s *Store) applyStartedAgent(q AskDB, node string, in protocol.SessionInfo,
 	case !active:
 		err = reject("selected Agent was tombstoned before registration")
 	default:
-		_, err = q.Exec(`UPDATE sessions SET agent_id=?, started_by=? WHERE id=?`, a.agent, protocol.StartedByAgentNet, id)
-		return err
+		return dbsessions.On(q).SetStartedAgent(stmtCtx, startedAgent(a.agent, id))
 	}
 	s.holds.add(a)
 	return err
@@ -213,10 +201,8 @@ func (s *Store) SessionAgentPending(id string) (bool, error) {
 	if _, err := s.ExpireSessionAgentStarts(); err != nil {
 		return false, err
 	}
-	var pending bool
 	held, args := s.heldSQL("s")
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=? AND `+held+`)`, append([]any{id}, args...)...).Scan(&pending)
-	return pending, err
+	return dbsessions.IsHeld(s.db, id, held, args)
 }
 
 func (s *Store) bindStartedAgent(tx *sql.Tx, node string, p protocol.SessionAgentReservation) error {
@@ -226,8 +212,9 @@ func (s *Store) bindStartedAgent(tx *sql.Tx, node string, p protocol.SessionAgen
 	if pending == nil {
 		return reject("unknown pending Agent start")
 	}
-	var id, actualCwd, worker string
-	err := tx.QueryRow(`SELECT id,cwd,worker FROM sessions WHERE node_id=? AND harness=? AND native_id=?`, node, p.Harness, p.NativeID).Scan(&id, &actualCwd, &worker)
+	q := dbsessions.On(tx)
+	started, err := q.StartedSession(stmtCtx, dbsessions.StartedSessionParams{NodeID: node, Harness: p.Harness, NativeID: p.NativeID})
+	id, actualCwd, worker := started.ID, started.Cwd, started.Worker
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -238,17 +225,22 @@ func (s *Store) bindStartedAgent(tx *sql.Tx, node string, p protocol.SessionAgen
 	} else if slices.Contains(pending.existing, id) || worker != "" || actualCwd != pending.cwd {
 		s.holds.add(pending)
 		return reject("start must bind its newly created session")
-	} else if _, err = tx.Exec(`UPDATE sessions SET agent_id=?, started_by=? WHERE id=?`, p.AgentID, protocol.StartedByAgentNet, id); err != nil {
+	} else if err = q.SetStartedAgent(stmtCtx, startedAgent(p.AgentID, id)); err != nil {
 		return err
 	} else if err = s.keepLeadTx(tx, p.AgentID); err != nil {
 		return err
 	}
 	// Release unrelated new sessions to their ordinary default agent. The
 	// selected session already has its explicit Agent, or a native reservation.
-	if err = s.assignDefaultSessionAgentsQ(tx, `node_id=? AND harness=?`, node, p.Harness); err != nil {
+	if err = s.assignDefaultSessionAgentsQ(tx, dbsessions.WhereMachineHarness, node, p.Harness); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// startedAgent marks a session as the one agent-net started for the Agent.
+func startedAgent(agent, session string) dbsessions.SetStartedAgentParams {
+	return dbsessions.SetStartedAgentParams{AgentID: sql.NullString{String: agent, Valid: true}, StartedBy: protocol.StartedByAgentNet, ID: session}
 }
 
 // ExpireSessionAgentStarts ends the Agent choices that waited too long.
@@ -281,12 +273,12 @@ func (s *Store) ExpireSessionAgentStarts() ([]string, error) {
 // held get their Repo-owner default, and the log keeps the reason.
 func (s *Store) failAgentStart(tx *sql.Tx, a *agentStart, reason string) error {
 	held, args := s.heldSQL("sessions")
-	if err := s.assignDefaultSessionAgentsQ(tx, `node_id=? AND harness=? AND NOT `+held, append([]any{a.node, a.harness}, args...)...); err != nil {
+	if err := s.assignDefaultSessionAgentsQ(tx, dbsessions.WhereMachineHarness+` AND NOT `+held, append([]any{a.node, a.harness}, args...)...); err != nil {
 		return err
 	}
 	var id string
 	if a.native != "" {
-		_ = tx.QueryRow(`SELECT id FROM sessions WHERE node_id=? AND harness=? AND native_id=?`, a.node, a.harness, a.native).Scan(&id)
+		id, _ = dbsessions.On(tx).SessionIDByNative(stmtCtx, dbsessions.SessionIDByNativeParams{NodeID: a.node, Harness: a.harness, NativeID: a.native})
 	}
 	s.logf("session.agent_choice_failed", "ref", a.ref, "project", a.project, "text", s.agentChoiceFailureText(tx, a.ref, a.harness, a.project, id), "reason", reason)
 	a.reason = reason
@@ -305,9 +297,11 @@ func (s *Store) agentChoiceFailureText(q Queryer, ref, harness, project, id stri
 	label := "new " + harness + " session"
 	agent := "Repo-owner Agent"
 	if id != "" {
-		var attached string
-		if err := q.QueryRow(`SELECT s.name,COALESCE(s.repo_id,''),COALESCE(a.display_name,s.agent_id,'') FROM sessions s LEFT JOIN agents a ON a.id=s.agent_id WHERE s.id=?`, id).Scan(&label, &project, &attached); err == nil && attached != "" {
-			return fmt.Sprintf("Agent choice for %s failed; %s uses the default %s", ref, label, attached)
+		if r, err := dbsessions.On(q).AttachedAgent(stmtCtx, id); err == nil {
+			label, project = r.Name, r.RepoID
+			if r.DisplayName != "" {
+				return fmt.Sprintf("Agent choice for %s failed; %s uses the default %s", ref, label, r.DisplayName)
+			}
 		}
 	}
 	var name string
@@ -326,14 +320,13 @@ func (s *Store) noteLateAgentNative(tx *sql.Tx, node string, p protocol.SessionA
 		f.native = p.NativeID
 	}
 	s.holds.mu.Unlock()
-	var id string
-	err := tx.QueryRow(`SELECT id FROM sessions WHERE node_id=? AND harness=? AND native_id=?`, node, p.Harness, p.NativeID).Scan(&id)
+	id, err := dbsessions.On(tx).SessionIDByNative(stmtCtx, dbsessions.SessionIDByNativeParams{NodeID: node, Harness: p.Harness, NativeID: p.NativeID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	held, args := s.heldSQL("sessions")
 	if err == nil {
-		err = s.assignDefaultSessionAgentsQ(tx, `id=? AND NOT `+held, append([]any{id}, args...)...)
+		err = s.assignDefaultSessionAgentsQ(tx, dbsessions.WhereSession+` AND NOT `+held, append([]any{id}, args...)...)
 	}
 	if err != nil {
 		return err

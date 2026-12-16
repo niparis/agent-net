@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -51,8 +52,8 @@ func (s *Store) SetProjectDisplayName(project, name string, validate ...bool) (p
 			return out, reject("invalid display name")
 		}
 	}
-	var exists bool
-	if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM projects WHERE name=? UNION ALL SELECT 1 FROM sessions WHERE repo_project=?)`, project, project).Scan(&exists); err != nil {
+	exists, err := dbsessions.On(s.db).ProjectKnown(stmtCtx, project)
+	if err != nil {
 		return out, err
 	}
 	if !exists {
@@ -66,7 +67,7 @@ func (s *Store) SetProjectDisplayName(project, name string, validate ...bool) (p
 		stored = project
 	}
 	now := s.now().UnixNano()
-	_, err := s.db.Exec(`INSERT INTO repos(id,display_name,created_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,updated_at=excluded.updated_at`, project, stored, now, now)
+	_, err = s.db.Exec(`INSERT INTO repos(id,display_name,created_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,updated_at=excluded.updated_at`, project, stored, now, now)
 	out.Name = name
 	return out, err
 }

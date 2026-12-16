@@ -11,6 +11,7 @@ import (
 	"time"
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -59,63 +60,42 @@ const (
 	loopCapped   = 2
 )
 
-const loopCols = `COALESCE(l.started_at,0),COALESCE(l.last_at,0),COALESCE(l.sent_at,0),COALESCE(l.session_id,''),COALESCE(l.day,''),
-	COALESCE(l.day_ticks,0),COALESCE(l.day_progress,0),COALESCE(l.streak,0),COALESCE(l.last_open,0),COALESCE(l.last_msgs,0),
-	COALESCE(l.announced,0),COALESCE(l.awaiting,0),COALESCE(l.counted,0),COALESCE(l.paused,0),COALESCE(l.last_result,'')`
-
-// loadLoops reads every node with a loop setting, and every stored loop whose
-// setting is gone, in one statement. Both halves read primary keys.
-// loopTables are the tables loadLoops reads. Keep it equal to the query there
-// (see readThrough).
+// loopTables are the tables loadLoops reads. Keep it equal to the query of
+// dbsessions.Loops (see readThrough).
 var loopTables = []string{"setting_values", "agent_loops"}
 
+// loadLoops reads every node with a loop setting, and every stored loop whose
+// setting is gone.
 func (s *Store) loadLoops() ([]loopRow, error) {
-	rows, err := s.db.Query(`SELECT v.scope,v.value,
-		COALESCE((SELECT p.value FROM setting_values p WHERE p.key='loop.prompt' AND p.level=v.level AND p.scope=v.scope AND p.item=''),''),
-		COALESCE((SELECT p.value FROM setting_values p WHERE p.key='loop.mode' AND p.level=v.level AND p.scope=v.scope AND p.item=''),'""'),
-		COALESCE((SELECT p.value FROM setting_values p WHERE p.key='loop.plan' AND p.level=v.level AND p.scope=v.scope AND p.item=''),'""'),
-		l.node IS NOT NULL,` + loopCols + `,
-		v.level
-		FROM setting_values v LEFT JOIN agent_loops l ON l.node=v.scope
-		WHERE v.key='loop.every' AND v.level IN ('repo', 'agent') AND v.item=''
-		UNION ALL
-		SELECT l.node,'""','','""','""',1,` + loopCols + `,
-		COALESCE((SELECT level FROM setting_values WHERE key='loop.every' AND scope=l.node AND item='' LIMIT 1),'repo')
-		FROM agent_loops l WHERE NOT EXISTS (SELECT 1 FROM setting_values v
-		WHERE v.key='loop.every' AND v.level IN ('repo', 'agent') AND v.item='' AND v.scope=l.node)`)
+	stored, err := dbsessions.Loops(s.db)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []loopRow
-	for rows.Next() {
-		var r loopRow
-		var every, prompt, mode, plan string
-		var announced, awaiting, counted int
-		if err := rows.Scan(&r.node, &every, &prompt, &mode, &plan, &r.has, &r.startedAt, &r.lastAt, &r.sentAt, &r.sessionID, &r.day,
-			&r.dayTicks, &r.dayProgress, &r.streak, &r.lastOpen, &r.lastMsgs, &announced, &awaiting, &counted, &r.paused, &r.lastResult, &r.level); err != nil {
-			return nil, err
-		}
-		r.announced, r.awaiting, r.counted = announced != 0, awaiting != 0, counted != 0
+	for _, l := range stored {
+		r := loopRow{node: l.Node, level: l.Level, has: l.Stored, startedAt: l.StartedAt, lastAt: l.LastAt, sentAt: l.SentAt,
+			sessionID: l.SessionID, day: l.Day, dayTicks: l.DayTicks, dayProgress: l.DayProgress, streak: l.Streak,
+			lastOpen: l.LastOpen, lastMsgs: l.LastMsgs, announced: l.Announced, awaiting: l.Awaiting, counted: l.Counted,
+			paused: l.Paused, lastResult: l.LastResult}
 		var text string
-		if json.Unmarshal([]byte(every), &text) == nil {
+		if json.Unmarshal([]byte(l.Every), &text) == nil {
 			if d, err := time.ParseDuration(strings.TrimSpace(text)); err == nil && d > 0 {
 				r.every, r.everyText = d, strings.TrimSpace(text)
 			}
 		}
 		var p string
-		if json.Unmarshal([]byte(prompt), &p) == nil {
+		if json.Unmarshal([]byte(l.Prompt), &p) == nil {
 			r.prompt = p
 		}
-		if json.Unmarshal([]byte(mode), &p) == nil && p == protocol.LoopModeOnChange {
+		if json.Unmarshal([]byte(l.Mode), &p) == nil && p == protocol.LoopModeOnChange {
 			r.mode = p
 		}
-		if json.Unmarshal([]byte(plan), &p) == nil && protocol.ValidateNodeSetting(protocol.SettingLoopPlan, p) == nil {
+		if json.Unmarshal([]byte(l.Plan), &p) == nil && protocol.ValidateNodeSetting(protocol.SettingLoopPlan, p) == nil {
 			r.plan = p
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (r loopRow) next() int64 {
@@ -295,13 +275,13 @@ func (s *Store) loopTick() ([]loopTickResult, error) {
 			}
 		case !r.has:
 			// The clock starts when the loop is first seen.
-			if _, err := s.db.Exec(`INSERT OR IGNORE INTO agent_loops(node,started_at) VALUES(?,?)`, r.node, now.Unix()); err != nil {
+			if err := dbsessions.On(s.db).StartLoop(stmtCtx, dbsessions.StartLoopParams{Node: r.node, StartedAt: now.Unix()}); err != nil {
 				return nil, err
 			}
 		default:
 			if r.paused == loopCapped && r.day != today {
 				// The cap is a day's cap: a new day lifts it.
-				if _, err := s.db.Exec(`UPDATE agent_loops SET paused=0 WHERE node=?`, r.node); err != nil {
+				if err := dbsessions.On(s.db).UnpauseLoop(stmtCtx, r.node); err != nil {
 					return nil, err
 				}
 				r.paused = loopRunning
@@ -337,8 +317,7 @@ func (s *Store) loopTick() ([]loopTickResult, error) {
 
 // loopRemove drops a loop whose setting is gone.
 func (s *Store) loopRemove(node string) error {
-	_, err := s.db.Exec(`DELETE FROM agent_loops WHERE node=?`, node)
-	return err
+	return dbsessions.On(s.db).DeleteLoop(stmtCtx, node)
 }
 
 func (s *Store) loopLog(node, text string) error {
@@ -349,7 +328,7 @@ func (s *Store) loopLog(node, text string) error {
 func (s *Store) loopOne(r loopRow, agents []protocol.AgentView, graph protocol.Graph, now time.Time, today string) (loopTickResult, error) {
 	res := loopTickResult{Node: r.node}
 	skip := func(outcome, why string) (loopTickResult, error) {
-		if _, err := s.db.Exec(`UPDATE agent_loops SET last_at=? WHERE node=?`, now.Unix(), r.node); err != nil {
+		if err := dbsessions.On(s.db).TouchLoop(stmtCtx, dbsessions.TouchLoopParams{LastAt: now.Unix(), Node: r.node}); err != nil {
 			return res, err
 		}
 		text := "Loop " + r.node + ": " + outcome
@@ -401,7 +380,8 @@ func (s *Store) loopOne(r loopRow, agents []protocol.AgentView, graph protocol.G
 		} else {
 			streak++
 		}
-		if _, err := s.db.Exec(`UPDATE agent_loops SET counted=1,streak=?,day_progress=?,day=? WHERE node=?`, streak, dayProgress, firstNonEmpty(r.day, today), r.node); err != nil {
+		if err := dbsessions.On(s.db).JudgeLoopTick(stmtCtx, dbsessions.JudgeLoopTickParams{Streak: int64(streak), DayProgress: int64(dayProgress),
+			Day: firstNonEmpty(r.day, today), Node: r.node}); err != nil {
 			return res, err
 		}
 		r.counted = true
@@ -432,13 +412,12 @@ func (s *Store) loopOne(r loopRow, agents []protocol.AgentView, graph protocol.G
 		}
 	}
 	// The cap is the wake rule's, per session, shared with the idle checks.
-	var wakeDay string
-	var wakeCount int
-	err = s.db.QueryRow(`SELECT wake_day,wake_day_count FROM sessions WHERE id=?`, target.SessionID).Scan(&wakeDay, &wakeCount)
+	woken, err := dbsessions.On(s.db).WakeCount(stmtCtx, target.SessionID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return res, err
 	}
-	if wakeDay != today {
+	wakeCount := int(woken.WakeDayCount)
+	if woken.WakeDay != today {
 		wakeCount = 0
 	}
 	if wakeCount >= wakeDailyCap {
@@ -477,12 +456,12 @@ func (s *Store) loopOne(r loopRow, agents []protocol.AgentView, graph protocol.G
 		return res, err
 	}
 	s.event(tx, "msg.stored", "", m.From, m.ID, "type=notification by=agent-net loop")
-	if _, err = tx.Exec(`UPDATE sessions SET wake_day_count=CASE WHEN wake_day=? THEN wake_day_count+1 ELSE 1 END, wake_day=? WHERE id=?`,
-		today, today, target.SessionID); err != nil {
+	q := dbsessions.On(tx)
+	if err = q.CountWake(stmtCtx, dbsessions.CountWakeParams{Day: today, ID: target.SessionID}); err != nil {
 		return res, err
 	}
-	if _, err = tx.Exec(`UPDATE agent_loops SET last_at=?,sent_at=?,session_id=?,day=?,day_ticks=?,day_progress=?,streak=?,last_open=?,last_msgs=?,
-		announced=0,awaiting=1,counted=0 WHERE node=?`, now.Unix(), now.Unix(), target.SessionID, today, dayTicks+1, dayProgress, streak, open, msgs, r.node); err != nil {
+	if err = q.MarkLoopSent(stmtCtx, dbsessions.MarkLoopSentParams{LastAt: now.Unix(), SentAt: now.Unix(), SessionID: target.SessionID, Day: today,
+		DayTicks: int64(dayTicks + 1), DayProgress: int64(dayProgress), Streak: int64(streak), LastOpen: int64(open), LastMsgs: int64(msgs), Node: r.node}); err != nil {
 		return res, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -522,8 +501,8 @@ func (s *Store) loopPause(r loopRow, res loopTickResult, target protocol.AgentVi
 	if r.day != today {
 		ticks, progress = 0, 0
 	}
-	if _, err := s.db.Exec(`UPDATE agent_loops SET paused=?,day=?,day_ticks=?,day_progress=?,last_at=? WHERE node=?`,
-		reason, today, ticks, progress, s.now().Unix(), r.node); err != nil {
+	if err := dbsessions.On(s.db).PauseLoop(stmtCtx, dbsessions.PauseLoopParams{Paused: int64(reason), Day: today,
+		DayTicks: int64(ticks), DayProgress: int64(progress), LastAt: s.now().Unix(), Node: r.node}); err != nil {
 		return res, err
 	}
 	res.Outcome = protocol.LoopPaused
@@ -536,10 +515,8 @@ func (s *Store) loopPause(r loopRow, res loopTickResult, target protocol.AgentVi
 func (s *Store) loopAnnounce(session, task string) error {
 	s.checkMu.Lock()
 	defer s.checkMu.Unlock()
-	var node, day string
-	var counted, progress, streak int
-	err := s.db.QueryRow(`SELECT node,day,counted,day_progress,streak FROM agent_loops WHERE session_id=? AND awaiting=1`, session).
-		Scan(&node, &day, &counted, &progress, &streak)
+	q := dbsessions.On(s.db)
+	loop, err := q.AwaitingLoop(stmtCtx, session)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -547,6 +524,7 @@ func (s *Store) loopAnnounce(session, task string) error {
 		return err
 	}
 	line := askFirstLine(task, 160)
+	node, day, counted, progress, streak := loop.Node, loop.Day, loop.Counted, loop.DayProgress, loop.Streak
 	if counted == 0 {
 		counted = 1
 		streak = 0
@@ -554,8 +532,7 @@ func (s *Store) loopAnnounce(session, task string) error {
 			progress++
 		}
 	}
-	if _, err := s.db.Exec(`UPDATE agent_loops SET announced=1,awaiting=0,counted=?,day_progress=?,streak=?,last_result=? WHERE node=?`,
-		counted, progress, streak, line, node); err != nil {
+	if err := q.RecordLoopResult(stmtCtx, dbsessions.RecordLoopResultParams{Counted: counted, DayProgress: progress, Streak: streak, LastResult: line, Node: node}); err != nil {
 		return err
 	}
 	if line == "" {
@@ -579,8 +556,8 @@ func (s *Store) ResumeLoopOnOwnerWords(frame protocol.LoopResumeFrame) (protocol
 	if !frame.WordsVerified {
 		return protocol.LoopResumeResult{}, reject("owner_words were not verified: the owner must have typed them")
 	}
-	var paused int
-	err := s.db.QueryRow(`SELECT COALESCE(paused,0) FROM agent_loops WHERE node=?`, node).Scan(&paused)
+	q := dbsessions.On(s.db)
+	paused, err := q.LoopPaused(stmtCtx, node)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.LoopResumeResult{}, reject("unknown loop %q", node)
 	}
@@ -591,7 +568,7 @@ func (s *Store) ResumeLoopOnOwnerWords(frame protocol.LoopResumeFrame) (protocol
 		return protocol.LoopResumeResult{}, reject("loop %q is not paused", node)
 	}
 	s.checkMu.Lock()
-	_, err = s.db.Exec(`UPDATE agent_loops SET paused=0,streak=0,announced=0,counted=1,last_at=0,started_at=0 WHERE node=?`, node)
+	err = q.ResumeLoop(stmtCtx, node)
 	s.checkMu.Unlock()
 	if err != nil {
 		return protocol.LoopResumeResult{}, err

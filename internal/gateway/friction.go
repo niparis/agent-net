@@ -10,6 +10,7 @@ import (
 
 	storedb "github.com/niparis/agent-net/internal/db"
 	dbfriction "github.com/niparis/agent-net/internal/db/friction"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/redact"
 )
@@ -45,8 +46,7 @@ func (g *Gateway) handleFriction(nc *nodeConn, typ string, raw []byte) (data any
 			return nil, true, reject("bad %s", typ)
 		}
 		if q.SessionID != "" {
-			var node string
-			if nerr := g.store.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, q.SessionID).Scan(&node); nerr == nil && node != nc.id {
+			if node, nerr := dbsessions.On(g.store.db).SessionNode(stmtCtx, q.SessionID); nerr == nil && node != nc.id {
 				return nil, true, reject("session %q is not on this machine", q.SessionID)
 			}
 		}
@@ -369,8 +369,8 @@ func (s *Store) MarkFrictionAsLead(session string, q protocol.FrictionMarkReques
 // frictionLeadSession says whether a session is the pinned lead session of its
 // Agent.
 func (s *Store) frictionLeadSession(session string) (bool, error) {
-	var agent, worker string
-	err := s.db.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(worker,'') FROM sessions WHERE id=?`, session).Scan(&agent, &worker)
+	row, err := dbsessions.On(s.db).SessionAgentAndWorker(stmtCtx, session)
+	agent, worker := row.AgentID, row.Worker
 	// A worker never leads, even when a pin names its session.
 	if errors.Is(err, sql.ErrNoRows) || agent == "" || worker != "" {
 		return false, nil

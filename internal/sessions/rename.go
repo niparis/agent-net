@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -22,15 +23,15 @@ func (e ErrSessionName) Error() string { return e.Reason }
 // names exactly, so a duplicate would be ambiguous.
 func (s *Store) RenameSession(sessionID, name string, validate ...bool) (protocol.SessionRenameResult, error) {
 	var res protocol.SessionRenameResult
-	var auto, project, cwd, workerJSON string
-	err := s.db.QueryRow(`SELECT name, repo_project, cwd, worker FROM sessions WHERE id = ?`, sessionID).
-		Scan(&auto, &project, &cwd, &workerJSON)
+	q := dbsessions.On(s.db)
+	state, err := q.RenameState(stmtCtx, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return res, reject("unknown session %q", sessionID)
 	}
 	if err != nil {
 		return res, err
 	}
+	auto, project, cwd, workerJSON := state.Name, state.RepoProject, state.Cwd, state.Worker
 	if auto == "CTO" {
 		return res, ErrSessionName{"the CTO session has the reserved name CTO"}
 	}
@@ -50,10 +51,7 @@ func (s *Store) RenameSession(sessionID, name string, validate ...bool) (protoco
 		if ValidSessionID(name) {
 			return res, ErrSessionName{"a session name cannot look like a session ID"}
 		}
-		var live string
-		err := s.db.QueryRow(`SELECT s.name FROM sessions s
-			WHERE s.online = 1 AND s.id <> ? AND s.name = ? LIMIT 1`,
-			sessionID, name).Scan(&live)
+		_, err := q.LiveSessionName(stmtCtx, dbsessions.LiveSessionNameParams{ID: sessionID, Name: name})
 		if err == nil {
 			return res, ErrSessionName{fmt.Sprintf("another live session is already named %q; use a different name or its session_id", name)}
 		}
@@ -63,7 +61,7 @@ func (s *Store) RenameSession(sessionID, name string, validate ...bool) (protoco
 		if len(validate) > 0 && validate[0] {
 			return res, nil
 		}
-		if _, err = s.db.Exec(`UPDATE sessions SET name = ?, name_fixed = 1 WHERE id = ?`, name, sessionID); err != nil {
+		if err = q.SetOwnerName(stmtCtx, dbsessions.SetOwnerNameParams{Name: name, ID: sessionID}); err != nil {
 			return res, err
 		}
 		res.Name = name
@@ -83,7 +81,7 @@ func (s *Store) RenameSession(sessionID, name string, validate ...bool) (protoco
 		if len(validate) > 0 && validate[0] {
 			return res, nil
 		}
-		if _, err = s.db.Exec(`UPDATE sessions SET name = ?, name_fixed = 0 WHERE id = ?`, next, sessionID); err != nil {
+		if err = q.SetAutomaticName(stmtCtx, dbsessions.SetAutomaticNameParams{Name: next, ID: sessionID}); err != nil {
 			return res, err
 		}
 		res.Name = next

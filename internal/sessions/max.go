@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -36,8 +37,7 @@ func (s *Store) ReserveRepoStart(node string, p protocol.RepoStartReservation) (
 	if p.Ref == "" {
 		return out, reject("session start needs a reference")
 	}
-	var online bool
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions WHERE node_id=? AND harness=? AND native_id=? AND native_id<>'' AND online=1)`, node, p.Harness, p.NativeID).Scan(&online)
+	online, err := dbsessions.On(s.db).RunningRepoStart(stmtCtx, dbsessions.RunningRepoStartParams{NodeID: node, Harness: p.Harness, NativeID: p.NativeID})
 	if err != nil && err != sql.ErrNoRows {
 		return out, err
 	}
@@ -102,12 +102,5 @@ func (h *startHolds) releaseRepoHold(node, harness, native, repo string) bool {
 
 // requireMachineOwner is the check every start path runs.
 func (s *Store) requireMachineOwner(node, owner, refusal string) error {
-	var allowed bool
-	if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions WHERE id=? AND node_id=? AND harness='owner' AND worker='')`, owner, node).Scan(&allowed); err != nil {
-		return err
-	}
-	if !allowed {
-		return reject("%s", refusal)
-	}
-	return nil
+	return requireOwner(s.db, node, owner, refusal)
 }

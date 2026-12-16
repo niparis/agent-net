@@ -2,11 +2,10 @@ package sessions
 
 import (
 	"crypto/sha256"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -24,7 +23,7 @@ type sessionSeen struct {
 	hash     [sha256.Size]byte
 	id       string
 	lastSeen int64  // the last_seen value that write left in the row
-	columns  string // sessionDispatchKey of the row after that write
+	columns  string // the report columns of the row after that write
 }
 
 func sessionSeenKey(nodeID string, in protocol.SessionInfo) string {
@@ -49,37 +48,13 @@ func (s *Store) skipSessionReport(key string, hash [sha256.Size]byte) (string, b
 	// The row must still be what that write left, in every column the report
 	// sets: a column changed by another path (a name repair, an offline mark)
 	// is put right by writing again.
-	var lastSeen int64
-	if err := s.db.QueryRow(`SELECT last_seen FROM sessions WHERE id=?`, seen.id).Scan(&lastSeen); err != nil || lastSeen != seen.lastSeen {
+	if lastSeen, err := dbsessions.On(s.db).SessionLastSeen(stmtCtx, seen.id); err != nil || lastSeen != seen.lastSeen {
 		return "", false
 	}
-	if cols, err := sessionColumnsByID(s.db, seen.id); err != nil || cols != seen.columns {
+	if cols, err := dbsessions.ReportColumnsByID(s.db, seen.id); err != nil || cols != seen.columns {
 		return "", false
 	}
 	return seen.id, true
-}
-
-// SessionDispatchKey reads the columns of a session that the delivery sweeps
-// depend on, as one string. Time stamps that advance with activity and a
-// worker's token counters are left out. A session that is not stored yet gives "".
-func SessionDispatchKey(q RowQueryer, nodeID, harness, native string) (string, error) {
-	return sessionColumns(q, `node_id=? AND harness=? AND native_id=?`, nodeID, harness, native)
-}
-
-func sessionColumnsByID(q RowQueryer, id string) (string, error) {
-	return sessionColumns(q, `id=?`, id)
-}
-
-func sessionColumns(q RowQueryer, where string, args ...any) (string, error) {
-	var key string
-	err := q.QueryRow(`SELECT json_array(id,online,status,waiting,name,title,cwd,pid,delivery,mode,model,CASE WHEN json_valid(worker) THEN json_remove(worker,'$.context_tokens','$.context_limit','$.tokens','$.usage') ELSE worker END,worker_title,worker_run_active,
-		repo_root,repo_project,repo_remote,repo_branch,repo_worktree,repo_description,repo_id,agent_id,no_project,graph_excluded,
-		limited_until,limited_reason,idle_compacted_at,tools_version,tools_old,archived_at,harness_lost,warning)
-		FROM sessions WHERE `+where, args...).Scan(&key)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return key, err
 }
 
 // UpsertSessionReport is UpsertSession that also says whether the report
@@ -104,7 +79,7 @@ func (s *Store) UpsertSessionReport(nodeID string, in protocol.SessionInfo) (id 
 		return "", false, err
 	}
 	defer tx.Rollback()
-	before, err := SessionDispatchKey(tx, nodeID, in.Harness, in.NativeID)
+	before, err := dbsessions.ReportColumns(tx, nodeID, in.Harness, in.NativeID)
 	if err != nil {
 		return "", false, err
 	}
@@ -112,12 +87,12 @@ func (s *Store) UpsertSessionReport(nodeID string, in protocol.SessionInfo) (id 
 	if err != nil {
 		return "", false, err
 	}
-	after, err := SessionDispatchKey(tx, nodeID, in.Harness, in.NativeID)
+	after, err := dbsessions.ReportColumns(tx, nodeID, in.Harness, in.NativeID)
 	if err != nil {
 		return "", false, err
 	}
-	var lastSeen int64
-	if err = tx.QueryRow(`SELECT last_seen FROM sessions WHERE id=?`, id).Scan(&lastSeen); err != nil {
+	lastSeen, err := dbsessions.On(tx).SessionLastSeen(stmtCtx, id)
+	if err != nil {
 		return "", false, err
 	}
 	if err = tx.Commit(); err != nil {

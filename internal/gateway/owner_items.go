@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -89,8 +90,8 @@ func (s *Store) sendToCTO(db askDB, from, ref, body string) (protocol.Message, b
 	if from == "" || from == agentNetSender || from == cto {
 		from, typ = agentNetSender, protocol.TypeNotification
 	} else {
-		var known int
-		if err := db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE id=?`, from).Scan(&known); err != nil {
+		known, err := dbsessions.On(db).CountSessionsWithID(stmtCtx, from)
+		if err != nil {
 			return protocol.Message{}, false, err
 		}
 		if known == 0 {
@@ -133,11 +134,7 @@ func (s *Store) sendToLeadOrCTO(db askDB, project, excludeSession, ref, body str
 // onlineProjectLeadSession returns the online pinned lead session for project's
 // repo lead.
 func onlineProjectLeadSession(db askDB, project string) (string, error) {
-	var id string
-	err := db.QueryRow(`SELECT s.id FROM repos r
-		JOIN agents a ON a.id=r.lead_agent_id
-		JOIN sessions s ON s.id=a.lead_session
-		WHERE r.id=? AND a.tombstone=0 AND s.online=1 AND s.archived_at=0 AND s.worker='' LIMIT 1`, project).Scan(&id)
+	id, err := dbsessions.On(db).OnlineRepoLead(stmtCtx, project)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

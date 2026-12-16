@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
@@ -469,24 +470,15 @@ func (s *Store) GetSession(p protocol.SessionGetRequest) (protocol.SessionGetRes
 
 // sessionCountsByNode counts online sessions and running workers per machine.
 func (s *Store) sessionCountsByNode() (map[string][2]int, error) {
-	rows, err := s.db.Query(`SELECT node_id,
-		COALESCE(SUM(CASE WHEN online = 1 AND harness != 'owner' THEN 1 ELSE 0 END), 0),
-		COALESCE(SUM(CASE WHEN online = 1 AND worker != '' THEN 1 ELSE 0 END), 0)
-		FROM sessions WHERE archived_at=0 GROUP BY node_id`)
+	rows, err := dbsessions.On(s.db).SessionCountsByNode(stmtCtx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string][2]int{}
-	for rows.Next() {
-		var node string
-		var sessions, workers int
-		if err := rows.Scan(&node, &sessions, &workers); err != nil {
-			return nil, err
-		}
-		out[node] = [2]int{sessions, workers}
+	for _, r := range rows {
+		out[r.NodeID] = [2]int{int(r.Sessions), int(r.Workers)}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (g *Gateway) nodeOnline(nodeID string) bool {

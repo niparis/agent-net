@@ -5,21 +5,14 @@ import (
 	"errors"
 	"strings"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // CheckActiveSessionIdentity runs in the same transaction as identity writes.
+// It tests the session against the Graph gate and the rows it names.
 func CheckActiveSessionIdentity(q RowQueryer, session string) error {
-	return checkActiveSessionIdentity(q, session, DefaultGraphRefGateSQL)
-}
-
-// checkActiveSessionIdentity tests the session against the gate and the rows it
-// names.
-func checkActiveSessionIdentity(q RowQueryer, session, gate string) error {
-	var inactive bool
-	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=? AND s.online=1
- AND `+gate+`='1' AND
- (EXISTS(SELECT 1 FROM repos WHERE id=s.repo_id AND archived<>0) OR EXISTS(SELECT 1 FROM agents WHERE id=s.agent_id AND tombstone<>0)))`, session).Scan(&inactive)
+	inactive, err := dbsessions.On(q).InactiveIdentity(stmtCtx, session)
 	if err != nil {
 		return err
 	}
@@ -31,12 +24,17 @@ func checkActiveSessionIdentity(q RowQueryer, session, gate string) error {
 
 // SessionAgentOwner checks an authenticated machine's owner pseudo-session.
 func SessionAgentOwner(q RowQueryer, node, owner string) error {
-	var valid bool
-	if err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions WHERE id=? AND node_id=? AND harness='owner' AND worker='')`, owner, node).Scan(&valid); err != nil {
+	return requireOwner(q, node, owner, "only this machine's owner may change session agents")
+}
+
+// requireOwner refuses unless owner is the owner pseudo-session of the node.
+func requireOwner(q RowQueryer, node, owner, refusal string) error {
+	allowed, err := dbsessions.On(q).IsMachineOwner(stmtCtx, dbsessions.IsMachineOwnerParams{ID: owner, NodeID: node})
+	if err != nil {
 		return err
 	}
-	if !valid {
-		return reject("only this machine's owner may change session agents")
+	if !allowed {
+		return reject("%s", refusal)
 	}
 	return nil
 }
@@ -77,19 +75,18 @@ func (s *Store) SetSessionAgent(node string, p protocol.SessionAgentSetRequest) 
 	if err := SessionAgentOwner(tx, node, p.Owner); err != nil {
 		return res, err
 	}
-	var harness, worker, old string
-	var online bool
-	err = tx.QueryRow(`SELECT harness,worker,COALESCE(agent_id,''),online FROM sessions WHERE id=?`, p.SessionID).Scan(&harness, &worker, &old, &online)
+	state, err := dbsessions.On(tx).AgentChangeState(stmtCtx, p.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return res, reject("unknown session %q", p.SessionID)
 	}
 	if err != nil {
 		return res, err
 	}
-	if protocol.IsOwner(harness) || harness == "cto" || harness == "bot" || worker != "" {
+	old := state.AgentID
+	if protocol.IsOwner(state.Harness) || state.Harness == "cto" || state.Harness == "bot" || state.Worker != "" {
 		return res, reject("only a lasting agent session can change its agent")
 	}
-	if !online {
+	if state.Online == 0 {
 		return res, reject("session is offline")
 	}
 	var exists bool
@@ -102,7 +99,7 @@ func (s *Store) SetSessionAgent(node string, p protocol.SessionAgentSetRequest) 
 	if old == p.Agent {
 		return res, tx.Commit()
 	}
-	if _, err = tx.Exec(`UPDATE sessions SET agent_id=? WHERE id=?`, p.Agent, p.SessionID); err != nil {
+	if err = dbsessions.On(tx).SetSessionAgent(stmtCtx, dbsessions.SetSessionAgentParams{AgentID: sql.NullString{String: p.Agent, Valid: true}, ID: p.SessionID}); err != nil {
 		return res, err
 	}
 	// The new Agent and the one the session left both keep I1: a lead that
@@ -113,14 +110,8 @@ func (s *Store) SetSessionAgent(node string, p protocol.SessionAgentSetRequest) 
 	if err = s.keepLeadTx(tx, old); err != nil {
 		return res, err
 	}
-	if err = s.checkActiveSessionIdentity(tx, p.SessionID); err != nil {
+	if err = CheckActiveSessionIdentity(tx, p.SessionID); err != nil {
 		return res, err
 	}
 	return res, tx.Commit()
-}
-
-// checkActiveSessionIdentity is the store's own gate, so a test that changes
-// the gateway's subquery is seen here too.
-func (s *Store) checkActiveSessionIdentity(q RowQueryer, session string) error {
-	return checkActiveSessionIdentity(q, session, s.graphRefGateSQL())
 }

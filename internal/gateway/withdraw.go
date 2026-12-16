@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -104,8 +105,8 @@ func (s *Store) WithdrawOlderThan(id, actor string) ([]protocol.Message, error) 
 func (s *Store) mayWithdrawAny(q interface {
 	QueryRow(string, ...any) *sql.Row
 }, actor string) (bool, error) {
-	var harness string
-	if err := q.QueryRow(`SELECT harness FROM sessions WHERE id=?`, actor).Scan(&harness); err != nil {
+	harness, err := dbsessions.On(q).SessionHarness(stmtCtx, actor)
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
