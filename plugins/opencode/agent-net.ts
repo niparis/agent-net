@@ -1558,6 +1558,8 @@ export default {
     // session (OpenCode has no hook that adds text to a tool result). The
     // daemon marks it delivered when it hands it over, so the plugin keeps the
     // IDs it has shown and never shows one twice.
+    // A subagent neither takes nor gets it: the message is for the main
+    // session, and until that one can read it, it stays held at the daemon.
     const pendingUrgent = new Map<string, string>();
     const urgentShown = new Set<string>();
 
@@ -1628,9 +1630,9 @@ export default {
       void ctx.session
         .hook("context", (input: any) => {
           const sid = input.sessionID ? String(input.sessionID) : "";
-          const urgent = sid ? pendingUrgent.get(h.rootOf.get(sid) ?? sid) : undefined;
+          const urgent = pendingUrgent.get(sid);
           if (urgent) {
-            pendingUrgent.delete(h.rootOf.get(sid) ?? sid);
+            pendingUrgent.delete(sid);
             input.system.push({ type: "text", text: urgent });
           }
           if (!isWorker() && !input.system.some((part: any) => part.text.includes(ANNOUNCE_RULE))) {
@@ -1672,8 +1674,8 @@ export default {
     }
     async function collectUrgent(sid: string) {
       try {
-        const root = h.rootOf.get(sid) ?? sid;
-        const link = h.links.get(root)?.link;
+        // Only root sessions have a link, so a subagent's tool call ends here.
+        const link = h.links.get(sid)?.link;
         if (!link) return;
         const res = await link.request("urgent_take", {}).catch(() => undefined);
         const parts: string[] = [];
@@ -1686,8 +1688,8 @@ export default {
         const text =
           "[agent-net] An urgent message arrived while you were working. Read it now, before your next step, and act on it. Do not wait for the end of your turn.\n\n" +
           parts.join("\n\n");
-        const old = pendingUrgent.get(root);
-        pendingUrgent.set(root, old ? `${old}\n\n${text}` : text);
+        const old = pendingUrgent.get(sid);
+        pendingUrgent.set(sid, old ? `${old}\n\n${text}` : text);
       } catch {
         // The message goes at the turn end.
       }
