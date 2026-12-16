@@ -1313,16 +1313,6 @@ export default {
       return undefined;
     }
 
-    // Whether a session is a sub-agent's own session. OpenCode 2.5 runs a
-    // sub-agent in the background, so its run can start and end inside or
-    // outside its root's turn. Only the root's own execution events set the
-    // root's status and clear its requests. ensureLink learns the root of a
-    // session it has not seen yet, so this is known after the call.
-    async function isSubAgent(sessionID: string): Promise<boolean> {
-      await ensureLink(sessionID);
-      return h.rootOf.has(sessionID);
-    }
-
     function dropLink(sessionID: string) {
       h.gone.add(sessionID);
       h.released.delete(sessionID);
@@ -1456,20 +1446,28 @@ export default {
         case "form.cancelled":
           settleAsk(root, "f:" + String(event.data?.id ?? ""));
           return;
-        case "session.execution.started":
-          // A sub-agent's run is not its root's turn, so it must not set the root's status.
-          if (await isSubAgent(sessionID)) return;
+        // OpenCode 2.5 runs a sub-agent in the background, so its run can start
+        // and end inside or outside its root's turn. Only the root's own
+        // execution events set the root's status and clear its requests. The
+        // ensureLink call comes first: it learns the root of a session not seen
+        // yet, and rootOf is only current after it.
+        case "session.execution.started": {
+          const link = await ensureLink(sessionID);
+          if (h.rootOf.has(sessionID)) return;
           clearAsks(root);
-          (await ensureLink(sessionID))?.setStatus("busy");
+          link?.setStatus("busy");
           return;
+        }
         case "session.execution.succeeded":
         case "session.execution.failed":
-        case "session.execution.interrupted":
-          if (event.type === "session.execution.failed") (await ensureLink(sessionID))?.turnError(errorText(event.data));
-          if (await isSubAgent(sessionID)) return;
+        case "session.execution.interrupted": {
+          const link = await ensureLink(sessionID);
+          if (event.type === "session.execution.failed") link?.turnError(errorText(event.data));
+          if (h.rootOf.has(sessionID)) return;
           clearAsks(root);
-          (await ensureLink(sessionID))?.setStatus("idle");
+          link?.setStatus("idle");
           return;
+        }
         default: {
           // Any other session event (text, tool and step events) is activity
           // too, but it does not register a session by itself.

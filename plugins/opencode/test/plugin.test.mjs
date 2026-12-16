@@ -1658,11 +1658,16 @@ async function withToolHooks(fn) {
   freshHub();
   const sessions = new Map([[sid, session(sid, "/work/h")]]);
   const hooked = {};
-  const c = makeContext("/work/h", sessions, { onHook: (n, f) => (hooked[n] = f), onToolHook: (n, f) => (hooked["tool:" + n] = f) });
+  const looked = []; // session IDs the plugin read, in order
+  const c = makeContext("/work/h", sessions, {
+    onGet: (id) => looked.push(id),
+    onHook: (n, f) => (hooked[n] = f),
+    onToolHook: (n, f) => (hooked["tool:" + n] = f),
+  });
   const stop = await plugin.setup(c.ctx);
   await until("hello for " + sid, () => registered(sid));
   try {
-    await fn(hooked, sid, sessions, c);
+    await fn(hooked, sid, sessions, c, looked);
   } finally {
     stop();
   }
@@ -1689,11 +1694,13 @@ await test("an urgent message is collected after a tool call and goes into the n
 });
 
 await test("a subagent neither takes nor sees an urgent message; the main session gets it (decision 0180)", async () => {
-  await withToolHooks(async (hooked, sid, sessions, c) => {
+  await withToolHooks(async (hooked, sid, sessions, c, looked) => {
     const child = sid + "_child";
     sessions.set(child, session(child, "/work/h", 0, { parentID: sid }));
     c.emit({ type: "session.execution.started", data: { sessionID: child } });
-    await until("the child is known as a subagent", () => statuses.some((s) => s.id === sid));
+    // The child's start is what teaches the plugin that it is a subagent. It
+    // sends no status for it now, so the read of the child is the signal.
+    await until("the child is read, so it is known as a subagent", () => looked.includes(child));
     urgentReply = { messages: [{ message_id: "m_00000000000000u2", sender_name: "chief", sender_session_id: "s_c", sender_harness: "claude", message_type: "request", body: "STOP the release" }] };
     const toolDone = (sessionID) => hooked["tool:execute.after"]({ tool: "read", sessionID, id: "c1", input: {}, status: "completed", result: { content: "x" } });
     const nextRequest = (sessionID) => {
