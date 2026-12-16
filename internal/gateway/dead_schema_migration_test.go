@@ -23,7 +23,6 @@ var deadColumns = map[string][]string{
 	"agents":              {"settings_token", "lead_level"},
 	"worker_starts":       {"brief_hash", "legacy_ref", "not_attempted_at", "owner_choice", "task_key"},
 	"oauth_pending":       {"browser_expires_at", "browser_hash"},
-	"friction":            {"digest_id"},
 	"messages":            {"handed_off_by", "reminded"},
 	"delivery_step_tasks": {"last_notice_due_at", "stuck_notified", "waiting_at", "waiting_reason", "waiting_until"},
 	"delivery_changes":    {"risk", "sensitive_path"},

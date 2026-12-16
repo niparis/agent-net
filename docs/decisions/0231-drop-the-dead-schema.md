@@ -16,7 +16,7 @@ Tables: `setting_history`, `charter_drafts`, `graph_history`,
 `standing_orders_fts` and `standing_order_history`.
 
 Columns: the dead ones of `repos`, `agents`, `worker_starts`, `oauth_pending`,
-`friction`, `messages`, `delivery_step_tasks`, `delivery_changes`,
+`messages`, `delivery_step_tasks`, `delivery_changes`,
 `worker_runs`, `sessions` and `graph_outcomes`. The step lists them.
 
 The settings revision used to fall back to `setting_history`. The step copies
@@ -26,6 +26,12 @@ history row.
 
 ## Kept
 
+- `friction.digest_id`: no code reads it, but it must stay until the re-baseline.
+  The three covering indexes (`friction_read`, `friction_project_id`,
+  `friction_area_id`) hold every other column. With `digest_id` gone they
+  would equal the whole table, and SQLite then walks the table by rowid
+  instead of the index, which breaks `TestFrictionFindUsesCoveringIndex`. The
+  re-baseline drops the column and the redundant indexes together.
 - `messages.worker_side`, `worker_lifecycle` and `pair_gid`: the thread
   triggers and indexes still use them. They leave with the re-baseline.
 - `graph_outcomes.reply_id`: a primary key column of a table the owner-words

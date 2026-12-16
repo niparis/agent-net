@@ -537,7 +537,6 @@ ALTER TABLE worker_starts DROP COLUMN owner_choice;
 ALTER TABLE worker_starts DROP COLUMN task_key;
 ALTER TABLE oauth_pending DROP COLUMN browser_expires_at;
 ALTER TABLE oauth_pending DROP COLUMN browser_hash;
-ALTER TABLE friction DROP COLUMN digest_id;
 ALTER TABLE messages DROP COLUMN handed_off_by;
 ALTER TABLE messages DROP COLUMN reminded;
 ALTER TABLE delivery_step_tasks DROP COLUMN last_notice_due_at;
