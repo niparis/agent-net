@@ -50,25 +50,27 @@ func startStateOf(t *testing.T, f *startsFixture, ref string) (state, reason str
 	return state, reason
 }
 
-// startingRefs lists the refs that agent_workers_find shows as starting.
-func startingRefs(t *testing.T, f *startsFixture) []string {
+// listedStarts lists, in any state, the pending starts that name the ref or the
+// session. agent_workers_find reads these, and marks a worker failed from one.
+func listedStarts(t *testing.T, f *startsFixture, ref, session string) []string {
 	t.Helper()
 	starts, err := f.g.workers().PendingStarts()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var refs []string
+	var listed []string
 	for _, p := range starts {
-		if p.State == protocol.StartStarting {
-			refs = append(refs, p.ID)
+		if p.ID == ref || p.SessionID == session {
+			listed = append(listed, p.State+" "+p.ID)
 		}
 	}
-	return refs
+	return listed
 }
 
-// A machine that died mid-launch never reports its start. Once the worker of
-// the start has ended, the gateway ends the start as not started, with why.
-func TestStartWhoseWorkerEndedIsEnded(t *testing.T) {
+// A machine that ran its worker never reports the start once the machine is gone.
+// The worker ran, so the start succeeded: the gateway closes it as a normal start
+// closes, with no reason, and nothing lists it as starting or failed.
+func TestStartWhoseWorkerEndedIsClosed(t *testing.T) {
 	t.Parallel()
 	f := newStartsFixture(t)
 	worker := workerOf(t, f)
@@ -79,11 +81,11 @@ func TestStartWhoseWorkerEndedIsEnded(t *testing.T) {
 	if _, err := f.s.ExpireStarts(0); err != nil {
 		t.Fatal(err)
 	}
-	if state, reason := startStateOf(t, f, "q_ended"); state != "not_started" || reason == "" {
-		t.Errorf("start of an ended worker: state %q reason %q, want not_started with a reason", state, reason)
+	if state, reason := startStateOf(t, f, "q_ended"); state != "closed" || reason != "" {
+		t.Errorf("start of an ended worker: state %q reason %q, want closed with no reason", state, reason)
 	}
-	if refs := startingRefs(t, f); len(refs) != 0 {
-		t.Errorf("an ended start is still listed as starting: %v", refs)
+	if listed := listedStarts(t, f, "q_ended", worker); len(listed) != 0 {
+		t.Errorf("pending starts still name the ended worker's start: %v, want none", listed)
 	}
 }
 

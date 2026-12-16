@@ -392,12 +392,13 @@ SELECT ref, owner, session_id, project, harness, title, created_at FROM (
  FROM worker_starts WHERE state IN ('open', 'starting') AND session_id<>'')
 WHERE rn=1 ORDER BY created_at, ref;
 
--- A start whose worker ended after the start was made. If the task had reached
--- the gateway, the start would be closed, so this start never finished. A run
--- that ended before the start was made, such as the run a continue follows, does
--- not count. worker_runs keeps seconds and worker_starts keeps nanoseconds.
+-- A start whose worker ended after the start was made. The worker ran, so the
+-- start did succeed, and it closes as a normal start does: it is not a failure.
+-- A run that ended before the start was made, such as the run a continue
+-- follows, does not count. worker_runs keeps seconds and worker_starts keeps
+-- nanoseconds.
 -- name: EndStartsOfEndedWorkers :execrows
-UPDATE worker_starts SET state='not_started', closed_at=sqlc.arg(closed_at), reason=sqlc.arg(reason)
+UPDATE worker_starts SET state='closed', closed_at=sqlc.arg(closed_at)
 WHERE worker_starts.state IN ('open', 'starting') AND worker_starts.session_id<>'' AND EXISTS(
  SELECT 1 FROM worker_runs r WHERE r.session_id=worker_starts.session_id AND r.ended_at*1000000000>=worker_starts.created_at);
 
