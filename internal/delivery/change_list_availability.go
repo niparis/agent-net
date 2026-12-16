@@ -3,6 +3,7 @@ package delivery
 import (
 	"encoding/json"
 
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -63,26 +64,17 @@ func (s *Store) changeListCallers(changes []protocol.Change, owners map[string][
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`WITH holders AS MATERIALIZED (SELECT json_extract(value,'$.change') AS change_id,
-		json_extract(value,'$.id') AS id,json_extract(value,'$.revision') AS revision,json_extract(value,'$.step') AS step,json_extract(value,'$.for') AS for_step,
-		json_extract(value,'$.after') AS after_merge FROM json_each(?))
-		SELECT c.id,h.revision,h.step,h.for_step,h.after_merge,`+CallerHolderLive+` FROM holders h JOIN delivery_changes c ON c.id=h.change_id`, string(raw))
+	liveness, err := dbdelivery.StepHolderLiveness(s.db, string(raw))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var key stepKey
-		var after, online int
-		if err := rows.Scan(&key.id, &key.revision, &key.ref.Step, &key.ref.For, &after, &online); err != nil {
-			return nil, err
-		}
-		key.ref.AfterMerge = after != 0
+	for _, r := range liveness {
+		key := stepKey{id: r.ChangeID, revision: int(r.Revision), ref: protocol.StepRef{Step: r.Step, For: r.ForStep, AfterMerge: r.AfterMerge != 0}}
 		v := out[key]
-		v.online = online != 0
+		v.online = r.Online != 0
 		out[key] = v
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) changeListNodeOnline(pipelines map[string]protocol.Pipeline, owners map[string][]taskOwner) (map[string]bool, error) {
@@ -113,9 +105,9 @@ func (s *Store) changeListNodeOnline(pipelines map[string]protocol.Pipeline, own
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT DISTINCT `+sessionRepoSQL+` FROM sessions s
+	rows, err := s.db.Query(`SELECT DISTINCT `+dbdelivery.SessionRepoSQL+` FROM sessions s
 		WHERE s.online=1 AND s.worker='' AND s.harness NOT IN ('owner','bot','cto')
-		AND `+sessionRepoSQL+` IN (SELECT value FROM json_each(?))`, string(raw))
+		AND `+dbdelivery.SessionRepoSQL+` IN (SELECT value FROM json_each(?))`, string(raw))
 	if err != nil {
 		return nil, err
 	}

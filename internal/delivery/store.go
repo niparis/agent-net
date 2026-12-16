@@ -157,25 +157,9 @@ func stateSet(q interface {
 
 const ownerItemKeyPrefix = "owner_item:"
 
-// sessionRepoSQL is shared with queries that run inside a transaction, where
-// calling the resolver on the store's single database connection would block.
-const sessionRepoSQL = `COALESCE(s.repo_id,NULLIF(s.repo_project,''),s.announced_project)`
-
-// mergerSessionSQL is true when session alias s is the merger registered for
-// change alias c: the repo's one merger session. The change's machine does
-// not matter, since every change branch is pushed to origin.
-func mergerSessionSQL(s string) string {
-	return `EXISTS(SELECT 1 FROM repos pm WHERE pm.id=c.project AND pm.merger_session=` + s + `.id)`
-}
-
-// repoTopAgentOfSQL is the lead of the Repo named by a SQL expression.
-func repoTopAgentOfSQL(repo string) string {
-	return `COALESCE((SELECT lead_agent_id FROM repos lr WHERE lr.id=` + repo + `),'')`
-}
-
 func repoTopAgentQ(q Querier, repo string) (string, error) {
 	var v string
-	err := q.QueryRow(`SELECT `+repoTopAgentOfSQL("repos.id")+` FROM repos WHERE id=?`, repo).Scan(&v)
+	err := q.QueryRow(`SELECT `+dbdelivery.RepoTopAgentOfSQL("repos.id")+` FROM repos WHERE id=?`, repo).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}

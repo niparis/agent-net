@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -23,8 +24,6 @@ const (
 	changeListDefault = 25
 	changeListMax     = 100
 )
-
-const changeColumns = `id, project, machine, branch, target_branch, base_commit, head_commit, uncommitted, revision, origin, caller, title, difficulty, state, merged_commit, created_at, updated_at, done`
 
 // DeliveryNeedsPush reports whether a step owner runs on a different machine
 // than the worker's branch, so the branch must reach origin first. It exposes
@@ -60,7 +59,7 @@ func (s *Store) DeliveryNeedsPush(project, machine, caller string) (bool, error)
 		var found int
 		err := s.db.QueryRow(`SELECT EXISTS(
 			SELECT 1 FROM sessions s
-			WHERE `+sessionRepoSQL+`=? AND s.node_id<>? AND s.worker=''
+			WHERE `+dbdelivery.SessionRepoSQL+`=? AND s.node_id<>? AND s.worker=''
 			AND s.harness NOT IN ('owner','bot','cto')
 			UNION ALL SELECT 1 FROM projects WHERE name=? AND node_id<>? AND graph_excluded<>1)`,
 			step.Owner.Node, machine, step.Owner.Node, machine).Scan(&found)
@@ -876,7 +875,7 @@ func (s *Store) listChanges(q protocol.ChangeListRequest) (protocol.ChangeListRe
 	if limit > changeListMax {
 		limit = changeListMax
 	}
-	rows, err := s.db.Query(`SELECT `+changeColumns+` FROM delivery_changes WHERE `+where+` ORDER BY seq DESC LIMIT ?`, append(args, limit+1)...)
+	rows, err := s.db.Query(`SELECT `+dbdelivery.ChangeColumns+` FROM delivery_changes WHERE `+where+` ORDER BY seq DESC LIMIT ?`, append(args, limit+1)...)
 	if err != nil {
 		return protocol.ChangeListResult{}, err
 	}
@@ -1115,12 +1114,12 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool, da
 			if holder, err = ResolveCallerHolder(s.db, c.Caller, st.Step, s.deps.MergerLeads); err == nil {
 				byParent = holder.ByParent
 				noLead = holder.Session == ""
-				err = s.db.QueryRow(`WITH holder(id) AS (VALUES(?)) SELECT `+CallerHolderLive+` FROM delivery_changes c, holder h WHERE c.id=?`, holder.Session, c.ID).Scan(&online)
+				err = s.db.QueryRow(`WITH holder(id) AS (VALUES(?)) SELECT `+dbdelivery.CallerHolderLive+` FROM delivery_changes c, holder h WHERE c.id=?`, holder.Session, c.ID).Scan(&online)
 			}
 		} else {
 			err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions s
 				WHERE s.online=1 AND s.worker='' AND s.harness NOT IN ('owner','bot','cto')
-				AND `+sessionRepoSQL+`=?)`, st.Owner.Node).Scan(&online)
+				AND `+dbdelivery.SessionRepoSQL+`=?)`, st.Owner.Node).Scan(&online)
 		}
 		if err != nil {
 			return protocol.ChangeView{}, err
@@ -1191,7 +1190,7 @@ func ChangeDiffers(a, b protocol.Change) bool {
 }
 
 func QueryChange(q Querier, where string, args ...any) (protocol.Change, bool, error) {
-	c, err := ScanChange(q.QueryRow(`SELECT `+changeColumns+` FROM delivery_changes WHERE `+where, args...))
+	c, err := ScanChange(q.QueryRow(`SELECT `+dbdelivery.ChangeColumns+` FROM delivery_changes WHERE `+where, args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, false, nil
 	}
@@ -1230,7 +1229,7 @@ func WriteChange(tx *sql.Tx, c protocol.Change, insert bool) error {
 		done = string(raw)
 	}
 	if insert {
-		_, err = tx.Exec(`INSERT INTO delivery_changes(`+changeColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		_, err = tx.Exec(`INSERT INTO delivery_changes(`+dbdelivery.ChangeColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			c.ID, c.Project, c.Machine, c.Branch, c.TargetBranch, c.BaseCommit, c.HeadCommit, boolInt(c.Uncommitted), c.Revision,
 			string(origin), c.Caller, c.Title, c.Difficulty, c.State, c.MergedCommit, c.CreatedAt, c.UpdatedAt, done)
 		return err
