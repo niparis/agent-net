@@ -1,4 +1,4 @@
-package gateway
+package db
 
 import (
 	"database/sql"
@@ -17,11 +17,11 @@ import (
 // it grows for as long as writes never pause for one checkpoint. Holding the
 // writer to catch up would bound it and bring the wait back.
 const (
-	// walCheckpointPages is how long the log gets before it is checkpointed.
+	// CheckpointPages is how long the log gets before it is checkpointed.
 	// SQLite fsyncs the header of a reused log on the write connection, so a
 	// longer log means fewer fsyncs there.
-	walCheckpointPages = 4000
-	walCheckpointPoll  = time.Second
+	CheckpointPages   = 4000
+	walCheckpointPoll = time.Second
 )
 
 type checkpointer struct {
@@ -82,7 +82,7 @@ func (c *checkpointer) run(logf func(event string, kv ...any)) {
 func (c *checkpointer) pass(logf func(event string, kv ...any)) error {
 	for range 2 {
 		frames, folded, err := c.walCheckpoint("NOOP")
-		if err != nil || frames < walCheckpointPages || folded >= frames {
+		if err != nil || frames < CheckpointPages || folded >= frames {
 			return err
 		}
 		start := time.Now()
@@ -105,10 +105,41 @@ func (c *checkpointer) close() {
 	c.db.Close()
 }
 
-// ckptExitWait is how long closeForExit gives an idle checkpointer to end.
+// TruncateWAL runs one checkpoint that empties the write-ahead log. busy says
+// that another connection held it back, so part of the log is left.
+func (d *DB) TruncateWAL() (busy bool, err error) {
+	var b, frames, folded int
+	err = d.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&b, &frames, &folded)
+	return b != 0, err
+}
+
+// Checkpoint folds the write-ahead log into the database and empties it. It is
+// best effort: a database that stays busy keeps its log. It waits for a running
+// background checkpoint, which SQLite answers with busy and no wait of its own.
+func (d *DB) Checkpoint() {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		busy, err := d.TruncateWAL()
+		if err != nil || !busy || time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// CheckpointerDone is closed once the background checkpointer has ended. Nil
+// before Start.
+func (d *DB) CheckpointerDone() <-chan struct{} {
+	if d.ckpt == nil {
+		return nil
+	}
+	return d.ckpt.done
+}
+
+// ckptExitWait is how long CloseForExit gives an idle checkpointer to end.
 const ckptExitWait = 100 * time.Millisecond
 
-// closeForExit closes the store of a process that is ending. It runs no
+// CloseForExit closes the store of a process that is ending. It runs no
 // checkpoint and waits for none: a checkpoint fsyncs, which on a busy disk can
 // take seconds, and no machine has a gateway while the stop lasts. The log stays
 // on disk and the next open reads it. Use Close when the database file alone
@@ -116,22 +147,22 @@ const ckptExitWait = 100 * time.Millisecond
 //
 // SQLite checkpoints when the last connection to a file closes. The read pool
 // cannot write, so it closes last and the others find the file still open.
-func (s *Store) closeForExit() error {
+func (d *DB) CloseForExit() error {
 	ckptEnded := false
-	if s.ckpt != nil {
-		s.ckpt.halt()
+	if d.ckpt != nil {
+		d.ckpt.halt()
 		select {
-		case <-s.ckpt.done:
+		case <-d.ckpt.done:
 			ckptEnded = true
 		case <-time.After(ckptExitWait):
 			// Stuck in an fsync. The process ends under it.
 		}
 	}
-	err := s.db.w.Close()
+	err := d.w.Close()
 	if ckptEnded {
-		s.ckpt.db.Close()
+		d.ckpt.db.Close()
 	}
-	if r := s.db.r.Swap(nil); r != nil {
+	if r := d.r.Swap(nil); r != nil {
 		r.Close()
 	}
 	return err

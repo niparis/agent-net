@@ -96,19 +96,13 @@ func Value() int { return 1 }
 EOF
 mkdir -p internal/gateway internal/guidance internal/toolcatalog internal/daemon/ctoskill internal/featuremap
 printf 'package gateway\n\nfunc Unrelated() int { return 1 }\n' >internal/gateway/unrelated.go
-printf 'package gateway\n\nfunc Migration() int { return 1 }\n' >internal/gateway/project_identity_migration.go
-cat >internal/gateway/store.go <<'EOF'
-package gateway
-
-// migrations are applied in order.
-var migrations = []string{`
-CREATE TABLE demo (id TEXT);
-`, demoMigration}
-
-const demoMigration = `
-CREATE TABLE demo_two (id TEXT);
-`
-EOF
+mkdir -p internal/db/friction internal/db/migrations
+printf 'package db\n\nfunc Open() int { return 1 }\n' >internal/db/db.go
+printf 'package friction\n\nfunc Pick() int { return 1 }\n' >internal/db/friction/friction.go
+printf -- '-- name: Pick :one\nSELECT 1;\n' >internal/db/friction/queries.sql
+printf 'CREATE TABLE demo (id TEXT);\n' >internal/db/schema.sql
+printf 'CREATE TABLE demo_two (id TEXT);\n' >internal/db/migrations/0281_two.sql
+printf 'package gateway\n\nfunc StoreValue() int { return 1 }\n' >internal/gateway/store.go
 cat >internal/gateway/store_test.go <<'EOF'
 package gateway
 
@@ -268,8 +262,10 @@ secs=$(printf '%s\n' "$line" | sed -n 's/.*-timeout \([0-9]*\)s \.\/internal\/fa
 # The contract set runs for every diff, even one that matches no contract
 # file. These are the cheap tests the merge queue's gate keeps failing on when
 # a branch is behind: the migrations lock, the CTO schemas and the tool text.
-grep -Fq 'test -count=1 -run ^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestBaselineSchemaIsLocked|TestDeliveryEvidenceIsAppendOnly)$' "$work/go.log" ||
+grep -Fq 'test -count=1 -run ^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestBaselineSchemaIsLocked)$' "$work/go.log" ||
   fail "the contract set did not run the migrations lock tests: $(cat "$work/go.log")"
+grep -Fq 'test -count=1 -run ^(TestDeliveryEvidenceIsAppendOnly)$' "$work/go.log" ||
+  fail "the contract set did not run the delivery evidence test: $(cat "$work/go.log")"
 grep -Fq 'test -count=1 -run ^(TestCTOSchemaBudget)$' "$work/go.log" ||
   fail "the contract set did not run the CTO schema budget test: $(cat "$work/go.log")"
 grep -Fq 'test -count=1 -run ^(TestDescriptions|TestOutputSchemasCoverProtocolTypes)$' "$work/go.log" ||
@@ -473,7 +469,7 @@ run_check
 [ "$status" = 0 ] || fail "a changed gateway test exited $status: $(cat "$work/out")"
 [ "$(grep -c '^test .*\./internal/gateway$' "$work/go.log")" = 1 ] ||
   fail "a changed gateway test and the contract set did not make one go test run: $(cat "$work/go.log")"
-grep -Fq 'test -count=1 -run ^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestBaselineSchemaIsLocked|TestDeliveryEvidenceIsAppendOnly|TestStoreValue)$ -timeout ' "$work/go.log" ||
+grep -Fq 'test -count=1 -run ^(TestDeliveryEvidenceIsAppendOnly|TestStoreValue)$ -timeout ' "$work/go.log" ||
   fail "the gateway run did not merge the contract names with the changed test: $(cat "$work/go.log")"
 
 # A package with an all-tests run and a run of named tests gets the all-tests
@@ -546,37 +542,49 @@ if grep -Eq "FrictionFind|^test -count=1 -timeout [0-9]+s \./(internal/(org|sess
   fail "an unrelated gateway file ran the schema consumers: $(cat "$work/go.log")"
 fi
 
-# A gateway file that holds migrations runs the migration set, without -race.
+# A new migration runs the migration set and internal/db, without -race.
 reset_tree
-printf 'package gateway\n\nfunc Migration() int { return 2 }\n' >internal/gateway/project_identity_migration.go
+printf 'CREATE TABLE demo_three (id TEXT);\n' >internal/db/migrations/0282_three.sql
 run_check
-[ "$status" = 0 ] || fail "a migration change exited $status: $(cat "$work/out")"
+[ "$status" = 0 ] || fail "a new migration exited $status: $(cat "$work/out")"
 grep -Fq -- 'Migrat|Baseline|Replay|Upgrade|Cutover' "$work/go.log" ||
-  fail "a migration file did not run the migration set: $(cat "$work/go.log")"
+  fail "a new migration did not run the migration set: $(cat "$work/go.log")"
+grep -Eq '^test -count=1 -timeout [0-9]+s \./internal/db$' "$work/go.log" ||
+  fail "a new migration did not run internal/db in full: $(cat "$work/go.log")"
 if grep -q -- '-race' "$work/go.log"; then
   fail "the migration set ran with -race: $(cat "$work/go.log")"
 fi
 
-# Most gateway changes touch store.go. A change outside its migrations list and
-# migration consts runs its same-name test file, not the slow migration set.
+# The engine's behaviour is tested through the gateway's Store, so a change to it
+# runs those tests and internal/db, not the slow schema consumers.
 reset_tree
-cat >internal/gateway/store.go <<'EOF'
-package gateway
+printf 'package db\n\nfunc Open() int { return 2 }\n' >internal/db/db.go
+run_check
+[ "$status" = 0 ] || fail "an engine change exited $status: $(cat "$work/out")"
+grep -Fq -- 'StoreConnections' "$work/go.log" ||
+  fail "an engine change did not run the gateway engine tests: $(cat "$work/go.log")"
+grep -Eq '^test -count=1 -timeout [0-9]+s \./internal/db$' "$work/go.log" ||
+  fail "an engine change did not run internal/db in full: $(cat "$work/go.log")"
+if grep -Eq "FrictionFind|^test -count=1 -timeout [0-9]+s \./(internal/(org|sessions|workers|tui|daemon|setup)|cmd/agent-net)\$" "$work/go.log"; then
+  fail "an engine change ran the schema consumers: $(cat "$work/go.log")"
+fi
 
-// migrations are applied in order.
-var migrations = []string{`
-CREATE TABLE demo (id TEXT);
-`, demoMigration}
+# The queries of a domain package are not the schema.
+reset_tree
+printf -- '-- name: Pick :one\nSELECT 2;\n' >internal/db/friction/queries.sql
+run_check
+[ "$status" = 0 ] || fail "a queries.sql change exited $status: $(cat "$work/out")"
+if grep -Eq 'FrictionFind|StoreConnections|Migrat\|Baseline' "$work/go.log"; then
+  fail "a queries.sql change ran the schema or engine tests: $(cat "$work/go.log")"
+fi
 
-const demoMigration = `
-CREATE TABLE demo_two (id TEXT);
-`
-
-func StoreValue() int { return 2 }
-EOF
+# store.go is an ordinary file: its same-name test file runs, not the slow
+# migration set.
+reset_tree
+printf 'package gateway\n\nfunc StoreValue() int { return 2 }\n' >internal/gateway/store.go
 run_check
 [ "$status" = 0 ] || fail "a plain store.go change exited $status: $(cat "$work/out")"
-grep -Fq -- '-run ^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestBaselineSchemaIsLocked|TestDeliveryEvidenceIsAppendOnly|TestStoreValue)$' "$work/go.log" ||
+grep -Fq -- '-run ^(TestDeliveryEvidenceIsAppendOnly|TestStoreValue)$' "$work/go.log" ||
   fail "a plain store.go change did not run its same-name test file: $(cat "$work/go.log")"
 if grep -q 'Migrat|Baseline|Replay|Upgrade|Cutover' "$work/go.log"; then
   fail "a plain store.go change ran the migration set: $(cat "$work/go.log")"
@@ -585,60 +593,18 @@ if grep -q -- '-race' "$work/go.log"; then
   fail "a plain store.go change ran with -race: $(cat "$work/go.log")"
 fi
 
-# Changing a const whose name ends in Migration is a migration change.
-reset_tree
-cat >internal/gateway/store.go <<'EOF'
-package gateway
-
-// migrations are applied in order.
-var migrations = []string{`
-CREATE TABLE demo (id TEXT);
-`, demoMigration}
-
-const demoMigration = `
-CREATE TABLE demo_two (id TEXT, name TEXT);
-`
-EOF
-run_check
-[ "$status" = 0 ] || fail "a migration const change exited $status: $(cat "$work/out")"
-grep -Fq -- 'Migrat|Baseline|Replay|Upgrade|Cutover' "$work/go.log" ||
-  fail "a migration const change did not run the migration set: $(cat "$work/go.log")"
-if grep -q -- '-race' "$work/go.log"; then
-  fail "a migration const change ran with -race: $(cat "$work/go.log")"
-fi
-
-# A change inside the migrations list is a migration change too.
-reset_tree
-cat >internal/gateway/store.go <<'EOF'
-package gateway
-
-// migrations are applied in order.
-var migrations = []string{`
-CREATE TABLE demo (id TEXT, name TEXT);
-`, demoMigration}
-
-const demoMigration = `
-CREATE TABLE demo_two (id TEXT);
-`
-EOF
-run_check
-[ "$status" = 0 ] || fail "a migrations list change exited $status: $(cat "$work/out")"
-grep -Fq -- 'Migrat|Baseline|Replay|Upgrade|Cutover' "$work/go.log" ||
-  fail "a migrations list change did not run the migration set: $(cat "$work/go.log")"
-
 # A schema change runs each package that opens a gateway store or reads
 # schema.sql, in full: a migration that drops a column broke the fixtures of
 # internal/tui and the loaders of internal/org, internal/workers and
 # internal/sessions (ch_d954a4382ff746e6, ch_9543651a571d6b94). It also runs the
 # gateway tests that read query plans or the schema catalog, without -race.
 reset_tree
-mkdir -p internal/gateway
-printf 'CREATE TABLE demo (id TEXT);\n' >internal/gateway/schema.sql
+printf 'CREATE TABLE demo (id TEXT, name TEXT);\n' >internal/db/schema.sql
 run_check
 [ "$status" = 0 ] || fail "a schema.sql change exited $status: $(cat "$work/out")"
 # A whole-package run has no -run filter. The contract runs also name internal/daemon
 # and internal/gateway, but with a filter, so they do not count here.
-for pkg in internal/org internal/sessions internal/workers internal/tui internal/setup cmd/agent-net; do
+for pkg in internal/db internal/org internal/sessions internal/workers internal/tui internal/setup cmd/agent-net; do
   grep -Eq "^test -count=1 -timeout [0-9]+s \./$pkg\$" "$work/go.log" ||
     fail "a schema.sql change did not run $pkg in full: $(cat "$work/go.log")"
 done

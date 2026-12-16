@@ -14,15 +14,15 @@
 # Rule table. Keep it short: one line per rule. Add a line when a new
 # cross-package dependency shows up in a failed hand-back.
 #
-#   migration  migrations*.go, *_migration.go, testdata/migrations.lock, the
-#              baseline schema.sql and its testdata, any testdata/*.sql fixture,
-#              or a store.go diff that touches the migrations list or a const
-#              whose name ends in Migration
+#   migration  internal/db's schema.sql, seed.sql, migrations/, testdata/ and
+#              migrate*.go or migrations.go, and any testdata/*.sql fixture
 #              -> gateway migration, baseline, replay, upgrade and cutover tests,
 #                 the gateway tests that read query plans or the schema catalog,
-#                 and in full org, sessions, workers, tui, setup and cmd/agent-net,
-#                 which open a gateway store or read schema.sql
+#                 and in full db, org, sessions, workers, tui, setup and
+#                 cmd/agent-net, which open a gateway store or read the schema
 #   test file  any *_test.go -> only the tests whose bodies changed or were added
+#   engine     the other Go files of internal/db itself -> db in full, and the
+#              gateway tests of the pool, checkpoint, vacuum, cache and upgrade
 #   tui        internal/tui/* -> the whole tui package, because any test that
 #              compares a golden can see a view change, not only the tests named
 #              Golden, Title, Help or Schema
@@ -296,76 +296,10 @@ generated_input() {
   return 1
 }
 
-# migration_regions prints "start end" for the migrations list and for every
-# const whose name ends in Migration, one range per line. A raw string can hold
-# a brace or the word migration, so a backtick count tells when it opens and
-# closes, and text after the literal is not part of a region.
-migration_regions() {
-  awk '
-    !in_list && /^var migrations = \[\]string\{/ {
-      start = NR; ticks = gsub(/`/, "&")
-      if (ticks % 2 == 0 && /}[[:space:]]*$/) { print start, NR }
-      else { in_list = 1 }
-      next
-    }
-    in_list {
-      ticks += gsub(/`/, "&")
-      if (ticks % 2 == 0 && /}[[:space:]]*$/) {
-        print start, NR
-        in_list = 0
-      }
-      next
-    }
-    /^const [A-Za-z_][A-Za-z0-9_]*Migration([^A-Za-z0-9_]|$)/ {
-      start = NR; ticks = gsub(/`/, "&")
-      if (ticks % 2 == 0) { print start, NR; next }
-      in_const = 1; next
-    }
-    in_const {
-      ticks += gsub(/`/, "&")
-      if (ticks % 2 == 0) { print start, NR; in_const = 0 }
-    }
-  ' "$1"
-}
-
-# store_migration_change succeeds when the added or removed lines of a store.go
-# diff fall inside the migrations list or a const whose name ends in Migration.
-# Any other store.go change is an ordinary package change. The regions go to awk
-# on one line, joined by ";": macOS awk rejects a newline in a -v value.
-store_migration_change() {
-  old_regions=$(migration_regions "$1" | tr '\n' ';')
-  new_regions=$(migration_regions "$2" | tr '\n' ';')
-  awk -v old="$old_regions" -v new="$new_regions" '
-    function hits(regions, lo, hi,   count, i, span, bounds) {
-      if (lo > hi) return 0
-      count = split(regions, span, ";")
-      for (i = 1; i <= count; i++) {
-        if (span[i] == "") continue
-        split(span[i], bounds, " ")
-        if (lo <= bounds[2] && hi >= bounds[1]) return 1
-      }
-      return 0
-    }
-    /^@@ / {
-      split(substr($2, 2), before, ",")
-      split(substr($3, 2), after, ",")
-      old_start = before[1] + 0
-      old_count = (2 in before) ? before[2] + 0 : 1
-      new_start = after[1] + 0
-      new_count = (2 in after) ? after[2] + 0 : 1
-      if (hits(old, old_start, old_start + old_count - 1) ||
-          hits(new, new_start, new_start + new_count - 1)) {
-        found = 1
-        exit
-      }
-    }
-    END { exit(found ? 0 : 1) }
-  ' "$3"
-}
-
 # contract_runs prints the small set every diff runs, whatever it touches.
 contract_runs() {
-  printf 'plain %s %s contract\n' "$module/internal/gateway" '^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestBaselineSchemaIsLocked|TestDeliveryEvidenceIsAppendOnly)$'
+  printf 'plain %s %s contract\n' "$module/internal/db" '^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestBaselineSchemaIsLocked)$'
+  printf 'plain %s %s contract\n' "$module/internal/gateway" '^(TestDeliveryEvidenceIsAppendOnly)$'
   printf 'plain %s %s contract\n' "$module/internal/mcpserver" '^(TestCTOSchemaBudget)$'
   printf 'plain %s %s contract\n' "$module/internal/daemon" '^(TestCTORegisteredReadSizes)$'
   printf 'plain %s %s contract\n' "$module/internal/toolcatalog" '^(TestDescriptions|TestOutputSchemasCoverProtocolTypes)$'
@@ -380,10 +314,15 @@ rule_of() {
       echo docs ;;
     plugins/opencode/*|plugins/pi/*)
       echo plugin ;;
-    internal/gateway/migrations*.go|internal/gateway/*_migration.go|internal/gateway/testdata/migrations.lock|internal/gateway/schema.sql|internal/gateway/testdata/schema.lock|internal/gateway/testdata/schema_v261.golden|*/testdata/*.sql)
+    internal/db/schema.sql|internal/db/seed.sql|internal/db/migrations/*|internal/db/testdata/*|internal/db/migrations.go|internal/db/migrate.go|*/testdata/*.sql)
       echo migration ;;
     *_test.go)
       echo test ;;
+    # A sub-package of internal/db holds one domain's queries, not the engine.
+    internal/db/*/*.go)
+      echo package ;;
+    internal/db/*.go)
+      echo engine ;;
     internal/tui/*)
       echo tui ;;
     internal/settings/*|*/settings*.go)
@@ -412,15 +351,20 @@ runs_for_rule() {
       # this list in step with the tests that run EXPLAIN QUERY PLAN or read
       # sqlite_master or pragma_table_info in internal/gateway.
       printf 'plain %s %s migration\n' "$module/internal/gateway" 'FrictionFind|ApplyPendingUsesRequestsDueIndex|CachedReadTableSetsNameRealTables|ConversationsPageUsesThePairGIDIndex|DispatchPassReadsOpenWorkNotHistory|MessagesPageSessionScope|OwnerWordsFoundInAnySessionWithinTheWindow|PlanCheckFlagsTheOldStatements|RequestPromptStampColumnsRemoved|SchemaHasNoWritesTheConnectorMisses|SessionLeadQQueryCountAndPlan|SessionNameQueryScansOnlyForForegroundPi|StallAndCountQueriesUseSelectiveIndexes|WriteStatementsDoNotScanMessages'
-      # Packages whose tests open a gateway store or read schema.sql. A schema
+      # Packages whose tests open a gateway store or read the schema. A schema
       # change broke the fixtures and loaders of these packages in CI before
       # (ch_d954a4382ff746e6, ch_9543651a571d6b94), so each runs in full. Found
-      # with: git grep -l 'schema\.sql\|gateway\.OpenStore\|gateway\.New(' -- '*_test.go'
+      # with: git grep -l 'db\.Baseline\|gateway\.OpenStore\|gateway\.New(' -- '*_test.go'
       # daemon is left to CI because most of its tests start a gateway.
-      for name in org sessions workers tui setup; do
+      for name in db org sessions workers tui setup; do
         printf 'plain %s all migration\n' "$module/internal/$name"
       done
       printf 'plain %s all migration\n' "$module/cmd/agent-net"
+      ;;
+    engine)
+      printf 'plain %s all engine\n' "$module/internal/db"
+      # The engine's behaviour is tested through the gateway's Store.
+      printf 'plain %s %s engine\n' "$module/internal/gateway" 'Pool|Checkpoint|Vacuum|StoreConnections|StopDoes|CloseWith|CachedRead|Upgrade|Baseline'
       ;;
     tui)
       # Any test in the package can compare a golden, not only the ones named
@@ -493,19 +437,6 @@ printf '%s\n' "$changed" | while IFS= read -r path; do
       fi
       ;;
   esac
-
-  # store.go is about 7,000 lines and most gateway changes touch it, but only
-  # its migrations list and its *Migration consts need the slow migration set.
-  if [ "$path" = internal/gateway/store.go ]; then
-    if [ ! -f "$path" ] || ! base_go_file "$path"; then
-      rule=migration
-    else
-      git diff -U0 "$base" -- "$path" >"$work/store.diff" 2>/dev/null || :
-      if store_migration_change "$work/base.go" "$path" "$work/store.diff"; then
-        rule=migration
-      fi
-    fi
-  fi
 
   if generated_input "$path"; then
     printf 'plain %s %s generated\n' "$module/internal/daemon/ctoskill" '^(TestReferenceMatchesCode)$' >>"$work/runs"

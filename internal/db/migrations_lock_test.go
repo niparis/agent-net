@@ -1,4 +1,4 @@
-package gateway
+package db
 
 import (
 	"crypto/sha256"
@@ -18,7 +18,11 @@ const (
 	// migrationsLockPath is the lock relative to this package.
 	migrationsLockPath = "testdata/migrations.lock"
 	// migrationsLockRepoPath is the same file relative to the repository root.
-	migrationsLockRepoPath = "internal/gateway/testdata/migrations.lock"
+	migrationsLockRepoPath = "internal/db/testdata/migrations.lock"
+	// migrationsLockOldRepoPath is where the lock was before internal/db held
+	// the migrations. A base from before that move has it only there, and the
+	// check must still compare with it. Remove it once the move is on main.
+	migrationsLockOldRepoPath = "internal/gateway/testdata/migrations.lock"
 	// migrationsLockBaseRef is the default branch. Shipped migrations are on it.
 	migrationsLockBaseRef = "origin/main"
 )
@@ -37,12 +41,12 @@ func TestMigrationsAreAppendOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	locked := strings.Fields(string(raw))
-	if len(locked) < baselineSchemaVersion {
-		t.Fatalf("the lock has %d lines, want at least the %d of the squashed history", len(locked), baselineSchemaVersion)
+	if len(locked) < BaselineVersion {
+		t.Fatalf("the lock has %d lines, want at least the %d of the squashed history", len(locked), BaselineVersion)
 	}
-	history, locked := locked[:baselineSchemaVersion], locked[baselineSchemaVersion:]
-	hashes := make([]string, len(migrations))
-	for i, m := range migrations {
+	history, locked := locked[:BaselineVersion], locked[BaselineVersion:]
+	hashes := make([]string, len(Migrations()))
+	for i, m := range Migrations() {
 		sum := sha256.Sum256([]byte(m))
 		hashes[i] = hex.EncodeToString(sum[:])
 	}
@@ -51,12 +55,12 @@ func TestMigrationsAreAppendOnly(t *testing.T) {
 	}
 	for i, h := range locked {
 		if hashes[i] != h {
-			t.Fatalf("migration %d changed or moved; shipped migrations are append-only: add a new migration at the end instead", baselineSchemaVersion+i+1)
+			t.Fatalf("migration %d changed or moved; shipped migrations are append-only: add a new migration at the end instead", BaselineVersion+i+1)
 		}
 	}
 	if len(hashes) > len(locked) {
 		if !*updateMigrationsLock {
-			t.Fatalf("%d new migration(s) at the end are not locked yet: run go test ./internal/gateway/ -run TestMigrationsAreAppendOnly -update-migrations-lock", len(hashes)-len(locked))
+			t.Fatalf("%d new migration(s) at the end are not locked yet: run go test ./internal/db/ -run TestMigrationsAreAppendOnly -update-migrations-lock", len(hashes)-len(locked))
 		}
 		if err := writeLockFile("../..", migrationsLockBaseRef, migrationsLockRepoPath, append(history, hashes...)); err != nil {
 			t.Fatal(err)
@@ -200,6 +204,9 @@ func shippedLockLines(dir, ref, rel string) (lines []string, skip string) {
 		}
 	}
 	out, err := exec.Command("git", "-C", dir, "show", targetRef+":"+rel).Output()
+	if err != nil && rel == migrationsLockRepoPath {
+		out, err = exec.Command("git", "-C", dir, "show", targetRef+":"+migrationsLockOldRepoPath).Output()
+	}
 	if err != nil {
 		return nil, fmt.Sprintf("%s has no %s (%v)", targetRef, rel, err)
 	}
@@ -217,4 +224,25 @@ func lockAppendsOnly(shipped, next []string) error {
 		}
 	}
 	return nil
+}
+
+// The lock moved with the migrations. A base that has it only at the old path
+// still counts, so the move itself cannot slip a changed line past the check.
+func TestMigrationsLockComparesWithTheOldPathOfTheBase(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	lockGit(t, dir, "init", "-q", "-b", "main")
+	old := filepath.Join(dir, migrationsLockOldRepoPath)
+	if err := os.MkdirAll(filepath.Dir(old), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, []byte("A\nB\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lockGit(t, dir, "add", "-A")
+	lockGit(t, dir, "commit", "-q", "-m", "ship migrations")
+	writeLockInTree(t, dir, "A", "X", "B")
+	if skip, err := checkLockFile(dir, "main", migrationsLockRepoPath); skip != "" || err == nil {
+		t.Fatalf("skip %q, err %v; want the moved line refused", skip, err)
+	}
 }

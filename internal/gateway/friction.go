@@ -8,14 +8,15 @@ import (
 	"strconv"
 	"strings"
 
+	storedb "github.com/niparis/agent-net/internal/db"
 	dbfriction "github.com/niparis/agent-net/internal/db/friction"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/redact"
 )
 
 // The generated friction code runs on the store's routed handle. This line
-// fails the build if storeDB stops satisfying the interface sqlc writes.
-var _ dbfriction.DBTX = (*storeDB)(nil)
+// fails the build if the engine's DB stops satisfying the interface sqlc writes.
+var _ dbfriction.DBTX = (*storedb.DB)(nil)
 
 // frictionReadLimit bounds one page. A caller asking for more gets a full page
 // and a cursor, never a refusal.

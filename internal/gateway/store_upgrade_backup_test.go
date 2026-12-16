@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	storedb "github.com/niparis/agent-net/internal/db"
 )
 
 // snapshotSchemaVersion reads the version of a database file without opening it
@@ -137,7 +139,7 @@ func TestStoreUpgradeBackupBeforeAStepAfterTheBaseline(t *testing.T) {
 	if got, err := s.SchemaVersion(); err != nil || got != baselineSchemaVersion+1 {
 		t.Fatalf("live schema = %d, %v; want %d", got, err, baselineSchemaVersion+1)
 	}
-	if !tableExistsIn(t, s.db.w, "synthetic_step") {
+	if !tableExistsIn(t, s.db.Writer(), "synthetic_step") {
 		t.Fatal("the step after the baseline did not run")
 	}
 	if !strings.Contains(logs, "event=gateway.backup.before_upgrade") || !strings.Contains(logs, dir) || !strings.Contains(logs, "size=") {
@@ -166,6 +168,28 @@ func TestStoreUpgradeBackupFailureRunsNoStep(t *testing.T) {
 	}
 }
 
+// A 280 file takes the shipped steps once, after a backup of the 280 file.
+func TestStoreAt280TakesTheShippedStepsAfterABackup(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := baselineDataDir(t, root)
+	s, err := openStoreWith(path, storeOpen{upgradeBackup: true, version: "v0.6.81"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	entries, err := os.ReadDir(filepath.Join(root, "gateway-backups"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("backup folders: %v, %v; want one", entries, err)
+	}
+	if got := snapshotSchemaVersion(t, filepath.Join(root, "gateway-backups", entries[0].Name(), "gateway.db")); got != baselineSchemaVersion {
+		t.Fatalf("backup schema = %d, want the old %d", got, baselineSchemaVersion)
+	}
+	if got, err := s.SchemaVersion(); err != nil || got != baselineSchemaVersion+len(migrations) {
+		t.Fatalf("live schema = %d, %v; want %d", got, err, baselineSchemaVersion+len(migrations))
+	}
+}
+
 // tableExistsIn reports whether db has a table of that name.
 func tableExistsIn(t *testing.T, db *sql.DB, name string) bool {
 	t.Helper()
@@ -179,7 +203,8 @@ func tableExistsIn(t *testing.T, db *sql.DB, name string) bool {
 func TestUpgradeBackupCopiesCheckpointedWALWithoutRebuilding(t *testing.T) {
 	root := t.TempDir()
 	path := baselineDataDir(t, root)
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)")
+	// The engine's writer, as at start-up: WAL, and no checkpoint of its own.
+	db, err := storedb.Open(path, storedb.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +216,7 @@ func TestUpgradeBackupCopiesCheckpointedWALWithoutRebuilding(t *testing.T) {
 	if err := db.QueryRow(`PRAGMA freelist_count`).Scan(&free); err != nil || free == 0 {
 		t.Fatalf("fixture freelist = %d, %v", free, err)
 	}
-	s := &Store{db: &storeDB{w: db}, path: path}
+	s := &Store{db: db, path: path}
 	dest, err := s.backupBeforeUpgrade("test", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -234,7 +259,17 @@ func TestUpgradeBackupStopsWhenCheckpointIsBusy(t *testing.T) {
 	if _, err := db.Exec(`UPDATE backup_busy SET value=2`); err != nil {
 		t.Fatal(err)
 	}
-	s := &Store{db: &storeDB{w: db}, path: path}
+	// The engine's writer takes the checkpoint. It answers busy at once here,
+	// where start-up would wait for the file.
+	writer, err := storedb.Open(path, storedb.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if _, err := writer.Exec(`PRAGMA busy_timeout=0`); err != nil {
+		t.Fatal(err)
+	}
+	s := &Store{db: writer, path: path}
 	dest, err := s.backupBeforeUpgrade("test", time.Now())
 	if err == nil {
 		t.Fatal("backup succeeded with a busy checkpoint")

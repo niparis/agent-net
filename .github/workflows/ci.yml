@@ -69,6 +69,18 @@ jobs:
             exit 1
           fi
       - run: go vet ./...
+      # The sqlc packages under internal/db and the generated docs are checked
+      # in. A stale one, or a hand edit, shows as a diff after generating again.
+      - name: generated files are current
+        run: |
+          go generate ./...
+          out="$(git status --porcelain)"
+          if [ -n "$out" ]; then
+            echo "go generate changed these files; run it and commit the result:"
+            echo "$out"
+            git diff
+            exit 1
+          fi
       # This runner is Linux, so a file behind //go:build darwin is never
       # compiled here. Build and vet for both macOS architectures as the
       # release does, so a darwin-only break fails CI, not the release build.
@@ -117,7 +129,7 @@ jobs:
       - name: migrations lock extends main
         run: |
           git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
-          go test -count=1 -v -run '^TestMigrationsLockExtendsBase$' ./internal/gateway
+          go test -count=1 -v -run '^TestMigrationsLockExtendsBase$' ./internal/db
 
   test-sharded:
     name: ${{ matrix.package }} shard ${{ matrix.shard }} of ${{ matrix.shards }}

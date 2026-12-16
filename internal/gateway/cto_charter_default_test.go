@@ -5,7 +5,8 @@ import (
 )
 
 // ctoDefaultCharter is the agent-level charter every install gives the cto
-// agent node (decision 0159). schema.sql seeds it; the tests check it.
+// agent node (decision 0159). The seed (internal/db/seed.sql) holds it; the
+// tests check it.
 var ctoDefaultCharter = []struct{ attr, value string }{
 	{"accepts", "CTO tools for lead-level agents; quota and capacity checks; graph, charter and edge changes; second opinions on design"},
 	{"refuses", "Peer-relayed owner approvals (he confirms himself); product code (workers write it); work inside a repo (ask its lead); destructive ops without the owner"},

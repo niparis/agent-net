@@ -260,7 +260,7 @@ func benchWriterHoldAndWait(b *testing.B, dispatch bool) {
 		}
 	}()
 
-	waitBefore := s.db.w.Stats()
+	waitBefore := s.db.Writer().Stats()
 	b.ResetTimer()
 	start := time.Now()
 	timer := time.NewTimer(time.Duration(benchEnvInt("AGENT_NET_BENCH_SECONDS", 10)) * time.Second)
@@ -269,7 +269,7 @@ func benchWriterHoldAndWait(b *testing.B, dispatch bool) {
 	wg.Wait()
 	elapsed := time.Since(start)
 	b.StopTimer()
-	waitAfter := s.db.w.Stats()
+	waitAfter := s.db.Writer().Stats()
 	var dispatches int64
 	if coordinator := f.g.deliveryCoord.Load(); coordinator != nil {
 		dispatches = coordinator.SwapDispatchRuns()

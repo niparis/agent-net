@@ -15,7 +15,7 @@ import (
 func TestNodeByTokenDoesNotWaitForTheWriterConnection(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if s.db.r.Load() == nil {
+	if s.db.Readers() == nil {
 		t.Skip("the read pool is off")
 	}
 	id, token, err := s.CreateNode("box", "linux")
@@ -81,7 +81,7 @@ func TestNodeByTokenStillPromotesAStagedToken(t *testing.T) {
 func TestNodesInfoDoesNotWaitForTheWriterConnection(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if s.db.r.Load() == nil {
+	if s.db.Readers() == nil {
 		t.Skip("the read pool is off")
 	}
 	g := &Gateway{store: s, conns: map[string]*nodeConn{}, reqs: newRequestStats(time.Now())}

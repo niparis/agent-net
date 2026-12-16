@@ -15,13 +15,13 @@ import (
 func TestStoreConnectionsSetCacheSizeAndTempStore(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	r := s.db.r.Load()
+	r := s.db.Readers()
 	if r == nil {
 		t.Fatal("no read pool")
 	}
 	ctx := context.Background()
 
-	w, err := s.db.w.Conn(ctx)
+	w, err := s.db.Writer().Conn(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

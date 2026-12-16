@@ -137,8 +137,6 @@ func isGatewayFrame(fn string) bool {
 
 func isGatewayWriterFrame(fn string) bool {
 	return isGatewayFrame(fn) &&
-		!strings.Contains(fn, "(*storeDB).") &&
-		!strings.Contains(fn, "(storeDB).") &&
 		!strings.Contains(fn, "(*freezeTracker).")
 }
 

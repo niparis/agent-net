@@ -28,10 +28,11 @@ automatically: removing one is the owner's call.
 ## Schema baseline
 
 Since v0.6 a new gateway database starts from one baseline,
-`internal/gateway/schema.sql`: the schema version 280 that v0.6.81 made with
-its 280 migrations ([decision 0202](decisions/0202-v06-schema-baseline.md),
-re-baselined by [decision 0232](decisions/0232-v06-schema-baseline-at-280.md)).
-Later migrations run after it, starting at version 281. A database at a version
+`internal/db/schema.sql` and the rows of `internal/db/seed.sql`: the schema
+version 280 that v0.6.81 made with its 280 migrations
+([decision 0202](decisions/0202-v06-schema-baseline.md), re-baselined by
+[decision 0232](decisions/0232-v06-schema-baseline-at-280.md)). Later
+migrations are the files of `internal/db/migrations`, starting at version 281. A database at a version
 from 1 to 279 is refused without any change: `gateway.db schema version N is
 older than this agent-net can upgrade (needs 280); install agent-net v0.6.81,
 start the gateway once so it upgrades the file, then install this version`.

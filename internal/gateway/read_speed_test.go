@@ -41,7 +41,7 @@ func countContaining(queries []string, part string) int {
 // long write would take it.
 func finishesWithWriterHeld(t *testing.T, s *Store, f func() error) {
 	t.Helper()
-	if s.db.r.Load() == nil {
+	if s.db.Readers() == nil {
 		t.Skip("the read pool is off")
 	}
 	w, err := s.db.Conn(context.Background())

@@ -54,7 +54,7 @@ func measureMessagesStages(b *testing.B, s *Store, session, peer string) {
 	decode := time.Since(start)
 	cte, args := sessionMessagesMatchedPeerSQL(session, "", peer, nil)
 	start = time.Now()
-	conn, err := s.db.reader(cte).Conn(context.Background())
+	conn, err := s.db.Reader(cte).Conn(context.Background())
 	if err != nil {
 		b.Fatal(err)
 	}

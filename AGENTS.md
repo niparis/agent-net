@@ -15,6 +15,7 @@ scripts/test-changed.sh
 
 - **Run `scripts/test-changed.sh` before you hand back, and nothing wider.** It runs only the tests your diff needs and checks temp cleanup when a file under `scripts/` changes. Never run a whole package, a `-race` run, a repeat or load run, or the full suite: the merge queue's CI is the single test gate ([decision 0164](docs/decisions/0164-merge-queue-is-the-single-test-gate.md)). List what the script ran in your hand-back.
 - **Guidance text** changed: run `go test ./internal/guidance ./internal/agentfiles` with `-update`. **Tool, guidance or catalog text** changed: run `go generate ./internal/daemon/ctoskill ./internal/featuremap`.
+- **SQL in `queries.sql` or a migration** changed: run `go generate ./internal/db/...`. It runs the sqlc that `scripts/sqlc.sh` pins.
 - **A plugin or tool name** changed: run `plugins/claude/test-agent-net-workers.sh` and `plugins/pi/typecheck.sh`.
 - **Entering or opening sessions** changed (`internal/daemon/enter.go`, `herdr*.go`, the TUI's enter path): keep [decision 0046](docs/decisions/0046-open-sessions-in-herdr.md), never fall back to `ssh` while a local herdr exists, and run `internal/daemon/enter_herdr_test.go`.
 - `install.sh` changed: `sh -n install.sh`.
@@ -44,7 +45,8 @@ The full lessons, with what happened, are in [docs/lessons.md](docs/lessons.md).
 | Path | What |
 |---|---|
 | `cmd/agent-net` | the binary and its subcommands |
-| `internal/gateway` | gateway: TLS, enrollment, directory, message store (SQLite) |
+| `internal/gateway` | gateway: TLS, enrollment, directory, message store |
+| `internal/db` | the gateway's SQLite engine, schema and migrations; `internal/db/<domain>` holds sqlc queries |
 | `internal/daemon` | daemon: gateway link, local socket, caller checks, outbox, harness adapters |
 | `internal/mcpserver` | the stdio MCP server for sessions |
 | `internal/protocol` | types and limits shared by all parts |

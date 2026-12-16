@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
-	_ "embed"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -20,7 +19,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/niparis/agent-net/internal/dbfile"
+	storedb "github.com/niparis/agent-net/internal/db"
 	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
@@ -28,7 +27,6 @@ import (
 	"github.com/niparis/agent-net/internal/sqlitecache"
 	"github.com/niparis/agent-net/internal/temppath"
 	"github.com/niparis/agent-net/internal/workers"
-	_ "modernc.org/sqlite"
 )
 
 // Rejection is an error caused by the caller breaking a rule, not by a fault.
@@ -62,7 +60,8 @@ type Store struct {
 	// late drop cannot read an old last frame and then write itself on top of
 	// the return that already cleared the outage.
 	linkMu sync.Mutex
-	db     *storeDB
+	// db is the storage engine: the file, its connections and its schema.
+	db *storedb.DB
 	// deliveryOnce makes the delivery store once; deliveryStore holds it.
 	deliveryOnce  sync.Once
 	deliveryStore *delivery.Store
@@ -101,14 +100,8 @@ type Store struct {
 	// with no gateway.
 	machineFacts func(c protocol.Change, session string) string
 
-	// path is the gateway.db file, for the size before and after a vacuum.
+	// path is the gateway.db file.
 	path string
-	// ckpt checkpoints the write-ahead log (checkpoint.go). Nil for a store
-	// that only reads.
-	ckpt *checkpointer
-	// vacuumMu guards the weekly schedule of the vacuum.
-	vacuumMu   sync.Mutex
-	lastVacuum time.Time
 
 	// bucketMu guards buckets. It is a leaf lock: nothing waits for the
 	// database while it is held, so allow can run inside a message
@@ -141,55 +134,6 @@ func (s *Store) tempRoots() []string {
 	return temppath.Default()
 }
 
-// baselineSchemaVersion is the schema version that schema.sql makes. The
-// baseline was squashed twice: migrations 1 to 261 in v0.6 (decision 0202),
-// then 262 to 280 in the release after v0.6.81 (decision 0232).
-const baselineSchemaVersion = 280
-
-// baselineRelease is the last release that can upgrade a file older than the
-// baseline. The error that refuses such a file names it.
-const baselineRelease = "v0.6.81"
-
-// baselineSchema makes an empty file a version 280 store in one step.
-//
-//go:embed schema.sql
-var baselineSchema string
-
-// migrations are applied in order after the baseline: migrations[0] makes
-// version 281. Never edit one that has shipped; testdata/migrations.lock holds
-// one hash per migration, after the 280 lines of the squashed history.
-var migrations = []string{
-	// 281: drops friction.digest_id and the three wide covering indexes that
-	// held it (decision 0231), and adds a slim index for each filter the page
-	// reads. Then rebuilds graph_outcomes down to overrule_message_id, the only
-	// column the owner-words check reads (decision 0232). The overrule rows are
-	// kept. The other rows have no reader, and they cannot share the one key.
-	`DROP INDEX friction_read;
-DROP INDEX friction_project_id;
-DROP INDEX friction_area_id;
-ALTER TABLE friction DROP COLUMN digest_id;
-CREATE INDEX friction_project_id ON friction(project, id DESC);
-CREATE INDEX friction_area_id ON friction(area, id DESC);
-CREATE INDEX friction_status_id ON friction(status, id DESC);
-CREATE TABLE graph_outcomes_new (overrule_message_id TEXT NOT NULL PRIMARY KEY);
-INSERT OR IGNORE INTO graph_outcomes_new(overrule_message_id)
- SELECT overrule_message_id FROM graph_outcomes WHERE overrule_message_id<>'';
-DROP TABLE graph_outcomes;
-ALTER TABLE graph_outcomes_new RENAME TO graph_outcomes;`,
-}
-
-// stmtCacheSize is how many prepared statements the connection keeps. The
-// gateway runs a few hundred different statements.
-const stmtCacheSize = 1024
-
-// connPragmas holds the writer's settings only. Read connections use
-// readConnPragmas in store_pool.go, with a smaller cache. Both settings are per
-// connection, so each connection needs them in its own DSN. SQLite's default
-// page cache is 2 MB, far smaller than the database, so most page reads miss it.
-// A negative cache_size is in KiB: this allows 64 MB for the writer. temp_store
-// keeps the temporary b-trees of sorts in memory too.
-const connPragmas = "&_pragma=cache_size(-65536)&_pragma=temp_store(memory)"
-
 // freshDatabaseSeed is nil in every release. The gateway tests set it so a new
 // database file starts as a copy of one template that was migrated once per
 // process: every ALTER TABLE makes SQLite parse the whole schema again, which
@@ -219,11 +163,10 @@ type storeOpen struct {
 	version       string
 	logf          func(event string, kv ...any)
 	now           func() time.Time
-	// migrations replaces the package list. It is nil in every release; a
+	// migrations replaces the engine's steps. It is nil in every release; a
 	// test passes a synthetic step after the baseline.
 	migrations []string
-	// vfs names the SQLite VFS of the connections that write to disk. Empty is
-	// the default; a test passes one with a slow fsync.
+	// vfs is storedb.Options.VFS.
 	vfs string
 }
 
@@ -237,43 +180,20 @@ func openStoreWith(path string, o storeOpen) (*Store, error) {
 	if o.logf == nil {
 		o.logf = func(string, ...any) {}
 	}
-	// The file is private from the start; SQLite gives -wal and -shm its mode.
-	if err := dbfile.Create(path); err != nil {
-		return nil, err
-	}
-	if o.seed != nil {
-		if err := o.seed(path); err != nil {
-			return nil, err
-		}
-	}
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
-	if o.vfs != "" {
-		dsn += "&vfs=" + o.vfs
-	}
-	checkpointDSN := dsn
-	// The checkpointer does this, never a commit (checkpoint.go).
-	dsn += "&_pragma=wal_autocheckpoint(0)" + connPragmas
-	// The connection keeps the prepared statements of its recent SQL texts, so
-	// the gateway does not parse the same statements again on every call.
-	connector, err := sqlitecache.New(dsn, stmtCacheSize)
+	db, err := storedb.Open(path, storedb.Options{Seed: o.seed, VFS: o.vfs})
 	if err != nil {
 		return nil, err
 	}
-	wdb := sql.OpenDB(connector)
-	// One connection keeps writes serialized and avoids lock errors. Reads run
-	// on a pool of read-only connections that opens at the end (see openReadPool).
-	wdb.SetMaxOpenConns(1)
-	s := &Store{db: &storeDB{w: wdb}, connector: connector, convEpoch: newConversationEpoch(), path: path, now: o.now, logf: o.logf, buckets: map[string]*bucket{}}
-	db := s.db
+	s := &Store{db: db, connector: db.Connector(), convEpoch: newConversationEpoch(), path: path, now: o.now, logf: o.logf, buckets: map[string]*bucket{}}
 	steps := o.migrations
 	if steps == nil {
-		steps = migrations
+		steps = storedb.Migrations()
 	}
 	if o.startup != nil {
 		o.startup.Backup = time.Now()
 	}
 	if o.upgradeBackup {
-		if err := s.backupOldStoreBeforeUpgrade(o.version, baselineSchemaVersion+len(steps)); err != nil {
+		if err := s.backupOldStoreBeforeUpgrade(o.version, steps); err != nil {
 			db.Close()
 			return nil, err
 		}
@@ -281,19 +201,13 @@ func openStoreWith(path string, o storeOpen) (*Store, error) {
 	if o.startup != nil {
 		o.startup.Migrate = time.Now()
 	}
-	if err := s.migrate(steps); err != nil {
+	if err := db.Migrate(steps); err != nil {
 		db.Close()
 		return nil, err
 	}
+	s.repoFolded.Store(true)
 	if o.startup != nil {
 		o.startup.Migrated = time.Now()
-	}
-	// applyPending asks for replies from a recipient to a sender. Without this
-	// index each request scans every message to that recipient. Created here
-	// and not as a versioned migration.
-	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS messages_pair ON messages (sender, recipient, type)`); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("messages pair index: %w", err)
 	}
 	if err := s.loadGraphRefs(); err != nil {
 		db.Close()
@@ -315,24 +229,14 @@ func openStoreWith(path string, o storeOpen) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("retire obsolete notices: %w", err)
 	}
-	// Fix files that an older version made with the default mode.
-	if err := dbfile.Secure(path); err != nil {
-		db.Close()
-		return nil, err
-	}
 	if err := s.refreshPicker(); err != nil {
 		db.Close()
 		return nil, err
 	}
-	if err := s.openReadPool(); err != nil {
+	// o.logf and not s.logf: the gateway replaces s.logf after the open.
+	if err := db.Start(readPoolSize(), o.logf); err != nil {
 		db.Close()
 		return nil, err
-	}
-	// Last, so no earlier failure has a goroutine to stop. o.logf and not
-	// s.logf: the gateway replaces s.logf after the open.
-	if s.ckpt, err = startCheckpointer(checkpointDSN, o.logf); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("checkpointer: %w", err)
 	}
 	// The first binding check compares with the stamp of an opened store, so a
 	// start does not announce a change nobody made.
@@ -340,78 +244,20 @@ func openStoreWith(path string, o storeOpen) (*Store, error) {
 	return s, nil
 }
 
-// Close stops the checkpointer first, so the writer is the last connection and
-// its close checkpoints what is left.
-func (s *Store) Close() error {
-	if s.ckpt != nil {
-		s.ckpt.close()
-	}
-	return s.db.Close()
-}
+// Close checkpoints what is left and closes the file.
+func (s *Store) Close() error { return s.db.Close() }
 
-// migrate brings the file to the version after steps: an empty file gets the
-// baseline, then each step after the baseline runs in order.
-func (s *Store) migrate(steps []string) error {
-	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)`); err != nil {
-		return err
-	}
-	var cur int
-	if err := s.db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_version`).Scan(&cur); err != nil {
-		return err
-	}
-	latest := baselineSchemaVersion + len(steps)
-	// A database from a newer release may hold tables, columns and triggers
-	// this binary does not know. Opening it would silently drop the rules the
-	// newer code enforced, so refuse and let the owner restore its backup.
-	if cur > latest {
-		return fmt.Errorf("gateway.db schema version %d is newer than this agent-net (knows %d); upgrade agent-net or restore the backup taken before the upgrade", cur, latest)
-	}
-	// The steps from an older file to the baseline are no longer in this
-	// binary. Nothing is changed, so the owner can upgrade through the last
-	// release that has them.
-	if cur > 0 && cur < baselineSchemaVersion {
-		return fmt.Errorf("gateway.db schema version %d is older than this agent-net can upgrade (needs %d); install agent-net %s, start the gateway once so it upgrades the file, then install this version", cur, baselineSchemaVersion, baselineRelease)
-	}
-	if cur == 0 {
-		if err := s.applyStep(baselineSchemaVersion, baselineSchema); err != nil {
-			return fmt.Errorf("baseline schema: %w", err)
-		}
-		cur = baselineSchemaVersion
-	}
-	for v := cur; v < latest; v++ {
-		if err := s.applyStep(v+1, steps[v-baselineSchemaVersion]); err != nil {
-			return fmt.Errorf("migration %d: %w", v+1, err)
-		}
-	}
-	s.repoFolded.Store(true)
-	return nil
-}
+// closeForExit closes the store of a process that is ending, without waiting
+// for the disk.
+func (s *Store) closeForExit() error { return s.db.CloseForExit() }
 
-// applyStep runs stmt and records version in one transaction, so a failed
-// step leaves the file at the version before it.
-func (s *Store) applyStep(version int, stmt string) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(stmt); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`INSERT INTO schema_version (version) VALUES (?)`, version); err != nil {
-		return err
-	}
-	return tx.Commit()
+// MaybeVacuum compacts gateway.db when enough of it is free, at most weekly.
+func (s *Store) MaybeVacuum(now time.Time) (before, after int64, ran bool, err error) {
+	return s.db.MaybeVacuum(now)
 }
 
 // SchemaVersion returns the highest applied migration.
-func (s *Store) SchemaVersion() (int, error) {
-	var v int
-	// The writer answers: the version is what the file says now, and the
-	// guard that refuses a newer file runs there too.
-	err := s.db.w.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_version`).Scan(&v)
-	return v, err
-}
+func (s *Store) SchemaVersion() (int, error) { return s.db.SchemaVersion() }
 
 func hashHex(s string) string {
 	h := sha256.Sum256([]byte(s))

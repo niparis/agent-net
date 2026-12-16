@@ -1,11 +1,12 @@
 package gateway
 
 import (
-	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	storedb "github.com/niparis/agent-net/internal/db"
 )
 
 // BenchmarkUpgradeBackup uses generated data so it never reads a live store.
@@ -16,7 +17,7 @@ func BenchmarkUpgradeBackup(b *testing.B) {
 		b.Fatal(err)
 	}
 	path := filepath.Join(data, "gateway.db")
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+	db, err := storedb.Open(path, storedb.Options{})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -29,7 +30,7 @@ func BenchmarkUpgradeBackup(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	s := &Store{db: &storeDB{w: db}, path: path}
+	s := &Store{db: db, path: path}
 	var busy, frames, folded int
 	checkpointStart := time.Now()
 	if err := db.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &folded); err != nil || busy != 0 {

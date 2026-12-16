@@ -155,7 +155,7 @@ func TestLanePoolReadSeesAWriteOnceItIsAnswered(t *testing.T) {
 	if !p.waitResult("h1", time.Second) {
 		t.Fatal("no answer to hello")
 	}
-	if g.store.db.r.Load() == nil {
+	if g.store.db.Readers() == nil {
 		t.Skip("the read pool is off")
 	}
 	for i := 0; i < 20; i++ {
@@ -188,7 +188,7 @@ func TestTUIReadsDoNotWaitBehindAWriteInTheLane(t *testing.T) {
 	if !p.waitResult("h1", time.Second) {
 		t.Fatal("no answer to hello")
 	}
-	if g.store.db.r.Load() == nil {
+	if g.store.db.Readers() == nil {
 		t.Skip("the read pool is off")
 	}
 	// The settings come from the read cache once it is warm, as it is on a
@@ -197,7 +197,7 @@ func TestTUIReadsDoNotWaitBehindAWriteInTheLane(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Hold the writer only: the lane's write waits for it, reads do not.
-	w, err := g.store.db.w.Conn(context.Background())
+	w, err := g.store.db.Writer().Conn(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
