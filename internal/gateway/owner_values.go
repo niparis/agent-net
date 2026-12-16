@@ -1,12 +1,14 @@
 package gateway
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 
+	dbsettings "github.com/niparis/agent-net/internal/db/settings"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -16,12 +18,10 @@ import (
 // to the machines leaves them out.
 const ownerKeyPrefix = "owner."
 
-type rower interface{ QueryRow(string, ...any) *sql.Row }
-
 // ownerRaw reads the stored JSON of an owner value. ok is false when the owner
 // never set it.
-func ownerRaw(q rower, key string) (raw string, ok bool, err error) {
-	err = q.QueryRow(`SELECT value FROM setting_values WHERE key=? AND level='network' AND scope='network' AND item=''`, key).Scan(&raw)
+func ownerRaw(q dbsettings.DBTX, key string) (raw string, ok bool, err error) {
+	raw, err = dbsettings.New(q).NetworkOwnerValue(context.Background(), key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -30,14 +30,17 @@ func ownerRaw(q rower, key string) (raw string, ok bool, err error) {
 
 // ownerJSON and stateJSON decode a stored value into v, and say whether one was
 // stored. v is left alone when none was.
-func ownerJSON(q rower, key string, v any) (bool, error) {
+func ownerJSON(q dbsettings.DBTX, key string, v any) (bool, error) {
 	raw, ok, err := ownerRaw(q, key)
 	return decodeStored(raw, ok, err, v)
 }
 
-func stateJSON(q rower, key string, v any) (bool, error) {
-	raw, ok, err := stateGet(q, key)
-	return decodeStored(raw, ok, err, v)
+func stateJSON(q dbsettings.RowQueryer, key string, v any) (bool, error) {
+	raw, err := dbsettings.GatewayStateValue(q, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return decodeStored(raw, err == nil, err, v)
 }
 
 func decodeStored(raw string, ok bool, err error, v any) (bool, error) {

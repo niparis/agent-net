@@ -10,11 +10,6 @@ import (
 // '1' when on. The store reads the same gate in internal/org.
 const graphRefGateSQL = `(SELECT value FROM gateway_state WHERE key='graph_ref_gate')`
 
-// stateGet returns the value of key, and false when it is not set.
-func stateGet(q interface{ QueryRow(string, ...any) *sql.Row }, key string) (string, bool, error) {
-	return org.StateGet(q, key)
-}
-
 // stateSet writes key. updatedAt is a Unix nanosecond stamp.
 func stateSet(q interface {
 	Exec(string, ...any) (sql.Result, error)
