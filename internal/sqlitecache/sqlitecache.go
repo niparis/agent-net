@@ -24,6 +24,9 @@
 // makes a pool of read connections safe: a reader reads a Stamp, loads, and
 // keeps the data under that Stamp, and the data is at least as new as every
 // write the Stamp counts. NewReader opens such a pool on the same file.
+//
+// A cache does not have to name the tables it reads: a ReadRecorder in the
+// context of its statements collects them (see ReadRecorder).
 package sqlitecache
 
 import (
@@ -223,6 +226,8 @@ type Statement struct {
 	ReadColumns []string
 	// Schema is true for a statement that changes the schema.
 	Schema bool
+	// Recorded is true when a ReadRecorder took the statement.
+	Recorded bool
 }
 
 // SetObserver sets a function that is called with every statement before it
@@ -353,12 +358,12 @@ func isWrite(info *stmtInfo, query string) bool {
 }
 
 // observe calls the observer, if there is one.
-func (c *Connector) observe(query string, info *stmtInfo) {
+func (c *Connector) observe(query string, info *stmtInfo, recorded bool) {
 	f := c.observer.Load()
 	if f == nil {
 		return
 	}
-	st := Statement{Query: query}
+	st := Statement{Query: query, Recorded: recorded}
 	if info != nil {
 		st.Known, st.Reads, st.Writes, st.Schema = true, info.reads, info.writes, info.schemaChange
 		st.ReadColumns = info.readColumns
@@ -441,6 +446,10 @@ type conn struct {
 	pmu  sync.Mutex
 	pend pending
 	open txState
+	// rec is the read recorder of the transaction BeginTx opened, whose
+	// statements run without a context of their own (sql.Tx.Query). pmu guards
+	// it.
+	rec *ReadRecorder
 }
 
 // txState says whether the connection is inside a transaction.
@@ -501,6 +510,7 @@ func (c *conn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, e
 	c.pmu.Lock()
 	wasActive := c.open.active()
 	c.open.api = true
+	c.rec = ReadRecorderFrom(ctx)
 	c.pmu.Unlock()
 	if !wasActive {
 		c.callWriterAcquire()
@@ -534,6 +544,7 @@ func (t *countedTx) Rollback() error {
 func (c *conn) endTx(commit bool) {
 	c.pmu.Lock()
 	c.open.api = false
+	c.rec = nil
 	stillActive := c.open.active()
 	c.settleLocked(commit)
 	c.pmu.Unlock()
@@ -552,6 +563,22 @@ func (c *conn) settleLocked(commit bool) {
 		c.pend.apply(c.owner.shared)
 	}
 	c.pend.reset()
+}
+
+// record notes the statement in the read recorders of its context and of its
+// transaction, and reports whether there was one.
+func (c *conn) record(ctx context.Context, info *stmtInfo) bool {
+	r := ReadRecorderFrom(ctx)
+	c.pmu.Lock()
+	txr := c.rec
+	c.pmu.Unlock()
+	if r != nil {
+		r.note(info)
+	}
+	if txr != nil && txr != r {
+		txr.note(info)
+	}
+	return r != nil || txr != nil
 }
 
 // note adds the write of a statement that has run to the pending counts.
@@ -718,7 +745,7 @@ func (s *countedStmt) Exec(args []driver.Value) (driver.Result, error) {
 	if !wasActive {
 		s.c.callWriterAcquire()
 	}
-	s.owner.observe(s.query, s.info)
+	s.owner.observe(s.query, s.info, s.c.record(context.Background(), s.current()))
 	res, err := s.Stmt.Exec(args) //nolint:staticcheck
 	s.c.recordExec(s.current(), s.query, res, err)
 	if !s.c.isTxActive() {
@@ -732,7 +759,7 @@ func (s *countedStmt) Query(args []driver.Value) (driver.Rows, error) {
 	if !wasActive {
 		s.c.callWriterAcquire()
 	}
-	s.owner.observe(s.query, s.info)
+	s.owner.observe(s.query, s.info, s.c.record(context.Background(), s.current()))
 	r, err := s.c.queryEnded(s.current(), s.query, !wasActive, func() (driver.Rows, error) {
 		return s.Stmt.Query(args) //nolint:staticcheck
 	})
@@ -747,7 +774,7 @@ func (s *countedStmt) ExecContext(ctx context.Context, args []driver.NamedValue)
 	if !wasActive {
 		s.c.callWriterAcquire()
 	}
-	s.owner.observe(s.query, s.info)
+	s.owner.observe(s.query, s.info, s.c.record(ctx, s.current()))
 	res, err := s.Stmt.(driver.StmtExecContext).ExecContext(ctx, args)
 	s.c.recordExec(s.current(), s.query, res, err)
 	if !s.c.isTxActive() {
@@ -761,7 +788,7 @@ func (s *countedStmt) QueryContext(ctx context.Context, args []driver.NamedValue
 	if !wasActive {
 		s.c.callWriterAcquire()
 	}
-	s.owner.observe(s.query, s.info)
+	s.owner.observe(s.query, s.info, s.c.record(ctx, s.current()))
 	r, err := s.c.queryEnded(s.current(), s.query, !wasActive, func() (driver.Rows, error) {
 		return s.Stmt.(driver.StmtQueryContext).QueryContext(ctx, args)
 	})
@@ -924,7 +951,7 @@ func (c *conn) ExecContext(ctx context.Context, query string, args []driver.Name
 		c.callWriterAcquire()
 	}
 	if e == nil {
-		c.describe(ctx, query)
+		c.describe(ctx, query, c.record(ctx, nil))
 		res, err := c.exec.ExecContext(ctx, query, args)
 		if !c.owner.readOnly {
 			if !isBusy(err) {
@@ -941,7 +968,7 @@ func (c *conn) ExecContext(ctx context.Context, query string, args []driver.Name
 		return res, err
 	}
 	defer c.done(e, kept)
-	c.owner.observe(query, e.info)
+	c.owner.observe(query, e.info, c.record(ctx, e.info))
 	res, err := e.stmt.(driver.StmtExecContext).ExecContext(ctx, args)
 	c.recordExec(e.info, query, res, err)
 	if !c.isTxActive() {
@@ -960,7 +987,7 @@ func (c *conn) QueryContext(ctx context.Context, query string, args []driver.Nam
 		c.callWriterAcquire()
 	}
 	if e == nil {
-		c.describe(ctx, query)
+		c.describe(ctx, query, c.record(ctx, nil))
 		r, err := c.queryEnded(nil, query, !wasActive, func() (driver.Rows, error) {
 			return c.query.QueryContext(ctx, query, args)
 		})
@@ -969,7 +996,7 @@ func (c *conn) QueryContext(ctx context.Context, query string, args []driver.Nam
 		}
 		return r, err
 	}
-	c.owner.observe(query, e.info)
+	c.owner.observe(query, e.info, c.record(ctx, e.info))
 	write := !c.owner.readOnly && isWrite(e.info, query)
 	if write {
 		c.note(e.info, query)
@@ -990,7 +1017,7 @@ func (c *conn) QueryContext(ctx context.Context, query string, args []driver.Nam
 
 // describe tells the observer about a statement that is not kept. It prepares
 // the statement a second time, so it only works when somebody is watching.
-func (c *conn) describe(ctx context.Context, query string) {
+func (c *conn) describe(ctx context.Context, query string, recorded bool) {
 	if c.owner.observer.Load() == nil {
 		return
 	}
@@ -1001,7 +1028,7 @@ func (c *conn) describe(ctx context.Context, query string) {
 			info = i
 		}
 	}
-	c.owner.observe(query, info)
+	c.owner.observe(query, info, recorded)
 }
 
 // isScript says whether query holds more than one statement. A semicolon in a

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+
+	"github.com/niparis/agent-net/internal/sqlitecache"
 )
 
 // statementRecorder stands in for *DB, *sql.Tx and the narrow handles. It keeps
@@ -84,5 +86,46 @@ func TestOnRefusesToPrepare(t *testing.T) {
 	}
 	if r.calls != 0 {
 		t.Errorf("PrepareContext reached the handle %d time(s), want 0", r.calls)
+	}
+}
+
+// contextRecorder also has the context methods, as *DB and *sql.Tx do.
+type contextRecorder struct {
+	statementRecorder
+	ctxCalls int
+}
+
+func (r *contextRecorder) ExecContext(_ context.Context, query string, args ...any) (sql.Result, error) {
+	r.ctxCalls++
+	return r.Exec(query, args...)
+}
+
+func (r *contextRecorder) QueryContext(_ context.Context, query string, args ...any) (*sql.Rows, error) {
+	r.ctxCalls++
+	return r.Query(query, args...)
+}
+
+func (r *contextRecorder) QueryRowContext(_ context.Context, query string, args ...any) *sql.Row {
+	r.ctxCalls++
+	return r.QueryRow(query, args...)
+}
+
+// A context that records reads reaches the statement. Any other runs the plain
+// method, which a wrapper may override.
+func TestOnForwardsARecordingContext(t *testing.T) {
+	r := &contextRecorder{}
+	h := On(r)
+	run := func(ctx context.Context) {
+		h.ExecContext(ctx, sqlcName+"UPDATE nodes SET name = name\n")
+		h.QueryContext(ctx, sqlcName+"SELECT id FROM nodes\n")
+		h.QueryRowContext(ctx, sqlcName+"SELECT name FROM nodes\n")
+	}
+	run(context.Background())
+	if r.ctxCalls != 0 || r.calls != 3 {
+		t.Fatalf("without a recorder: %d context calls of %d, want 0 of 3", r.ctxCalls, r.calls)
+	}
+	run(sqlitecache.WithReadRecorder(context.Background(), sqlitecache.NewReadRecorder()))
+	if r.ctxCalls != 3 || r.statement != "SELECT name FROM nodes" {
+		t.Fatalf("with a recorder: %d context calls, last statement %q", r.ctxCalls, r.statement)
 	}
 }

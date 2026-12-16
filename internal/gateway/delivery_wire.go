@@ -18,6 +18,8 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
+// changeListTables are the tables the change list reads, through every
+// function it calls.
 var changeListTables = tableUnion(graphTables, []string{
 	"delivery_changes", "delivery_revisions", "delivery_evidence", "delivery_step_tasks",
 	"sessions", "agents", "repos", "gateway_state",
@@ -91,21 +93,21 @@ func (s *Store) delivery() *delivery.Store {
 			},
 			LiteView: liteChangeView,
 			ETagOf:   etagOf,
-			RepoContext: func(project string) (string, settings.Snapshot, error) {
-				c, err := s.resolveRepoContext(project)
+			RepoContext: func(ctx context.Context, project string) (string, settings.Snapshot, error) {
+				c, err := s.resolveRepoContextCtx(ctx, project)
 				return c.Repo, c.Settings, err
 			},
 			ReadStamp: func() uint64 { return s.readStamp(topicTables[protocol.TopicChanges]) },
-			ListCache: func(q protocol.ChangeListRequest, load func() (protocol.ChangeListResult, error)) (protocol.ChangeListResult, error) {
+			ListCache: func(ctx context.Context, q protocol.ChangeListRequest, load func(context.Context) (protocol.ChangeListResult, error)) (protocol.ChangeListResult, error) {
 				// Arbitrary filters and cursors have unbounded cardinality.
 				if q.Branch != "" || q.Project != "" || q.Caller != "" || q.After != "" || q.IfETag != "" {
-					return load()
+					return load(ctx)
 				}
 				key, err := json.Marshal(q)
 				if err != nil {
 					return protocol.ChangeListResult{}, err
 				}
-				v, err := s.readThrough("change.list|"+string(key), changeListTables, true, func() (any, error) { return load() })
+				v, err := s.readRecorded(ctx, "change.list|"+string(key), true, func(ctx context.Context) (any, error) { return load(ctx) })
 				if err != nil {
 					return protocol.ChangeListResult{}, err
 				}
@@ -269,7 +271,12 @@ func (s *Store) GetChange(id string) (protocol.ChangeView, error) {
 }
 
 func (s *Store) ListChanges(q protocol.ChangeListRequest) (protocol.ChangeListResult, error) {
-	out, err := s.delivery().ListChanges(q)
+	return s.listChangesCtx(context.Background(), q)
+}
+
+// listChangesCtx is ListChanges inside a read that ctx records.
+func (s *Store) listChangesCtx(ctx context.Context, q protocol.ChangeListRequest) (protocol.ChangeListResult, error) {
+	out, err := s.delivery().ForRead(ctx).ListChanges(q)
 	return out, wrapDeliveryErr(err)
 }
 

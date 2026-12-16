@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	storedb "github.com/niparis/agent-net/internal/db"
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	dborg "github.com/niparis/agent-net/internal/db/org"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
@@ -63,13 +64,18 @@ const (
 )
 
 // loopTables are the tables loadLoops reads. Keep it equal to the query of
-// dbsessions.Loops (see readThrough).
+// dbsessions.Loops.
 var loopTables = []string{"setting_values", "agent_loops"}
 
 // loadLoops reads every node with a loop setting, and every stored loop whose
 // setting is gone.
 func (s *Store) loadLoops() ([]loopRow, error) {
-	stored, err := dbsessions.Loops(s.db)
+	return s.loadLoopsCtx(context.Background())
+}
+
+// loadLoopsCtx is loadLoops inside a read that ctx records.
+func (s *Store) loadLoopsCtx(ctx context.Context) ([]loopRow, error) {
+	stored, err := dbsessions.Loops(storedb.ForRead(ctx, s.db))
 	if err != nil {
 		return nil, err
 	}
@@ -123,8 +129,8 @@ func (r loopRow) view(today string) *protocol.LoopView {
 
 // loopViews returns the loop of each node that has one, by node name. It is
 // one query and, with no loop set, one empty result.
-func (s *Store) loopViews() (map[string]*protocol.LoopView, error) {
-	rows, err := s.loadLoops()
+func (s *Store) loopViews(ctx context.Context) (map[string]*protocol.LoopView, error) {
+	rows, err := s.loadLoopsCtx(ctx)
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -138,8 +144,8 @@ func (s *Store) loopViews() (map[string]*protocol.LoopView, error) {
 	return out, nil
 }
 
-func (s *Store) applyLoops(agents []protocol.AgentView) error {
-	rows, err := s.loadLoops()
+func (s *Store) applyLoops(ctx context.Context, agents []protocol.AgentView) error {
+	rows, err := s.loadLoopsCtx(ctx)
 	if err != nil || len(rows) == 0 {
 		return err
 	}
@@ -212,8 +218,8 @@ func agentLoopTarget(agents []protocol.AgentView, leadSession string) (protocol.
 	return protocol.AgentView{}, false
 }
 
-func (s *Store) applyLoopsToGraph(g *protocol.Graph) error {
-	views, err := s.loopViews()
+func (s *Store) applyLoopsToGraph(ctx context.Context, g *protocol.Graph) error {
+	views, err := s.loopViews(ctx)
 	if err != nil || len(views) == 0 {
 		return err
 	}

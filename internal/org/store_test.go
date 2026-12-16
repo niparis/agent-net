@@ -1,6 +1,7 @@
 package org
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -179,11 +180,11 @@ func TestGraphReadThroughCopyIsolation(t *testing.T) {
 	cache := map[string]any{}
 	loads := 0
 	s := newTestStore(t, StoreDeps{
-		ReadThrough: func(key string, tables []string, timed bool, load func() (any, error)) (any, error) {
+		ReadThrough: func(ctx context.Context, key string, _ bool, load func(context.Context) (any, error)) (any, error) {
 			if v, ok := cache[key]; ok {
 				return v, nil
 			}
-			v, err := load()
+			v, err := load(ctx)
 			if err != nil {
 				return nil, err
 			}

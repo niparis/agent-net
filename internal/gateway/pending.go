@@ -1,9 +1,11 @@
 package gateway
 
 import (
+	"context"
 	"strings"
 	"time"
 
+	storedb "github.com/niparis/agent-net/internal/db"
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -13,13 +15,18 @@ import (
 var pendingScopeMax = 32
 
 // pendingTables are the tables applyPending reads. Keep it equal to the query
-// there (see readThrough).
+// there.
 var pendingTables = []string{"messages", "sessions"}
 
 // applyPending derives current waits from retained messages. Activity clears
 // the sender's wait, but does not discharge the recipient's obligation to reply.
 // Deriving this on read also clears stale waits retained by older versions.
 func (s *Store) applyPending(agents []protocol.AgentView) error {
+	return s.applyPendingCtx(context.Background(), agents)
+}
+
+// applyPendingCtx is applyPending inside a read that ctx records.
+func (s *Store) applyPendingCtx(ctx context.Context, agents []protocol.AgentView) error {
 	// A request touches the view only when its sender or recipient is in the
 	// list. For a short list the query keeps just those requests, so the
 	// reply checks below are not run for the others.
@@ -33,7 +40,7 @@ func (s *Store) applyPending(agents []protocol.AgentView) error {
 			}
 		}
 	}
-	requests, err := dbmessages.PendingRequests(s.db, scope, args...)
+	requests, err := dbmessages.PendingRequests(storedb.ForRead(ctx, s.db), scope, args...)
 	if err != nil {
 		return err
 	}

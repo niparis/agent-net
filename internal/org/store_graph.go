@@ -657,20 +657,20 @@ func (s *Store) RemoveEdge(e protocol.Edge, actor string, validate ...bool) erro
 // GraphNodesTables are the tables and columns GraphNodes reads. The graph reads
 // four columns of sessions, and no other: an upsert of a session rewrites its
 // status and last_seen, which the graph does not show, so only a change of these
-// four moves the graph. Keep it equal to the query there (see readThrough).
+// four moves the graph. Keep it equal to the query there (see readRecorded).
 var GraphNodesTables = []string{"agents.id", "agents.role", "agents.tombstone", "agents.created_at", "repos.created_at", "charter_values",
 	"projects", "sessions.repo_project", "sessions.repo_root", "sessions.archived_at", "sessions.graph_excluded", "graph_edges"}
 
 // GraphTables are the tables GraphWith reads, through every function it calls:
 // the nodes, the charters and their levels (CharterTables), the settings
 // snapshot, the loops (loopTables) and the edges.
-// Keep it equal to those queries (see readThrough).
+// Keep it equal to those queries (see readRecorded).
 var GraphTables = TableUnion(GraphNodesTables, CharterTables, settingsTables, loopTables,
 	[]string{"graph_edges"})
 
 // Graph returns explicit and implicit nodes and all edges.
 //
-// The read is kept until one of GraphTables is written, and each caller gets
+// The read is kept until something it read is written, and each caller gets
 // a copy. What else decides the result is in the key: the temporary folders
 // (a project under one is no project), the home folder and the Graph cutover.
 func (s *Store) Graph() (protocol.Graph, error) {
@@ -679,8 +679,8 @@ func (s *Store) Graph() (protocol.Graph, error) {
 	if s.graphRefsOn.Load() {
 		key += "|refs"
 	}
-	v, err := s.readThrough(key, GraphTables, false, func() (any, error) {
-		g, err := s.GraphWith(nil)
+	v, err := s.readThrough(key, func(ctx context.Context) (any, error) {
+		g, err := s.ForRead(ctx).GraphWith(nil)
 		return g, err
 	})
 	if err != nil {

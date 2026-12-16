@@ -11,7 +11,7 @@ import (
 // short view, which is the one the agent list uses: the node charters and the
 // charter levels (CharterTables). A long view also reads the graph and the
 // settings snapshot. Keep it equal to the queries there and in the resolver
-// (see readThrough).
+// (see readRecorded).
 var ShortAgentChartersTables = TableUnion(CharterTables)
 
 // ApplyAgentCharters adds only the public charter fields to agent views.

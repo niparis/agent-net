@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -89,7 +90,7 @@ type Store struct {
 	// a restarted gateway would hand out a version another process already
 	// used.
 	convEpoch uint32
-	// rc keeps reads that stay current until the next write. See readThrough.
+	// rc keeps reads that stay current until the next write. See readRecorded.
 	rc readCache
 	// tempFolders lists folders whose sessions belong to no project. Nil
 	// uses the system temporary folders; an empty list turns the rule off.
@@ -1124,7 +1125,7 @@ func (s *Store) Announce(nodeID string, p protocol.ProfileAnnounce) (protocol.Pr
 }
 
 // agentListTables are the tables agentListSelect and its joins read, with the
-// dbsessions.PiChildSQL filter. Keep it equal to those queries (see readThrough).
+// dbsessions.PiChildSQL filter. Keep it equal to those queries (see readRecorded).
 var agentListTables = []string{"sessions", "nodes.id", "nodes.hostname", "apps",
 	"worker_assessments", "agents", "node_scopes", "repos", "setting_values",
 	"messages", "gateway_state"}
@@ -1151,7 +1152,7 @@ func (s *Store) Agent(sessionID string) (protocol.AgentView, bool, error) {
 	if err := s.applyAgentChartersWith(one, false, in); err != nil {
 		return a, false, err
 	}
-	if err := s.applyLoops(one); err != nil {
+	if err := s.applyLoops(context.Background(), one); err != nil {
 		return a, false, err
 	}
 	return one[0], true, nil
@@ -1203,23 +1204,28 @@ func (s *Store) workerForContinue(ref, owner string) (protocol.AgentView, bool, 
 // agentsTables are the tables agentsRead reads, through every function it
 // calls: the agent rows (agentListTables), the charter of each agent, its
 // public charter, its pending requests and its loop. Keep it equal to those
-// queries (see readThrough).
+// queries (see readRecorded).
 var agentsTables = tableUnion(agentListTables, agentViewTables, shortAgentChartersTables, pendingTables, loopTables, []string{"node_scopes"})
 
 // Agents lists the agent views that match f.
 //
-// The read is kept until one of agentsTables is written, but never past the
+// The read is kept until something it read is written, but never past the
 // second it was read in: the view holds windows and decays that depend on the
 // time. Each caller gets a copy.
 func (s *Store) Agents(f protocol.QueryAgents) ([]protocol.AgentView, error) {
+	return s.agentsCtx(context.Background(), f)
+}
+
+// agentsCtx is Agents inside a read that ctx records.
+func (s *Store) agentsCtx(ctx context.Context, f protocol.QueryAgents) ([]protocol.AgentView, error) {
 	// Lite trims the reply, not the read, so both share one kept read.
 	cacheFilter := f
 	cacheFilter.Lite = false
 	key, err := json.Marshal(cacheFilter)
 	if err != nil {
-		return s.agentsRead(f)
+		return s.agentsReadCtx(ctx, f)
 	}
-	v, err := s.readThrough("agents|"+string(key), agentsTables, true, func() (any, error) { return s.agentsRead(f) })
+	v, err := s.readRecorded(ctx, "agents|"+string(key), true, func(ctx context.Context) (any, error) { return s.agentsReadCtx(ctx, f) })
 	if err != nil {
 		return nil, err
 	}
@@ -1227,20 +1233,26 @@ func (s *Store) Agents(f protocol.QueryAgents) ([]protocol.AgentView, error) {
 }
 
 func (s *Store) agentsRead(f protocol.QueryAgents) ([]protocol.AgentView, error) {
-	out, err := s.agentsBase(f)
+	return s.agentsReadCtx(context.Background(), f)
+}
+
+// agentsReadCtx is agentsRead inside a read that ctx records.
+func (s *Store) agentsReadCtx(ctx context.Context, f protocol.QueryAgents) ([]protocol.AgentView, error) {
+	out, err := s.agentsBaseCtx(ctx, agentListSelect, f)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.applyAgentCharters(out, true); err != nil {
+	charters := s.org().ForRead(ctx)
+	if err := wrapOrgErr(charters.ApplyAgentCharters(out, true)); err != nil {
 		return nil, err
 	}
-	if err := s.applyPending(out); err != nil {
+	if err := s.applyPendingCtx(ctx, out); err != nil {
 		return nil, err
 	}
-	if err := s.applyAgentScopes(out); err != nil {
+	if err := wrapOrgErr(charters.ApplyAgentScopes(out)); err != nil {
 		return nil, err
 	}
-	if err := s.applyLoops(out); err != nil {
+	if err := s.applyLoops(ctx, out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -1255,22 +1267,28 @@ func (s *Store) agentsBase(f protocol.QueryAgents) ([]protocol.AgentView, error)
 
 // agentsBaseWith is agentsBase with the select it reads the rows with.
 func (s *Store) agentsBaseWith(selectSQL string, f protocol.QueryAgents) ([]protocol.AgentView, error) {
+	return s.agentsBaseCtx(context.Background(), selectSQL, f)
+}
+
+// agentsBaseCtx is agentsBaseWith inside a read that ctx records.
+func (s *Store) agentsBaseCtx(ctx context.Context, selectSQL string, f protocol.QueryAgents) ([]protocol.AgentView, error) {
 	var owners []string
 	if f.WorkersOwnedBy != "" {
 		owners = []string{f.WorkersOwnedBy}
 	}
-	return s.agentsBaseOwned(selectSQL, f, owners)
+	return s.agentsBaseOwned(ctx, selectSQL, f, owners)
 }
 
 // agentsBaseOwned is agentsBaseWith for the workers of several owners: with
 // owners, it keeps each owner's own row and the workers they started that are
 // running or ended in the last two minutes.
-func (s *Store) agentsBaseOwned(selectSQL string, f protocol.QueryAgents, owners []string) ([]protocol.AgentView, error) {
+func (s *Store) agentsBaseOwned(ctx context.Context, selectSQL string, f protocol.QueryAgents, owners []string) ([]protocol.AgentView, error) {
+	q := storedb.ForRead(ctx, s.db)
 	filter := dbsessions.AgentFilter{Harness: f.Harness, OnlineOnly: f.OnlineOnly, IncludeOwners: f.IncludeOwners, Owners: owners}
 	if len(owners) > 0 {
 		filter.RecentSince = s.now().Add(-protocol.RecentWorkerWindow).UnixNano()
 	}
-	rows, err := dbsessions.ListAgents(s.db, selectSQL, filter)
+	rows, err := dbsessions.ListAgents(q, selectSQL, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -1312,7 +1330,7 @@ func (s *Store) agentsBaseOwned(selectSQL string, f protocol.QueryAgents, owners
 		out = append(out, a)
 	}
 	if len(out) > 0 {
-		if err := fillPlacement(s.db, out); err != nil {
+		if err := fillPlacement(q, out); err != nil {
 			return nil, err
 		}
 	}

@@ -20,7 +20,7 @@ func (s *Store) WorkerPermissions(_ string, project string) (string, error) {
 
 // agentViewTables are the tables behind agentViewInputs: the settings, the names
 // of the graph nodes and the machines. Keep it equal to those queries (see
-// readThrough).
+// readRecorded).
 var agentViewTables = tableUnion(settingsTables, graphNodesTables, nodesTables)
 
 // permissionReader answers WorkerPermissions for many projects from one read
