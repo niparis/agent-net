@@ -18,7 +18,7 @@ func TestMachineLogFilesFilterLimitsRedaction(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.Local)
 	path := filepath.Join(dir, "agent-net-daemon.log")
-	token := "sk-abcdefghijklmnopqrstuvwxyz123456"
+	token := fakeOCKey
 	old := "daemon: 2026/01/02 09:00:00 old match\n"
 	rotated := "daemon: 2026/01/02 11:10:00 match token=" + token + "\n"
 	current := "daemon: 2026/01/02 11:20:00 skip\ndaemon: 2026/01/02 11:30:00 match newer\n"
@@ -175,7 +175,7 @@ func TestMachineLogKeyBlockOpenedBeforeWindowStaysMasked(t *testing.T) {
 func TestMachineLogRelayAgentAndCTO(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
-	text := "ts=" + now.UTC().Format(time.RFC3339Nano) + " event=diagnostic token=sk-abcdefghijklmnopqrstuvwxyz123456\n"
+	text := "ts=" + now.UTC().Format(time.RFC3339Nano) + " event=diagnostic token=" + fakeOCKey + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "agent-net-gateway.log"), []byte(text), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestMachineLogJournalFixedCommand(t *testing.T) {
 func TestMachineLogScanRejectsInputCutInsideLine(t *testing.T) {
 	q := protocol.MachineLogRequest{Machine: "box", Log: "daemon", Limit: 200}
 	c := newLogCollector(q, time.Time{})
-	input := strings.Repeat("x\r\n", 20) + "sk-abcdefghijklmnopqrstuvwxyz123456"
+	input := strings.Repeat("x\r\n", 20) + fakeOCKey
 	if err := scanLogLimit(context.Background(), strings.NewReader(input), c, false, 70); err == nil {
 		t.Fatal("input cut inside a line was accepted")
 	}

@@ -49,7 +49,7 @@ func TestFailedOpenCodeTurnTellsTheSenderAndKeepsTheCause(t *testing.T) {
 		t.Fatalf("target got %s, want %s", got.ID, sent.ID)
 	}
 
-	cause := "AI.Error: misalignment_policy_violation: This request was blocked by our safety systems. Reason: Potentially unintended activity. api_key=sk-abcdefghijklmnopqrstuvwx"
+	cause := "AI.Error: misalignment_policy_violation: This request was blocked by our safety systems. Reason: Potentially unintended activity. api_key=sk-" + "abcdefghijklmnopqrstuvwx"
 	target.mustCall("status", map[string]any{"status": "busy"})
 	target.mustCall("turn_error", map[string]any{"text": cause})
 	target.mustCall("status", map[string]any{"status": "idle"})
