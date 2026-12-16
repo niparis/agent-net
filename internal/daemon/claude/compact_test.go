@@ -47,9 +47,10 @@ func TestIdleCompact(t *testing.T) {
 		cto                                  bool // the job bound as the CTO's Claude conversation
 		repo                                 string
 		repoThreshold                        int
-		agentThreshold                       int    // agent-level threshold, for the CTO
-		clients                              string // ps output; the clients' pids are asked to the host
-		viewing                              bool   // the host says the client's herdr pane is focused, or outside herdr
+		agentThreshold                       int           // agent-level threshold, for the CTO
+		clients                              string        // ps output; the clients' pids are asked to the host
+		viewing                              bool          // the host says the client's herdr pane is focused, or outside herdr
+		hold                                 time.Duration // the fake stalls before its start marker, as a slow attach does
 		wantLog                              string
 		wantScans                            int // herdr scans: none when no candidate passes the token check
 		want                                 int
@@ -81,7 +82,7 @@ func TestIdleCompact(t *testing.T) {
 		{name: "attach client in an unfocused herdr pane", status: "idle", kind: "bg", tokens: 300000, age: time.Hour, clients: "77 claude attach job-test", want: 1, wantLog: "event=idle_compact session=test result=ok", wantScans: 2},
 		{name: "attach client in a focused herdr pane or outside herdr", status: "idle", kind: "bg", tokens: 300000, age: time.Hour, clients: "77 claude attach job-test", viewing: true, wantLog: "event=idle_compact session=test result=skipped:viewing", wantScans: 2},
 		{name: "small context is logged once", status: "idle", kind: "bg", tokens: 100000, age: time.Hour, wantLog: "event=idle_compact session=test result=skipped:small_context"},
-		{name: "prompt timeout", status: "idle", kind: "bg", tokens: 300000, age: time.Hour, noPrompt: true},
+		{name: "prompt timeout", status: "idle", kind: "bg", tokens: 300000, age: time.Hour, noPrompt: true, hold: time.Second, wantLog: "event=idle_compact session=test result=error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -119,7 +120,13 @@ func TestIdleCompact(t *testing.T) {
 				}
 			}
 			bin := filepath.Join(dir, "claude")
-			script := "#!/bin/sh\nstty -echo\nprintf x >> \"$COMPACT_STARTS\"\n"
+			script := "#!/bin/sh\nstty -echo\n"
+			if tc.hold > 0 {
+				// A slow attach has not reached its start marker when the
+				// daemon's prompt deadline fires, which is what CI saw.
+				script += fmt.Sprintf("sleep %g\n", tc.hold.Seconds())
+			}
+			script += "printf x >> \"$COMPACT_STARTS\"\n"
 			if !tc.noPrompt {
 				script += "printf '❯'\n"
 			}
@@ -182,12 +189,24 @@ func TestIdleCompact(t *testing.T) {
 				t.Fatalf("new boundaries=%d, want %d; logs=%v", got, tc.want, h.logs)
 			}
 			startBytes, _ := os.ReadFile(starts)
-			wantStarts := tc.want
 			if tc.noPrompt {
-				wantStarts = 1
-			}
-			if len(startBytes) != wantStarts {
-				t.Fatalf("attach attempts=%d want %d", len(startBytes), wantStarts)
+				// The daemon gives up at its prompt deadline, so a slow attach
+				// has not written its start marker yet: checking that byte here
+				// raced the deadline and failed CI run 49840879480 with
+				// "attach attempts=0 want 1". The daemon logs the timeout only
+				// after it started the attach, so that line is the signal that
+				// it tried exactly once.
+				attempts := 0
+				for _, l := range h.logs {
+					if strings.Contains(l, "attach prompt timeout") {
+						attempts++
+					}
+				}
+				if attempts != 1 {
+					t.Fatalf("attach attempts=%d want 1; logs=%v", attempts, h.logs)
+				}
+			} else if len(startBytes) != tc.want {
+				t.Fatalf("attach attempts=%d want %d", len(startBytes), tc.want)
 			}
 			if tc.wantLog != "" {
 				n := 0
@@ -254,9 +273,6 @@ func TestIdleCompact(t *testing.T) {
 					if strings.Count(string(data), `"compact_boundary"`) != 3 {
 						t.Fatalf("next idle stretch did not compact: %s logs=%v", data, h.logs)
 					}
-				}
-				if tc.noPrompt && len(h.logs) == 0 {
-					t.Fatal("timeout was not logged")
 				}
 			}
 		})
