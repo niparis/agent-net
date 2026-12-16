@@ -269,8 +269,18 @@ func (d *Daemon) changeSubmit(ctx context.Context, sid string, info protocol.Ses
 			}
 		}
 	}
-	if protocol.ValidCommit(q.BaseCommit) {
-		if stat, err := gitOut(ctx, folder, "diff", "--stat", q.BaseCommit, commit); err == nil {
+	// The diff stat is measured from the base the change holds. When there is
+	// none that still holds the head (no target branch, a rebased branch, or
+	// a base this folder does not have), it is measured from the merge-base
+	// with the default branch, as a worker's hand-back is. The change's base
+	// commit is not changed here: the gateway reads it to tell whether a head
+	// has work beyond its base.
+	statBase := q.BaseCommit
+	if statBase == "" {
+		statBase = defaultMergeBase(ctx, folder, commit)
+	}
+	if protocol.ValidCommit(statBase) {
+		if stat, err := gitOut(ctx, folder, "diff", "--stat", statBase, commit); err == nil {
 			q.DiffStat = deliveryDiffStat(stat)
 		}
 	}
@@ -733,9 +743,22 @@ func handbackDiffBase(ctx context.Context, dir, start, head string) string {
 	if !protocol.ValidCommit(start) || !protocol.ValidCommit(head) {
 		return start
 	}
+	if base := defaultMergeBase(ctx, dir, head); base != "" {
+		return base
+	}
+	return start
+}
+
+// defaultMergeBase is the newest merge-base of head with the project's default
+// branch, local or origin. It is "" when there is no default branch or no
+// merge-base.
+func defaultMergeBase(ctx context.Context, dir, head string) string {
+	if !protocol.ValidCommit(head) {
+		return ""
+	}
 	target := cleanupDefaultBranch(ctx, dir, "")
 	if target == "" {
-		return start
+		return ""
 	}
 	var base string
 	for _, ref := range []string{target, "origin/" + target} {
@@ -751,10 +774,7 @@ func handbackDiffBase(ctx context.Context, dir, start, head string) string {
 			base = candidate
 		}
 	}
-	if base != "" {
-		return base
-	}
-	return start
+	return base
 }
 
 // recordHandbackChange submits the change of a worker's complete hand-back
