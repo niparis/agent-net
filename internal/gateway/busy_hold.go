@@ -8,6 +8,7 @@ import (
 	"time"
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -54,8 +55,8 @@ func (s *Store) HoldForBusy(m protocol.Message) bool {
 
 // busyForSeconds is how long the session has been in its current busy stretch.
 func (s *Store) busyForSeconds(sessionID string, now int64) int64 {
-	var since int64
-	if err := s.db.QueryRow(`SELECT COALESCE(busy_since,0) FROM sessions WHERE id=?`, sessionID).Scan(&since); err != nil || since <= 0 {
+	since, err := dbsessions.On(s.db).BusySince(stmtCtx, sessionID)
+	if err != nil || since <= 0 {
 		return 0
 	}
 	if now < since {
@@ -264,19 +265,17 @@ func (s *Store) StuckBusySessions() ([]string, error) {
 // busyForText is how long a live session has been in its current turn, such as
 // "23m". It is "" when the session is not busy.
 func busyForText(q leadDB, session string, now time.Time) (string, error) {
-	var status string
-	var since int64
-	err := q.QueryRow(`SELECT COALESCE(status,''),COALESCE(busy_since,0) FROM sessions WHERE id=? AND online=1`, session).Scan(&status, &since)
+	row, err := dbsessions.On(q).BusyState(stmtCtx, session)
 	if err == sql.ErrNoRows {
 		return "", nil
 	}
 	if err != nil {
 		return "", err
 	}
-	if status != "busy" || since <= 0 {
+	if row.Status != "busy" || row.BusySince <= 0 {
 		return "", nil
 	}
-	return durationText(now.Sub(time.Unix(0, since))), nil
+	return durationText(now.Sub(time.Unix(0, row.BusySince))), nil
 }
 
 // setBusySince records the start of a busy stretch, and keeps the start of the
@@ -285,16 +284,14 @@ func busyForText(q leadDB, session string, now time.Time) (string, error) {
 func setBusySince(tx execer, sessionID, status, previous string, now int64) error {
 	switch {
 	case status == "busy" && previous != "busy":
-		_, err := tx.Exec(`UPDATE sessions SET busy_since=? WHERE id=?`, now, sessionID)
-		return err
+		return dbsessions.On(tx).StartBusy(stmtCtx, dbsessions.StartBusyParams{BusySince: now, ID: sessionID})
 	case status != "busy":
-		_, err := tx.Exec(`UPDATE sessions SET busy_since=0 WHERE id=? AND busy_since<>0`, sessionID)
-		return err
+		return dbsessions.On(tx).EndBusy(stmtCtx, sessionID)
 	}
 	return nil
 }
 
 // clearBusySince forgets the start of the last busy stretch after a release.
 func (s *Store) clearBusySince(sessionID string) {
-	_, _ = s.db.Exec(`UPDATE sessions SET busy_since=0 WHERE id=?`, sessionID)
+	_ = dbsessions.On(s.db).ClearBusySince(stmtCtx, sessionID)
 }

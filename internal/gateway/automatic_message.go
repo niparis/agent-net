@@ -2,6 +2,7 @@ package gateway
 
 import (
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -28,8 +29,8 @@ func (s *Store) storeAutomaticMessage(p protocol.MsgSend) (protocol.Message, boo
 	}
 	p.Recipient = live
 	if p.WorkerTask {
-		var stopped bool
-		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions WHERE id=? AND worker<>'' AND (online=0 OR worker_run_active=0))`, p.Recipient).Scan(&stopped); err != nil {
+		stopped, err := dbsessions.On(tx).WorkerEndedOrOffline(stmtCtx, p.Recipient)
+		if err != nil {
 			return protocol.Message{}, false, err
 		}
 		if stopped {

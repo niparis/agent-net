@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
@@ -58,14 +59,9 @@ func (s *Store) resolveSessionContext(session string) (resolvedContext, error) {
 
 // sessionIdentity is the durable identity and repo context. Project is the
 // legacy adapter for sessions reported by old daemons without repo metadata.
-// sessionRepoSQL is shared with queries that run inside a transaction, where
-// calling the resolver on the store's single database connection would block.
-const sessionRepoSQL = `COALESCE(s.repo_id,NULLIF(s.repo_project,''),s.announced_project)`
-
 func sessionIdentityQuery(q interface{ QueryRow(string, ...any) *sql.Row }, session string) (project, agent, harness string, worker bool, err error) {
-	var w string
-	err = q.QueryRow(`SELECT `+sessionRepoSQL+`,COALESCE(s.agent_id,''),s.harness,s.worker FROM sessions s WHERE s.id=?`, session).Scan(&project, &agent, &harness, &w)
-	return project, agent, harness, w != "", err
+	row, err := dbsessions.On(q).SessionIdentity(stmtCtx, session)
+	return row.Project, row.AgentID, row.Harness, row.Worker != "", err
 }
 
 func (s *Store) sessionIdentity(session string) (project, agent, harness string, worker bool, err error) {
@@ -92,7 +88,7 @@ func (s *Store) resolveContext(session, callerOverride string, isRun bool) (reso
 		c.CallerContext = true
 		agent = callerOverride
 		if !isRun {
-			err = s.db.QueryRow(`SELECT COALESCE(CASE WHEN EXISTS(SELECT 1 FROM worker_starts WHERE session_id=s.id) THEN (SELECT caller_agent_id FROM worker_starts WHERE session_id=s.id ORDER BY created_at DESC,rowid DESC LIMIT 1) ELSE (SELECT agent_id FROM sessions WHERE id=json_extract(CASE WHEN json_valid(s.worker) THEN s.worker ELSE '{}' END,'$.owner')) END,'') FROM sessions s WHERE id=?`, session).Scan(&agent)
+			agent, err = dbsessions.On(s.db).WorkerCallerAgent(stmtCtx, session)
 			if err != nil {
 				return c, err
 			}

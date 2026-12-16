@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -39,7 +41,7 @@ func (s *Store) ClaimWake(session string) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE sessions SET wake_attempted_at=? WHERE id=? AND wake_attempted_at<=?`, now.UnixNano(), session, now.Add(-WakeBackoff).UnixNano())
+	res, err := dbsessions.On(tx).ClaimWake(stmtCtx, dbsessions.ClaimWakeParams{At: now.UnixNano(), ID: session, NotAfter: now.Add(-WakeBackoff).UnixNano()})
 	if err != nil {
 		return false, err
 	}
@@ -169,7 +171,7 @@ func (c *Coordinator) WaitingReason(a protocol.AgentView, m protocol.Message) st
 	if a.Online || m.State != protocol.StateStored || !m.ExpiresAt.After(c.store.now()) {
 		return ""
 	}
-	if d, ok, err := readStoodDown(c.store.db, c.store.sessionRepoSQL(), a.SessionID); err == nil && ok && a.Worker == nil && d.Reason() != "" {
+	if d, ok, err := readStoodDown(c.store.db, a.SessionID); err == nil && ok && a.Worker == nil && d.Reason() != "" {
 		return "it is offline and is not woken, because " + d.Reason() + ", and no other session could take the message. It is delivered when the session starts again"
 	}
 	switch {
@@ -415,10 +417,8 @@ func (c *Coordinator) RebindWake(node string, p WakeRebind) error {
 	if !ok || claim.node != node || claim.token != p.Token || p.NativeID == "" || p.NativeID == claim.native {
 		return reject("unknown session wake")
 	}
-	res, err := c.store.db.Exec(`UPDATE sessions SET native_id=? WHERE id=? AND node_id=? AND native_id=?
- AND harness='claude' AND online=0 AND worker='' AND NOT EXISTS
- (SELECT 1 FROM sessions WHERE node_id=? AND harness='claude' AND native_id=?)`,
-		p.NativeID, p.SessionID, node, claim.native, node, p.NativeID)
+	res, err := dbsessions.On(c.store.db).RebindWakeNative(stmtCtx, dbsessions.RebindWakeNativeParams{
+		NewNative: p.NativeID, ID: p.SessionID, NodeID: node, OldNative: claim.native})
 	if err != nil {
 		return err
 	}
@@ -435,8 +435,5 @@ func (c *Coordinator) RebindWake(node string, p WakeRebind) error {
 // PendingWakeMessages lists the stored messages that wait for an offline
 // session on a node whose harness can be woken.
 func (s *Store) PendingWakeMessages(node string) ([]protocol.Message, error) {
-	return s.queryMessages(`JOIN sessions r ON r.id=m.recipient
- WHERE r.node_id=? AND r.online=0 AND r.harness IN ('claude','codex','opencode','agy') AND r.worker=''
- AND r.wake_failed_at=0
- AND m.state='stored' AND m.expires_at>? ORDER BY m.created_at,m.rowid`, node, s.now().UnixNano())
+	return dbmessages.PendingWake(s.db, node, s.now().UnixNano())
 }

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -30,8 +32,7 @@ func ClearStoodDownTx(q Execer, session string) error {
 // MarkSessionStopped records that the owner or the CTO stopped a session on
 // purpose. Only the machine that holds the session may say so.
 func (s *Store) MarkSessionStopped(nodeID, session string) error {
-	var node string
-	err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, session).Scan(&node)
+	node, err := dbsessions.On(s.db).SessionNode(stmtCtx, session)
 	if errors.Is(err, sql.ErrNoRows) {
 		return reject("unknown session %s", session)
 	}
@@ -59,9 +60,8 @@ func (s *Store) MarkSessionStopped(nodeID, session string) error {
 // WakeBlocked tells whether nothing may wake the session: it is archived, or
 // stood down. A lookup error blocks the wake.
 func (s *Store) WakeBlocked(session string) bool {
-	var blocked bool
-	err := s.db.QueryRow(`SELECT archived_at<>0 OR stood_down<>'' FROM sessions WHERE id=?`, session).Scan(&blocked)
-	return err != nil || blocked
+	blocked, err := dbsessions.On(s.db).WakeBlocked(stmtCtx, session)
+	return err != nil || !blocked.Valid || blocked.Bool
 }
 
 // ClearStoppedTx lifts a stop when the owner or the CTO sends the session a
@@ -73,8 +73,7 @@ func ClearStoppedTx(q Execer, m protocol.Message, fromOwnerOrCTO bool) error {
 	if !fromOwnerOrCTO || m.Type != protocol.TypeRequest {
 		return nil
 	}
-	_, err := q.Exec(`UPDATE sessions SET stood_down='', stood_down_for='' WHERE id=? AND stood_down=? AND archived_at=0`, m.To, StoodDownStopped)
-	return err
+	return dbsessions.On(q).ClearStopped(stmtCtx, dbsessions.ClearStoppedParams{ID: m.To, StoodDown: StoodDownStopped})
 }
 
 // StoodDown reads why a session was stood down and who took over its work.
@@ -84,15 +83,16 @@ type StoodDown struct {
 	online, archived              bool
 }
 
-func readStoodDown(q Queryer, repoSQL, session string) (StoodDown, bool, error) {
-	var d StoodDown
-	err := q.QueryRow(`SELECT s.stood_down, s.stood_down_for, `+repoSQL+`,
-		COALESCE(NULLIF(s.name,''),NULLIF(s.title,''),s.id), s.online<>0, s.archived_at<>0
-		FROM sessions s WHERE s.id=?`, session).Scan(&d.why, &d.successor, &d.project, &d.name, &d.online, &d.archived)
+func readStoodDown(q RowQueryer, session string) (StoodDown, bool, error) {
+	r, err := dbsessions.On(q).StoodDownState(stmtCtx, session)
 	if errors.Is(err, sql.ErrNoRows) {
-		return d, false, nil
+		return StoodDown{}, false, nil
 	}
-	return d, err == nil, err
+	if err != nil {
+		return StoodDown{}, false, err
+	}
+	return StoodDown{why: r.StoodDown, successor: r.StoodDownFor, project: r.Project, name: r.Name,
+		online: r.Online, archived: r.Archived}, true, nil
 }
 
 // StoodDownTarget finds where a message for a stood-down offline session goes:
@@ -103,7 +103,7 @@ func readStoodDown(q Queryer, repoSQL, session string) (StoodDown, bool, error) 
 // (the session is its own project's lead, or the chain loops); the message
 // then waits, and nothing wakes the session.
 func (s *Store) StoodDownTarget(session string) (target, note string, err error) {
-	first, ok, err := readStoodDown(s.db, s.sessionRepoSQL(), session)
+	first, ok, err := readStoodDown(s.db, session)
 	if err != nil || !ok || first.why == "" || first.online {
 		return "", "", err
 	}
@@ -116,7 +116,7 @@ func (s *Store) StoodDownTarget(session string) (target, note string, err error)
 				return "", "", err
 			}
 			// An archived successor took over nothing.
-			if nd, ok, err := readStoodDown(s.db, s.sessionRepoSQL(), next); err != nil {
+			if nd, ok, err := readStoodDown(s.db, next); err != nil {
 				return "", "", err
 			} else if !ok || nd.archived {
 				next = ""
@@ -132,7 +132,7 @@ func (s *Store) StoodDownTarget(session string) (target, note string, err error)
 		if next == "" || seen[next] {
 			return "", "", nil
 		}
-		nd, ok, err := readStoodDown(s.db, s.sessionRepoSQL(), next)
+		nd, ok, err := readStoodDown(s.db, next)
 		if err != nil {
 			return "", "", err
 		}
@@ -205,7 +205,7 @@ func (s *Store) RedirectReceipt(m protocol.Message) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	d, _, err := readStoodDown(s.db, s.sessionRepoSQL(), m.To)
+	d, _, err := readStoodDown(s.db, m.To)
 	if err != nil {
 		return "", err
 	}
@@ -253,8 +253,7 @@ func (s *Store) RedirectNoteOf(id string) (string, error) {
 
 // PendingFor lists the messages that still wait for a session.
 func (s *Store) PendingFor(session string) ([]protocol.Message, error) {
-	return s.queryMessages(`WHERE m.recipient=? AND m.state='stored' AND m.expires_at>? ORDER BY m.created_at,m.rowid`,
-		session, s.now().UnixNano())
+	return dbmessages.StoredFor(s.db, session, s.now().UnixNano())
 }
 
 // StandDownStopped marks a session stopped for its machine and passes the

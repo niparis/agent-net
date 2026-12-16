@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -44,12 +45,12 @@ func (s *Store) replaceMerger(q protocol.MergerSetRequest, actor string) (previo
 	if q.SessionID == "" {
 		err = s.stopMergerTx(tx, q.Project, actor)
 	} else {
-		var valid int
-		err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=? AND s.node_id=? AND `+sessionRepoSQL+`=? AND s.worker='')`, q.SessionID, q.NodeID, q.Project).Scan(&valid)
+		var valid bool
+		valid, err = dbsessions.On(tx).IsRepoSession(stmtCtx, repoSession(q.SessionID, q.NodeID, q.Project))
 		if err != nil {
 			return "", err
 		}
-		if valid == 0 {
+		if !valid {
 			return "", reject("merger must be a session of this project on this machine")
 		}
 		// A repo has one merger: a new registration replaces the old one.
@@ -61,14 +62,14 @@ func (s *Store) replaceMerger(q protocol.MergerSetRequest, actor string) (previo
 		}
 		// Configure is merger_start: agent-net started this session.
 		if err == nil && q.Configure {
-			_, err = tx.Exec(`UPDATE sessions SET started_by=? WHERE id=?`, protocol.StartedByAgentNet, q.SessionID)
+			err = dbsessions.On(tx).SetStartedBy(stmtCtx, dbsessions.SetStartedByParams{StartedBy: protocol.StartedByAgentNet, ID: q.SessionID})
 		}
 	}
 	if err != nil {
 		return "", err
 	}
 	if q.Configure && q.SessionID != "" {
-		_, err = tx.Exec(`UPDATE sessions SET name=?, name_fixed=1 WHERE id=?`, q.Project+" merger", q.SessionID)
+		err = dbsessions.On(tx).SetOwnerName(stmtCtx, dbsessions.SetOwnerNameParams{Name: q.Project + " merger", ID: q.SessionID})
 		if err != nil {
 			return "", err
 		}
@@ -195,4 +196,9 @@ func resetConfiguredMergerTasks(tx *sql.Tx, project string) error {
 		}
 	}
 	return nil
+}
+
+// repoSession asks whether session is one of the project's own on the machine.
+func repoSession(session, node, project string) dbsessions.IsRepoSessionParams {
+	return dbsessions.IsRepoSessionParams{ID: session, NodeID: node, Project: sql.NullString{String: project, Valid: true}}
 }

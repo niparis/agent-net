@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -50,15 +51,14 @@ func (s *Store) citedNotes(m protocol.Message) ([]string, error) {
 
 // sessionDisplayName is the profile name, else the session name, else the title.
 func (s *Store) sessionDisplayName(id string) (string, error) {
-	var name, title string
-	err := s.db.QueryRow(`SELECT COALESCE(s.name,''), COALESCE(s.title,'')
-		FROM sessions s WHERE s.id=?`, id).Scan(&name, &title)
+	row, err := dbsessions.On(s.db).SessionNameAndTitle(stmtCtx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
 		}
 		return "", err
 	}
+	name, title := row.Name, row.Title
 	if name == "" {
 		name = title
 	}

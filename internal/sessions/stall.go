@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/settings"
 )
 
@@ -17,14 +18,6 @@ func BusyInitialActivity(status string, now int64) int64 {
 	}
 	return 0
 }
-
-// SessionWaitsForOthersSQL is true for a session that waits for work it handed
-// to others: a worker it started is online, or another session has claimed an
-// open step task of a change it submitted. It has no output while it waits, and
-// 20 minutes or more of that is normal (decision of 2026-11-12).
-const SessionWaitsForOthersSQL = `(EXISTS(SELECT 1 FROM sessions w WHERE w.online=1 AND w.worker<>'' AND json_extract(w.worker,'$.owner')=s.id)
- OR EXISTS(SELECT 1 FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
- WHERE c.caller=s.id AND c.state='open' AND t.claimed_by<>'' AND t.claimed_by<>s.id))`
 
 // CheckSessionStalls runs on the gateway's minute tick. A poll of a harness is
 // not progress: only output, a turn boundary or a delivery acknowledgement is.
@@ -44,18 +37,18 @@ func (s *Store) checkSessionStalls() error {
 	}
 	// Most ticks change nothing. The read pool says so without a turn on the
 	// writer; a tick with work reads again inside its transaction.
-	var stale bool
-	if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions WHERE ` + StaleStallMarkWhere + `)`).Scan(&stale); err != nil {
+	stale, err := dbsessions.On(s.db).HasStaleStallMark(stmtCtx)
+	if err != nil {
 		return err
 	}
 	if !stale {
-		sessions, err := StallCandidates(s.db)
+		sessions, err := dbsessions.StallCandidates(s.db)
 		if err != nil {
 			return err
 		}
 		now := s.now()
-		if !slices.ContainsFunc(sessions, func(c StallCandidate) bool {
-			end, raise := c.due(snap, now, s.parseCheckAnswer)
+		if !slices.ContainsFunc(sessions, func(c dbsessions.StallCandidate) bool {
+			end, raise := stallDue(c, snap, now, s.parseCheckAnswer)
 			return end || raise != 0
 		}) {
 			return nil
@@ -69,18 +62,19 @@ func (s *Store) checkSessionStalls() error {
 	// A session that cannot stall keeps no mark. Clearing here, with no
 	// correlated lookup, keeps the candidate query small: it reads only live
 	// sessions and the few rows still marked.
-	if _, err := tx.Exec(`UPDATE sessions SET stalled_since=0 WHERE ` + StaleStallMarkWhere); err != nil {
+	q := dbsessions.On(tx)
+	if err := q.ClearStaleStallMarks(stmtCtx); err != nil {
 		return err
 	}
-	sessions, err := StallCandidates(tx)
+	sessions, err := dbsessions.StallCandidates(tx)
 	if err != nil {
 		return err
 	}
 	now := s.now()
 	for _, c := range sessions {
-		end, raise := c.due(snap, now, s.parseCheckAnswer)
+		end, raise := stallDue(c, snap, now, s.parseCheckAnswer)
 		if end {
-			if _, err := tx.Exec(`UPDATE sessions SET stalled_since=0 WHERE id=?`, c.ID); err != nil {
+			if err := q.ClearStallMark(stmtCtx, c.ID); err != nil {
 				return err
 			}
 		}
@@ -90,8 +84,8 @@ func (s *Store) checkSessionStalls() error {
 		sinceText := time.Unix(0, raise).UTC().Format(time.RFC3339)
 		s.logf("session.stalled", "session", c.ID, "repo", c.Repo, "harness", c.Harness, "since", sinceText)
 		baselineSec := raise / int64(time.Second)
-		if _, err := tx.Exec(`UPDATE sessions SET stalled_since=?,stall_asked_for=?,stall_asked_at=? WHERE id=?`,
-			baselineSec, baselineSec, now.UnixNano(), c.ID); err != nil {
+		if err := q.MarkStalled(stmtCtx, dbsessions.MarkStalledParams{StalledSince: baselineSec, StallAskedFor: baselineSec,
+			StallAskedAt: now.UnixNano(), ID: c.ID}); err != nil {
 			return err
 		}
 		body := fmt.Sprintf("Session %s (%s", s.sessionLabelTx(tx, c.ID), c.Harness)
@@ -106,61 +100,9 @@ func (s *Store) checkSessionStalls() error {
 	return tx.Commit()
 }
 
-// StaleStallMarkWhere matches a marked session that can no longer stall.
-const StaleStallMarkWhere = `stalled_since>0 AND (online=0 OR worker<>'' OR waiting<>'')`
-
-// StallCandidate is a live session as the stall check reads it.
-type StallCandidate struct {
-	ID, Harness, Status, Worker, Waiting, Repo, Task string
-	Online                                           int
-	Active, Pending                                  int64
-	StalledSince, AskedFor, AskedAt                  int64
-	WaitsForOthers                                   bool
-}
-
-// StallCandidates reads the live sessions the stall check tests.
-func StallCandidates(q Queryer) ([]StallCandidate, error) {
-	rows, err := q.Query(`WITH open_pending AS MATERIALIZED (
- SELECT s.id AS recipient,MIN(m.created_at) AS created_at
- FROM sessions s JOIN messages m INDEXED BY messages_waiting
-  ON m.recipient=s.id AND m.state IN ('stored','dispatched')
- WHERE s.harness IN ('claude','codex','opencode','pi') AND s.online=1 AND s.worker='' AND s.waiting=''
-  GROUP BY s.id
-), retry_pending AS MATERIALIZED (
- SELECT m.recipient,MIN(m.created_at) AS created_at
- FROM delivery_retries r JOIN messages m ON m.id=r.message_id
- WHERE m.state='failed' GROUP BY m.recipient
-)
- SELECT s.id,s.harness,s.status,s.online,s.worker,s.waiting,
- COALESCE(NULLIF(s.repo_project,''),s.announced_project),s.harness_activity,s.task,
- CASE WHEN op.created_at IS NULL THEN COALESCE(rp.created_at,0)
-  WHEN rp.created_at IS NULL THEN op.created_at
-  ELSE MIN(op.created_at,rp.created_at) END,
- s.stalled_since,s.stall_asked_for,s.stall_asked_at,
- ` + SessionWaitsForOthersSQL + `
- FROM sessions s
- LEFT JOIN open_pending op ON op.recipient=s.id
- LEFT JOIN retry_pending rp ON rp.recipient=s.id
- WHERE s.harness IN ('claude','codex','opencode','pi') AND s.online=1 AND s.worker='' AND s.waiting=''`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []StallCandidate
-	for rows.Next() {
-		var c StallCandidate
-		if err := rows.Scan(&c.ID, &c.Harness, &c.Status, &c.Online, &c.Worker, &c.Waiting, &c.Repo, &c.Active, &c.Task, &c.Pending,
-			&c.StalledSince, &c.AskedFor, &c.AskedAt, &c.WaitsForOthers); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
-}
-
-// due says what the check has to write for one session: end its mark, and
+// stallDue says what the check has to write for one session: end its mark, and
 // raise a stall that started at the activity time raise (0 for none).
-func (c StallCandidate) due(snap settings.Snapshot, now time.Time, parse func(string) (string, string)) (end bool, raise int64) {
+func stallDue(c dbsessions.StallCandidate, snap settings.Snapshot, now time.Time, parse func(string) (string, string)) (end bool, raise int64) {
 	// An offline session, or one that is not busy and has announced done,
 	// has nothing to stall. A busy session that stopped making progress
 	// still does, and so does an idle session with a stuck delivery.

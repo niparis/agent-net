@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -140,34 +141,10 @@ func (s *Store) fillWorkerRows(rows []protocol.ConversationView) error {
 	if err != nil {
 		return err
 	}
-	args := make([]any, len(sessions))
-	for i, session := range sessions {
-		args[i] = session
-	}
-	values := strings.TrimSuffix(strings.Repeat("(?),", len(sessions)), ",")
-
-	type workerFact struct{ owner, task, name string }
-	facts := map[string]workerFact{}
-	got, err := s.db.Query(`SELECT s.id, COALESCE(json_extract(s.worker,'$.owner'),''),
-		COALESCE(json_extract(s.worker,'$.task'),''), COALESCE(s.name,'')
-		FROM sessions s WHERE s.id IN (`+values+`)`, args...)
+	facts, err := dbsessions.WorkerRecords(s.db, sessions)
 	if err != nil {
 		return err
 	}
-	for got.Next() {
-		var session string
-		var f workerFact
-		if err := got.Scan(&session, &f.owner, &f.task, &f.name); err != nil {
-			got.Close()
-			return err
-		}
-		facts[session] = f
-	}
-	if err := got.Err(); err != nil {
-		got.Close()
-		return err
-	}
-	got.Close()
 
 	// The caller name comes from the session record; the owner's does too when
 	// the task message is gone. One read for both sets.
@@ -177,35 +154,14 @@ func (s *Store) fillWorkerRows(rows []protocol.ConversationView) error {
 		if caller := first[session].Caller; caller != "" {
 			nameIDs = append(nameIDs, caller)
 		}
-		if owner := facts[session].owner; owner != "" {
+		if owner := facts[session].Owner; owner != "" {
 			nameIDs = append(nameIDs, owner)
 		}
 	}
 	if len(nameIDs) > 0 {
-		nameArgs := make([]any, len(nameIDs))
-		for i, id := range nameIDs {
-			nameArgs[i] = id
-		}
-		nameValues := strings.TrimSuffix(strings.Repeat("(?),", len(nameIDs)), ",")
-		got, err = s.db.Query(`SELECT s.id, COALESCE(s.name,'')
-			FROM sessions s
-			WHERE s.id IN (`+nameValues+`)`, nameArgs...)
-		if err != nil {
+		if names, err = dbsessions.Names(s.db, nameIDs); err != nil {
 			return err
 		}
-		for got.Next() {
-			var id, name string
-			if err := got.Scan(&id, &name); err != nil {
-				got.Close()
-				return err
-			}
-			names[id] = name
-		}
-		if err := got.Err(); err != nil {
-			got.Close()
-			return err
-		}
-		got.Close()
 	}
 
 	for i := range rows {
@@ -230,17 +186,17 @@ func (s *Store) fillWorkerRows(rows []protocol.ConversationView) error {
 			continue
 		}
 		f := facts[session]
-		if f.name == "" && f.owner == "" && f.task == "" {
+		if f.Name == "" && f.Owner == "" && f.Task == "" {
 			continue
 		}
 		if rows[i].Task == "" {
-			rows[i].Task = dbmessages.ConversationLine(f.task)
+			rows[i].Task = dbmessages.ConversationLine(f.Task)
 		}
-		if rows[i].WorkerOwner == "" && f.owner != "" {
-			rows[i].WorkerOwner = f.owner
-			rows[i].From = f.owner
+		if rows[i].WorkerOwner == "" && f.Owner != "" {
+			rows[i].WorkerOwner = f.Owner
+			rows[i].From = f.Owner
 			rows[i].To = session
-			if name := names[f.owner]; name != "" {
+			if name := names[f.Owner]; name != "" {
 				rows[i].FromName = name
 			}
 		}
@@ -271,8 +227,7 @@ func (s *Store) logStep(event, id string, extra ...any) {
 	conv, to, typ, _ := dbmessages.MessageLogFields(s.db, id)
 	kv := []any{"msg", id, "conv", conv, "type", typ, "to", to}
 	if to != "" {
-		var host string
-		s.db.QueryRow(`SELECT n.hostname FROM sessions s JOIN nodes n ON n.id = s.node_id WHERE s.id = ?`, to).Scan(&host)
+		host, _ := dbsessions.On(s.db).SessionHostname(stmtCtx, to)
 		kv = append(kv, "to_host", host)
 		if busy := s.busyForSeconds(to, s.now().UnixNano()); busy > 0 {
 			kv = append(kv, "recipient_busy_s", busy)

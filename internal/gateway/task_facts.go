@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -13,8 +14,8 @@ import (
 const maxRunsShown = 20
 
 func (g *Gateway) stepMachineFacts(_ protocol.Change, session string) string {
-	var node string
-	if err := g.store.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, session).Scan(&node); err != nil || node == "" {
+	node, err := dbsessions.On(g.store.db).SessionNode(stmtCtx, session)
+	if err != nil || node == "" {
 		return ""
 	}
 	entry, ok := g.usage.all()[node]

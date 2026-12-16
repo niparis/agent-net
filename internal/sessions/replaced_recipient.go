@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -19,8 +20,7 @@ func LiveSession(q RowQueryer, id string) (live string, ok bool, err error) {
 	seen := map[string]bool{}
 	cur := id
 	for range MaxReplaceChain + 1 {
-		var next string
-		err := q.QueryRow(`SELECT replaced_by FROM sessions WHERE id=?`, cur).Scan(&next)
+		next, err := dbsessions.On(q).ReplacedBy(stmtCtx, cur)
 		if errors.Is(err, sql.ErrNoRows) {
 			return id, cur != id, nil
 		}

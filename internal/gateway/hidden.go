@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -34,7 +35,7 @@ func (s *Store) HiddenItems() (protocol.HiddenItems, error) {
 		return protocol.HiddenItems{}, err
 	}
 
-	rows, err := s.db.Query(`SELECT id, online, last_seen FROM sessions WHERE archived_at=0 AND harness <> ?`, protocol.OwnerHarness)
+	rows, err := dbsessions.On(s.db).UnarchivedSessionStates(stmtCtx, protocol.OwnerHarness)
 	if err != nil {
 		return protocol.HiddenItems{}, err
 	}
@@ -47,23 +48,11 @@ func (s *Store) HiddenItems() (protocol.HiddenItems, error) {
 	for _, id := range items.Sessions {
 		wanted[id] = true
 	}
-	for rows.Next() {
-		var id string
-		var online int
-		var lastSeen int64
-		if err := rows.Scan(&id, &online, &lastSeen); err != nil {
-			rows.Close()
-			return protocol.HiddenItems{}, err
-		}
-		if wanted[id] {
-			known[id] = sessionState{online: online != 0, lastSeen: lastSeen}
+	for _, r := range rows {
+		if wanted[r.ID] {
+			known[r.ID] = sessionState{online: r.Online != 0, lastSeen: r.LastSeen}
 		}
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return protocol.HiddenItems{}, err
-	}
-	rows.Close()
 
 	cut := s.now().Add(-keepHiddenSessionFor).UnixNano()
 	kept := items.Sessions[:0]

@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 	"github.com/niparis/agent-net/internal/settingsview"
@@ -71,7 +72,7 @@ func (g *Gateway) botMCPServer() *mcp.Server {
 					if sid, err = g.store.touchBotNamed(app, as); err != nil {
 						return botToolError(err)
 					}
-				} else if err := g.store.db.QueryRow(`SELECT id FROM sessions WHERE node_id=? AND harness='bot' AND native_id=?`, info.UserID, info.UserID).Scan(&sid); err != nil {
+				} else if sid, err = dbsessions.On(g.store.db).BotSessionID(stmtCtx, dbsessions.BotSessionIDParams{NodeID: info.UserID, NativeID: info.UserID}); err != nil {
 					return botToolError(err)
 				}
 				out, err := g.botToolCall(ctx, sid, entry.Name, in)

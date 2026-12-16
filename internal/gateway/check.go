@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
@@ -55,17 +56,15 @@ type checkState struct {
 }
 
 func (s *Store) readCheckState(id string) (checkState, error) {
-	var st checkState
-	var waiting int
-	err := s.db.QueryRow(`SELECT check_active,check_waiting,check_more,check_open,check_msgs,check_day,check_day_count,check_task_hash,check_announced_at,check_fingerprint,
-		wake_day,wake_day_count,wake_streak,wake_open,wake_msgs FROM sessions WHERE id=?`, id).
-		Scan(&st.active, &waiting, &st.more, &st.open, &st.msgs, &st.day, &st.count, &st.taskHash, &st.announcedAt, &st.fingerprint,
-			&st.wakeDay, &st.wakeCount, &st.wakeStreak, &st.wakeOpen, &st.wakeMsgs)
+	row, err := dbsessions.On(s.db).CheckState(stmtCtx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return checkState{}, nil
 	}
-	st.waiting = waiting != 0
-	return st, err
+	return checkState{
+		active: row.CheckActive, waiting: row.CheckWaiting != 0, more: int(row.CheckMore), open: int(row.CheckOpen), msgs: int(row.CheckMsgs),
+		day: row.CheckDay, count: int(row.CheckDayCount), taskHash: row.CheckTaskHash, announcedAt: row.CheckAnnouncedAt, fingerprint: row.CheckFingerprint,
+		wakeDay: row.WakeDay, wakeCount: int(row.WakeDayCount), wakeStreak: int(row.WakeStreak), wakeOpen: int(row.WakeOpen), wakeMsgs: int(row.WakeMsgs),
+	}, err
 }
 
 // checkOpenWork counts what an idle check treats as work left: requests it
@@ -101,12 +100,10 @@ func checkTaskHash(task string) string {
 // ownerBlockedSQL is true for a session that waits for its owner. A check asks
 // a question the session cannot act on then, so none is sent and a pending one
 // is retired. The statement takes the session id column as its text.
-const ownerBlockedSQL = `EXISTS(SELECT 1 FROM sessions w WHERE w.id=%[1]s AND w.waiting<>'')`
+const ownerBlockedSQL = dbsessions.OwnerBlockedSQL
 
 func (s *Store) ownerBlocked(id string) (bool, error) {
-	var blocked bool
-	err := s.db.QueryRow(`SELECT `+fmt.Sprintf(ownerBlockedSQL, "?")+``, id).Scan(&blocked)
-	return blocked, err
+	return dbsessions.On(s.db).WaitsForOwner(stmtCtx, id)
 }
 
 func (s *Store) checkMessageCount(id string) (int, error) {
@@ -170,10 +167,8 @@ func (s *Store) ctoSessionID() string {
 }
 
 func (s *Store) owningWorkerCount(id string) (int, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE online=1 AND worker<>''
-		AND json_valid(worker) AND json_extract(worker,'$.owner')=?`, id).Scan(&n)
-	return n, err
+	n, err := dbsessions.On(s.db).OwningWorkerCount(stmtCtx, id)
+	return int(n), err
 }
 
 // checkIdle sends one check to each online session that has been idle long
@@ -322,8 +317,8 @@ func (s *Store) storeCheck(a protocol.AgentView, day string, count, more int, no
 	if err = dbmessages.InsertNotification(tx, m); err != nil {
 		return protocol.Message{}, err
 	}
-	if _, err = tx.Exec(`UPDATE sessions SET check_active=?,check_waiting=1,check_more=?,check_day=?,check_day_count=?,check_task_hash=? WHERE id=?`,
-		now.Add(idleCheckGrace).Unix(), more, day, count, checkTaskHash(a.Profile.Task), a.SessionID); err != nil {
+	if err = dbsessions.On(tx).MarkCheckSent(stmtCtx, dbsessions.MarkCheckSentParams{CheckActive: now.Add(idleCheckGrace).Unix(), CheckMore: int64(more),
+		CheckDay: day, CheckDayCount: int64(count), CheckTaskHash: checkTaskHash(a.Profile.Task), ID: a.SessionID}); err != nil {
 		return protocol.Message{}, err
 	}
 	s.event(tx, "msg.stored", "", m.From, m.ID, "type=notification by=agent-net check")
@@ -365,8 +360,7 @@ func parseCheckAnswer(task string) (kind, line string) {
 }
 
 func (s *Store) resetCheckProgress(sessionID string) error {
-	_, err := s.db.Exec(`UPDATE sessions SET check_more=0,check_open=0,check_msgs=0 WHERE id=?`, sessionID)
-	return err
+	return dbsessions.On(s.db).ResetCheckProgress(stmtCtx, sessionID)
 }
 
 // answerCheck acts on the next announce after a check. It runs for every
@@ -374,20 +368,20 @@ func (s *Store) resetCheckProgress(sessionID string) error {
 func (s *Store) answerCheck(sessionID, task string, reported *protocol.Waiting) error {
 	s.checkMu.Lock()
 	defer s.checkMu.Unlock()
-	var name, node string
-	var st checkState
-	var waiting int
-	err := s.db.QueryRow(`SELECT check_active,check_waiting,check_more,check_open,check_msgs,check_day,check_day_count,
-		wake_day,wake_day_count,wake_streak,wake_open,wake_msgs,name,node_id FROM sessions WHERE id=?`, sessionID).
-		Scan(&st.active, &waiting, &st.more, &st.open, &st.msgs, &st.day, &st.count,
-			&st.wakeDay, &st.wakeCount, &st.wakeStreak, &st.wakeOpen, &st.wakeMsgs, &name, &node)
+	q := dbsessions.On(s.db)
+	row, err := q.CheckAnswerState(stmtCtx, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if waiting == 0 {
+	name, node := row.Name, row.NodeID
+	st := checkState{
+		active: row.CheckActive, more: int(row.CheckMore), open: int(row.CheckOpen), msgs: int(row.CheckMsgs), day: row.CheckDay, count: int(row.CheckDayCount),
+		wakeDay: row.WakeDay, wakeCount: int(row.WakeDayCount), wakeStreak: int(row.WakeStreak), wakeOpen: int(row.WakeOpen), wakeMsgs: int(row.WakeMsgs),
+	}
+	if row.CheckWaiting == 0 {
 		if st.more != 0 || st.open != 0 || st.msgs != 0 {
 			return s.resetCheckProgress(sessionID)
 		}
@@ -397,8 +391,7 @@ func (s *Store) answerCheck(sessionID, task string, reported *protocol.Waiting) 
 	now := s.now()
 	active := now.Add(idleCheckGrace).Unix()
 	if kind == "" {
-		_, err = s.db.Exec(`UPDATE sessions SET check_waiting=0 WHERE id=?`, sessionID)
-		return err
+		return q.ClearCheckWaiting(stmtCtx, sessionID)
 	}
 	name = protocol.CleanWaitingText(name)
 	if name == "" {
@@ -406,7 +399,7 @@ func (s *Store) answerCheck(sessionID, task string, reported *protocol.Waiting) 
 	}
 	switch kind {
 	case "done":
-		if _, err = s.db.Exec(`UPDATE sessions SET check_active=?,check_waiting=0,check_more=0,check_open=0,check_msgs=0,check_task_hash='' WHERE id=?`, active, sessionID); err != nil {
+		if err = q.AnswerCheckDone(stmtCtx, dbsessions.AnswerCheckDoneParams{CheckActive: active, ID: sessionID}); err != nil {
 			return err
 		}
 	case "more":
@@ -504,13 +497,13 @@ func (s *Store) answerCheck(sessionID, task string, reported *protocol.Waiting) 
 		if autonomy == protocol.AutonomyWake {
 			moreHash = ""
 		}
-		if _, err = tx.Exec(`UPDATE sessions SET check_active=?,check_waiting=0,check_more=?,check_open=?,check_msgs=?,check_task_hash=? WHERE id=?`,
-			active, streak, open, msgs, moreHash, sessionID); err != nil {
+		if err = dbsessions.On(tx).AnswerCheckMore(stmtCtx, dbsessions.AnswerCheckMoreParams{CheckActive: active, CheckMore: int64(streak),
+			CheckOpen: int64(open), CheckMsgs: int64(msgs), CheckTaskHash: moreHash, ID: sessionID}); err != nil {
 			return err
 		}
 		if wake || st.wakeDay != "" {
-			if _, err = tx.Exec(`UPDATE sessions SET wake_day=?,wake_day_count=?,wake_streak=?,wake_open=?,wake_msgs=? WHERE id=?`,
-				wakeDay, wakeCount, wakeStreak, wakeOpen, wakeMsgs, sessionID); err != nil {
+			if err = dbsessions.On(tx).SetWakeCounters(stmtCtx, dbsessions.SetWakeCountersParams{WakeDay: wakeDay, WakeDayCount: int64(wakeCount),
+				WakeStreak: int64(wakeStreak), WakeOpen: int64(wakeOpen), WakeMsgs: int64(wakeMsgs), ID: sessionID}); err != nil {
 				return err
 			}
 		}
@@ -535,8 +528,7 @@ func (s *Store) answerCheck(sessionID, task string, reported *protocol.Waiting) 
 			}
 		}
 	case "blocked":
-		if _, err = s.db.Exec(`UPDATE sessions SET check_active=?,check_waiting=0,check_task_hash=? WHERE id=?`,
-			active, checkTaskHash(task), sessionID); err != nil {
+		if err = q.AnswerCheckBlocked(stmtCtx, dbsessions.AnswerCheckBlockedParams{CheckActive: active, CheckTaskHash: checkTaskHash(task), ID: sessionID}); err != nil {
 			return err
 		}
 		text := name + " is blocked"
@@ -563,8 +555,9 @@ func (s *Store) checkCounts(c *protocol.SessionCounts) error {
 		return err
 	}
 	c.ChecksSent = n
-	return s.db.QueryRow(`SELECT COALESCE(SUM(wake_day_count),0) FROM sessions WHERE wake_day=?`,
-		s.now().UTC().Format(idleCheckDay)).Scan(&c.WakeUpsToday)
+	wakes, err := dbsessions.On(s.db).WakeCountOn(stmtCtx, s.now().UTC().Format(idleCheckDay))
+	c.WakeUpsToday = int(wakes)
+	return err
 }
 
 // checkFingerprint keeps task content out of durable check state. Only the
@@ -602,6 +595,6 @@ func (s *Store) recordCheckAnnounce(id string, waiting *protocol.Waiting) error 
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`UPDATE sessions SET check_announced_at=?,check_fingerprint=? WHERE id=?`, s.now().UnixNano(), checkFingerprint(agents[0], workers), id)
-	return err
+	return dbsessions.On(s.db).RecordCheckAnnounce(stmtCtx, dbsessions.RecordCheckAnnounceParams{
+		CheckAnnouncedAt: s.now().UnixNano(), CheckFingerprint: checkFingerprint(agents[0], workers), ID: id})
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/sessions"
 )
@@ -18,12 +19,12 @@ import (
 type ErrSessionName = sessions.ErrSessionName
 
 const (
-	piChildSQL               = sessions.PiChildSQL
 	sessionAgentStartTimeout = sessions.SessionAgentStartTimeout
 )
 
-// stallCandidate is the stall check's row as gateway code reads it. The store
-// exports its own type; this keeps the field names the tests use.
+// stallCandidate is the stall check's row as gateway code reads it. The
+// database package exports its own type; this keeps the field names the tests
+// use.
 type stallCandidate struct {
 	id, harness, status, worker, waiting, repo, task string
 	online                                           int
@@ -31,6 +32,10 @@ type stallCandidate struct {
 	stalledSince, askedFor, askedAt                  int64
 	waitsForOthers                                   bool
 }
+
+// stmtCtx is the context of the generated statements. A store call is not
+// canceled part way.
+var stmtCtx = context.Background()
 
 // toSessionsErr maps a gateway refusal to the session store's own refusal
 // type, so code that checks a type inside the store still sees one. Every
@@ -103,36 +108,7 @@ func (s *Store) sessions() *sessions.Store {
 				return a, ok, toSessionsErr(err)
 			},
 			QueryAgentsTx: func(q sessions.Queryer, where string, args ...any) ([]protocol.AgentView, error) {
-				rows, err := q.Query(agentSelect+` WHERE `+where+` ORDER BY s.id`, args...)
-				if err != nil {
-					return nil, err
-				}
-				defer rows.Close()
-				var out []protocol.AgentView
-				for rows.Next() {
-					a, err := scanAgent(rows)
-					if err != nil {
-						return nil, err
-					}
-					out = append(out, a)
-				}
-				return out, rows.Err()
-			},
-			QueryMessages: func(suffix string, args ...any) ([]protocol.Message, error) {
-				rows, err := s.db.Query(msgSelect+" "+suffix, args...)
-				if err != nil {
-					return nil, err
-				}
-				defer rows.Close()
-				var out []protocol.Message
-				for rows.Next() {
-					m, err := scanMessage(rows)
-					if err != nil {
-						return nil, err
-					}
-					out = append(out, m)
-				}
-				return out, rows.Err()
+				return dbsessions.AgentsWhere(q, agentSelect, where, args...)
 			},
 			SessionDisplayName: s.sessionDisplayName,
 			EventTx: func(q sessions.Execer, kind, nodeID, sessionID, messageID, detail string) {
@@ -163,8 +139,6 @@ func (s *Store) sessions() *sessions.Store {
 				m, ok, err := s.storeAutomaticMessage(p)
 				return m, ok, toSessionsErr(err)
 			},
-			GraphRefGateSQL: graphRefGateSQL,
-			SessionRepoSQL:  sessionRepoSQL,
 		})
 	})
 	return s.sessionsStore
@@ -199,7 +173,7 @@ func liveSession(q queryer, id string) (live string, ok bool, err error) {
 func botDeliveryNote(name string) string { return sessions.BotDeliveryNote(name) }
 
 func stallCandidates(q sessions.Queryer) ([]stallCandidate, error) {
-	found, err := sessions.StallCandidates(q)
+	found, err := dbsessions.StallCandidates(q)
 	if err != nil {
 		return nil, wrapSessionsErr(err)
 	}

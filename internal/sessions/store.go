@@ -1,10 +1,12 @@
 // Package sessions holds the gateway's session lifecycle store: registration,
 // replacement, naming, start holds, the stall sweep, archiving and the CTO and
-// bot records. The store owns the SQL; the gateway supplies the calls that
-// reach past it, such as the org graph, settings and delivery.
+// bot records. The SQL of the sessions table is in internal/db/sessions; the
+// gateway supplies the calls that reach past the store, such as the org graph,
+// settings and delivery.
 package sessions
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"sync"
@@ -52,13 +54,9 @@ func (r Rejection) Error() string { return string(r) }
 
 func reject(format string, args ...any) error { return Rejection(fmt.Sprintf(format, args...)) }
 
-// DefaultGraphRefGateSQL is the typed Graph gate the identity checks read. The
-// gateway passes its own copy of the same subquery.
-const DefaultGraphRefGateSQL = `(SELECT value FROM gateway_state WHERE key='graph_ref_gate')`
-
-// DefaultSessionRepoSQL is the repo a session speaks for, resolved the same way
-// every reader resolves it. The gateway passes its own copy of the subquery.
-const DefaultSessionRepoSQL = `COALESCE(s.repo_id,NULLIF(s.repo_project,''),s.announced_project)`
+// stmtCtx is the context of the generated statements. A store call is not
+// canceled part way.
+var stmtCtx = context.Background()
 
 // StoreDeps are the gateway callbacks the store calls back into. Each reads the
 // gateway's live field, so a test hook set after start is still seen.
@@ -77,7 +75,6 @@ type StoreDeps struct {
 
 	Agent              func(sessionID string) (protocol.AgentView, bool, error)
 	QueryAgentsTx      func(q Queryer, where string, args ...any) ([]protocol.AgentView, error)
-	QueryMessages      func(suffix string, args ...any) ([]protocol.Message, error)
 	SessionDisplayName func(id string) (string, error)
 	UpsertSessionTx    func(q AskDB, nodeID string, in protocol.SessionInfo, cto ...bool) (id string, created bool, err error)
 	LogNewSession      func(id, node string, in protocol.SessionInfo)
@@ -90,9 +87,6 @@ type StoreDeps struct {
 	SendToLeadOrCTOTx     func(q AskDB, project, excludeSession, ref, body string) (protocol.Message, bool, error)
 	FormatPairs           func(kv ...any) string
 	StoreAutomaticMessage func(p protocol.MsgSend) (protocol.Message, bool, error)
-
-	GraphRefGateSQL string
-	SessionRepoSQL  string
 }
 
 // Store is the session lifecycle's SQLite store.
@@ -105,12 +99,6 @@ type Store struct {
 
 // NewStore returns a store over db.
 func NewStore(db DB, deps StoreDeps) *Store {
-	if deps.GraphRefGateSQL == "" {
-		deps.GraphRefGateSQL = DefaultGraphRefGateSQL
-	}
-	if deps.SessionRepoSQL == "" {
-		deps.SessionRepoSQL = DefaultSessionRepoSQL
-	}
 	return &Store{db: db, deps: deps}
 }
 
@@ -187,13 +175,6 @@ func (s *Store) queryAgentsTx(q Queryer, where string, args ...any) ([]protocol.
 		return nil, nil
 	}
 	return s.deps.QueryAgentsTx(q, where, args...)
-}
-
-func (s *Store) queryMessages(suffix string, args ...any) ([]protocol.Message, error) {
-	if s.deps.QueryMessages == nil {
-		return nil, nil
-	}
-	return s.deps.QueryMessages(suffix, args...)
 }
 
 func (s *Store) sessionDisplayName(id string) (string, error) {
@@ -274,18 +255,4 @@ func (s *Store) storeAutomaticMessage(p protocol.MsgSend) (protocol.Message, boo
 		return protocol.Message{}, false, nil
 	}
 	return s.deps.StoreAutomaticMessage(p)
-}
-
-func (s *Store) graphRefGateSQL() string {
-	if s.deps.GraphRefGateSQL != "" {
-		return s.deps.GraphRefGateSQL
-	}
-	return DefaultGraphRefGateSQL
-}
-
-func (s *Store) sessionRepoSQL() string {
-	if s.deps.SessionRepoSQL != "" {
-		return s.deps.SessionRepoSQL
-	}
-	return DefaultSessionRepoSQL
 }

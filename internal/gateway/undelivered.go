@@ -9,6 +9,7 @@ import (
 	"time"
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -34,8 +35,8 @@ func (s *Store) undeliveredNotice(tx *sql.Tx, m protocol.Message, reason string,
 	if m.From == "agent-net" {
 		return none, false, nil
 	}
-	var harness string
-	err := tx.QueryRow(`SELECT harness FROM sessions WHERE id=?`, m.From).Scan(&harness)
+	q := dbsessions.On(tx)
+	harness, err := q.SessionHarness(stmtCtx, m.From)
 	if errors.Is(err, sql.ErrNoRows) {
 		return none, false, nil
 	}
@@ -45,15 +46,15 @@ func (s *Store) undeliveredNotice(tx *sql.Tx, m protocol.Message, reason string,
 	if harness == "bot" || protocol.IsOwner(harness) {
 		return none, false, nil
 	}
-	var ended int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM sessions WHERE id=? AND worker<>'' AND (worker_run_active=0 OR online=0)`, m.To).Scan(&ended); err != nil {
+	ended, err := q.WorkerEndedOrOffline(stmtCtx, m.To)
+	if err != nil {
 		return none, false, err
 	}
-	if ended != 0 && !waiting {
+	if ended && !waiting {
 		return none, false, nil
 	}
-	var name string
-	if err = tx.QueryRow(`SELECT COALESCE((SELECT NULLIF(name,'') FROM sessions WHERE id=?),?)`, m.To, m.To).Scan(&name); err != nil {
+	name, err := q.NoticeName(stmtCtx, m.To)
+	if err != nil {
 		return none, false, err
 	}
 	verb := "was not delivered"

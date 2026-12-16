@@ -22,6 +22,7 @@ import (
 	"github.com/coder/websocket"
 	delegated "github.com/niparis/agent-net/internal/authority"
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/funnel"
 	"github.com/niparis/agent-net/internal/linkkeepalive"
@@ -1696,8 +1697,8 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if json.Unmarshal(raw, &p) != nil {
 			return nil, reject("bad apps.approve")
 		}
-		var ownerSession string
-		if err := st.db.QueryRow(`SELECT id FROM sessions WHERE node_id=? AND harness=? LIMIT 1`, nc.id, protocol.OwnerHarness).Scan(&ownerSession); err != nil {
+		ownerSession, err := dbsessions.On(st.db).MachineSessionOfHarness(stmtCtx, dbsessions.MachineSessionOfHarnessParams{NodeID: nc.id, Harness: protocol.OwnerHarness})
+		if err != nil {
 			return nil, fmt.Errorf("owner session required for app approval: %w", err)
 		}
 		if err := st.ApprovePending(p.ID, p.Name, st.now(), ownerSession); err != nil {

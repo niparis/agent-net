@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -24,17 +25,16 @@ func (s *Store) RebindResumedSession(nodeID, sessionID, nativeID string) (bool, 
 		return false, err
 	}
 	defer tx.Rollback()
-	var node, harness, current, replaced, status string
-	var online int
-	err = tx.QueryRow(`SELECT node_id,harness,native_id,online,status,replaced_by FROM sessions WHERE id=?`, sessionID).
-		Scan(&node, &harness, &current, &online, &status, &replaced)
+	q := dbsessions.On(tx)
+	state, err := q.ResumeState(stmtCtx, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, reject("unknown session %s", sessionID)
 	}
 	if err != nil {
 		return false, err
 	}
-	if node != nodeID {
+	harness, current, replaced, status, online := state.Harness, state.NativeID, state.ReplacedBy, state.Status, state.Online
+	if state.NodeID != nodeID {
 		return false, reject("only the machine that holds a session can resume it")
 	}
 	if replaced != "" {
@@ -51,16 +51,14 @@ func (s *Store) RebindResumedSession(nodeID, sessionID, nativeID string) (bool, 
 	if current == nativeID {
 		return false, nil
 	}
-	var used int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM sessions WHERE node_id=? AND harness=? AND native_id=?`,
-		nodeID, harness, nativeID).Scan(&used); err != nil {
+	used, err := q.CountSessionsByNative(stmtCtx, dbsessions.CountSessionsByNativeParams{NodeID: nodeID, Harness: harness, NativeID: nativeID})
+	if err != nil {
 		return false, err
 	}
 	if used > 0 {
 		return false, reject("the resumed conversation %s is already a session", nativeID)
 	}
-	res, err := tx.Exec(`UPDATE sessions SET native_id=? WHERE id=? AND node_id=? AND native_id=? AND online=0`,
-		nativeID, sessionID, nodeID, current)
+	res, err := q.RebindNative(stmtCtx, dbsessions.RebindNativeParams{NewNative: nativeID, ID: sessionID, NodeID: nodeID, OldNative: current})
 	if err != nil {
 		return false, err
 	}
@@ -110,17 +108,17 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 		return false, "", err
 	}
 	defer tx.Rollback()
-	var node, name, replaced, status, oldAgent, oldRepo string
-	var online int
-	err = tx.QueryRow(`SELECT node_id,name,replaced_by,online,status,COALESCE(agent_id,''),COALESCE(repo_id,'') FROM sessions WHERE id=?`, sessionID).
-		Scan(&node, &name, &replaced, &online, &status, &oldAgent, &oldRepo)
+	q := dbsessions.On(tx)
+	old, err := q.ReplacedState(stmtCtx, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, "", reject("unknown session %s", sessionID)
 	}
 	if err != nil {
 		return false, "", err
 	}
-	if node != nodeID {
+	name, replaced, status, online := old.Name, old.ReplacedBy, old.Status, old.Online
+	oldAgent, oldRepo := old.AgentID, old.RepoID
+	if old.NodeID != nodeID {
 		return false, "", reject("only the machine that holds a session can replace it")
 	}
 	// The restart may be reported twice (a poll and a retry), and the owner may
@@ -135,8 +133,7 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 		// Agent and leave the lead Agent with a replaced lead and its members
 		// with no parent. A first move already did this; the writes here find
 		// nothing to change then.
-		var newAgent string
-		err = tx.QueryRow(`SELECT COALESCE(agent_id,'') FROM sessions WHERE id=?`, newSessionID).Scan(&newAgent)
+		newAgent, err := q.SessionAgentID(stmtCtx, newSessionID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, fmt.Sprintf("session %s was already replaced by %s; nothing was left to move", sessionID, newSessionID), nil
 		}
@@ -181,25 +178,25 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 	if !allowBusy && online != 0 && status == "busy" {
 		return false, fmt.Sprintf("session %s is still working", sessionID), nil
 	}
-	var newNode, newName, newWorker, newAgentBefore string
-	err = tx.QueryRow(`SELECT node_id,name,worker,COALESCE(agent_id,'') FROM sessions WHERE id=?`, newSessionID).Scan(&newNode, &newName, &newWorker, &newAgentBefore)
+	replacer, err := q.ReplacerState(stmtCtx, newSessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, "", reject("unknown session %s", newSessionID)
 	}
 	if err != nil {
 		return false, "", err
 	}
-	if newNode != nodeID {
+	newName, newAgentBefore := replacer.Name, replacer.AgentID
+	if replacer.NodeID != nodeID {
 		return false, "", reject("the replacing session is on another machine")
 	}
-	if newWorker != "" {
+	if replacer.Worker != "" {
 		return false, "", reject("a worker does not take over a restarted session")
 	}
 	// A replace back names the live session: one an earlier, wrong replace
 	// marked replaced is live again, so its next report brings it online and
 	// it can take the lead seat below. Left marked, both records would point
 	// at each other and the project would have no lead.
-	if _, err := tx.Exec(`UPDATE sessions SET replaced_by='', status=CASE WHEN status='replaced' THEN 'unknown' ELSE status END WHERE id=? AND replaced_by<>''`, newSessionID); err != nil {
+	if err := q.UnmarkReplaced(stmtCtx, newSessionID); err != nil {
 		return false, "", err
 	}
 	// The conversation takes the old name only when no other live session shows
@@ -208,7 +205,7 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 	oldName := name
 	name = replacedSessionName(oldName, newName)
 	if name != newName {
-		held, err := liveNameHeld(tx, name, sessionID, newSessionID)
+		held, err := dbsessions.NameHeld(tx, name, sessionID, newSessionID)
 		if err != nil {
 			return false, "", err
 		}
@@ -223,24 +220,25 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 	if _, err := s.moveSessionBindingsTx(tx, sessionID, newSessionID, oldAgent, oldRepo); err != nil {
 		return false, "", err
 	}
-	steps := []struct {
-		query string
-		args  []any
-	}{
-		// A merger place follows the conversation, unless the new record is
-		// already the merger of another project.
-		{`UPDATE repos SET merger_session=? WHERE merger_session=? AND NOT EXISTS (SELECT 1 FROM repos WHERE merger_session=?)`, []any{newSessionID, sessionID, newSessionID}},
-		// The caller role of running and queued workers and the ratings that were
-		// waiting for this caller.
-		{`UPDATE sessions SET worker=json_set(worker,'$.owner',?) WHERE worker<>'' AND json_valid(worker) AND json_extract(worker,'$.owner')=?`, []any{newSessionID, sessionID}},
-		{`UPDATE gateway_worker_queue SET owner=?, caller=COALESCE((SELECT node_id FROM sessions WHERE id=?),caller), request=json_set(request,'$.owner_session',?) WHERE owner=? AND json_valid(request)`, []any{newSessionID, newSessionID, newSessionID, sessionID}},
-		{`UPDATE worker_starts SET owner=?, caller_agent_id=(SELECT agent_id FROM sessions WHERE id=?) WHERE owner=? AND state IN ('open','starting')`, []any{newSessionID, newSessionID, sessionID}},
-		{`UPDATE worker_runs SET caller_session_id=? WHERE caller_session_id=?`, []any{newSessionID, sessionID}},
+	// A merger place follows the conversation, unless the new record is
+	// already the merger of another project.
+	if _, err := tx.Exec(`UPDATE repos SET merger_session=? WHERE merger_session=? AND NOT EXISTS (SELECT 1 FROM repos WHERE merger_session=?)`,
+		newSessionID, sessionID, newSessionID); err != nil {
+		return false, "", err
 	}
-	for _, step := range steps {
-		if _, err := tx.Exec(step.query, step.args...); err != nil {
-			return false, "", err
-		}
+	// The caller role of running and queued workers and the ratings that were
+	// waiting for this caller.
+	if err := q.MoveWorkerCaller(stmtCtx, dbsessions.MoveWorkerCallerParams{NewOwner: newSessionID, OldOwner: sessionID}); err != nil {
+		return false, "", err
+	}
+	if err := q.MoveQueuedWorkerCaller(stmtCtx, dbsessions.MoveQueuedWorkerCallerParams{NewOwner: newSessionID, OldOwner: sessionID}); err != nil {
+		return false, "", err
+	}
+	if err := q.MoveWorkerStarts(stmtCtx, dbsessions.MoveWorkerStartsParams{NewOwner: newSessionID, OldOwner: sessionID}); err != nil {
+		return false, "", err
+	}
+	if _, err := tx.Exec(`UPDATE worker_runs SET caller_session_id=? WHERE caller_session_id=?`, newSessionID, sessionID); err != nil {
+		return false, "", err
 	}
 	// Delivery ownership moves before the inbox, so an old duplicate step
 	// notice is expired here and not handed to the new session as well.
@@ -254,15 +252,13 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 	}
 	// The name belongs to the conversation, so both records carry it: the live
 	// one shows it, and the replaced one says it was replaced by it.
-	if _, err := tx.Exec(`UPDATE sessions SET function=o.function, announced_project=o.announced_project, capabilities=o.capabilities, task=o.task, expertise=o.expertise, announced_at=?
-		FROM sessions o WHERE o.id=? AND sessions.id=? AND sessions.announced_at=0`, now, sessionID, newSessionID); err != nil {
+	if err := dbsessions.CopyProfile(tx, sessionID, newSessionID, now); err != nil {
 		return false, "", err
 	}
-	if _, err := tx.Exec(`UPDATE sessions SET name=?, name_fixed=CASE WHEN ?=? THEN (SELECT name_fixed FROM sessions WHERE id=?) ELSE name_fixed END WHERE id=?`, name, name, oldName, sessionID, newSessionID); err != nil {
+	if err := q.TakeName(stmtCtx, dbsessions.TakeNameParams{Name: name, OldName: oldName, OldID: sessionID, NewID: newSessionID}); err != nil {
 		return false, "", err
 	}
-	if _, err := tx.Exec(`UPDATE sessions SET name='', name_fixed=0, replaced_by=?, online=0, status='replaced', waiting='' WHERE id=?`,
-		newSessionID, sessionID); err != nil {
+	if err := q.MarkReplaced(stmtCtx, dbsessions.MarkReplacedParams{ReplacedBy: newSessionID, ID: sessionID}); err != nil {
 		return false, "", err
 	}
 	// The lead moved with the conversation above; the Agent the new session
@@ -290,15 +286,24 @@ func (s *Store) moveSessionBindingsTx(tx *sql.Tx, oldID, newID, oldAgent, oldRep
 	if err != nil {
 		return 0, err
 	}
-	var steps []txStep
+	var changed int64
+	q := dbsessions.On(tx)
 	if oldAgent != "" && !keep {
-		steps = append(steps, txStep{`UPDATE sessions SET agent_id=? WHERE id=? AND COALESCE(agent_id,'')<>?`, []any{oldAgent, newID, oldAgent}})
+		n, err := rowsChanged(q.TakeAgent(stmtCtx, dbsessions.TakeAgentParams{Agent: sql.NullString{String: oldAgent, Valid: true}, ID: newID}))
+		if err != nil {
+			return 0, err
+		}
+		changed += n
 	}
 	if oldRepo != "" {
-		steps = append(steps, txStep{`UPDATE sessions SET repo_id=? WHERE id=? AND COALESCE(repo_id,'')<>?`, []any{oldRepo, newID, oldRepo}})
+		n, err := rowsChanged(q.TakeRepo(stmtCtx, dbsessions.TakeRepoParams{Repo: sql.NullString{String: oldRepo, Valid: true}, ID: newID}))
+		if err != nil {
+			return 0, err
+		}
+		changed += n
 	}
-	steps = append(steps, txStep{`UPDATE agents SET lead_session=? WHERE lead_session=?`, []any{newID, oldID}})
-	return execCounted(tx, steps)
+	n, err := rowsChanged(tx.Exec(`UPDATE agents SET lead_session=? WHERE lead_session=?`, newID, oldID))
+	return changed + n, err
 }
 
 // moveDeliveryOwnershipTx moves the step notices, the open changes and the
@@ -327,17 +332,21 @@ type txStep struct {
 func execCounted(tx *sql.Tx, steps []txStep) (int64, error) {
 	var changed int64
 	for _, step := range steps {
-		res, err := tx.Exec(step.query, step.args...)
-		if err != nil {
-			return 0, err
-		}
-		n, err := res.RowsAffected()
+		n, err := rowsChanged(tx.Exec(step.query, step.args...))
 		if err != nil {
 			return 0, err
 		}
 		changed += n
 	}
 	return changed, nil
+}
+
+// rowsChanged is the number of rows a statement changed.
+func rowsChanged(res sql.Result, err error) (int64, error) {
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // UndeliveredStates are the message states a session has not been given yet.
@@ -418,17 +427,6 @@ func replacedSessionName(old, fresh string) string {
 		return old
 	}
 	return fresh
-}
-
-// liveNameHeld says whether a live session other than the two given ones shows
-// name. It uses the same rule as chooseSessionName: a name is taken by an
-// online session, and the owner's name wins over the automatic one.
-func liveNameHeld(q RowQueryer, name, sessionID, newSessionID string) (bool, error) {
-	var held bool
-	err := q.QueryRow(`SELECT EXISTS (SELECT 1 FROM sessions s
-		WHERE s.id NOT IN (?, ?) AND s.online = 1 AND NOT (`+PiChildSQL+`)
-		AND s.name = ?)`, sessionID, newSessionID, name).Scan(&held)
-	return held, err
 }
 
 // automaticNameParts splits "shop" and "shop 3" into the base and the number.

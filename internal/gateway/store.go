@@ -18,6 +18,7 @@ import (
 
 	storedb "github.com/niparis/agent-net/internal/db"
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
@@ -416,22 +417,20 @@ func (s *Store) upsertSession(q interface {
 	// A resumed worker may get a new native ID. Only its own node may
 	// rebind its offline record, and the worker ID must still match.
 	if in.Worker != nil && validSessionID(in.SessionID) {
-		_, err := q.Exec(`UPDATE sessions SET native_id=? WHERE id=? AND node_id=? AND harness=? AND online=0 AND CASE WHEN json_valid(worker) THEN json_extract(worker, '$.id') END=? AND native_id<>? AND NOT EXISTS (SELECT 1 FROM sessions WHERE node_id=? AND harness=? AND native_id=?)`,
-			in.NativeID, in.SessionID, nodeID, in.Harness, in.Worker.ID, in.NativeID, nodeID, in.Harness, in.NativeID)
+		err := dbsessions.On(q).ReclaimWorkerNative(stmtCtx, dbsessions.ReclaimWorkerNativeParams{NativeID: in.NativeID, ID: in.SessionID, NodeID: nodeID,
+			Harness: in.Harness, WorkerID: in.Worker.ID})
 		if err != nil {
 			return "", false, err
 		}
 	}
-	var knownID, knownName, knownWaiting, knownStatus, knownReplaced string
-	var knownFixed bool
-	var knownStopped int64
-	var knownOnline bool
-	err = q.QueryRow(`SELECT id, name, waiting, status, replaced_by, name_fixed, worker_stopped_at, online FROM sessions WHERE node_id=? AND harness=? AND native_id=?`,
-		nodeID, in.Harness, in.NativeID).Scan(&knownID, &knownName, &knownWaiting, &knownStatus, &knownReplaced, &knownFixed, &knownStopped, &knownOnline)
+	sessions := dbsessions.On(q)
+	row, err := sessions.KnownSession(stmtCtx, dbsessions.KnownSessionParams{NodeID: nodeID, Harness: in.Harness, NativeID: in.NativeID})
 	known := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", false, err
 	}
+	knownID, knownName, knownWaiting, knownStatus, knownReplaced := row.ID, row.Name, row.Waiting, row.Status, row.ReplacedBy
+	knownFixed, knownStopped, knownOnline := row.NameFixed != 0, row.WorkerStoppedAt, row.Online != 0
 	if known && knownReplaced != "" {
 		return knownID, false, nil
 	}
@@ -442,29 +441,30 @@ func (s *Store) upsertSession(q interface {
 		return knownID, false, nil
 	}
 	if known && in.Harness == "opencode" && in.Worker == nil {
-		var closed int64
-		if err := q.QueryRow(`SELECT closed_at FROM sessions WHERE id=?`, knownID).Scan(&closed); err != nil {
+		closed, err := sessions.SessionClosedAt(stmtCtx, knownID)
+		if err != nil {
 			return "", false, err
 		}
 		if closed > 0 {
 			if in.OpenCodeActivity <= closed {
 				return knownID, false, nil
 			}
-			if _, err := q.Exec(`UPDATE sessions SET closed_at=0 WHERE id=?`, knownID); err != nil {
+			if err := sessions.ReopenSession(stmtCtx, knownID); err != nil {
 				return "", false, err
 			}
 		}
 	}
 	if known && in.Worker != nil && in.Worker.RunGeneration > 0 {
-		var current int
-		if err := q.QueryRow(`SELECT worker_run_generation FROM sessions WHERE id=?`, knownID).Scan(&current); err != nil {
+		generation, err := sessions.WorkerRunGeneration(stmtCtx, knownID)
+		if err != nil {
 			return "", false, err
 		}
+		current := int(generation)
 		if in.Worker.RunGeneration < current {
 			return knownID, false, nil
 		}
 		if in.Worker.RunGeneration > current {
-			if _, err := q.Exec(`UPDATE sessions SET worker_run_generation=?, worker_run_active=1 WHERE id=?`, in.Worker.RunGeneration, knownID); err != nil {
+			if err := sessions.StartWorkerGeneration(stmtCtx, dbsessions.StartWorkerGenerationParams{WorkerRunGeneration: int64(in.Worker.RunGeneration), ID: knownID}); err != nil {
 				return "", false, err
 			}
 		}
@@ -523,8 +523,8 @@ func (s *Store) upsertSession(q interface {
 		newID = protocol.NewID("s")
 	}
 	if !known && validSessionID(in.SessionID) {
-		var used int
-		if err := q.QueryRow(`SELECT COUNT(*) FROM sessions WHERE id = ?`, in.SessionID).Scan(&used); err != nil {
+		used, err := sessions.CountSessionsWithID(stmtCtx, in.SessionID)
+		if err != nil {
 			return "", false, err
 		}
 		if used == 0 {
@@ -551,61 +551,23 @@ func (s *Store) upsertSession(q interface {
 	if in.Status == "exited" {
 		online = 0
 	}
-	_, err = q.Exec(`INSERT INTO sessions (id, node_id, harness, native_id, name, title, cwd, pid, status, delivery, last_seen, last_active, online,
-		repo_root, repo_project, repo_remote, repo_branch, repo_worktree, mode, model, worker, worker_title, repo_description, worker_started,
-tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harness_activity, idle_compacted_at, last_compacted_reason, limited_until, limited_reason, turn_error, turn_error_at, requested_model, warning)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT (node_id, harness, native_id) DO UPDATE SET
-		name=excluded.name, title=excluded.title, cwd=excluded.cwd, pid=excluded.pid,
-		-- A worker whose run is over stays ended. A late session sync from its
-		-- machine still lists the harness session for a moment; registering
-		-- that as online and busy would undo the end report. Only an explicit
-		-- resume (SetWorkerRunActive) lets the registration bring it back.
-		status=CASE WHEN sessions.worker<>'' AND sessions.worker_run_active=0 AND sessions.status='ended'
-			THEN 'ended' ELSE excluded.status END,
-		delivery=excluded.delivery, harness_lost=0,
-		last_seen=CASE WHEN sessions.worker<>'' AND sessions.worker_run_active=0 AND sessions.status='ended'
-			THEN sessions.last_seen ELSE excluded.last_seen END,
-		online=CASE WHEN sessions.worker<>'' AND sessions.worker_run_active=0 AND sessions.status='ended'
-			THEN 0 ELSE excluded.online END, archived_at=0,
-		last_active=MAX(sessions.last_active, excluded.last_active),
-		harness_activity=MAX(sessions.harness_activity, ?,
-			CASE WHEN excluded.status='busy' AND sessions.status<>'busy' THEN excluded.last_seen ELSE 0 END),
-		repo_root=excluded.repo_root,
-		repo_project=excluded.repo_project,
-		repo_remote=excluded.repo_remote, repo_branch=excluded.repo_branch,
-		repo_worktree=excluded.repo_worktree, mode=excluded.mode, model=excluded.model, worker=excluded.worker,
-		worker_title=excluded.worker_title,
-		repo_description=excluded.repo_description, worker_started=excluded.worker_started,
-		tools_version=excluded.tools_version, tools_old=excluded.tools_old, waiting=excluded.waiting, graph_excluded=excluded.graph_excluded,
-		no_project=excluded.no_project, idle_compacted_at=excluded.idle_compacted_at,
-		last_compacted_reason=excluded.last_compacted_reason,
-		limited_until=excluded.limited_until, limited_reason=excluded.limited_reason,
-		turn_error=excluded.turn_error, turn_error_at=excluded.turn_error_at, warning=excluded.warning,
-		-- The daemon knows the model it asked for only while the start it
-		-- launched is in memory. A report without one keeps the stored ask.
-		requested_model=CASE WHEN excluded.requested_model<>'' THEN excluded.requested_model ELSE sessions.requested_model END,
-		worker_run_active=CASE WHEN sessions.worker<>'' AND sessions.worker_run_active=0 AND sessions.status='ended'
-			THEN 0 WHEN sessions.online=0 AND excluded.online=1 THEN 1 ELSE sessions.worker_run_active END,
-		-- A stood-down session that comes online again was started by the
-		-- owner or the CTO, since nothing wakes it: the mark is over.
-		stood_down=CASE WHEN sessions.online=0 AND excluded.online=1 THEN '' ELSE sessions.stood_down END,
-		stood_down_for=CASE WHEN sessions.online=0 AND excluded.online=1 THEN '' ELSE sessions.stood_down_for END,
-		-- A session that runs again has a folder.
-		folder_gone_at=CASE WHEN excluded.online=1 THEN 0 ELSE sessions.folder_gone_at END`,
-		newID, nodeID, in.Harness, in.NativeID, name, title, in.Cwd, in.PID, in.Status, in.Delivery, now, lastActive, online,
-		in.Repo.Root, in.Repo.Project, in.Repo.Remote, in.Repo.Branch, in.Repo.Worktree, in.Mode, in.Model, worker, workerTitle,
-		in.Repo.Description, workerStarted, protocol.CleanModel(in.ToolsVersion), boolInt(in.ToolsOld), now, waiting,
-		graphExclusion(in.GraphExcluded, in.GraphChecked), boolInt(in.NoProject),
-		max(in.HarnessActivity*int64(time.Second), busyInitialActivity(in.Status, now)),
-		in.LastCompactedAt, in.LastCompactedReason, in.LimitedUntil, protocol.CleanModel(in.LimitedReason),
-		protocol.CleanWaitingText(in.TurnError), in.TurnErrorAt, protocol.CleanModel(in.RequestedModel),
-		protocol.CleanWaitingText(in.Warning), in.HarnessActivity*int64(time.Second))
+	err = dbsessions.Upsert(q, dbsessions.Registration{
+		ID: newID, NodeID: nodeID, Harness: in.Harness, NativeID: in.NativeID, Name: name, Title: title, Cwd: in.Cwd, PID: in.PID,
+		Status: in.Status, Delivery: in.Delivery, LastSeen: now, LastActive: lastActive, Online: online,
+		Repo: in.Repo, Mode: in.Mode, Model: in.Model, Worker: worker, WorkerTitle: workerTitle, WorkerStarted: workerStarted,
+		ToolsVersion: protocol.CleanModel(in.ToolsVersion), ToolsOld: boolInt(in.ToolsOld), CreatedAt: now, Waiting: waiting,
+		GraphExcluded: graphExclusion(in.GraphExcluded, in.GraphChecked), NoProject: boolInt(in.NoProject),
+		HarnessActivity:  max(in.HarnessActivity*int64(time.Second), busyInitialActivity(in.Status, now)),
+		ReportedActivity: in.HarnessActivity * int64(time.Second),
+		IdleCompactedAt:  in.LastCompactedAt, LastCompactedReason: in.LastCompactedReason,
+		LimitedUntil: in.LimitedUntil, LimitedReason: protocol.CleanModel(in.LimitedReason),
+		TurnError: protocol.CleanWaitingText(in.TurnError), TurnErrorAt: in.TurnErrorAt,
+		RequestedModel: protocol.CleanModel(in.RequestedModel), Warning: protocol.CleanWaitingText(in.Warning),
+	})
 	if err != nil {
 		return "", false, err
 	}
-	err = q.QueryRow(`SELECT id FROM sessions WHERE node_id=? AND harness=? AND native_id=?`,
-		nodeID, in.Harness, in.NativeID).Scan(&id)
+	id, err = sessions.SessionIDByNative(stmtCtx, dbsessions.SessionIDByNativeParams{NodeID: nodeID, Harness: in.Harness, NativeID: in.NativeID})
 	if err != nil {
 		return "", false, err
 	}
@@ -616,12 +578,12 @@ tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harne
 	// wake wait concluded. Leaving the failure would tell senders it cannot
 	// be woken the next time it is offline.
 	if online == 1 {
-		if _, err := q.Exec(`UPDATE sessions SET wake_failed_at=0,wake_failed_reason='' WHERE id=? AND wake_failed_at>0`, id); err != nil {
+		if err := sessions.ClearWakeFailure(stmtCtx, id); err != nil {
 			return "", false, err
 		}
 	}
 	if in.Worker != nil && in.Worker.RunGeneration > 0 {
-		if _, err := q.Exec(`UPDATE sessions SET worker_run_generation=MAX(worker_run_generation,?) WHERE id=?`, in.Worker.RunGeneration, id); err != nil {
+		if err := sessions.KeepWorkerGeneration(stmtCtx, dbsessions.KeepWorkerGenerationParams{Generation: int64(in.Worker.RunGeneration), ID: id}); err != nil {
 			return "", false, err
 		}
 	}
@@ -633,10 +595,7 @@ tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harne
 	}
 	// Triggers from the repo migration have now created any new repo records.
 	// A sync may update the repo context but must not replace a selected agent.
-	_, err = q.Exec(`UPDATE sessions SET
-		repo_id=CASE WHEN harness IN ('cto','owner') THEN NULL ELSE (SELECT id FROM repos WHERE id=COALESCE(NULLIF(repo_project,''),announced_project)) END,
-		agent_id=CASE WHEN harness='cto' THEN 'cto' WHEN harness='owner' OR worker<>'' THEN NULL ELSE agent_id END
-		WHERE id=?`, id)
+	err = sessions.SetSessionRepoAndAgent(stmtCtx, id)
 	if err != nil {
 		return "", false, err
 	}
@@ -645,14 +604,12 @@ tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harne
 		// Agent. Without this it takes a default first, and while the old lead
 		// is only offline the default is the member Agent, which a Repo with
 		// none gets made on the spot.
-		if _, err = q.Exec(`UPDATE sessions SET agent_id=(SELECT p.agent_id FROM sessions p
-			WHERE p.node_id=? AND p.harness=? AND p.native_id=? AND p.id<>sessions.id AND p.worker='' AND p.replaced_by='' AND p.agent_id<>'')
-			WHERE id=? AND agent_id IS NULL`, nodeID, in.Harness, in.Replaces, id); err != nil {
+		if err = sessions.InheritReplacedAgent(stmtCtx, dbsessions.InheritReplacedAgentParams{NodeID: nodeID, Harness: in.Harness, NativeID: in.Replaces, ID: id}); err != nil {
 			return "", false, err
 		}
 	}
 	if in.Worker == nil && in.Harness != "cto" && !protocol.IsOwner(in.Harness) {
-		if err = s.assignDefaultSessionAgentsQ(q, `id=?`, id); err != nil {
+		if err = s.assignDefaultSessionAgentsQ(q, dbsessions.WhereSession, id); err != nil {
 			return "", false, err
 		}
 	}
@@ -661,7 +618,7 @@ tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harne
 	// ends the oldest unnamed hold of its repo.
 	var repo string
 	if !known && in.Worker == nil {
-		if err = q.QueryRow(`SELECT COALESCE(repo_id,'') FROM sessions WHERE id=?`, id).Scan(&repo); err != nil {
+		if repo, err = sessions.SessionRepoID(stmtCtx, id); err != nil {
 			return "", false, err
 		}
 	}
@@ -669,7 +626,7 @@ tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harne
 	// A new record says who started it: agent-net for a worker, the CTO and
 	// a start it reserved; the column default says the owner for the rest.
 	if !known && (in.Worker != nil || in.Harness == "cto" || reserved) {
-		if _, err = q.Exec(`UPDATE sessions SET started_by=? WHERE id=?`, protocol.StartedByAgentNet, id); err != nil {
+		if err = sessions.SetStartedBy(stmtCtx, dbsessions.SetStartedByParams{StartedBy: protocol.StartedByAgentNet, ID: id}); err != nil {
 			return "", false, err
 		}
 	}
@@ -836,8 +793,7 @@ func sessionDetail(in protocol.SessionInfo, name string) string {
 func (s *Store) logNewSessions(list []newSession) {
 	for _, n := range list {
 		host := s.hostname(n.node)
-		var name string
-		s.db.QueryRow(`SELECT name FROM sessions WHERE id = ?`, n.id).Scan(&name)
+		name, _ := dbsessions.On(s.db).SessionName(stmtCtx, n.id)
 		s.logf("session.new", "session", n.id, "node", n.node, "host", host, "harness", n.in.Harness,
 			"name", name, "title", n.in.Name, "pid", n.in.PID, "cwd", n.in.Cwd, "project", n.in.Repo.Project,
 			"git_root", n.in.Repo.Root, "worktree", n.in.Repo.Worktree, "remote", n.in.Repo.Remote, "branch", n.in.Repo.Branch)
@@ -892,29 +848,19 @@ func (s *Store) SyncSessions(nodeID string, in []protocol.SessionInfo) ([]protoc
 	// The registered CTO belongs to this node even when its harness is asleep.
 	// A node disconnect marks it offline; its host sync makes it reachable again
 	// without allowing a different node to move the identity.
-	if _, err := tx.Exec(`UPDATE sessions SET online=1, archived_at=0, status=CASE WHEN online=0 THEN 'dormant' ELSE status END, last_seen=? WHERE node_id=? AND harness='cto' AND id=(SELECT value FROM gateway_state WHERE key='cto_session')`, s.now().UnixNano(), nodeID); err != nil {
+	q := dbsessions.On(tx)
+	if err := q.WakeRegisteredCTO(stmtCtx, dbsessions.WakeRegisteredCTOParams{LastSeen: s.now().UnixNano(), NodeID: nodeID}); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(`SELECT id FROM sessions WHERE node_id = ? AND online = 1 AND harness <> 'cto'`, nodeID)
+	online, err := q.OnlineNonCTOSessions(stmtCtx, nodeID)
 	if err != nil {
 		return nil, err
 	}
-	var stale []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, err
+	for _, id := range online {
+		if keep[id] {
+			continue
 		}
-		if !keep[id] {
-			stale = append(stale, id)
-		}
-	}
-	rows.Close()
-	for _, id := range stale {
-		if _, err := tx.Exec(`UPDATE sessions SET online = 0,
-			status = CASE WHEN worker<>'' AND worker_run_active=0 THEN 'ended' ELSE status END,
-			last_seen = ? WHERE id = ?`, s.now().UnixNano(), id); err != nil {
+		if err := q.DropSession(stmtCtx, dbsessions.DropSessionParams{LastSeen: s.now().UnixNano(), ID: id}); err != nil {
 			return nil, err
 		}
 	}
@@ -950,13 +896,12 @@ func (s *Store) setPeerTrust(sessionID string, on bool, actor string, validate .
 	if len(validate) > 0 && validate[0] {
 		return true, nil
 	}
-	_, err = s.db.Exec(`UPDATE sessions SET peer_trust=? WHERE id=?`, boolInt(on), sessionID)
+	err = dbsessions.On(s.db).SetPeerTrust(stmtCtx, dbsessions.SetPeerTrustParams{PeerTrust: int64(boolInt(on)), ID: sessionID})
 	return err == nil, err
 }
 
 func (s *Store) SessionNode(sessionID string) (string, error) {
-	var n string
-	err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id = ?`, sessionID).Scan(&n)
+	n, err := dbsessions.On(s.db).SessionNode(stmtCtx, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -968,17 +913,13 @@ func (s *Store) SessionNode(sessionID string) (string, error) {
 // worker. A worker that only lost its connection keeps its status, because it
 // may still be busy.
 func (s *Store) SetSessionOffline(nodeID, sessionID string) error {
-	_, err := s.db.Exec(`UPDATE sessions SET online = 0, harness_lost=0,
-		status = CASE WHEN worker<>'' AND worker_run_active=0 THEN 'ended' ELSE status END,
-		last_seen = ? WHERE id = ? AND node_id = ?`, s.now().UnixNano(), sessionID, nodeID)
-	return err
+	return dbsessions.On(s.db).SetSessionOffline(stmtCtx, dbsessions.SetSessionOfflineParams{LastSeen: s.now().UnixNano(), ID: sessionID, NodeID: nodeID})
 }
 
 // SetSessionLost records an unexpected disappearance while a turn was busy.
 // It does not decide that the session ended.
 func (s *Store) SetSessionLost(nodeID, sessionID string) error {
-	_, err := s.db.Exec(`UPDATE sessions SET online=0,harness_lost=CASE WHEN status='busy' AND worker='' THEN 1 ELSE 0 END,last_seen=? WHERE id=? AND node_id=?`, s.now().UnixNano(), sessionID, nodeID)
-	return err
+	return dbsessions.On(s.db).SetSessionLost(stmtCtx, dbsessions.SetSessionLostParams{LastSeen: s.now().UnixNano(), ID: sessionID, NodeID: nodeID})
 }
 
 // SetWorkerSessionEnded records a worker's final state. Merely losing a
@@ -989,8 +930,8 @@ func (s *Store) SetWorkerSessionEnded(nodeID, sessionID string, generation ...in
 	if len(generation) > 0 {
 		gen = generation[0]
 	}
-	result, err := s.db.Exec(`UPDATE sessions SET online = 0, status = 'ended', worker_run_active = 0,
-		last_seen = ? WHERE id = ? AND node_id = ? AND (?=0 OR worker_run_generation=?)`, s.now().UnixNano(), sessionID, nodeID, gen, gen)
+	result, err := dbsessions.On(s.db).SetWorkerSessionEnded(stmtCtx, dbsessions.SetWorkerSessionEndedParams{
+		LastSeen: s.now().UnixNano(), ID: sessionID, NodeID: nodeID, Generation: int64(gen)})
 	if err == nil && gen > 0 && s.logf != nil {
 		if n, _ := result.RowsAffected(); n == 0 {
 			s.logf("worker.stale_end", "node", nodeID, "session", sessionID, "generation", gen)
@@ -1007,9 +948,7 @@ func (s *Store) SetWorkerRunActive(nodeID, sessionID string, generation ...int) 
 	if len(generation) > 0 {
 		gen = generation[0]
 	}
-	_, err := s.db.Exec(`UPDATE sessions SET worker_run_active = 1, worker_run_generation=MAX(worker_run_generation,?) WHERE id = ? AND node_id = ? AND worker<>'' AND worker_stopped_at=0 AND (?=0 OR worker_run_generation<=?)`,
-		gen, sessionID, nodeID, gen, gen)
-	return err
+	return dbsessions.On(s.db).SetWorkerRunActive(stmtCtx, dbsessions.SetWorkerRunActiveParams{Generation: int64(gen), ID: sessionID, NodeID: nodeID})
 }
 
 // SetSessionWorkerRework keeps the rework counters, the automatic continues and
@@ -1017,8 +956,8 @@ func (s *Store) SetWorkerRunActive(nodeID, sessionID string, generation ...int) 
 // last word, so the gateway does not depend on the session sync that came before
 // it. A session that is not a worker is left alone.
 func (s *Store) SetSessionWorkerRework(nodeID, sessionID string, cont, fix int, asked, used string, auto ...int) error {
-	var raw string
-	err := s.db.QueryRow(`SELECT worker FROM sessions WHERE id = ? AND node_id = ?`, sessionID, nodeID).Scan(&raw)
+	q := dbsessions.On(s.db)
+	raw, err := q.SessionWorkerRecord(stmtCtx, dbsessions.SessionWorkerRecordParams{ID: sessionID, NodeID: nodeID})
 	if err == sql.ErrNoRows || raw == "" {
 		return nil
 	}
@@ -1043,8 +982,7 @@ func (s *Store) SetSessionWorkerRework(nodeID, sessionID string, cont, fix int, 
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`UPDATE sessions SET worker = ? WHERE id = ? AND node_id = ?`, string(b), sessionID, nodeID)
-	return err
+	return q.SetSessionWorkerRecord(stmtCtx, dbsessions.SetSessionWorkerRecordParams{Worker: string(b), ID: sessionID, NodeID: nodeID})
 }
 
 // CleanWorkers deletes the worker records of a node that are offline and
@@ -1064,16 +1002,16 @@ func (s *Store) CleanWorkers(nodeID string, age time.Duration, running []string)
 	}
 	defer tx.Rollback()
 	// Replace this node's retained set, including releases of deleted branches.
-	if _, err := tx.Exec(`UPDATE sessions SET worker_retained=0 WHERE node_id=? AND worker_retained<>0`, nodeID); err != nil {
+	q := dbsessions.On(tx)
+	if err := q.ReleaseRetainedWorkers(stmtCtx, nodeID); err != nil {
 		return 0, err
 	}
 	for _, id := range running {
-		if _, err := tx.Exec(`UPDATE sessions SET worker_retained=1 WHERE node_id=? AND id=? AND worker<>''`, nodeID, id); err != nil {
+		if err := q.RetainWorker(stmtCtx, dbsessions.RetainWorkerParams{NodeID: nodeID, ID: id}); err != nil {
 			return 0, err
 		}
 	}
-	rows, err := tx.Query(`SELECT id FROM sessions WHERE archived_at=0 AND pinned_at=0 AND node_id = ? AND online = 0 AND worker != ''
-		AND (worker_started = 0 OR worker_started < ?)`, nodeID, cut)
+	cleanable, err := q.CleanableWorkerSessions(stmtCtx, dbsessions.CleanableWorkerSessionsParams{NodeID: nodeID, WorkerStarted: cut})
 	if err != nil {
 		return 0, err
 	}
@@ -1082,22 +1020,13 @@ func (s *Store) CleanWorkers(nodeID string, age time.Duration, running []string)
 		keep[id] = true
 	}
 	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return 0, err
-		}
+	for _, id := range cleanable {
 		if !keep[id] {
 			ids = append(ids, id)
 		}
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
 	for _, id := range ids {
-		if _, err := tx.Exec(`DELETE FROM sessions WHERE id = ?`, id); err != nil {
+		if err := q.DeleteSession(stmtCtx, id); err != nil {
 			return 0, err
 		}
 	}
@@ -1126,22 +1055,10 @@ func (s *Store) CleanWorktreeSessions(nodeID, dir string) (int, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query(`SELECT id FROM sessions WHERE archived_at=0 AND pinned_at=0 AND owner_used_at < ? AND node_id = ? AND online = 0 AND worker = ''
-		AND substr(cwd, 1, ?) = ?`, s.now().Add(-7*24*time.Hour).UnixNano(), nodeID, len(prefix), prefix)
+	q := dbsessions.On(tx)
+	ids, err := q.GhostWorktreeSessions(stmtCtx, dbsessions.GhostWorktreeSessionsParams{
+		UsedBefore: s.now().Add(-7 * 24 * time.Hour).UnixNano(), NodeID: nodeID, PrefixLen: int64(len(prefix)), Prefix: prefix})
 	if err != nil {
-		return 0, err
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return 0, err
 	}
 	before, err := mergerRegistrations(tx)
@@ -1149,7 +1066,7 @@ func (s *Store) CleanWorktreeSessions(nodeID, dir string) (int, error) {
 		return 0, err
 	}
 	for _, id := range ids {
-		if _, err := tx.Exec(`DELETE FROM sessions WHERE id = ?`, id); err != nil {
+		if err := q.DeleteSession(stmtCtx, id); err != nil {
 			return 0, err
 		}
 	}
@@ -1167,9 +1084,7 @@ func (s *Store) CleanWorktreeSessions(nodeID, dir string) (int, error) {
 }
 
 func (s *Store) SetNodeOffline(nodeID string) error {
-	_, err := s.db.Exec(`UPDATE sessions SET online = 0,
-		status = CASE WHEN worker<>'' AND worker_run_active=0 THEN 'ended' ELSE status END,
-		last_seen = ? WHERE node_id = ? AND online = 1`, s.now().UnixNano(), nodeID)
+	err := dbsessions.On(s.db).SetNodeSessionsOffline(stmtCtx, dbsessions.SetNodeSessionsOfflineParams{LastSeen: s.now().UnixNano(), NodeID: nodeID})
 	// A machine going offline can leave an agent's lead to another session.
 	return s.bindingWrote(true, err)
 }
@@ -1200,19 +1115,12 @@ func (s *Store) Announce(nodeID string, p protocol.ProfileAnnounce) (protocol.Pr
 	if p.Task != "" {
 		taskStarted = now
 	}
-	// The time of the session's earlier announce, for the asks it left open.
-	var previousAnnounce int64
-	if err := s.db.QueryRow(`SELECT announced_at FROM sessions WHERE id=?`, p.SessionID).Scan(&previousAnnounce); err != nil && err != sql.ErrNoRows {
+	q := dbsessions.On(s.db)
+	if _, err := q.AnnouncedAt(stmtCtx, p.SessionID); err != nil && err != sql.ErrNoRows {
 		return protocol.Profile{}, err
 	}
-	_, err = s.db.Exec(`UPDATE sessions SET
-		announced_project=CASE WHEN ?='' THEN announced_project ELSE ? END,
-		capabilities=CASE WHEN ? THEN capabilities ELSE ? END,
-		task_started=CASE WHEN ?='' OR task=? THEN task_started ELSE ? END,
-		task=CASE WHEN ?='' THEN task ELSE ? END,
-		expertise=CASE WHEN ?='' THEN expertise ELSE ? END,
-		announced_at=? WHERE id=?`,
-		p.Project, p.Project, p.Capabilities == nil, caps, p.Task, p.Task, taskStarted, p.Task, p.Task, p.Expertise, p.Expertise, now, p.SessionID)
+	err = q.Announce(stmtCtx, dbsessions.AnnounceParams{Project: p.Project, KeepCapabilities: p.Capabilities == nil, Capabilities: caps,
+		Task: p.Task, TaskStarted: taskStarted, Expertise: p.Expertise, AnnouncedAt: now, ID: p.SessionID})
 	if err != nil {
 		return protocol.Profile{}, err
 	}
@@ -1232,123 +1140,19 @@ func (s *Store) Announce(nodeID string, p protocol.ProfileAnnounce) (protocol.Pr
 	return a.Profile, nil
 }
 
-// agentSelectTemplate is the select of an agent row. The live session count
-// is read two ways, with the same value:
-//   - agentSelect has a subquery for each, which runs for that row. It suits
-//     one session or a few.
-//   - agentListSelect reads each from a join on a table that is worked out
-//     once for the whole query. It suits the list of every session, where the
-//     subqueries ran once per row.
-var agentSelectTemplate = `SELECT s.id, s.node_id, COALESCE(n.hostname, '-'), s.harness, s.cwd, s.native_id, s.status,
-	CASE WHEN s.harness='bot' THEN EXISTS(SELECT 1 FROM apps a WHERE a.id=s.node_id AND a.kind='bot' AND a.revoked_at IS NULL) ELSE s.online END, s.last_seen, s.last_active,
-	s.name, s.repo_description, s.announced_project,
-	s.capabilities, s.task,
-	s.repo_root, s.repo_project, s.repo_remote, s.repo_branch, s.repo_worktree, s.mode, s.model, s.pid, s.worker, s.repo_description,
-	s.peer_trust, s.expertise, s.title, s.created_at, s.tools_version, s.tools_old, s.waiting, COALESCE((SELECT NULLIF(r.display_name,r.id) FROM repos r WHERE r.id=COALESCE(NULLIF(s.repo_project,''),s.announced_project)),''),
-	CASE WHEN ` + registeredMergerSQL("s") + ` THEN 'merger' ELSE '' END,
- s.task_started,
- COALESCE((SELECT json_object('run_id',wa.run_id,'session_id',wa.session_id,'started_at',wa.started_at,
- 'assessed_at',wa.assessed_at,'reasoning',wa.reasoning,'scope',wa.scope,'coupling',wa.coupling,
- 'uncertainty',wa.uncertainty,'verification',wa.verification,'risk',wa.risk,'d',wa.d,
- 'label',wa.label,'bottleneck',wa.bottleneck,'confidence',wa.confidence,'rules_version',wa.rules_version,
- 'judge_harness',wa.judge_harness,'judge_model',wa.judge_model,'reasons',json(wa.reasons),
- 'picker_label',wa.picker_label,'picker_note',wa.picker_note,'error',wa.error) FROM worker_assessments wa
- WHERE wa.session_id=s.id ORDER BY wa.started_at DESC, wa.rowid DESC LIMIT 1),''),
- COALESCE(s.repo_id,''), COALESCE(s.agent_id,''), COALESCE((SELECT display_name FROM agents WHERE id=s.agent_id),''),
-  '',
- COALESCE((SELECT a.lead_session FROM agents a WHERE a.id=s.agent_id)=s.id AND s.agent_id=(` + repoTopAgentOfSQL("s.repo_id") + `) AND NOT ` + mergerAgentSQL("s") + ` AND s.replaced_by='' AND s.archived_at=0,0),
-	EXISTS(SELECT 1 FROM repos rp WHERE rp.id=s.repo_id AND rp.lead_agent_id=s.agent_id AND (SELECT a.lead_session FROM agents a WHERE a.id=s.agent_id)=s.id AND s.replaced_by='' AND s.archived_at=0),
- @COUNT@
- s.owner_used_at, s.owner_uses, s.pinned_at, s.idle_compacted_at, s.last_compacted_reason,
- @STALL@
- @HELD@
- @INSESSION@
- s.limited_until, s.limited_reason, s.turn_error, s.turn_error_at, s.replaced_by, s.busy_since, s.requested_model, s.warning
-	FROM sessions s LEFT JOIN nodes n ON n.id = s.node_id@JOINS@`
-
 // agentListTables are the tables agentListSelect and its joins read, with the
-// piChildSQL filter. Keep it equal to those queries (see readThrough).
+// dbsessions.PiChildSQL filter. Keep it equal to those queries (see readThrough).
 var agentListTables = []string{"sessions", "nodes.id", "nodes.hostname", "apps",
 	"worker_assessments", "agents", "node_scopes", "repos", "setting_values",
 	"messages", "gateway_state"}
 
-const (
-	// agentRepoCountWhere is what makes a session count toward its Repo's
-	// live session count. x is the session.
-	agentRepoCountWhere = `x.online=1 AND x.archived_at=0 AND x.replaced_by='' AND x.worker='' AND x.harness NOT IN ('owner','cto','bot') AND x.id<>COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),'') AND NOT EXISTS(SELECT 1 FROM repos pm WHERE pm.merger_session=x.id)`
-
-	agentListJoins = `
-	LEFT JOIN (SELECT x.repo_id AS repo_id, COUNT(*) AS n FROM sessions x WHERE ` + agentRepoCountWhere + ` GROUP BY x.repo_id) rc ON rc.repo_id=s.repo_id`
-)
-
-var (
-	agentSelect = strings.NewReplacer(
-		"@COUNT@", `(SELECT COUNT(*) FROM sessions x WHERE x.repo_id=s.repo_id AND `+agentRepoCountWhere+`),`,
-		"@STALL@", `s.stalled_since,`,
-		"@HELD@", `COALESCE((SELECT COUNT(*) FROM messages mw WHERE mw.recipient=s.id AND mw.state='stored' AND mw.batch_id=''),0),`,
-		"@INSESSION@", `COALESCE((SELECT COUNT(*) FROM messages mw WHERE mw.recipient=s.id AND mw.state='dispatched' AND mw.batch_id=''),0),`,
-		"@JOINS@", "").Replace(agentSelectTemplate)
-	agentListSelect = strings.NewReplacer(
-		"@COUNT@", `COALESCE(rc.n,0),`,
-		"@STALL@", `s.stalled_since,`,
-		"@HELD@", `COALESCE((SELECT COUNT(*) FROM messages mw WHERE mw.recipient=s.id AND mw.state='stored' AND mw.batch_id=''),0),`,
-		"@INSESSION@", `COALESCE((SELECT COUNT(*) FROM messages mw WHERE mw.recipient=s.id AND mw.state='dispatched' AND mw.batch_id=''),0),`,
-		"@JOINS@", agentListJoins).Replace(agentSelectTemplate)
-)
-
-func scanAgent(sc interface{ Scan(...any) error }) (protocol.AgentView, error) {
-	var a protocol.AgentView
-	var online int
-	var lastSeen, lastActive, created int64
-	var caps, worker, assessment string
-	var trust int
-	var waiting string
-	var toolsOld int
-	err := sc.Scan(&a.SessionID, &a.NodeID, &a.Hostname, &a.Harness, &a.Cwd, &a.NativeID, &a.Status, &online, &lastSeen, &lastActive,
-		&a.Profile.Name, &a.Profile.Function, &a.Profile.Project, &caps, &a.Profile.Task,
-		&a.Repo.Root, &a.Repo.Project, &a.Repo.Remote, &a.Repo.Branch, &a.Repo.Worktree, &a.Mode, &a.Model, &a.PID, &worker, &a.Repo.Description,
-		&trust, &a.Profile.Expertise, &a.Title, &created, &a.ToolsVersion, &toolsOld, &waiting, &a.ProjectDisplayName,
-		&a.Type, &a.TaskStarted, &assessment, &a.RepoContext, &a.AgentID, &a.AgentName, &a.ReportsTo, &a.RepoLead, &a.RepoLeadExplicit, &a.RepoAgentCount, &a.OwnerUsedAt, &a.OwnerUses, &a.PinnedAt, &a.LastCompactedAt, &a.LastCompactedReason, &a.StalledSince, &a.GatewayHeld, &a.InSession, &a.LimitedUntil, &a.LimitedReason, &a.TurnError, &a.TurnErrorAt, &a.ReplacedBy, &a.BusySince, &a.RequestedModel, &a.Warning)
-	if err != nil {
-		return a, err
-	}
-	a.ToolsOld = toolsOld != 0
-	if waiting != "" {
-		var w protocol.Waiting
-		if json.Unmarshal([]byte(waiting), &w) == nil {
-			a.Waiting = protocol.CleanWaiting(&w)
-		}
-	}
-	a.PeerTrust = trust != 0
-	if worker != "" {
-		var w protocol.WorkerInfo
-		if json.Unmarshal([]byte(worker), &w) == nil {
-			a.Worker = &w
-			if a.RequestedModel == "" {
-				// A worker's start model travels in its worker record.
-				a.RequestedModel = w.Model
-			}
-			if assessment != "" {
-				var v protocol.WorkerAssessment
-				if json.Unmarshal([]byte(assessment), &v) == nil {
-					a.Worker.Assessment = &v
-				}
-			}
-		}
-	}
-	a.Type = protocol.SessionType(a.Harness, a.Worker, a.Type)
-	a.Online = online == 1
-	a.LastSeen = lastSeen / int64(time.Second)
-	a.LastActive = lastActive / int64(time.Second)
-	a.OwnerUsedAt /= int64(time.Second)
-	a.PinnedAt /= int64(time.Second)
-	a.TaskStarted = a.TaskStarted / int64(time.Second)
-	a.FirstSeen = created / int64(time.Second)
-	if json.Unmarshal([]byte(caps), &a.Profile.Capabilities) != nil || a.Profile.Capabilities == nil {
-		a.Profile.Capabilities = []string{}
-	}
-	return a, nil
-}
+// agentSelect reads one agent row or a few, agentListSelect the list of every
+// session (see dbsessions.AgentSelects).
+var agentSelect, agentListSelect = dbsessions.AgentSelects(dbsessions.GraphSQL{
+	RegisteredMerger: registeredMergerSQL("s"),
+	RepoTopAgent:     repoTopAgentOfSQL("s.repo_id"),
+	MergerAgent:      mergerAgentSQL("s"),
+})
 
 // agentOneTables are the tables Agent reads, through every function it calls:
 // the agent row (agentListTables), its charter and its loop.
@@ -1414,7 +1218,7 @@ func (s *Store) agentBase(sessionID string) (protocol.AgentView, bool, error) {
 // parent. A caller that needs only the stored fields (node, online, worker,
 // name) uses it so it does not compute the org tree.
 func (s *Store) agentStored(sessionID string) (protocol.AgentView, bool, error) {
-	a, err := scanAgent(s.db.QueryRow(agentSelect+` WHERE s.archived_at=0 AND s.id = ? AND (n.id IS NOT NULL OR s.harness='bot')`, sessionID))
+	a, err := dbsessions.AgentByID(s.db, agentSelect, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, false, nil
 	}
@@ -1428,7 +1232,7 @@ func (s *Store) agentStored(sessionID string) (protocol.AgentView, bool, error) 
 
 // workerForContinue looks up workers even when their sessions are archived.
 func (s *Store) workerForContinue(ref, owner string) (protocol.AgentView, bool, error) {
-	a, err := scanAgent(s.db.QueryRow(agentSelect+` WHERE s.worker<>'' AND (s.id=? OR (json_extract(s.worker, '$.id')=? AND json_extract(s.worker, '$.owner')=?)) AND n.id IS NOT NULL ORDER BY (s.id=?) DESC LIMIT 1`, ref, ref, owner, ref))
+	a, err := dbsessions.WorkerByRef(s.db, agentSelect, ref, owner)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, false, nil
 	}
@@ -1504,49 +1308,17 @@ func (s *Store) agentsBaseWith(selectSQL string, f protocol.QueryAgents) ([]prot
 // owners, it keeps each owner's own row and the workers they started that are
 // running or ended in the last two minutes.
 func (s *Store) agentsBaseOwned(selectSQL string, f protocol.QueryAgents, owners []string) ([]protocol.AgentView, error) {
-	// The harness filter is applied here too, so the select list (a dozen
-	// subqueries per row) is only worked out for the sessions that stay.
-	where, args := ``, []any{}
-	if f.Harness != "" {
-		where, args = ` AND s.harness=?`, append(args, f.Harness)
-	}
-	// These two keep the rows that the filters below would drop from being
-	// built. A bot's online state is computed from its last request (see
-	// botOnline), so the column does not decide it.
-	if f.OnlineOnly {
-		where += ` AND (s.online=1 OR s.harness='bot')`
-	}
-	if !f.IncludeOwners && f.Harness != protocol.OwnerHarness {
-		where += ` AND s.harness<>'owner'`
-	}
+	filter := dbsessions.AgentFilter{Harness: f.Harness, OnlineOnly: f.OnlineOnly, IncludeOwners: f.IncludeOwners, Owners: owners}
 	if len(owners) > 0 {
-		// s.worker is empty for a session that is not a worker, and
-		// json_extract fails on an empty string, so the CASE guards it.
-		// A panel shows the running workers and the ones that ended in
-		// the last two minutes (workersView), so leave the older ended
-		// workers in the store: a session that has started dozens of
-		// them made every poll tens of KB for rows nobody sees.
-		marks := strings.TrimSuffix(strings.Repeat("?,", len(owners)), ",")
-		where += ` AND (s.id IN (` + marks + `) OR (CASE WHEN s.worker<>'' THEN json_extract(s.worker,'$.owner') END IN (` + marks + `) AND (s.online=1 OR (s.status='ended' AND s.last_seen>=?))))`
-		for i := 0; i < 2; i++ {
-			for _, o := range owners {
-				args = append(args, o)
-			}
-		}
-		args = append(args, s.now().Add(-protocol.RecentWorkerWindow).UnixNano())
+		filter.RecentSince = s.now().Add(-protocol.RecentWorkerWindow).UnixNano()
 	}
-	rows, err := s.db.Query(selectSQL+` WHERE s.archived_at=0 AND (n.id IS NOT NULL OR s.harness='bot') AND NOT (`+piChildSQL+`)`+where+` ORDER BY s.last_seen DESC, s.id`, args...)
+	rows, err := dbsessions.ListAgents(s.db, selectSQL, filter)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := []protocol.AgentView{}
 	text := strings.ToLower(f.Text)
-	for rows.Next() {
-		a, err := scanAgent(rows)
-		if err != nil {
-			return nil, err
-		}
+	for _, a := range rows {
 		s.botOnline(&a)
 		a.OwnerUses = decayOwnerUses(a.OwnerUses, a.OwnerUsedAt, s.now().Unix())
 		if f.OnlineOnly && !a.Online {
@@ -1580,9 +1352,6 @@ func (s *Store) agentsBaseOwned(selectSQL string, f protocol.QueryAgents, owners
 			}
 		}
 		out = append(out, a)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	if len(out) > 0 {
 		if err := fillPlacement(s.db, out); err != nil {
@@ -1643,17 +1412,16 @@ func (s *Store) validateMessageOwnerWords(p protocol.MsgSend) (string, error) {
 		if p.Ack || p.Type == protocol.TypeAck {
 			return "", reject("owner_words cannot be used with ack")
 		}
-		var harness, worker string
-		if err := s.db.QueryRow(`SELECT harness,worker FROM sessions WHERE id=?`, p.Sender).Scan(&harness, &worker); err != nil {
+		sender, err := dbsessions.On(s.db).SessionHarnessAndWorker(stmtCtx, p.Sender)
+		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return "", reject("unknown sender session %q", p.Sender)
 			}
 			return "", err
 		}
-		if harness == "bot" || worker != "" {
+		if sender.Harness == "bot" || sender.Worker != "" {
 			return "", reject("owner_words is not available to workers or bots")
 		}
-		var err error
 		approvalNote, err = s.messageOwnerNote(p.Sender, p.OwnerWords)
 		if err != nil {
 			return "", err
@@ -1721,8 +1489,8 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 		}
 		return first, false, nil
 	}
-	var senderHarness string
-	err = tx.QueryRow(`SELECT harness FROM sessions WHERE id = ?`, p.Sender).Scan(&senderHarness)
+	q := dbsessions.On(tx)
+	senderHarness, err := q.SessionHarness(stmtCtx, p.Sender)
 	if errors.Is(err, sql.ErrNoRows) {
 		return msg, false, reject("unknown sender session %q", p.Sender)
 	}
@@ -1779,13 +1547,11 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 		return msg, false, err
 	}
 	if workerTask {
-		var stopped int
-		err := tx.QueryRow(`SELECT COUNT(*) FROM sessions s WHERE s.id=? AND s.worker<>''
-			AND (s.online=0 OR s.worker_run_active=0)`, p.Recipient).Scan(&stopped)
+		stopped, err := q.WorkerEndedOrOffline(stmtCtx, p.Recipient)
 		if err != nil {
 			return msg, false, err
 		}
-		if stopped != 0 {
+		if stopped {
 			return msg, false, reject("worker %s is offline or has ended; its task cannot be sent", p.Recipient)
 		}
 	}
@@ -1819,7 +1585,8 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 		}
 		automaticTaskNotice := false
 		if p.WorkerNotice && parent.From == agentNetSender && protocol.IsWorkerTask(parent) && parent.To == p.Sender {
-			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions WHERE id=? AND json_valid(worker) AND json_extract(worker,'$.owner')=?)`, p.Sender, p.Recipient).Scan(&automaticTaskNotice); err != nil {
+			var err error
+			if automaticTaskNotice, err = q.WorkerOwnedBy(stmtCtx, dbsessions.WorkerOwnedByParams{ID: p.Sender, Worker: p.Recipient}); err != nil {
 				return msg, false, err
 			}
 		}
@@ -1837,8 +1604,8 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 			m.Type = protocol.TypeReply
 		}
 	} else if p.ConversationID != "" {
-		var senderHarness string
-		if err := tx.QueryRow(`SELECT harness FROM sessions WHERE id=?`, p.Sender).Scan(&senderHarness); err != nil {
+		senderHarness, err := q.SessionHarness(stmtCtx, p.Sender)
+		if err != nil {
 			return msg, false, err
 		}
 		if senderHarness == protocol.OwnerHarness {
@@ -1886,8 +1653,8 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 		if m.Type != protocol.TypeReply || m.ParentID == "" {
 			return msg, false, reject("an idle worker notice must reply to its task")
 		}
-		var workerOwner string
-		if err := tx.QueryRow(`SELECT COALESCE(CASE WHEN json_valid(worker) THEN json_extract(worker, '$.owner') END, '') FROM sessions WHERE id=?`, p.Sender).Scan(&workerOwner); err != nil {
+		workerOwner, err := q.SessionWorkerOwner(stmtCtx, p.Sender)
+		if err != nil {
 			return msg, false, err
 		}
 		if workerOwner == "" || workerOwner != p.Recipient {
@@ -1941,14 +1708,14 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 	// Apply this after resolving the recipient.
 	// A reply remains permitted throughout a CTO-started conversation.
 	if m.To == ctoID && ctoID != "" {
-		var harness string
-		if err = tx.QueryRow(`SELECT harness FROM sessions WHERE id=?`, m.From).Scan(&harness); err != nil {
+		harness, err := q.SessionHarness(stmtCtx, m.From)
+		if err != nil {
 			return msg, false, err
 		}
 		allowed := protocol.IsOwner(harness)
 		if !allowed && p.WorkerNotice {
-			var workerOwner string
-			if err = tx.QueryRow(`SELECT COALESCE(CASE WHEN json_valid(worker) THEN json_extract(worker, '$.owner') END, '') FROM sessions WHERE id=?`, m.From).Scan(&workerOwner); err != nil {
+			workerOwner, err := q.SessionWorkerOwner(stmtCtx, m.From)
+			if err != nil {
 				return msg, false, err
 			}
 			allowed = workerOwner == ctoID
@@ -2069,18 +1836,18 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 			return msg, false, err
 		}
 	}
-	if _, err := tx.Exec(`UPDATE sessions SET owner_uses=MIN(1000000, (owner_uses >> MIN(30, MAX(0, (? - owner_used_at) / ?))) + 1), owner_used_at=? WHERE id=? AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND harness=?)`, now.UnixNano(), int64(24*time.Hour), now.UnixNano(), m.To, m.From, protocol.OwnerHarness); err != nil {
+	if err := q.CountOwnerReply(stmtCtx, dbsessions.CountOwnerReplyParams{Now: now.UnixNano(), Day: int64(24 * time.Hour), ID: m.To, Sender: m.From, Harness: protocol.OwnerHarness}); err != nil {
 		return msg, false, err
 	}
 	// A busy session that sends is making progress, whatever its harness
 	// reports: an OpenCode session replied twice in a turn and was still asked
 	// about as stalled (2026-11-20). An idle sender keeps its activity, so a
 	// stuck delivery to it is still reported.
-	if _, err := tx.Exec(`UPDATE sessions SET harness_activity=MAX(harness_activity,?) WHERE id=? AND status='busy'`, now.UnixNano(), m.From); err != nil {
+	if err := q.MarkBusyActivity(stmtCtx, dbsessions.MarkBusyActivityParams{At: now.UnixNano(), ID: m.From}); err != nil {
 		return msg, false, err
 	}
 	if p.Progress {
-		if _, err := tx.Exec(`UPDATE sessions SET harness_activity=MAX(harness_activity,?), last_active=MAX(last_active,?) WHERE id=?`, now.UnixNano(), now.UnixNano(), m.From); err != nil {
+		if err := q.MarkProgressActivity(stmtCtx, dbsessions.MarkProgressActivityParams{At: now.UnixNano(), ID: m.From}); err != nil {
 			return msg, false, err
 		}
 	}
@@ -2121,8 +1888,7 @@ func (s *Store) logMessage(m protocol.Message) {
 
 // CanSee tells whether a message involves a session of the node.
 func (s *Store) CanSee(nodeID string, m protocol.Message) (bool, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE node_id = ? AND id IN (?,?)`, nodeID, m.From, m.To).Scan(&n)
+	n, err := dbsessions.On(s.db).CountNodeSessions(stmtCtx, dbsessions.CountNodeSessionsParams{NodeID: nodeID, Sender: m.From, Recipient: m.To})
 	return n > 0, err
 }
 
@@ -2163,9 +1929,8 @@ func newConversationEpoch() uint32 {
 // displayName is the name the screen would draw for a session, or empty when
 // its record is gone.
 func (s *Store) displayName(id string) string {
-	var name string
-	if err := s.db.QueryRow(`SELECT COALESCE(s.name,'')
-		FROM sessions s WHERE s.id = ?`, id).Scan(&name); err != nil {
+	name, err := dbsessions.On(s.db).SessionName(stmtCtx, id)
+	if err != nil {
 		return ""
 	}
 	return name
@@ -2173,21 +1938,13 @@ func (s *Store) displayName(id string) string {
 
 // SetAllOffline is run at start: no daemon is connected to a new process.
 func (s *Store) SetAllOffline() error {
-	_, err := s.db.Exec(`UPDATE sessions SET online = 0`)
-	return err
+	return dbsessions.On(s.db).SetAllSessionsOffline(stmtCtx)
 }
 
 func boolInt(b bool) int { return org.BoolInt(b) }
 
-// sqlStalledReset is the sessions-domain statement that clears a stall mark. It
-// reads messages and delivery_retries in its two guards, so it moves with the
-// sessions slice, not this one. The plan test reads its text here.
-const sqlStalledReset = `UPDATE sessions SET stalled_since=0
-		WHERE id=? AND stalled_since>0 AND (worker<>'' OR waiting<>''
-		OR harness_activity / 1000000000 > stalled_since
-		OR (status<>'busy'
-		AND NOT EXISTS (SELECT 1 FROM messages m INDEXED BY messages_waiting WHERE m.recipient=? AND m.state IN ('stored','dispatched'))
-		AND NOT EXISTS (SELECT 1 FROM delivery_retries r CROSS JOIN messages m ON m.id=r.message_id WHERE m.recipient=? AND m.state='failed')))`
+// sqlStalledReset clears a stall mark. The plan test reads its text here.
+const sqlStalledReset = dbsessions.StalledResetSQL
 
 // graphExclusion distinguishes older daemons from an eligible checked root.
 func graphExclusion(excluded, checked bool) int {
@@ -2209,8 +1966,7 @@ func workerTaskForSend(q queryer, p protocol.MsgSend) (bool, error) {
 	if p.WorkerTask {
 		return true, nil
 	}
-	var version string
-	err := q.QueryRow(`SELECT n.version FROM sessions s JOIN nodes n ON n.id=s.node_id WHERE s.id=?`, p.Sender).Scan(&version)
+	version, err := dbsessions.On(q).SessionNodeVersion(stmtCtx, p.Sender)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -2241,25 +1997,19 @@ func workerTaskForSend(q queryer, p protocol.MsgSend) (bool, error) {
 
 // SetSessionClosed keeps an owner-closed conversation offline until new activity or resume.
 func (s *Store) SetSessionClosed(nodeID, sessionID string, closed bool) error {
+	q := dbsessions.On(s.db)
 	if !closed {
-		_, err := s.db.Exec(`UPDATE sessions SET closed_at=0 WHERE id=? AND node_id=? AND harness='opencode' AND worker=''`, sessionID, nodeID)
-		return err
+		return q.ReopenOpenCodeSession(stmtCtx, dbsessions.ReopenOpenCodeSessionParams{ID: sessionID, NodeID: nodeID})
 	}
-	_, err := s.db.Exec(`UPDATE sessions SET closed_at=?, online=0, status='ended', harness_lost=0 WHERE id=? AND node_id=? AND harness='opencode' AND worker=''`, s.now().UnixMilli(), sessionID, nodeID)
-	return err
+	return q.CloseOpenCodeSession(stmtCtx, dbsessions.CloseOpenCodeSessionParams{ClosedAt: s.now().UnixMilli(), ID: sessionID, NodeID: nodeID})
 }
 
 // sessionNameQuery lists the sessions whose names a new one must not repeat.
-// The Pi clause matches offline rows, so it cannot use the online index. Only
-// a foreground Pi session needs it; everyone else skips the scan.
+// Only a foreground Pi session also reads the offline rows of its process.
 func sessionNameQuery(nodeID, sessionID string, in protocol.SessionInfo) (string, []any) {
-	query := `SELECT s.name, s.online,
-		s.node_id, s.harness, s.mode, s.pid, s.worker FROM sessions s WHERE s.id <> ? AND
-		(s.online = 1 AND NOT (` + piChildSQL + `)`
-	args := []any{sessionID}
-	if in.Harness == "pi" && in.Mode == protocol.ModeForeground && in.PID > 0 {
-		query += ` OR (s.node_id = ? AND s.harness = 'pi' AND s.mode = 'background' AND s.pid = ? AND s.worker = '')`
-		args = append(args, nodeID, in.PID)
+	piPID := 0
+	if in.Harness == "pi" && in.Mode == protocol.ModeForeground {
+		piPID = in.PID
 	}
-	return query + `)`, args
+	return dbsessions.NameQuery(nodeID, sessionID, piPID)
 }

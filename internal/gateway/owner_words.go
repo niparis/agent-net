@@ -6,6 +6,7 @@ import (
 	"time"
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -160,18 +161,5 @@ func (s *Store) findOwnerMessageWords(quote string, since int64) (protocol.Owner
 // ownerSessionIDs lists the owner pseudo-sessions of every machine. There is
 // one per machine, so this stays a short list.
 func (s *Store) ownerSessionIDs() ([]string, error) {
-	rows, err := s.db.Query(`SELECT id FROM sessions WHERE harness=?`, protocol.OwnerHarness)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
+	return dbsessions.On(s.db).SessionsOfHarness(stmtCtx, protocol.OwnerHarness)
 }
