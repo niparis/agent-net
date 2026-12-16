@@ -87,6 +87,13 @@ func (d *storeDB) QueryRowContext(ctx context.Context, query string, args ...any
 	return d.reader(query).QueryRowContext(ctx, query, args...)
 }
 
+// PrepareContext routes like the other reads and writes. The generated code in
+// internal/db/friction declares it in the interface it takes, but its queries
+// never prepare a statement, so this method only satisfies that interface.
+func (d *storeDB) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
+	return d.reader(query).PrepareContext(ctx, query)
+}
+
 func (d *storeDB) Begin() (*sql.Tx, error) { return d.w.Begin() }
 
 // BeginRead starts a transaction that only reads: several statements see one

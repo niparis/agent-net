@@ -1,15 +1,21 @@
 package gateway
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"sort"
 	"strconv"
 	"strings"
 
+	dbfriction "github.com/niparis/agent-net/internal/db/friction"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/redact"
 )
+
+// The generated friction code runs on the store's routed handle. This line
+// fails the build if storeDB stops satisfying the interface sqlc writes.
+var _ dbfriction.DBTX = (*storeDB)(nil)
 
 // frictionReadLimit bounds one page. A caller asking for more gets a full page
 // and a cursor, never a refusal.
@@ -102,10 +108,13 @@ func (s *Store) ReportFriction(q protocol.FrictionReportRequest) (protocol.Frict
 // insertFrictionTx writes the entries in the caller's transaction. The text is
 // redacted here, at the one place every path stores it.
 func insertFrictionTx(tx *sql.Tx, q protocol.FrictionReportRequest, at int64) error {
+	fq := dbfriction.New(tx)
 	for _, f := range q.Entries {
 		text := redact.Secrets(protocol.CleanFrictionText(f.Text))
-		if _, err := tx.Exec(`INSERT INTO friction(project,session,change_id,harness,model,area,text,created_at)
- VALUES(?,?,?,?,?,?,?,?)`, q.Project, q.SessionID, q.ChangeID, q.Harness, q.Model, f.Area, text, at); err != nil {
+		if err := fq.InsertFriction(context.Background(), dbfriction.InsertFrictionParams{
+			Project: q.Project, Session: q.SessionID, ChangeID: q.ChangeID, Harness: q.Harness, Model: q.Model,
+			Area: f.Area, Text: text, CreatedAt: at,
+		}); err != nil {
 			return err
 		}
 	}
@@ -327,9 +336,11 @@ func (s *Store) MarkFriction(actor string, q protocol.FrictionMarkRequest) (prot
 		return out, err
 	}
 	defer tx.Rollback()
+	fq := dbfriction.New(tx)
 	for _, id := range ids {
-		if _, err := tx.Exec(`UPDATE friction SET status=?,status_by=?,status_at=?,status_link=?,status_note=? WHERE id=?`,
-			q.Status, actor, at, link, note, id); err != nil {
+		if err := fq.UpdateFrictionStatus(context.Background(), dbfriction.UpdateFrictionStatusParams{
+			Status: q.Status, StatusBy: actor, StatusAt: at, StatusLink: link, StatusNote: note, ID: id,
+		}); err != nil {
 			return out, err
 		}
 	}
@@ -374,11 +385,7 @@ func (s *Store) frictionLeadSession(session string) (bool, error) {
 func (s *Store) frictionMarkIDs(q protocol.FrictionMarkRequest) ([]int64, error) {
 	switch {
 	case len(q.IDs) > 0:
-		args := make([]any, 0, len(q.IDs))
-		for _, id := range q.IDs {
-			args = append(args, id)
-		}
-		return s.frictionIDRows(" WHERE f.id IN ("+frictionIn(len(q.IDs))+")", args)
+		return dbfriction.New(s.db).FrictionIDsIn(context.Background(), q.IDs)
 	case q.Group != "":
 		return s.frictionIDsInGroup(" WHERE 1=1", nil, q.Group)
 	default:
