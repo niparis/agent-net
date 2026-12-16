@@ -41,10 +41,9 @@ were in v0.6.
    entry of `sqlite_master` of a new database made by the 280 steps at
    `91d3250539`. `TestBaselineSchemaMatchesTheMigratedV280Schema` makes a new
    database from `schema.sql` and compares it entry by entry.
-   `scripts/schema-baseline-proof.sh` starts the real binary on a new store, a
-   version 280 store, a version 279 store and a version 261 store, and checks
-   that the first two open (the 280 one with no backup) and the last two are
-   refused untouched with the message above.
+   The `internal/db` baseline tests guard the schema from then on. The one-off
+   check that ran the real binary on old stores is not kept: it pinned the
+   version number, so it failed after every new migration.
 6. **The one-time code goes.** The 19 step texts, `vacuumAfterVersion` and
    `vacuumAfterUpgrade`, and the replay tests and their helpers are removed.
    The weekly `MaybeVacuum`, the upgrade backup and the start-up repairs that
