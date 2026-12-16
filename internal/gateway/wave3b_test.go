@@ -64,19 +64,15 @@ func TestWave3RepoOverrideSurvivesNetworkChange(t *testing.T) {
 	}
 }
 
-func TestWave3RevisionKeepsLegacyHistoryUntouched(t *testing.T) {
+func TestWave3RevisionContinuesFromTheStoredRevision(t *testing.T) {
 	s, _ := newTestStore(t)
-	if _, err := s.db.Exec(`INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,at) VALUES(41,1,'old','network','network','',NULL,'true','owner','legacy','write',0)`); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES('settings_revision','41',0) ON CONFLICT(key) DO UPDATE SET value=excluded.value`); err != nil {
 		t.Fatal(err)
 	}
 	change := SettingsChange{Key: "charter.autonomy_mode", Level: "network", Scope: "network", Value: json.RawMessage(`"wake"`)}
 	result, err := s.WriteSettings([]SettingsChange{change}, "owner", "test")
 	if err != nil || result.Revision != 42 {
 		t.Fatalf("revision: %+v %v", result, err)
-	}
-	var count int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM setting_history`).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("history rows: %d %v", count, err)
 	}
 	snap, err := s.SettingsSnapshot()
 	if err != nil || snap.Revision != 42 {
@@ -92,9 +88,6 @@ func TestWave3RevisionKeepsLegacyHistoryUntouched(t *testing.T) {
 	result, err = s.WriteSettings([]SettingsChange{change}, "owner", "unchanged")
 	if err != nil || result.Revision != 43 {
 		t.Fatalf("no-op revision: %+v %v", result, err)
-	}
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM setting_history`).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("history changed: %d %v", count, err)
 	}
 }
 
@@ -170,34 +163,6 @@ func TestWave3MachineSettingsAreIsolated(t *testing.T) {
 	}
 	if _, err := s.WriteSettings([]SettingsChange{{Key: "machines.reserved", Level: "machine", Scope: "missing", Value: json.RawMessage(`true`)}}, "owner", "unknown"); err == nil {
 		t.Fatal("unknown machine accepted")
-	}
-}
-
-func TestWave3TargetResolutionDoesNotWriteTokens(t *testing.T) {
-	s, _ := targetNamesakes(t)
-	read := func() (string, string, string) {
-		t.Helper()
-		var repo, agent, network string
-		if err := s.db.QueryRow(`SELECT settings_token FROM repos WHERE id='shop'`).Scan(&repo); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.db.QueryRow(`SELECT settings_token FROM agents WHERE id='agent-shop'`).Scan(&agent); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.db.QueryRow(`SELECT COALESCE((SELECT value FROM gateway_state WHERE key='settings_network_token'),'')`).Scan(&network); err != nil {
-			t.Fatal(err)
-		}
-		return repo, agent, network
-	}
-	oldRepo, oldAgent, oldNetwork := read()
-	for _, target := range []protocol.SettingsTarget{{Level: "network"}, {Level: "repo", Name: "shop"}, {Level: "agent", Name: "shop"}} {
-		if _, err := s.ResolveSettingsTarget(target); err != nil {
-			t.Fatal(err)
-		}
-	}
-	repo, agent, network := read()
-	if repo != oldRepo || agent != oldAgent || network != oldNetwork {
-		t.Fatal("target lookup changed a token")
 	}
 }
 

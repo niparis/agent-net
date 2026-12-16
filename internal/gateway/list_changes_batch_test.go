@@ -211,9 +211,6 @@ func TestListChangesMatchesIndividualViews(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE delivery_changes SET state='stopped' WHERE id='ch_bench00000003'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`UPDATE delivery_step_tasks SET waiting_at=?,waiting_reason='external dependency' WHERE change_id='ch_bench00000000' AND step='review'`, s.now().Unix()); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := s.db.Exec(`UPDATE delivery_step_tasks SET claimed_by='s_test_claimant' WHERE change_id='ch_bench00000004' AND step='review'`); err != nil {
 		t.Fatal(err)
 	}

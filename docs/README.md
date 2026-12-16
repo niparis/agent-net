@@ -98,6 +98,7 @@ These files record how the project was planned and built. They are kept for cont
 - [0021](decisions/0021-network-integrations.md): one setup integrations question, answered once for the whole network.
 - [0022](decisions/0022-component-graph-and-cto.md): built. A graph of components with charters, edges with modes, and a CTO agent in the TUI that changes it by conversation.
 - [0230](decisions/0230-remove-maturity.md): the maturity levels, their defaults and the `maturity` charter fields are gone; node rules are plain settings. Removes the retired `delivery.handback_check` setting. Amends 0022 and 0086.
+- [0231](decisions/0231-drop-the-dead-schema.md): migration 280 drops the tables and columns nothing reads or writes, then vacuums once. Step 1 of the database reset.
 - [0023](decisions/0023-model-lists-for-every-harness.md): model lists for every harness, loose names resolved for all of them, recent success ranking, and the start gap counting only starts that ran.
 - [0024](decisions/0024-session-names.md): a session's name is its project name, duplicates get ` 2`/` 3`, workers are `<project> worker <n>`, and a harness title goes to TASK.
 - [0032](decisions/0032-enter-enters-the-session.md): Enter opens the selected session (like `e`); the read-only conversation view is removed.

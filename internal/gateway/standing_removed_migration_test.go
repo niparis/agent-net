@@ -25,7 +25,8 @@ func TestMigrationRemovesOrdersAndRules(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s, err = OpenStore(path)
+	// Stop at that migration: a later one drops the table.
+	s, err = openStoreWith(path, storeOpen{migrations: migrations[:standingOrdersRemovedMigrations+1]})
 	if err != nil {
 		t.Fatalf("upgrade: %v", err)
 	}

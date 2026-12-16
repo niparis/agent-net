@@ -30,15 +30,6 @@ func reportsEdge(from, to string) protocol.Edge {
 	return protocol.Edge{From: from, To: to, Kind: protocol.EdgeReportsTo}
 }
 
-// lastHistoryID is the newest graph_history row.
-func lastHistoryID(t *testing.T, s *Store) (id int64, rows int) {
-	t.Helper()
-	if err := s.db.QueryRow(`SELECT COALESCE(MAX(id),0), COUNT(*) FROM graph_history`).Scan(&id, &rows); err != nil {
-		t.Fatal(err)
-	}
-	return id, rows
-}
-
 // The tree follows the Repo leads (decision 0205): a reports_to edge is
 // refused with the way to change a lead, and leaves the tree as it was.
 func TestReportsToEdgeRefused(t *testing.T) {

@@ -67,13 +67,6 @@ func TestWaitingReportRecordsNothing(t *testing.T) {
 	if stored != 0 {
 		t.Fatalf("the waiting report stored %d evidence rows", stored)
 	}
-	var waitingAt int64
-	if err := r.s.db.QueryRow(`SELECT waiting_at FROM delivery_step_tasks WHERE change_id=? AND step='verify' AND after_merge=1`, c.ID).Scan(&waitingAt); err != nil {
-		t.Fatal(err)
-	}
-	if waitingAt != 0 {
-		t.Fatalf("the waiting report wrote waiting_at=%d", waitingAt)
-	}
 	var live int
 	if err := r.s.db.QueryRow(`SELECT COUNT(*) FROM `+stepNoticesSQL+` d JOIN messages m ON m.id=d.message_id
 		WHERE d.change_id=? AND d.step='verify' AND m.state<>'expired'`, c.ID).Scan(&live); err != nil {

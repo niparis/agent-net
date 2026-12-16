@@ -588,7 +588,7 @@ unowned; discovery does not transfer ownership or revive the Agent.
 
 The retained references include `projects`, `sessions`,
 `charter_values`,
-`graph_edges`, `setting_values`, `setting_history`,
+`graph_edges`, `setting_values`,
 `delivery_changes`, `delivery_revisions`, `delivery_evidence`,
 `delivery_step_tasks`,
 `repos.merger_session`, `worker_starts`, `worker_runs`,

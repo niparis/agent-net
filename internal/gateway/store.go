@@ -486,7 +486,87 @@ INSERT INTO setting_values_new(key,level,scope,item,value,revision)
  SELECT key,level,scope,item,value,revision FROM setting_values;
 DROP TABLE setting_values;
 ALTER TABLE setting_values_new RENAME TO setting_values`,
+	// 280: drops every table and column that no code reads or writes any more
+	// after the deletion waves of v0.6.52 to v0.6.78, then the open VACUUMs
+	// once (vacuumAfterVersion). Kept on purpose: messages.worker_side,
+	// worker_lifecycle and pair_gid, which the thread triggers still keep in
+	// step, and graph_outcomes.reply_id, a primary key column of a table the
+	// owner-words gate reads (SQLite cannot drop it).
+	// Also deleted: the settings_network_token row of the dropped token columns.
+	// The settings revision lived in setting_history before gateway_state held
+	// it. The row is seeded from the old maximum, and the merger_removed
+	// trigger bumps the gateway_state row, because it wrote the table.
+	`INSERT OR IGNORE INTO gateway_state(key,value,updated_at)
+ SELECT 'settings_revision', CAST(COALESCE(MAX(revision),0) AS TEXT), 0 FROM setting_history;
+DROP TRIGGER merger_removed;
+CREATE TRIGGER merger_removed AFTER UPDATE OF merger_session ON repos
+WHEN OLD.merger_session<>'' AND NEW.merger_session='' BEGIN
+UPDATE messages SET state='expired' WHERE state IN ('stored','dispatched','failed') AND id IN (
+SELECT d.value FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id JOIN json_each(t.notices) d
+WHERE t.owner_node='/merger' AND c.project=OLD.id);
+UPDATE delivery_step_tasks SET notices='{}',owner_node='/caller',claimed_by='',urgent=1
+WHERE owner_node='/merger' AND change_id IN (SELECT c.id FROM delivery_changes c WHERE c.project=OLD.id);
+INSERT OR IGNORE INTO graph_edges(source,target,kind,mode,rule,source_kind,target_kind)
+SELECT '/delivery/caller',target,kind,mode,rule,'special','repo' FROM graph_edges
+WHERE source='/delivery/merger' AND target=OLD.id AND kind<>'accepts';
+DELETE FROM graph_edges WHERE source='/delivery/merger' AND target=OLD.id AND kind<>'accepts';
+INSERT INTO gateway_state(key,value,updated_at)
+ VALUES('settings_revision', CAST(COALESCE((SELECT CAST(value AS INTEGER) FROM gateway_state WHERE key='settings_revision'),0)+1 AS TEXT), 0)
+ ON CONFLICT(key) DO UPDATE SET value=excluded.value;
+END;
+DROP TABLE setting_history;
+DELETE FROM gateway_state WHERE key='settings_network_token';
+DROP TABLE charter_drafts;
+DROP TABLE graph_history;
+DROP TABLE member_blocked_notices;
+DROP TABLE project_bar_rules;
+DROP TABLE standing_orders_fts;
+DROP TABLE standing_order_history;
+DROP TABLE standing_orders;
+DROP TRIGGER delivery_evidence_ends_wait;
+DROP TRIGGER settings_token_agent_tombstone;
+DROP INDEX worker_starts_legacy_ref;
+ALTER TABLE repos DROP COLUMN settings_token;
+ALTER TABLE repos DROP COLUMN bar_next;
+ALTER TABLE agents DROP COLUMN settings_token;
+ALTER TABLE agents DROP COLUMN lead_level;
+ALTER TABLE worker_starts DROP COLUMN brief_hash;
+ALTER TABLE worker_starts DROP COLUMN legacy_ref;
+ALTER TABLE worker_starts DROP COLUMN not_attempted_at;
+ALTER TABLE worker_starts DROP COLUMN owner_choice;
+ALTER TABLE worker_starts DROP COLUMN task_key;
+ALTER TABLE oauth_pending DROP COLUMN browser_expires_at;
+ALTER TABLE oauth_pending DROP COLUMN browser_hash;
+ALTER TABLE messages DROP COLUMN handed_off_by;
+ALTER TABLE messages DROP COLUMN reminded;
+ALTER TABLE delivery_step_tasks DROP COLUMN last_notice_due_at;
+ALTER TABLE delivery_step_tasks DROP COLUMN stuck_notified;
+ALTER TABLE delivery_step_tasks DROP COLUMN waiting_at;
+ALTER TABLE delivery_step_tasks DROP COLUMN waiting_reason;
+ALTER TABLE delivery_step_tasks DROP COLUMN waiting_until;
+ALTER TABLE delivery_changes DROP COLUMN risk;
+ALTER TABLE delivery_changes DROP COLUMN sensitive_path;
+ALTER TABLE worker_runs DROP COLUMN offered_at;
+ALTER TABLE worker_runs DROP COLUMN rate_asked;
+ALTER TABLE worker_runs DROP COLUMN struggle_capped;
+ALTER TABLE worker_runs DROP COLUMN struggle_env;
+ALTER TABLE worker_runs DROP COLUMN struggle_exploration;
+ALTER TABLE worker_runs DROP COLUMN struggle_failed;
+ALTER TABLE worker_runs DROP COLUMN struggle_repeats;
+ALTER TABLE worker_runs DROP COLUMN struggle_retries;
+ALTER TABLE worker_runs DROP COLUMN struggle_top;
+ALTER TABLE worker_runs DROP COLUMN struggle_trace;
+ALTER TABLE sessions DROP COLUMN rate_asked;
+ALTER TABLE sessions DROP COLUMN rate_offered_at;
+ALTER TABLE graph_outcomes DROP COLUMN overruled;
+ALTER TABLE graph_outcomes DROP COLUMN redirect_to`,
 }
+
+// vacuumAfterVersion is the migration whose upgrade leaves the most free
+// pages. A file that crosses it is vacuumed once, right after the steps, and
+// not on the weekly schedule of MaybeVacuum. VACUUM cannot run inside the
+// transaction of a step, so it is a separate statement (vacuumAfterUpgrade).
+const vacuumAfterVersion = 280
 
 // stmtCacheSize is how many prepared statements the connection keeps. The
 // gateway runs a few hundred different statements.
@@ -591,9 +671,15 @@ func openStoreWith(path string, o storeOpen) (*Store, error) {
 	if o.startup != nil {
 		o.startup.Migrate = time.Now()
 	}
-	if err := s.migrate(steps); err != nil {
+	from, err := s.migrate(steps)
+	if err != nil {
 		db.Close()
 		return nil, err
+	}
+	// Best effort: the steps are committed, and a failed vacuum only leaves
+	// the free pages for the weekly MaybeVacuum.
+	if err := s.vacuumAfterUpgrade(from, baselineSchemaVersion+len(steps)); err != nil {
+		o.logf("db.vacuum_failed", "err", err)
 	}
 	if o.startup != nil {
 		o.startup.Migrated = time.Now()
@@ -660,41 +746,60 @@ func (s *Store) Close() error {
 }
 
 // migrate brings the file to the version after steps: an empty file gets the
-// baseline, then each step after the baseline runs in order.
-func (s *Store) migrate(steps []string) error {
+// baseline, then each step after the baseline runs in order. It returns the
+// version the file had before, 0 for an empty file.
+func (s *Store) migrate(steps []string) (from int, err error) {
 	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)`); err != nil {
-		return err
+		return 0, err
 	}
 	var cur int
-	err := s.db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_version`).Scan(&cur)
-	if err != nil {
-		return err
+	if err := s.db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_version`).Scan(&cur); err != nil {
+		return 0, err
 	}
+	from = cur
 	latest := baselineSchemaVersion + len(steps)
 	// A database from a newer release may hold tables, columns and triggers
 	// this binary does not know. Opening it would silently drop the rules the
 	// newer code enforced, so refuse and let the owner restore its backup.
 	if cur > latest {
-		return fmt.Errorf("gateway.db schema version %d is newer than this agent-net (knows %d); upgrade agent-net or restore the backup taken before the upgrade", cur, latest)
+		return from, fmt.Errorf("gateway.db schema version %d is newer than this agent-net (knows %d); upgrade agent-net or restore the backup taken before the upgrade", cur, latest)
 	}
 	// The steps from an older file to the baseline are no longer in this
 	// binary. Nothing is changed, so the owner can upgrade through the last
 	// release that has them.
 	if cur > 0 && cur < baselineSchemaVersion {
-		return fmt.Errorf("gateway.db schema version %d is older than this agent-net can upgrade (needs %d); install agent-net %s, start the gateway once so it upgrades the file, then install this version", cur, baselineSchemaVersion, baselineRelease)
+		return from, fmt.Errorf("gateway.db schema version %d is older than this agent-net can upgrade (needs %d); install agent-net %s, start the gateway once so it upgrades the file, then install this version", cur, baselineSchemaVersion, baselineRelease)
 	}
 	if cur == 0 {
 		if err := s.applyStep(baselineSchemaVersion, baselineSchema); err != nil {
-			return fmt.Errorf("baseline schema: %w", err)
+			return from, fmt.Errorf("baseline schema: %w", err)
 		}
 		cur = baselineSchemaVersion
 	}
 	for v := cur; v < latest; v++ {
 		if err := s.applyStep(v+1, steps[v-baselineSchemaVersion]); err != nil {
-			return fmt.Errorf("migration %d: %w", v+1, err)
+			return from, fmt.Errorf("migration %d: %w", v+1, err)
 		}
 	}
 	s.repoFolded.Store(true)
+	return from, nil
+}
+
+// vacuumAfterUpgrade runs one VACUUM when this open took a file across
+// vacuumAfterVersion. The dropped tables and columns leave their pages free,
+// and a vacuum is the only way to give them back to the disk. A new file, or
+// one already past that version, has nothing to give back. The read pool is
+// not open yet, so no reader holds the file.
+func (s *Store) vacuumAfterUpgrade(from, latest int) error {
+	if from == 0 || from >= vacuumAfterVersion || latest < vacuumAfterVersion {
+		return nil
+	}
+	before := fileSize(s.path)
+	if _, err := s.db.Exec(`VACUUM`); err != nil {
+		return err
+	}
+	s.checkpoint()
+	s.logf("db.vacuum", "before", before, "after", fileSize(s.path), "after_version", vacuumAfterVersion)
 	return nil
 }
 

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -104,17 +103,9 @@ func TestBaselineSeedsTheCTOAndTheStateMarkers(t *testing.T) {
 	}
 	defer s.Close()
 	wantCTODefaults(t, ctoCharter(t, s), "")
-	var history int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM graph_history WHERE type='agent_charter' AND node='cto' AND actor='agent-net default' AND at>0`).Scan(&history); err != nil || history != len(ctoDefaultCharter) {
-		t.Fatalf("cto charter history = %d, %v; want %d", history, err, len(ctoDefaultCharter))
-	}
 	scopes, err := s.NodeScopes("cto")
 	if err != nil || len(scopes) != 2 {
 		t.Fatalf("cto scopes = %+v, %v; want admin and permissions over all", scopes, err)
-	}
-	var agentToken string
-	if err := s.db.QueryRow(`SELECT settings_token FROM agents WHERE id='cto' AND role='cto'`).Scan(&agentToken); err != nil {
-		t.Fatal(err)
 	}
 	state := map[string]string{}
 	rows, err := s.db.Query(`SELECT key, value FROM gateway_state`)
@@ -138,19 +129,9 @@ func TestBaselineSeedsTheCTOAndTheStateMarkers(t *testing.T) {
 			t.Errorf("gateway_state %s = %q (present %t), want %q", k, got, ok, v)
 		}
 	}
-	token := regexp.MustCompile(`^[0-9a-f]{32}$`)
-	if !token.MatchString(agentToken) || !token.MatchString(state["settings_network_token"]) || agentToken == state["settings_network_token"] {
-		t.Fatalf("settings tokens = %q and %q, want two different random 32 hex tokens", agentToken, state["settings_network_token"])
-	}
-	// A second new file gets its own tokens.
-	other, err := openStore(filepath.Join(dir, "other.db"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
-	var otherToken string
-	if err := other.db.QueryRow(`SELECT settings_token FROM agents WHERE id='cto'`).Scan(&otherToken); err != nil || otherToken == agentToken {
-		t.Fatalf("second file token = %q, %v; want a new one", otherToken, err)
+	// Migration 280 deletes the token of the dropped settings_token columns.
+	if _, ok := state["settings_network_token"]; ok {
+		t.Errorf("gateway_state still holds settings_network_token")
 	}
 }
 

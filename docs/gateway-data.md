@@ -2,7 +2,7 @@
 
 This page says what each table in the gateway database holds. For each table it gives who writes it, who reads it, where its rows show, and how long they are kept.
 
-The tables are the ones the schema has after the reduction in [decision 0179](decisions/0179-gateway-schema-reduction.md). The SQLite full text index adds four storage tables behind `standing_orders_fts`. The page does not list them one by one.
+The tables are the ones the schema has after the reduction in [decision 0179](decisions/0179-gateway-schema-reduction.md).
 
 The database runs in WAL mode, and one background goroutine checkpoints it, so no write waits for a checkpoint's fsync. A stopping gateway runs no checkpoint either, so a busy disk cannot hold the stop. `gateway.db-wal` stays on disk and the next start reads it. Until then `gateway.db` alone does not hold every row: copy it together with `gateway.db-wal`, or use `agent-net gateway backup`.
 
@@ -112,17 +112,16 @@ An agent hands in a change, the delivery steps open one after another, each step
 
 ## Journey: The owner changes a charter or a setting
 
-A charter change has a history row. A settings change has a revision, and readers pick it up from the store or from a push to every daemon.
+A settings change has a revision, and readers pick it up from the store or from a push to every daemon.
 
 1. `repos` (reads): For a repo charter, the gateway checks the repo exists and is not archived (for an agent charter it checks the agents table the same way).
 2. `charter_values` (reads): It reads the current value of this attribute, so an unchanged value writes nothing.
 3. `charter_values` (writes): The new value is stored for the level (global, repo or agent), the scope and the attribute, with time and author. An empty value deletes the row.
-4. `graph_history` (writes): A history row keeps the old value, the new value, the author and the time. Its id is the revision that graph undo and charter history use.
-5. `charter_values` (reads): After the commit every daemon is told to drop its cached charter. The next reader resolves the charter from global, repo and agent values, in that order.
-6. `repos`, `agents` or `nodes` (reads): A named settings target resolves to its ID.
-7. `gateway_state` (reads and writes): The settings revision rises once per changed batch. Its first bump starts after the last revision in the old settings history.
-8. `setting_values` (reads and writes): The gateway checks each expected value, then stores or removes each value at its level and scope.
-9. `setting_values` (reads): After commit the gateway rebuilds the settings snapshot and pushes it to connected daemons.
+4. `charter_values` (reads): After the commit every daemon is told to drop its cached charter. The next reader resolves the charter from global, repo and agent values, in that order.
+5. `repos`, `agents` or `nodes` (reads): A named settings target resolves to its ID.
+6. `gateway_state` (reads and writes): The settings revision rises once per changed batch.
+7. `setting_values` (reads and writes): The gateway checks each expected value, then stores or removes each value at its level and scope.
+8. `setting_values` (reads): After commit the gateway rebuilds the settings snapshot and pushes it to connected daemons.
 
 ## Tables
 
@@ -247,7 +246,7 @@ Owner settings and their history.
 
 ### gateway_state
 
-- **Holds:** A key-value table of what the gateway remembers about itself: the CTO session id, worker rotation, onboarding progress, hidden items, graph cutover version and gate, brief last-sent dates, the change counter of `worker_runs`, the network settings token, the marks of one-time cleanups that a running gateway still reads, and the nodes that finished a node step of a live change (`step_node:<change>/<node>`, deleted when the change is done or stopped; it keeps that node's sessions from doing the caller's steps of the change). Older files also hold `caller_escalation:<owner>` keys; nothing reads or writes them now.
+- **Holds:** A key-value table of what the gateway remembers about itself: the CTO session id, worker rotation, onboarding progress, hidden items, graph cutover version and gate, brief last-sent dates, the change counter of `worker_runs`, the marks of one-time cleanups that a running gateway still reads, and the nodes that finished a node step of a live change (`step_node:<change>/<node>`, deleted when the change is done or stopped; it keeps that node's sessions from doing the caller's steps of the change). Older files also hold `caller_escalation:<owner>` keys; nothing reads or writes them now.
 - **Written by:** `gateway/caller_agent.go`, `gateway/cto_session.go`, `gateway/gateway_state.go`, `gateway/hidden.go`, `gateway/settings_targets.go`, `gateway/worker_rotation.go` and others
 - **Read by:** `gateway/check.go`, `gateway/cto_lead.go`, `gateway/cto_session.go`, `gateway/gateway_state.go`, `gateway/runs_snapshot.go`, `gateway/store.go` and others
 - **Shown in:** TUI, Settings; TUI, Quotas; tool `agent_worker_profiles_find`
@@ -260,14 +259,6 @@ Owner settings and their history.
 - **Read by:** `gateway/store.go`, `gateway/store_pool.go`, `gateway/store_upgrade_backup.go`
 - **Shown in:** Not shown on a screen or in a tool. The gateway uses it itself.
 - **Kept:** Forever; one row added per migration.
-
-### setting_history
-
-- **Holds:** Retired settings history from earlier versions. Its last revision seeds the settings revision when needed.
-- **Written by:** The shipped merger removal trigger still adds a revision marker. Settings writes add no history rows.
-- **Read by:** `org/store.go` for the initial revision.
-- **Shown in:** Not shown.
-- **Kept:** Existing rows remain in place.
 
 ### setting_values
 
@@ -287,19 +278,11 @@ Owner settings and their history.
 
 ### agents
 
-- **Holds:** One agent of the org tree: a named role (coding agent, bot, lead) with its pinned lead session (`lead_session`), a `lead_level` column that is no longer read or written (decision 0205), a tombstone flag when it is retired, and its settings token. `agents.lead_session` and `agents.lead_level` are the single source for an agent's lead session and explicit lead-level grant.
+- **Holds:** One agent of the org tree: a named role (coding agent, bot, lead) with its pinned lead session (`lead_session`), a tombstone flag when it is retired. `agents.lead_session` is the single source for an agent's lead session.
 - **Written by:** `gateway/bot_agent.go`, `gateway/bot_names.go`, `gateway/graph_lifecycle.go`, `gateway/lead_session.go`, `gateway/leads_max.go`, `gateway/org_tree.go`, `gateway/session_replace.go`, `gateway/store.go` and others
 - **Read by:** `gateway/agent_scopes.go`, `gateway/ask_lead.go`, `gateway/authority.go`, `gateway/bot_agent.go`, `gateway/caller_agent.go`, `gateway/cto_lead.go`, `gateway/friction.go`, `gateway/graph_lifecycle.go` and others
 - **Shown in:** TUI, Graph; tool `agent_graph_read`; CTO op `agent_create`; CTO op `agent_tombstone`; CTO op `lead_set`
 - **Kept:** Forever (a retired agent is only flagged as tombstoned).
-
-### charter_drafts
-
-- **Holds:** Rows from the removed charter draft flow: drafted charter values and the `asked` markers of that flow. Nothing writes or reads them now.
-- **Written by:** nothing.
-- **Read by:** nothing.
-- **Shown in:** nothing.
-- **Kept:** As they are. The table is not dropped: migrations are append-only, and a later one may drop it.
 
 ### charter_values
 
@@ -317,14 +300,6 @@ Owner settings and their history.
 - **Shown in:** TUI, Graph; tool `agent_graph_read`; CTO op `edge_set`; CTO op `edge_remove`; CTO op `merger_set`
 - **Kept:** Until the link is removed or an undo reverts it.
 
-### graph_history
-
-- **Holds:** One recorded change to the org tree (charter value, link, or lifecycle change) with old and new value, who made it and when. Undo and the history views read it.
-- **Written by:** `gateway/graph_cutover_auto.go`, `gateway/graph_lifecycle.go`, `gateway/leads_max.go`, `gateway/store_graph.go`
-- **Read by:** `gateway/cto_graph.go`, `gateway/graph_refs.go`, `gateway/graph_view.go`, `gateway/store_graph.go`
-- **Shown in:** TUI, Graph; CTO op `graph_undo`; CTO op `charter_history`; CTO op `edge_history`
-- **Kept:** Forever.
-
 ### graph_outcomes
 
 - **Holds:** How one request between two nodes ended: a reply with an outcome (accept, reject, escalate or redirect), the reason and recommendation, whether the owner resolved it, and whether it was overruled (`overruled`, `overrule_message_id`).
@@ -332,10 +307,6 @@ Owner settings and their history.
 - **Read by:** `gateway/bot_tools.go`, `gateway/owner_answers.go`, `gateway/signal.go`, `gateway/store.go`, `gateway/store_outcome.go`, `gateway/store_record.go`
 - **Shown in:** TUI; tool `agent_message_reply`; CTO op `outcome_inbox`; CTO op `outcome_overrule`
 - **Kept:** Forever (messages are kept forever by default, so their outcomes are too).
-
-### member_blocked_notices
-
-Unused. Kept for compatibility; loop ticks no longer read or write it.
 
 ### node_scopes
 
@@ -355,15 +326,13 @@ Unused. Kept for compatibility; loop ticks no longer read or write it.
 
 ### repos
 
-- **Holds:** One repo (project) node of the org tree, with its display name, its single lead agent (`lead_agent_id`), a flag for archived, and its settings token. `repos.lead_agent_id` is the single source for a repo's lead. It also holds the number the next bar rule will get (`bar_next`, so numbers are never reused), the count of failed merge-queue test runs in a row and the last run (`train_fails`, `train_last_run`), and the merger's machine and session (`merger_node`, `merger_session`). A repo has one merger.
+- **Holds:** One repo (project) node of the org tree, with its display name, its single lead agent (`lead_agent_id`), and a flag for archived. `repos.lead_agent_id` is the single source for a repo's lead. It also holds the count of failed merge-queue test runs in a row and the last run (`train_fails`, `train_last_run`), and the merger's machine and session (`merger_node`, `merger_session`). A repo has one merger.
 - **Written by:** `gateway/authority.go`, `gateway/graph_lifecycle.go`, `gateway/leads_max.go`, `gateway/merger.go`, `gateway/merger_restore.go`, `gateway/project_display.go`, `gateway/session_replace.go`, `gateway/store.go` and others
 - **Read by:** `gateway/authority.go`, `gateway/charter_levels.go`, `gateway/graph_lifecycle.go`, `gateway/graph_refs.go`, `gateway/lead_session.go`, `gateway/leads_max.go`, `gateway/node_scopes.go`, `gateway/org_read.go` and others
 - **Shown in:** TUI, Graph; TUI; TUI, Sessions; tool `agent_graph_read`; CTO op `repo_create`; CTO op `repo_archive`; CTO op `lead_set`; CTO op `project_display_set`; CTO op `merger_set`; CTO op `merger_get`; CTO op `merger_restore`
 - **Kept:** Forever (an archived repo is only flagged). A merger is cleared when it is stopped, replaced, or its session is deleted.
 
 ## Learning
-
-Notes.
 
 ### friction
 
@@ -372,30 +341,6 @@ Notes.
 - **Read by:** `gateway/friction.go`
 - **Shown in:** TUI, Quotas; tool `agent_friction_mark`; CTO op `friction_find`; CTO op `friction_mark`
 - **Kept:** Forever.
-
-### standing_order_history
-
-- **Holds:** The old text of a note, saved each time it is changed or deleted, by a database trigger.
-- **Written by:** `gateway/notes.go`, `gateway/store.go`
-- **Read by:** `gateway/standing.go`
-- **Shown in:** Not shown to anyone.
-- **Kept:** Forever.
-
-### standing_orders
-
-- **Holds:** One lasting text kept by the gateway: a named note written by an agent, or an answer row, with its tags and use count. The owner's standing orders and rules were deleted by migration 273; the table kept its name.
-- **Written by:** `gateway/notes.go`, `gateway/notes_copy.go`, `gateway/owner_answers.go`, `gateway/standing.go`, `gateway/store.go`
-- **Read by:** `gateway/brief.go`, `gateway/node_scopes.go`, `gateway/notes.go`, `gateway/notes_copy.go`, `gateway/owner_answers.go`, `gateway/standing.go`, `gateway/store.go`
-- **Shown in:** TUI, Settings; tool `agent_note_write`; tool `agent_notes_find`
-- **Kept:** Until the owner or the note writer removes it.
-
-### standing_orders_fts
-
-- **Holds:** The searchable full text index (FTS5) of the rows of standing_orders: the text and tags of each row.
-- **Written by:** `standing_orders`, `gateway/notes.go`, `gateway/store.go`
-- **Read by:** Nothing reads it now.
-- **Shown in:** Not shown to anyone.
-- **Kept:** Kept in step with standing_orders by triggers (insert, update, delete).
 
 ## Delivery
 
@@ -440,14 +385,6 @@ Changes, steps and merger work, from accept to release.
 - **Read by:** `gateway/task_facts.go`
 - **Shown in:** the test step task message, sent to the session that claimed the step
 - **Kept:** Until someone deletes them. No code removes them.
-
-### project_bar_rules
-
-- **Holds:** One row per numbered rule in a project's bar: the short quality rules that workers and reviewers check diffs against.
-- **Written by:** `gateway/store_bar.go`
-- **Read by:** `gateway/store_bar.go`
-- **Shown in:** TUI, Graph (Project rules card); tool `agent_bar_edit`; CTO op `bar_edit`
-- **Kept:** Until the rule is removed with a bar edit.
 
 ## Workers and picker
 
