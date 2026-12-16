@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/redact"
 )
@@ -66,19 +67,18 @@ func (s *Store) AddAutoDefect(tx *sql.Tx, d AutoDefect) (bool, error) {
 	if worker == "" || !protocol.ValidRateSeverity(d.Severity) {
 		return false, nil
 	}
-	var n int
+	var n int64
 	var err error
 	if d.Kind == AutoDefectFix {
-		err = tx.QueryRow(`SELECT COUNT(*) FROM worker_defects WHERE auto_change_id=?`, d.ChangeID).Scan(&n)
+		n, err = dbworkers.CountAutoDefectsByChange(tx, d.ChangeID)
 	} else {
-		err = tx.QueryRow(`SELECT COUNT(*) FROM worker_defects WHERE auto_change_id=? AND auto_kind=? AND auto_revision=?`, d.ChangeID, d.Kind, d.Revision).Scan(&n)
+		n, err = dbworkers.CountAutoDefectsByChangeKindRevision(tx, d.ChangeID, d.Kind, d.Revision)
 	}
 	if err != nil || n > 0 {
 		return false, err
 	}
 	now := s.now()
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM worker_defects WHERE session_id=? AND at>=? AND blame='worker'
-		AND auto_change_id IS NULL`, worker, now.Add(-AutoDefectManualWindow).Unix()).Scan(&n); err != nil || n > 0 {
+	if n, err = dbworkers.CountManualDefectsSince(tx, worker, now.Add(-AutoDefectManualWindow).Unix()); err != nil || n > 0 {
 		return false, err
 	}
 	facts, ok, err := workerRatingFactsOn(tx, worker)
@@ -89,11 +89,10 @@ func (s *Store) AddAutoDefect(tx *sql.Tx, d AutoDefect) (bool, error) {
 	if note == "" {
 		note = AutoDefectWhy[d.Kind]
 	}
-	_, err = tx.Exec(`INSERT INTO worker_defects
-		(run_id, session_id, caller, rater_model, severity, note, at, cause, escape_phase,
-		 auto_change_id, auto_kind, auto_revision)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, facts.runID, worker, facts.caller, "", d.Severity, note, now.Unix(),
-		causeOrUnknown(d.Cause), protocol.DefectPhase(d.Step, d.Severity), d.ChangeID, d.Kind, d.Revision)
+	err = dbworkers.InsertAutoDefect(tx, dbworkers.AutoDefectRow{
+		RunID: facts.runID, SessionID: worker, Caller: facts.caller, Severity: d.Severity, Note: note,
+		At: now.Unix(), Cause: causeOrUnknown(d.Cause), EscapePhase: protocol.DefectPhase(d.Step, d.Severity),
+		ChangeID: d.ChangeID, Kind: d.Kind, Revision: d.Revision})
 	if err != nil {
 		return false, err
 	}

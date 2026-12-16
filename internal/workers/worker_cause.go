@@ -3,6 +3,7 @@ package workers
 import (
 	"database/sql"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -28,10 +29,7 @@ func setWorkerRunCauseTx(tx *sql.Tx, session, cause string) error {
 	if session == "" || cause == "" {
 		return nil
 	}
-	_, err := tx.Exec(`UPDATE worker_runs SET cause=? WHERE id=(
-		SELECT id FROM worker_runs WHERE session_id=? ORDER BY id DESC LIMIT 1)
-		AND (cause='' OR cause='unknown')`, cause, session)
-	return err
+	return dbworkers.SetRunCause(tx, session, cause)
 }
 
 // setWorkerRunCause is setWorkerRunCauseTx outside a transaction.
@@ -39,10 +37,7 @@ func (s *Store) SetWorkerRunCause(session, cause string) error {
 	if session == "" || cause == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`UPDATE worker_runs SET cause=? WHERE id=(
-		SELECT id FROM worker_runs WHERE session_id=? ORDER BY id DESC LIMIT 1)
-		AND (cause='' OR cause='unknown')`, cause, session)
-	return err
+	return dbworkers.SetRunCause(s.db, session, cause)
 }
 
 // noteReworkCauseTx records what made a change's origin worker need rework: a
@@ -82,8 +77,7 @@ func (s *Store) AgentsWithCauses(f protocol.QueryAgents) ([]protocol.AgentView, 
 // agent_workers_find detail full can show why the last run failed or needed
 // rework. It reads one query for all workers in the list.
 func (s *Store) applyWorkerCauses(agents []protocol.AgentView) error {
-	var sessions []any
-	var marks string
+	var sessions []string
 	for i := range agents {
 		if agents[i].Worker == nil {
 			continue
@@ -93,27 +87,13 @@ func (s *Store) applyWorkerCauses(agents []protocol.AgentView) error {
 	if len(sessions) == 0 {
 		return nil
 	}
-	marks = "?"
-	for i := 1; i < len(sessions); i++ {
-		marks += ",?"
-	}
-	rows, err := s.db.Query(`SELECT session_id, cause FROM (
-		SELECT session_id, cause, ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY id DESC) AS rn
-		FROM worker_runs WHERE session_id IN (`+marks+`)) WHERE rn=1`, sessions...)
+	rows, err := dbworkers.LatestCauses(s.db, sessions)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
 	causes := map[string]string{}
-	for rows.Next() {
-		var session, cause string
-		if err := rows.Scan(&session, &cause); err != nil {
-			return err
-		}
-		causes[session] = cause
-	}
-	if err := rows.Err(); err != nil {
-		return err
+	for _, r := range rows {
+		causes[r.SessionID] = r.Cause
 	}
 	for i := range agents {
 		if agents[i].Worker == nil {

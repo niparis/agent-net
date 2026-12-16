@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"time"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -24,24 +25,15 @@ type BurnRunRow struct {
 // token count (the session's total), so the rows merge: the session began at
 // its first run and ended at its last. The tokens come from the session record.
 func (s *Store) FinishedBurnRuns(since time.Time) ([]BurnRunRow, error) {
-	rows, err := s.db.Query(`
-		SELECT r.id, r.session_id, r.harness, r.model, r.started_at, r.ended_at,
-			COALESCE(CAST(json_extract(CASE WHEN json_valid(s.worker) THEN s.worker ELSE '{}' END, '$.tokens') AS INTEGER), 0)
-		FROM worker_runs r LEFT JOIN sessions s ON s.id = r.session_id
-		WHERE r.ended_at >= ? ORDER BY r.ended_at, r.id`, since.Unix())
+	rows, err := dbworkers.BurnRuns(s.db, since.Unix())
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []BurnRunRow
 	index := map[string]int{}
-	for rows.Next() {
-		var id int64
-		var session, harness, model string
-		var started, ended, tokens int64
-		if err := rows.Scan(&id, &session, &harness, &model, &started, &ended, &tokens); err != nil {
-			return nil, err
-		}
+	for _, row := range rows {
+		started, ended, tokens := row.StartedAt, row.EndedAt, row.Tokens
+		session, harness, model := row.SessionID, row.Harness, row.Model
 		if tokens <= 0 || ended <= 0 {
 			continue
 		}
@@ -65,7 +57,7 @@ func (s *Store) FinishedBurnRuns(since time.Time) ([]BurnRunRow, error) {
 		}
 		out = append(out, BurnRunRow{Session: session, Provider: provider, Run: protocol.BurnRun{StartedAt: started, EndedAt: ended, Tokens: tokens}})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // quotaBudgets reads the learned budgets of one provider. They are the rows of
@@ -73,20 +65,15 @@ func (s *Store) FinishedBurnRuns(since time.Time) ([]BurnRunRow, error) {
 // to a machine, and it has no reset time.
 
 func (s *Store) QuotaBudgets(provider string) ([]protocol.QuotaBudget, error) {
-	rows, err := s.db.Query(`SELECT window_seconds, budget_tokens FROM quota_blocks WHERE node_id = '' AND provider = ? AND budget_tokens > 0`, provider)
+	rows, err := dbworkers.QuotaBudgets(s.db, provider)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []protocol.QuotaBudget
-	for rows.Next() {
-		var b protocol.QuotaBudget
-		if err := rows.Scan(&b.WindowSeconds, &b.Tokens); err != nil {
-			return nil, err
-		}
-		out = append(out, b)
+	for _, r := range rows {
+		out = append(out, protocol.QuotaBudget{WindowSeconds: r.WindowSeconds, Tokens: r.BudgetTokens})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // learnQuotaBudget reads a quota failure of a provider: the tokens that its
@@ -108,8 +95,6 @@ func (s *Store) LearnQuotaBudget(provider string, failedAt, until time.Time) err
 	if !ok {
 		return nil
 	}
-	_, err = s.db.Exec(`INSERT INTO quota_blocks (node_id, provider, window_id, resets_at, at, window_seconds, budget_tokens) VALUES ('', ?, ?, 0, ?, ?, ?)
-		ON CONFLICT (node_id, provider, window_id) DO UPDATE SET budget_tokens = excluded.budget_tokens, at = excluded.at`,
-		provider, "w"+strconv.FormatInt(budget.WindowSeconds, 10), failedAt.Unix(), budget.WindowSeconds, budget.Tokens)
-	return err
+	return dbworkers.LearnQuotaBudget(s.db, provider, "w"+strconv.FormatInt(budget.WindowSeconds, 10),
+		failedAt.Unix(), budget.WindowSeconds, budget.Tokens)
 }

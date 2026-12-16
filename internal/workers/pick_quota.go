@@ -4,8 +4,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -20,30 +20,27 @@ func insertPickQuota(tx *sql.Tx, runID string, rows []protocol.PickCandidate, q 
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT OR IGNORE INTO pick_quota(run_id, read) VALUES (?, ?)`, runID, string(raw))
-	return err
+	return dbworkers.InsertPickQuota(tx, runID, string(raw))
 }
 
 func (s *Store) RecordPickRunEnd(sessionID string, end protocol.PickRunEnd) error {
-	var runID string
-	err := s.db.QueryRow(`SELECT pq.run_id FROM pick_quota pq JOIN worker_assessments wa ON wa.run_id=pq.run_id
-		WHERE wa.session_id=? AND pq.run_end='' ORDER BY wa.started_at DESC LIMIT 1`, sessionID).Scan(&runID)
+	runID, err := dbworkers.OpenPickQuotaRunID(s.db, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if err := s.db.QueryRow(`SELECT usage_in, usage_out, usage_reasoning, usage_cache_read, usage_cache_write FROM worker_runs
-		WHERE session_id=? ORDER BY id DESC LIMIT 1`, sessionID).Scan(&end.Tokens.In, &end.Tokens.Out, &end.Tokens.Reasoning, &end.Tokens.CacheRead, &end.Tokens.CacheWrite); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	usage, err := dbworkers.LatestRunUsage(s.db, sessionID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	end.Tokens = usage
 	raw, err := json.Marshal(end)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`UPDATE pick_quota SET run_end=? WHERE run_id=? AND run_end=''`, string(raw), runID)
-	return err
+	return dbworkers.SetPickQuotaRunEnd(s.db, runID, string(raw))
 }
 
 // PickQuotaViews reads, for each worker session, what its latest recorded pick
@@ -54,14 +51,7 @@ func (s *Store) PickQuotaViews(sessions []string) (map[string]protocol.PickQuota
 	if len(sessions) == 0 {
 		return out, nil
 	}
-	args := make([]any, len(sessions))
-	for i, id := range sessions {
-		args[i] = id
-	}
-	in := `(?` + strings.Repeat(",?", len(sessions)-1) + `)`
-	rows, err := s.db.Query(`SELECT wa.session_id, pq.run_id, pq.read, pq.run_end FROM pick_quota pq
-		JOIN worker_assessments wa ON wa.run_id=pq.run_id
-		WHERE wa.session_id IN `+in+` ORDER BY wa.session_id, wa.started_at DESC`, args...)
+	rows, err := dbworkers.PickQuotaViews(s.db, sessions)
 	if err != nil {
 		return nil, err
 	}
@@ -72,31 +62,22 @@ func (s *Store) PickQuotaViews(sessions []string) (map[string]protocol.PickQuota
 	}
 	var picks []found
 	seen := map[string]bool{}
-	for rows.Next() {
-		var f found
-		var read, runEnd string
-		if err := rows.Scan(&f.session, &f.runID, &read, &runEnd); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if seen[f.session] {
+	for _, r := range rows {
+		if seen[r.SessionID] {
 			continue
 		}
-		seen[f.session] = true
-		if err := json.Unmarshal([]byte(read), &f.read); err != nil {
+		seen[r.SessionID] = true
+		f := found{session: r.SessionID, runID: r.RunID}
+		if err := json.Unmarshal([]byte(r.Read), &f.read); err != nil {
 			continue
 		}
-		if runEnd != "" {
+		if r.RunEnd != "" {
 			var e protocol.PickRunEnd
-			if json.Unmarshal([]byte(runEnd), &e) == nil {
+			if json.Unmarshal([]byte(r.RunEnd), &e) == nil {
 				f.end = &e
 			}
 		}
 		picks = append(picks, f)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	for _, f := range picks {
 		pickRows, err := s.pickRowsForQuota(f.runID)
@@ -112,27 +93,25 @@ func (s *Store) PickQuotaViews(sessions []string) (map[string]protocol.PickQuota
 // pickRowsForQuota reads the row fields the plain words name: the name, the
 // pace room and factor, and the gate's or the ranker's reason, by position.
 func (s *Store) pickRowsForQuota(runID string) ([]protocol.PickCandidate, error) {
-	rows, err := s.db.Query(`SELECT pos, name, pace_room, pace_factor, skipped_reason, left_out_reason FROM pick_candidates WHERE run_id=? ORDER BY pos`, runID)
+	rows, err := dbworkers.PickCandidateQuotaRows(s.db, runID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []protocol.PickCandidate
-	for rows.Next() {
-		var pos int
+	for _, row := range rows {
 		var r protocol.PickCandidate
-		var room sql.NullFloat64
-		if err := rows.Scan(&pos, &r.Name, &room, &r.PaceFactor, &r.SkippedReason, &r.LeftOutReason); err != nil {
-			return nil, err
-		}
-		if room.Valid {
-			v := room.Float64
+		r.Name = row.Name
+		r.PaceFactor = row.PaceFactor
+		r.SkippedReason = row.SkippedReason
+		r.LeftOutReason = row.LeftOutReason
+		if row.PaceRoom.Valid {
+			v := row.PaceRoom.Float64
 			r.PaceRoom = &v
 		}
-		for len(out) < pos {
+		for len(out) < int(row.Pos) {
 			out = append(out, protocol.PickCandidate{})
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	return out, nil
 }
