@@ -198,19 +198,26 @@ const session = (id, dir, ageMs = 0, extra = {}) => ({
   ...extra,
 });
 
-async function until(what, cond, ms = 2000) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (cond()) return;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error("timed out waiting for: " + what);
+// A wait here is the state a test needs: the daemon got the hello, the plugin
+// wrote the step. It has no time limit of its own, because a busy machine or a
+// slow disk only makes that state arrive later. A fixed limit failed runs that
+// were merely slower: on a loaded machine three worker steps tests timed out at
+// 2 s while the plugin was still working. The suite's own limit, below, is the
+// only limit, and it names the state that never arrived.
+let waitingFor = "the first test";
+async function until(what, cond) {
+  waitingFor = what;
+  while (!cond()) await new Promise((resolve) => setTimeout(resolve, 20));
+  waitingFor = "the next step";
 }
 const registered = (id) => hellos.some((h) => h.id === id);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
 
 let failures = 0;
+let runningTest = "the first test";
 async function test(name, fn) {
+  runningTest = name;
+  waitingFor = "the next step";
   try {
     await fn();
     console.log("ok   " + name);
@@ -224,6 +231,17 @@ async function test(name, fn) {
 function freshHub() {
   delete globalThis[Symbol.for("agent-net.opencode.hub.v1")];
 }
+
+// One limit covers the whole suite, where every wait used to carry its own. It
+// is far above what the suite needs even on a loaded machine (seconds, not
+// minutes), so it fires only when a state can never arrive, and then it says
+// which test and which state. The line goes straight to the file descriptor: a
+// pipe can drop a buffered write when the process exits.
+const suiteLimit = setTimeout(() => {
+  writeFileSync(1, `FAIL ${runningTest}: the suite did not finish, still waiting for ${waitingFor}\n`);
+  process.exit(1);
+}, 5 * 60 * 1000);
+suiteLimit.unref();
 
 await test("CTO mode does not initialize network behavior", async () => {
   freshHub();
@@ -700,7 +718,7 @@ await test("a session that reconnects while dormant says idle in hello, then dor
     await until("dormant", () => lastStatus("ses_re") === "dormant");
     const n = hellos.length;
     conns.get("ses_re").destroy(); // the daemon restarts
-    await until("second hello", () => hellos.length > n, 4000);
+    await until("second hello", () => hellos.length > n);
     const h = hellos.at(-1);
     if (h.id !== "ses_re" || h.status !== "idle") throw new Error("hello after reconnect: " + JSON.stringify(h));
     await until("dormant again", () => statuses.filter((x) => x.id === "ses_re" && x.params.status === "dormant").length >= 2);
@@ -757,7 +775,7 @@ await test("a session the owner closed stays closed across a view and a reload; 
   // A reconnect says hello again: it must not claim activity either.
   const before = count();
   conns.get("ses_closed").destroy();
-  await until("hello after the reconnect", () => count() > before, 4000);
+  await until("hello after the reconnect", () => count() > before);
   if (lastHello().activity > closedAt) throw new Error("a reconnect claimed activity after the close: " + JSON.stringify(lastHello()));
 
   // A new prompt in the session is a real turn, and it reopens the session.
@@ -765,7 +783,7 @@ await test("a session the owner closed stays closed across a view and a reload; 
   await settle();
   const n = count();
   conns.get("ses_closed").destroy();
-  await until("hello after the prompt", () => count() > n, 4000);
+  await until("hello after the prompt", () => count() > n);
   if (!(lastHello().activity > closedAt)) throw new Error("a new prompt claimed no activity: " + JSON.stringify(lastHello()));
   console.log(`     closed at ${closedAt}: reload hello activity ${reloadActivity}, prompt hello activity ${lastHello().activity}`);
   stopB();
