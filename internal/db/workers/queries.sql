@@ -187,3 +187,203 @@ WHERE limited_until > ? AND archived_at = 0;
 -- name: WorkerBriefBody :one
 SELECT body FROM messages WHERE recipient=? AND COALESCE(worker_task,0)=1
 ORDER BY created_at DESC, rowid DESC LIMIT 1;
+
+-- The gateway's start queue. A queued start keeps the request JSON the gateway
+-- was given, so a replay goes through the same checks as a new start.
+
+-- name: EnqueueQueuedStart :execresult
+INSERT OR IGNORE INTO gateway_worker_queue(seq,id,caller,owner,request,created_at)
+VALUES(NULLIF(sqlc.arg(seq),0),sqlc.arg(id),sqlc.arg(caller),sqlc.arg(owner),sqlc.arg(request),sqlc.arg(created_at));
+
+-- name: QueuedStartPosition :one
+SELECT COUNT(*) FROM gateway_worker_queue WHERE seq<=(SELECT q.seq FROM gateway_worker_queue q WHERE q.id=sqlc.arg(id));
+
+-- name: NextQueuedStart :one
+SELECT id, caller, owner, request, created_at, seq FROM gateway_worker_queue
+WHERE seq>sqlc.arg(after) ORDER BY seq LIMIT 1;
+
+-- name: QueueOwner :one
+SELECT owner FROM gateway_worker_queue WHERE id=sqlc.arg(id);
+
+-- name: DropQueuedStartsAfter :execresult
+DELETE FROM gateway_worker_queue
+WHERE CASE WHEN json_valid(request) THEN json_extract(request,'$.after') END=sqlc.arg(session);
+
+-- name: CountQueuedResume :one
+SELECT COUNT(*) FROM gateway_worker_queue
+WHERE CASE WHEN json_valid(request) THEN json_extract(request,'$.after')=sqlc.arg(session) AND json_extract(request,'$.resume') END;
+
+-- name: QueuedStarts :many
+SELECT id, owner, request, created_at FROM gateway_worker_queue ORDER BY seq;
+
+-- name: QueuedStartCount :one
+SELECT COUNT(*) FROM gateway_worker_queue;
+
+-- name: DeleteQueuedStart :execresult
+DELETE FROM gateway_worker_queue WHERE id=sqlc.arg(id);
+
+-- name: QueuedRequestsBefore :many
+SELECT request FROM gateway_worker_queue WHERE seq<sqlc.arg(before) ORDER BY seq;
+
+-- name: SessionOnlineState :one
+SELECT online, last_seen, harness FROM sessions WHERE id=sqlc.arg(id);
+
+-- The facts a defect report is charged with. The latest run gives the run ID,
+-- harness and model; the first run that has a caller or difficulty gives those,
+-- because a follow-up run carries neither.
+
+-- name: LatestRunFacts :one
+SELECT id, harness, model FROM worker_runs WHERE session_id=sqlc.arg(session)
+ORDER BY id DESC LIMIT 1;
+
+-- name: FirstRunCaller :one
+SELECT caller FROM worker_runs WHERE session_id=sqlc.arg(session) AND caller<>'' ORDER BY id LIMIT 1;
+
+-- name: FirstRunDifficulty :one
+SELECT difficulty FROM worker_runs WHERE session_id=sqlc.arg(session) AND difficulty<>'' ORDER BY id LIMIT 1;
+
+-- name: SessionHarnessModelWorker :one
+SELECT harness, model, worker FROM sessions WHERE id=sqlc.arg(id);
+
+-- name: SessionModel :one
+SELECT model FROM sessions WHERE id=sqlc.arg(id);
+
+-- name: InsertWorkerDefect :execresult
+INSERT INTO worker_defects (run_id, session_id, caller, rater_model, severity, note, at, cause, escape_phase)
+VALUES (?,?,?,?,?,?,?,?,?);
+
+-- name: InsertBriefDefect :execresult
+INSERT INTO worker_defects (run_id, session_id, caller, rater_model, severity, note, at, blame)
+VALUES (?,?,?,?,?,?,?,'brief');
+
+-- The model track record.
+
+-- name: WorkerTaskID :one
+SELECT task_id FROM worker_runs WHERE session_id=sqlc.arg(session) AND task_id<>''
+ORDER BY id DESC LIMIT 1;
+
+-- name: InsertWorkerRun :exec
+INSERT INTO worker_runs (node_id, session_id, harness, model, outcome, started_at, ended_at, run_seconds, continue_count, fix_count, auto_continue_count, caller, caller_session_id, difficulty, touches, difficulty_used, task_id, midrun_count, counters_known, files_changed, lines_changed, worker_complete, early_quit, caller_agent_id, cause, usage_in, usage_out, usage_reasoning, usage_cache_read, usage_cache_write, cost_usd, run_generation)
+VALUES (sqlc.arg(node_id),sqlc.arg(session_id),sqlc.arg(harness),sqlc.arg(model),sqlc.arg(outcome),sqlc.arg(started_at),sqlc.arg(ended_at),sqlc.arg(run_seconds),sqlc.arg(continue_count),sqlc.arg(fix_count),sqlc.arg(auto_continue_count),sqlc.arg(caller),sqlc.arg(caller_session_id),sqlc.arg(difficulty),sqlc.arg(touches),sqlc.arg(difficulty_used),sqlc.arg(task_id),sqlc.arg(midrun_count),1, sqlc.arg(files_changed),sqlc.arg(lines_changed),sqlc.arg(worker_complete),sqlc.arg(early_quit), CASE WHEN EXISTS(SELECT 1 FROM worker_starts ws WHERE ws.session_id=sqlc.arg(agent_session) AND ws.owner=sqlc.arg(agent_owner)) THEN (SELECT ws.caller_agent_id FROM worker_starts ws WHERE ws.session_id=sqlc.arg(agent_session) AND ws.owner=sqlc.arg(agent_owner) ORDER BY ws.created_at DESC,ws.rowid DESC LIMIT 1) ELSE (SELECT agent_id FROM sessions WHERE id=sqlc.arg(agent_session)) END, sqlc.arg(cause), sqlc.arg(usage_in),sqlc.arg(usage_out),sqlc.arg(usage_reasoning),sqlc.arg(usage_cache_read),sqlc.arg(usage_cache_write),sqlc.arg(cost_usd),sqlc.arg(run_generation));
+
+-- name: ClearWorkerRunActive :exec
+UPDATE sessions SET worker_run_active=0
+WHERE id=sqlc.arg(id) AND node_id=sqlc.arg(node_id) AND worker<>''
+ AND (sqlc.arg(generation)=0 OR worker_run_generation=sqlc.arg(generation));
+
+-- name: SessionWorkerFacts :one
+SELECT worker_started, harness, model FROM sessions WHERE id=sqlc.arg(id);
+
+-- name: LatestRunModel :one
+SELECT model FROM worker_runs WHERE session_id=sqlc.arg(session) AND model<>''
+ORDER BY id DESC LIMIT 1;
+
+-- name: FailedRunModels :many
+SELECT DISTINCT model FROM worker_runs
+WHERE node_id=sqlc.arg(node_id) AND harness=sqlc.arg(harness) AND outcome=sqlc.arg(outcome)
+ AND ended_at>=sqlc.arg(since);
+
+-- name: EarlyQuitLevels :many
+SELECT harness, model, difficulty FROM worker_runs
+WHERE node_id=sqlc.arg(node_id) AND early_quit=1 AND ended_at>=sqlc.arg(since);
+
+-- The worker log's run rows and their caller names.
+
+-- name: WorkerLogRows :many
+SELECT r.session_id AS session_id, r.node_id AS node_id, COALESCE(n.hostname,'') AS hostname,
+ COALESCE(NULLIF(s.repo_project,''),json_extract(CASE WHEN json_valid(s.worker) THEN s.worker ELSE '{}' END,'$.project'),'') AS project,
+ r.harness AS harness, r.model AS model,
+ COALESCE(NULLIF(s.worker_title,''),s.title,'') AS title,
+ COALESCE(NULLIF(r.difficulty_used,''),r.difficulty) AS difficulty,
+ r.outcome AS outcome, r.started_at AS started_at, r.run_seconds AS run_seconds, r.ended_at AS ended_at,
+ COALESCE(NULLIF(r.caller_session_id,''),json_extract(CASE WHEN json_valid(s.worker) THEN s.worker ELSE '{}' END,'$.owner'),'') AS caller_session_id,
+ r.usage_in AS usage_in, r.usage_out AS usage_out, r.usage_reasoning AS usage_reasoning,
+ r.usage_cache_read AS usage_cache_read, r.usage_cache_write AS usage_cache_write, r.cost_usd AS cost_usd
+FROM worker_runs r LEFT JOIN sessions s ON s.id=r.session_id LEFT JOIN nodes n ON n.id=r.node_id
+ORDER BY r.started_at DESC, r.id DESC LIMIT sqlc.arg(row_limit);
+
+-- name: BriefDefectsByCallers :many
+SELECT caller, COUNT(*) AS n FROM worker_defects
+WHERE blame='brief' AND caller IN (sqlc.slice(callers)) GROUP BY caller;
+
+-- name: WorkerCaller :one
+SELECT s.harness AS harness,
+ COALESCE(NULLIF(s.name,''), NULLIF(s.title,''), s.id) AS name,
+ COALESCE(n.hostname,'') AS hostname
+FROM sessions s LEFT JOIN nodes n ON n.id=s.node_id WHERE s.id=sqlc.arg(id);
+
+-- The tracked starts of a worker.
+
+-- name: PruneClosedStarts :exec
+DELETE FROM worker_starts WHERE state <> 'open' AND closed_at > 0 AND closed_at < sqlc.arg(before);
+
+-- name: InsertWorkerStart :exec
+INSERT OR IGNORE INTO worker_starts(ref,node_id,owner,project,harness,permissions,created_at,caller_agent_id,done)
+VALUES(sqlc.arg(ref),sqlc.arg(node_id),sqlc.arg(owner),sqlc.arg(project),sqlc.arg(harness),sqlc.arg(permissions),sqlc.arg(created_at),(SELECT agent_id FROM sessions WHERE id=sqlc.arg(owner)),sqlc.arg(done));
+
+-- name: StartDone :one
+SELECT done FROM worker_starts WHERE session_id=sqlc.arg(session_id)
+ORDER BY created_at DESC LIMIT 1;
+
+-- name: BindStartSession :exec
+UPDATE worker_starts SET session_id=sqlc.arg(session_id)
+WHERE ref=sqlc.arg(ref) AND node_id=sqlc.arg(node_id) AND session_id='';
+
+-- name: MarkStartUnknown :exec
+UPDATE worker_starts SET launch_state='unknown'
+WHERE ref=sqlc.arg(ref) AND node_id=sqlc.arg(node_id) AND state='open';
+
+-- name: StartState :one
+SELECT node_id, owner, session_id, state FROM worker_starts WHERE ref=sqlc.arg(ref);
+
+-- name: StartNodeOwner :one
+SELECT node_id, owner FROM worker_starts WHERE ref=sqlc.arg(ref);
+
+-- name: SetStartRequest :exec
+UPDATE worker_starts SET request=sqlc.arg(request) WHERE ref=sqlc.arg(ref);
+
+-- name: DeleteOpenStart :exec
+DELETE FROM worker_starts WHERE ref=sqlc.arg(ref) AND node_id=sqlc.arg(node_id) AND state='open';
+
+-- name: ClaimStart :execresult
+UPDATE worker_starts SET state='starting'
+WHERE ref=sqlc.arg(ref) AND node_id=sqlc.arg(node_id) AND state='open';
+
+-- name: UnclaimStart :exec
+UPDATE worker_starts SET state='open'
+WHERE ref=sqlc.arg(ref) AND node_id=sqlc.arg(node_id) AND state='starting';
+
+-- name: CloseStart :exec
+UPDATE worker_starts SET state='closed', closed_at=sqlc.arg(closed_at),
+ session_id=CASE WHEN session_id='' THEN sqlc.arg(session_id) ELSE session_id END
+WHERE ref=sqlc.arg(ref) AND node_id=sqlc.arg(node_id) AND (state='open' OR state='starting');
+
+-- name: AbandonStart :exec
+UPDATE worker_starts SET state='not_started', closed_at=sqlc.arg(closed_at)
+WHERE ref=sqlc.arg(ref) AND node_id=sqlc.arg(node_id) AND state='open';
+
+-- name: StartRecord :one
+SELECT ref, node_id, owner, project, harness, permissions, state
+FROM worker_starts WHERE ref=sqlc.arg(ref) AND node_id=sqlc.arg(node_id);
+
+-- name: DeclareStartNotStarted :exec
+UPDATE worker_starts SET state='not_started', closed_at=sqlc.arg(closed_at)
+WHERE ref=sqlc.arg(ref) AND state IN ('open', 'starting');
+
+-- name: OpenStartCount :one
+SELECT COUNT(*) FROM worker_starts WHERE state IN ('open', 'starting');
+
+-- name: RecipientWorkerNode :one
+SELECT node_id, CASE WHEN json_valid(worker) THEN COALESCE(json_extract(worker,'$.owner'),'') ELSE '' END AS owner
+FROM sessions WHERE id=sqlc.arg(id) AND worker<>'';
+
+-- name: CountStartBound :one
+SELECT COUNT(*) FROM worker_starts
+WHERE ref=sqlc.arg(ref) AND node_id=sqlc.arg(node_id) AND owner=sqlc.arg(owner) AND session_id=sqlc.arg(session_id);
+
+-- name: UnknownStarts :many
+SELECT ref, node_id FROM worker_starts
+WHERE state='open' AND launch_state='unknown' AND created_at < sqlc.arg(before);
+
+-- name: ResetStartingStarts :exec
+UPDATE worker_starts SET state='open' WHERE state='starting';

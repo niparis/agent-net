@@ -1,8 +1,10 @@
 package workers
 
 import (
+	"database/sql"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -59,6 +61,71 @@ func InsertPickRows(q DBTX, runID string, rows []protocol.PickCandidate) error {
 		}
 	}
 	return nil
+}
+
+// RunLookup is one log entry whose assessment and notice the log asks for.
+type RunLookup struct {
+	Session   string
+	StartedAt int64
+	EndedAt   int64
+	Running   bool
+}
+
+// RunLookupRow is what one log entry needs besides its own run row.
+type RunLookupRow struct {
+	Assessment sql.NullString // the assessment, as JSON
+	Notice     sql.NullString // the body of the worker's final notice
+}
+
+// WorkerRunLookups finds, for every entry, its assessment and its notice in one
+// statement. A log has up to 200 entries, and a statement per lookup costs more
+// than the lookup.
+//
+// An assessment's started_at is Unix nanoseconds, taken when the judge was asked
+// a few seconds before the run, while worker_runs.started_at is Unix seconds.
+// The latest assessment at or before the run's start plus a small margin matches
+// the run, never one from a later start. Continuations reuse a session, so the
+// start matters, not only the session. A running entry has no notice yet.
+//
+// The row count decides the statement's shape, so it is built here.
+func WorkerRunLookups(q DBTX, entries []RunLookup) ([]RunLookupRow, error) {
+	out := make([]RunLookupRow, len(entries))
+	if len(entries) == 0 {
+		return out, nil
+	}
+	var b strings.Builder
+	args := make([]any, 0, 5*len(entries))
+	b.WriteString(`WITH q(i,sid,assessed_before,notice_from,notice_to) AS (VALUES `)
+	for i, r := range entries {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(`(?,?,?,?,?)`)
+		noticeFrom, noticeTo := r.StartedAt*int64(time.Second), (r.EndedAt+60)*int64(time.Second)
+		if r.Running {
+			noticeFrom, noticeTo = 1, 0 // nothing is in this range
+		}
+		args = append(args, i, r.Session, r.StartedAt*int64(time.Second)+int64(5*time.Second), noticeFrom, noticeTo)
+	}
+	b.WriteString(`) SELECT q.i,
+ (SELECT json_object('run_id',run_id,'session_id',session_id,'started_at',started_at,'reasoning',reasoning,'scope',scope,'coupling',coupling,'uncertainty',uncertainty,'verification',verification,'risk',risk,'d',d,'label',label,'judge_harness',judge_harness,'judge_model',judge_model,'reasons',json(reasons),'picker_label',picker_label,'picker_note',picker_note,'error',error)
+  FROM worker_assessments WHERE session_id=q.sid AND started_at<=q.assessed_before ORDER BY started_at DESC, assessed_at DESC LIMIT 1),
+ (SELECT body FROM messages WHERE sender=q.sid AND created_at>=q.notice_from AND created_at<=q.notice_to AND body LIKE '[agent-net worker notice]%' AND body NOT LIKE '%status: difficulty%' AND body NOT LIKE '%status: started%' ORDER BY created_at LIMIT 1)
+ FROM q`)
+	rows, err := q.QueryContext(stmtCtx, b.String(), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i int
+		var l RunLookupRow
+		if err := rows.Scan(&i, &l.Assessment, &l.Notice); err != nil {
+			return nil, err
+		}
+		out[i] = l
+	}
+	return out, rows.Err()
 }
 
 // boolInt maps a bool to the integer the workers tables store.

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
@@ -72,18 +73,15 @@ func (c *Coordinator) EnqueueWorker(ctx context.Context, nodeID string, p protoc
 	}
 	// Keep the original sequence when admission races with a load report.
 	if !replay || a.taken {
-		res, err := c.store.db.Exec(`INSERT OR IGNORE INTO gateway_worker_queue(seq,id,caller,owner,request,created_at) VALUES(NULLIF(?,0),?,?,?,?,?)`, a.seq, a.id, nodeID, p.Owner, string(raw), a.at)
-		if err != nil {
-			return protocol.WorkerStartAnswer{}, err
-		}
-		n, err := res.RowsAffected()
+		n, err := dbworkers.EnqueueQueuedStart(c.store.db, dbworkers.QueuedStartInsert{
+			Seq: a.seq, ID: a.id, Caller: nodeID, Owner: p.Owner, Request: string(raw), CreatedAt: a.at})
 		if err != nil {
 			return protocol.WorkerStartAnswer{}, err
 		}
 		c.queueCount().Add(n)
 	}
-	var position int
-	if err = c.store.db.QueryRow(`SELECT COUNT(*) FROM gateway_worker_queue WHERE seq<=(SELECT seq FROM gateway_worker_queue WHERE id=?)`, a.id).Scan(&position); err != nil {
+	position, err := dbworkers.QueuedStartPosition(c.store.db, a.id)
+	if err != nil {
 		return protocol.WorkerStartAnswer{}, err
 	}
 	if position == 0 {
@@ -135,9 +133,7 @@ func (c *Coordinator) DrainQueue(parent context.Context) {
 	}
 	var after int64
 	for parent.Err() == nil && c.queueCount().Load() > 0 {
-		var a workerQueueAttempt
-		var caller, owner, raw string
-		err := c.store.db.QueryRow(`SELECT id,caller,owner,request,created_at,seq FROM gateway_worker_queue WHERE seq>? ORDER BY seq LIMIT 1`, after).Scan(&a.id, &caller, &owner, &raw, &a.at, &a.seq)
+		next, err := dbworkers.NextQueuedStart(c.store.db, after)
 		if errors.Is(err, sql.ErrNoRows) {
 			return
 		}
@@ -145,6 +141,8 @@ func (c *Coordinator) DrainQueue(parent context.Context) {
 			c.logf("error", "where", "worker queue", "err", err)
 			return
 		}
+		a := workerQueueAttempt{id: next.ID, at: next.CreatedAt, seq: next.Seq}
+		caller, owner, raw := next.Caller, next.Owner, next.Request
 		after = a.seq
 		var p protocol.WorkerStartFrame
 		if err = json.Unmarshal([]byte(raw), &p); err != nil {
@@ -288,8 +286,7 @@ func (c *Coordinator) resumeQueued(ctx context.Context, nodeID string, p protoco
 // cancelGatewayQueuedStart removes a waiting start. Only its owner, the owner
 // at a command line or the CTO may.
 func (c *Coordinator) cancelGatewayQueuedStart(req protocol.AgentView, p protocol.WorkerStopFrame, validate ...bool) (map[string]any, error) {
-	var owner string
-	err := c.store.db.QueryRow(`SELECT owner FROM gateway_worker_queue WHERE id=?`, p.Session).Scan(&owner)
+	owner, err := dbworkers.QueueOwner(c.store.db, p.Session)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, reject("no queued start has the ID %q (it may have started: see `agent-net workers`)", p.Session)
 	}
@@ -316,13 +313,12 @@ func (c *Coordinator) DropQueuedAfter(session string) error {
 	if c.queueCount().Load() == 0 {
 		return nil
 	}
-	res, err := c.store.db.Exec(`DELETE FROM gateway_worker_queue WHERE CASE WHEN json_valid(request) THEN json_extract(request,'$.after') END=?`, session)
+	n, err := dbworkers.DropQueuedStartsAfter(c.store.db, session)
 	if err != nil {
 		return err
 	}
-	n, err := res.RowsAffected()
 	c.queueCount().Add(-n)
-	return err
+	return nil
 }
 
 // ResumeIsQueued tells whether a restart of this worker session waits already.
@@ -330,8 +326,7 @@ func (c *Coordinator) ResumeIsQueued(session string) (bool, error) {
 	if c.queueCount().Load() == 0 {
 		return false, nil
 	}
-	var n int
-	err := c.store.db.QueryRow(`SELECT COUNT(*) FROM gateway_worker_queue WHERE CASE WHEN json_valid(request) THEN json_extract(request,'$.after')=? AND json_extract(request,'$.resume') END`, session).Scan(&n)
+	n, err := dbworkers.CountQueuedResume(c.store.db, session)
 	return n > 0, err
 }
 
@@ -341,34 +336,29 @@ func (c *Coordinator) QueuedStarts() ([]protocol.QueuedWorker, error) {
 	if c.queueCount().Load() == 0 {
 		return nil, nil
 	}
-	rows, err := c.store.db.Query(`SELECT id,owner,request,created_at FROM gateway_worker_queue ORDER BY seq`)
+	stored, err := dbworkers.QueuedStarts(c.store.db)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []protocol.QueuedWorker
-	for rows.Next() {
+	for _, row := range stored {
 		var q protocol.QueuedWorker
-		var raw string
-		var at int64
-		if err := rows.Scan(&q.QueueID, &q.Owner, &raw, &at); err != nil {
-			return nil, err
-		}
 		// A row that cannot be read is listed, so it can still be cancelled.
 		var p protocol.WorkerStartFrame
-		_ = json.Unmarshal([]byte(raw), &p)
-		q.Position, q.QueuedAt, q.Reason = len(out)+1, at/int64(time.Second), queueReason
+		_ = json.Unmarshal([]byte(row.Request), &p)
+		q.QueueID, q.Owner = row.ID, row.Owner
+		q.Position, q.QueuedAt, q.Reason = len(out)+1, row.CreatedAt/int64(time.Second), queueReason
 		q.Project, q.Harness, q.Model = p.Project, p.Harness, p.Model
 		out = append(out, q)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // The count changes only with rows this gateway actually inserts or removes.
 // In particular, a cancelled replay cannot decrement it twice.
 func (c *Coordinator) InitQueueCount() error {
-	var count int64
-	if err := c.store.db.QueryRow(`SELECT COUNT(*) FROM gateway_worker_queue`).Scan(&count); err != nil {
+	count, err := dbworkers.QueuedStartCount(c.store.db)
+	if err != nil {
 		return err
 	}
 	c.queueCount().Store(count)
@@ -376,16 +366,14 @@ func (c *Coordinator) InitQueueCount() error {
 }
 
 func (c *Coordinator) DeleteQueuedStart(id string) (bool, error) {
-	res, err := c.store.db.Exec(`DELETE FROM gateway_worker_queue WHERE id=?`, id)
+	removed, err := dbworkers.DeleteQueuedStart(c.store.db, id)
 	if err != nil {
 		return false, err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
+	if removed {
+		c.queueCount().Add(-1)
 	}
-	c.queueCount().Add(-n)
-	return n > 0, nil
+	return removed, nil
 }
 
 // Priority belongs to a machine, so an older wait cannot reserve a machine
@@ -405,21 +393,7 @@ func (c *Coordinator) WorkerQueueCandidates(ctx context.Context, cands []protoco
 			busy[v.NodeID] = c.nodeInFlight(v.NodeID) > 0
 		}
 	}
-	rows, err := c.store.db.Query(`SELECT request FROM gateway_worker_queue WHERE seq<? ORDER BY seq`, before)
-	if err != nil {
-		return nil, err
-	}
-	var requests []string
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		requests = append(requests, raw)
-	}
-	err = rows.Err()
-	rows.Close()
+	requests, err := dbworkers.QueuedRequestsBefore(c.store.db, before)
 	if err != nil {
 		return nil, err
 	}
@@ -497,14 +471,12 @@ func (c *Coordinator) expireGatewayQueuedStart(ctx context.Context, a workerQueu
 	where := settings.Where{Repo: project}
 	timeout := snap.Duration("workers.queue_timeout", where)
 	grace := snap.Duration("workers.caller_gone_grace", where)
-	var online bool
-	var lastSeen int64
-	var harness string
-	err := c.store.db.QueryRow(`SELECT online,last_seen,harness FROM sessions WHERE id=?`, p.Owner).Scan(&online, &lastSeen, &harness)
+	state, err := dbworkers.SessionOnlineState(c.store.db, p.Owner)
 	missing := errors.Is(err, sql.ErrNoRows)
 	if err != nil && !missing {
 		return false, err
 	}
+	online, lastSeen := state.Online, state.LastSeen
 	now := c.now()
 	var reason string
 	if now.Sub(time.Unix(0, a.at)) >= timeout {
@@ -528,7 +500,7 @@ func (c *Coordinator) dropQueuedStart(ctx context.Context, id, owner, project, h
 	}
 	c.event("worker.not_started", "", owner, "", "queue="+id+" project="+project+" reason="+reason)
 	var kind string
-	err = c.store.db.QueryRow(`SELECT harness FROM sessions WHERE id=?`, owner).Scan(&kind)
+	kind, err = dbworkers.SessionHarness(c.store.db, owner)
 	if errors.Is(err, sql.ErrNoRows) || kind == "bot" || protocol.IsOwner(kind) {
 		return nil
 	}

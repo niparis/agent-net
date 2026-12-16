@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -42,8 +43,7 @@ func (s *Store) TrackWorkerStartDone(ref, nodeID, owner, project, harness, permi
 	if ref == "" || nodeID == "" || owner == "" {
 		return nil
 	}
-	if _, err := s.db.Exec(`DELETE FROM worker_starts WHERE state <> 'open' AND closed_at > 0 AND closed_at < ?`,
-		s.now().Add(-closedStartKeep).UnixNano()); err != nil {
+	if err := dbworkers.PruneClosedStarts(s.db, s.now().Add(-closedStartKeep).UnixNano()); err != nil {
 		return err
 	}
 	list := "[]"
@@ -54,9 +54,8 @@ func (s *Store) TrackWorkerStartDone(ref, nodeID, owner, project, harness, permi
 		}
 		list = string(raw)
 	}
-	_, err := s.db.Exec(`INSERT OR IGNORE INTO worker_starts(ref,node_id,owner,project,harness,permissions,created_at,caller_agent_id,done)
-		VALUES(?,?,?,?,?,?,?,(SELECT agent_id FROM sessions WHERE id=?),?)`, ref, nodeID, owner, project, harness, permissions, s.now().UnixNano(), owner, list)
-	return err
+	return dbworkers.InsertWorkerStart(s.db, dbworkers.WorkerStartInsert{Ref: ref, NodeID: nodeID, Owner: owner,
+		Project: project, Harness: harness, Permissions: permissions, CreatedAt: s.now().UnixNano(), Done: list})
 }
 
 // startDoneForSession reads the done list of the start that became a worker
@@ -66,8 +65,8 @@ func (s *Store) StartDoneForSession(sessionID string) []string {
 	if sessionID == "" {
 		return nil
 	}
-	var raw string
-	if err := s.db.QueryRow(`SELECT done FROM worker_starts WHERE session_id=? ORDER BY created_at DESC LIMIT 1`, sessionID).Scan(&raw); err != nil {
+	raw, err := dbworkers.StartDone(s.db, sessionID)
+	if err != nil {
 		return nil
 	}
 	var done []string
@@ -83,8 +82,7 @@ func (s *Store) StartSession(nodeID, ref, sessionID string) error {
 	if ref == "" || sessionID == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`UPDATE worker_starts SET session_id=? WHERE ref=? AND node_id=? AND session_id=''`, sessionID, ref, nodeID)
-	return err
+	return dbworkers.BindStartSession(s.db, sessionID, ref, nodeID)
 }
 
 // markStartUnknown marks an open start as unknown when its launch call timed out
@@ -93,8 +91,7 @@ func (s *Store) MarkStartUnknown(nodeID, ref string) error {
 	if ref == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`UPDATE worker_starts SET launch_state='unknown' WHERE ref=? AND node_id=? AND state='open'`, ref, nodeID)
-	return err
+	return dbworkers.MarkStartUnknown(s.db, ref, nodeID)
 }
 
 // verifyStart refuses a reference that belongs to another machine, another
@@ -110,13 +107,14 @@ func (s *Store) VerifyStart(nodeID, ref, owner, sessionID string) (bool, error) 
 		return false, reject("start reference required")
 	}
 	var rn, ro, rs, rstate string
-	err := s.db.QueryRow(`SELECT node_id, owner, session_id, state FROM worker_starts WHERE ref=?`, ref).Scan(&rn, &ro, &rs, &rstate)
+	st, err := dbworkers.StartState(s.db, ref)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, reject("start %s is not tracked", ref)
 	}
 	if err != nil {
 		return false, err
 	}
+	rn, ro, rs, rstate = st.NodeID, st.Owner, st.SessionID, st.State
 	if rn != nodeID || ro != owner {
 		return false, reject("start %s does not belong to that machine, owner and worker", ref)
 	}
@@ -148,13 +146,14 @@ func (s *Store) VerifyStartNode(nodeID, ref, owner string) error {
 		return reject("a start reference is required")
 	}
 	var rn, ro string
-	err := s.db.QueryRow(`SELECT node_id, owner FROM worker_starts WHERE ref=?`, ref).Scan(&rn, &ro)
+	start, err := dbworkers.StartNodeOwner(s.db, ref)
 	if errors.Is(err, sql.ErrNoRows) {
 		return reject("start %s is not tracked", ref)
 	}
 	if err != nil {
 		return err
 	}
+	rn, ro = start.NodeID, start.Owner
 	if rn != nodeID || ro != owner {
 		return reject("start %s does not belong to this machine and owner", ref)
 	}
@@ -167,14 +166,12 @@ func (s *Store) KeepStartRequest(ref string, p protocol.WorkerStartFrame) error 
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`UPDATE worker_starts SET request=? WHERE ref=?`, string(raw), ref)
-	return err
+	return dbworkers.SetStartRequest(s.db, ref, string(raw))
 }
 
 // untrackStart removes an open start the machine did not take.
 func (s *Store) UntrackStart(nodeID, ref string) error {
-	_, err := s.db.Exec(`DELETE FROM worker_starts WHERE ref=? AND node_id=? AND state='open'`, ref, nodeID)
-	return err
+	return dbworkers.DeleteOpenStart(s.db, ref, nodeID)
 }
 
 // claimStart atomically claims an open start before relaying its task.
@@ -183,18 +180,11 @@ func (s *Store) ClaimStart(nodeID, ref string) (bool, error) {
 	if ref == "" {
 		return true, nil
 	}
-	res, err := s.db.Exec(`UPDATE worker_starts SET state='starting' WHERE ref=? AND node_id=? AND state='open'`, ref, nodeID)
+	claimed, err := dbworkers.ClaimStart(s.db, ref, nodeID)
 	if err != nil {
 		return false, err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	if n == 0 {
-		return false, nil
-	}
-	return true, nil
+	return claimed, nil
 }
 
 // unclaimStart sets a starting start back to 'open' if relaying the task fails,
@@ -203,8 +193,7 @@ func (s *Store) UnclaimStart(nodeID, ref string) error {
 	if ref == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`UPDATE worker_starts SET state='open' WHERE ref=? AND node_id=? AND state='starting'`, ref, nodeID)
-	return err
+	return dbworkers.UnclaimStart(s.db, ref, nodeID)
 }
 
 // closeStart closes an open start of this machine: its worker is running and
@@ -213,9 +202,7 @@ func (s *Store) CloseStart(nodeID, ref, sessionID string) error {
 	if ref == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`UPDATE worker_starts SET state='closed', closed_at=?, session_id=CASE WHEN session_id='' THEN ? ELSE session_id END
-		WHERE ref=? AND node_id=? AND (state='open' OR state='starting')`, s.now().UnixNano(), sessionID, ref, nodeID)
-	return err
+	return dbworkers.CloseStart(s.db, ref, nodeID, sessionID, s.now().UnixNano())
 }
 
 // abandonStart ends an open start that will never be a worker and needs no
@@ -225,8 +212,7 @@ func (s *Store) AbandonStart(nodeID, ref string) error {
 	if ref == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`UPDATE worker_starts SET state='not_started', closed_at=? WHERE ref=? AND node_id=? AND state='open'`, s.now().UnixNano(), ref, nodeID)
-	return err
+	return dbworkers.AbandonStart(s.db, ref, nodeID, s.now().UnixNano())
 }
 
 // declareNotStarted ends an open start of this machine, once, and stores the
@@ -243,21 +229,22 @@ func (s *Store) DeclareNotStarted(nodeID, ref, host, reason string) (rec WorkerS
 		return
 	}
 	defer tx.Rollback()
-	err = tx.QueryRow(`SELECT ref,node_id,owner,project,harness,permissions,state FROM worker_starts WHERE ref=? AND node_id=?`, ref, nodeID).
-		Scan(&rec.Ref, &rec.NodeID, &rec.Owner, &rec.Project, &rec.Harness, &rec.Permissions, &rec.State)
+	facts, err := dbworkers.StartRecord(tx, ref, nodeID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkerStart{}, notice, false, false, nil
 	}
 	if err != nil {
 		return WorkerStart{}, notice, false, false, err
 	}
+	rec = WorkerStart{Ref: facts.Ref, NodeID: facts.NodeID, Owner: facts.Owner, Project: facts.Project,
+		Harness: facts.Harness, Permissions: facts.Permissions, State: facts.State}
 	switch rec.State {
 	case "not_started":
 		return rec, notice, false, false, nil
 	case "closed":
 		return rec, notice, false, false, reject("the worker of start %s is running, so it did start", ref)
 	}
-	if _, err = tx.Exec(`UPDATE worker_starts SET state='not_started', closed_at=? WHERE ref=? AND state IN ('open', 'starting')`, s.now().UnixNano(), ref); err != nil {
+	if err = dbworkers.DeclareStartNotStarted(tx, ref, s.now().UnixNano()); err != nil {
 		return
 	}
 	notice, noticed, err = s.notStartedNotice(tx, rec, host, reason)
@@ -274,22 +261,21 @@ func (s *Store) DeclareNotStarted(nodeID, ref, host, reason string) (rec WorkerS
 // that they became workers or that they did not. A start whose end the gateway
 // should have been told of must not stay here.
 func (s *Store) OpenStarts() (int, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM worker_starts WHERE state IN ('open', 'starting')`).Scan(&n)
-	return n, err
+	return dbworkers.OpenStartCount(s.db)
 }
 
 // authorizeWorkerTask accepts a marker from the worker's machine, or from
 // the owner's machine relaying a start the gateway gave that worker's host.
 func (s *Store) AuthorizeWorkerTask(senderNode string, p protocol.MsgSend) (bool, error) {
 	var host, owner string
-	err := s.db.QueryRow(`SELECT node_id, CASE WHEN json_valid(worker) THEN COALESCE(json_extract(worker,'$.owner'),'') ELSE '' END FROM sessions WHERE id=? AND worker<>''`, p.Recipient).Scan(&host, &owner)
+	recipient, err := dbworkers.RecipientWorkerNode(s.db, p.Recipient)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	host, owner = recipient.NodeID, recipient.Owner
 	if owner != p.Sender {
 		return false, nil
 	}
@@ -299,8 +285,7 @@ func (s *Store) AuthorizeWorkerTask(senderNode string, p protocol.MsgSend) (bool
 	if p.WorkerTaskRef == "" {
 		return false, nil
 	}
-	var n int
-	err = s.db.QueryRow(`SELECT COUNT(*) FROM worker_starts WHERE ref=? AND node_id=? AND owner=? AND session_id=?`, p.WorkerTaskRef, host, owner, p.Recipient).Scan(&n)
+	n, err := dbworkers.CountStartBound(s.db, p.WorkerTaskRef, host, owner, p.Recipient)
 	return n != 0, err
 }
 
@@ -316,23 +301,13 @@ func (s *Store) ExpireStarts(unknownTimeout time.Duration) ([]protocol.Message, 
 	var notices []protocol.Message
 
 	unknownCutoff := now.Add(-unknownTimeout).UnixNano()
-	rows, err := s.db.Query(`SELECT ref, node_id FROM worker_starts WHERE state='open' AND launch_state='unknown' AND created_at < ?`, unknownCutoff)
+	stale, err := dbworkers.UnknownStarts(s.db, unknownCutoff)
 	if err != nil {
 		return nil, err
 	}
-	type target struct{ ref, nodeID string }
-	var unknowns []target
-	for rows.Next() {
-		var t target
-		if err := rows.Scan(&t.ref, &t.nodeID); err == nil {
-			unknowns = append(unknowns, t)
-		}
-	}
-	rows.Close()
-
-	for _, u := range unknowns {
-		host := s.deps.Hostname(u.nodeID)
-		_, n, noticed, first, err := s.DeclareNotStarted(u.nodeID, u.ref, host, "the machine did not confirm starting the worker")
+	for _, u := range stale {
+		host := s.deps.Hostname(u.NodeID)
+		_, n, noticed, first, err := s.DeclareNotStarted(u.NodeID, u.Ref, host, "the machine did not confirm starting the worker")
 		if err == nil && first && noticed {
 			notices = append(notices, n)
 		}
@@ -344,6 +319,5 @@ func (s *Store) ExpireStarts(unknownTimeout time.Duration) ([]protocol.Message, 
 // resetStartingStarts resets any starts left in 'starting' state back to 'open'
 // when the gateway restarts.
 func (s *Store) ResetStartingStarts() error {
-	_, err := s.db.Exec(`UPDATE worker_starts SET state='open' WHERE state='starting'`)
-	return err
+	return dbworkers.ResetStartingStarts(s.db)
 }
