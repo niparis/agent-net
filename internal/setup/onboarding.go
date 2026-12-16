@@ -201,7 +201,7 @@ func (r *runner) setupPoints(summary setupSummary, host string) []setupPoint {
 	if !r.joining && r.statusClient != nil {
 		points = append(points, setupPoint{label: tabs.CTOKey + " CTO", first: "Your CTO runs the network for you. Ask it in plain words."})
 		if summary.projectsKnown {
-			// The Graph tab is gone (decision 0234), so the line names the
+			// The Graph tab is gone (decision 0235), so the line names the
 			// read that still shows the projects.
 			point := r.mapPoint(summary)
 			point.details = append(point.details, "Read it with agent-net graph.")

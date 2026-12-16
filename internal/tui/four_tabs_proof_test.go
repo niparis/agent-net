@@ -8,7 +8,7 @@ import (
 )
 
 // The four tab frames show what the owner sees after the Graph tab is gone
-// (decision 0234): the bar names Sessions, Quotas, Messages and Settings, key
+// (decision 0235): the bar names Sessions, Quotas, Messages and Settings, key
 // 5 does nothing, and the help overlay has no Graph section.
 func TestFourTabsProofScenario(t *testing.T) {
 	for _, size := range [][2]int{{120, 34}, {80, 24}} {

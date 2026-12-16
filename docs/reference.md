@@ -619,7 +619,7 @@ harness and model form, and ctrl+] returns focus to Sessions. The chat
 polls once per second and shows recorded CTO tool calls, including reads and
 failures, plus graph diffs; a graph change refreshes the network read.
 
-The Graph tab is gone (decision 0234). The network reads in the terminal with
+The Graph tab is gone (decision 0235). The network reads in the terminal with
 `agent-net graph` and in a session with `agent_graph_read`, which return the
 same nodes, edges, charters, rules and live state the tab used to list.
 `cto_ui_show` with `tab: graph` no longer switches a screen; read the network

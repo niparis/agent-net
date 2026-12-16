@@ -34,7 +34,7 @@ Quotas (tab 2) also shows each subscription's usage and pace, and the Friction p
 
 ## The graph and the CTO
 
-The graph lists your agents in org order: the CTO on top, then each repo lead with its agents, then each repo under its lead. Each project has a charter (what it does, what it accepts and refuses), and edges set the rules between them. A `depends` edge says who may ask whom, and whether requests run without asking (`auto`), wait for you (`ask`) or are refused (`never`). A `deploys` edge lets one agent ship another's project. Read it with `agent-net graph`, or from a session with `agent_graph_read` (decision [0234](decisions/0234-remove-the-graph-tab.md)).
+The graph lists your agents in org order: the CTO on top, then each repo lead with its agents, then each repo under its lead. Each project has a charter (what it does, what it accepts and refuses), and edges set the rules between them. A `depends` edge says who may ask whom, and whether requests run without asking (`auto`), wait for you (`ask`) or are refused (`never`). A `deploys` edge lets one agent ship another's project. Read it with `agent-net graph`, or from a session with `agent_graph_read` (decision [0235](decisions/0235-remove-the-graph-tab.md)).
 
 The CTO is an agent that runs the network for you. Press `c` and ask it in plain words: add a machine, draft a charter, set an edge, start a worker. Changes apply at once, and each reversible change returns its undo. Only removing a node, repo or machine, and rotating a machine token, need your approval; when you ask for one in the CTO chat, the CTO quotes your words, the daemon checks them, and it runs at once. Your own login and OAuth consent stay with you: you approve them in the TUI.
 

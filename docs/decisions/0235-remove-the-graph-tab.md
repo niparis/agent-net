@@ -1,4 +1,4 @@
-# 0234 - Remove the Graph tab
+# 0235 - Remove the Graph tab
 
 Date: 2026-12-16
 Status: Built on branch agent-net/w_36a3fad57f79d8fa. The owner said "yeah delete the graph TUI". It supersedes decision 0219.

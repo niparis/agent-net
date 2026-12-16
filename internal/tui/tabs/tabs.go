@@ -15,7 +15,7 @@ type Tab struct {
 const CTOKey = "c"
 
 // All is the tab bar, left to right. The Desk is gone (decision 0196): what
-// needs the owner goes to the CTO. The Graph is gone (decision 0234): the
+// needs the owner goes to the CTO. The Graph is gone (decision 0235): the
 // network reads in the CLI and MCP, not on a tab.
 var All = []Tab{
 	{Name: "Sessions", Short: "Sess", Key: "1", Action: "sessions tab"},
