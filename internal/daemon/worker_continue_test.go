@@ -217,13 +217,25 @@ func TestContinueNeedsTheOwner(t *testing.T) {
 // The full first task is kept in the worker record.
 func TestWorkerRecordKeepsTheFullFirstTask(t *testing.T) {
 	t.Parallel()
+	t0 := time.Now()
 	g := startGateway(t, t.TempDir(), "")
+	t.Logf("TIMING gateway=%s", time.Since(t0))
+	t0 = time.Now()
 	w := startWorkerNode(t, g, shortSet, nil)
+	t.Logf("TIMING workernode=%s", time.Since(t0))
+	t0 = time.Now()
 	repo := newRepo(t, "shop")
+	t.Logf("TIMING newRepo=%s", time.Since(t0))
+	t0 = time.Now()
 	w.register(t, repo)
+	t.Logf("TIMING register=%s", time.Since(t0))
 	task := "line one\n" + strings.Repeat("y", 3000)
+	t0 = time.Now()
 	res := w.mustStart(t, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: task, Isolation: protocol.IsolationNone})
+	t.Logf("TIMING mustStart=%s (startDefault=%s)", time.Since(t0), w.startElapsed)
+	t0 = time.Now()
 	r, ok, err := w.d.st.workerBySession(res.SessionID)
+	t.Logf("TIMING record=%s", time.Since(t0))
 	if err != nil || !ok || r.TaskFull != task {
 		t.Fatalf("task_full: %v %v len %d", err, ok, len(r.TaskFull))
 	}
