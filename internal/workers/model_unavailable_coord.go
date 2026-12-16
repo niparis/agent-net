@@ -4,14 +4,15 @@ import (
 	"context"
 	"encoding/json"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // StartRequestAndSession reads the kept request of a tracked start and the
 // worker session it opened.
 func (s *Store) StartRequestAndSession(ref string) (raw, session string, err error) {
-	err = s.db.QueryRow(`SELECT request, session_id FROM worker_starts WHERE ref=?`, ref).Scan(&raw, &session)
-	return raw, session, err
+	r, err := dbworkers.StartRequest(s.db, ref)
+	return r.Request, r.SessionID, err
 }
 
 // ModelUnavailable serves "worker.model_unavailable": an automatic start

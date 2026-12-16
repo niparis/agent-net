@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/model"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -446,28 +447,21 @@ type providerLimit struct {
 // ProviderLimits reads the provider limits that live sessions reported, by
 // quota provider. A limit in the past is ignored.
 func (s *Store) ProviderLimits(now time.Time) (map[string]providerLimit, error) {
-	rows, err := s.db.Query(`SELECT harness, model, limited_until, limited_reason FROM sessions
- WHERE limited_until > ? AND archived_at = 0`, now.Unix())
+	rows, err := dbworkers.ProviderLimitSessions(s.db, now.Unix())
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]providerLimit{}
-	for rows.Next() {
-		var harness, modelName, reason string
-		var until int64
-		if err := rows.Scan(&harness, &modelName, &until, &reason); err != nil {
-			return nil, err
-		}
-		provider := protocol.QuotaProviderForStart(harness, modelName)
+	for _, r := range rows {
+		provider := protocol.QuotaProviderForStart(r.Harness, r.Model)
 		if provider == "" {
 			continue
 		}
-		if current, ok := out[provider]; !ok || until > current.until {
-			out[provider] = providerLimit{until: until, reason: reason}
+		if current, ok := out[provider]; !ok || r.LimitedUntil > current.until {
+			out[provider] = providerLimit{until: r.LimitedUntil, reason: r.LimitedReason}
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // chooseFacts is the one snapshot a start decides on. It reads the machine's

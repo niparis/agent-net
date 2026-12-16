@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -178,17 +179,12 @@ func (c *Coordinator) noteUndelivered(ctx context.Context, worker, sender, key, 
 // RecordWorkerStop marks a worker's session stopped and ended. pending says
 // that its machine has not been told yet. The first stop time is kept.
 func (s *Store) RecordWorkerStop(nodeID, sessionID string, pending bool) error {
-	now := s.now().UnixNano()
-	_, err := s.db.Exec(`UPDATE sessions SET online=0, status='ended', worker_run_active=0, last_seen=?,
-		worker_stopped_at=CASE WHEN worker_stopped_at=0 THEN ? ELSE worker_stopped_at END, worker_stop_pending=?
-		WHERE id=? AND node_id=? AND worker<>''`, now, now, boolInt(pending), sessionID, nodeID)
-	return err
+	return dbworkers.StopWorkerSession(s.db, sessionID, nodeID, s.now().UnixNano(), pending)
 }
 
 // WorkerStopped tells whether a worker's session was stopped.
 func (s *Store) WorkerStopped(sessionID string) (bool, error) {
-	var at int64
-	err := s.db.QueryRow(`SELECT worker_stopped_at FROM sessions WHERE id=?`, sessionID).Scan(&at)
+	at, err := dbworkers.WorkerStoppedAt(s.db, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -200,24 +196,17 @@ type PendingStop struct{ session, owner string }
 // PendingWorkerStops lists the stops a machine has not been told yet, oldest
 // first, with the owner of each worker.
 func (s *Store) PendingWorkerStops(nodeID string) ([]PendingStop, error) {
-	rows, err := s.db.Query(`SELECT id, CASE WHEN json_valid(worker) THEN COALESCE(json_extract(worker,'$.owner'),'') ELSE '' END
-		FROM sessions WHERE node_id=? AND worker_stop_pending=1 ORDER BY worker_stopped_at, id`, nodeID)
+	rows, err := dbworkers.PendingWorkerStops(s.db, nodeID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []PendingStop
-	for rows.Next() {
-		var p PendingStop
-		if err := rows.Scan(&p.session, &p.owner); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
+	out := make([]PendingStop, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, PendingStop{session: r.Session, owner: r.Owner})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) ClearWorkerStopPending(nodeID, sessionID string) error {
-	_, err := s.db.Exec(`UPDATE sessions SET worker_stop_pending=0 WHERE id=? AND node_id=?`, sessionID, nodeID)
-	return err
+	return dbworkers.ClearWorkerStopPending(s.db, nodeID, sessionID)
 }

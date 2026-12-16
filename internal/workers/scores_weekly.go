@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -54,32 +55,20 @@ func (s *Store) ScoresWeeklyAt(now time.Time) ([]protocol.ScoresWeeklyRow, error
 	}
 
 	// Runs, early quits, fix rounds, tokens and causes per week.
-	rows, err := s.db.Query(`
-		SELECT r.ended_at, r.early_quit, r.fix_count, COALESCE(r.cause,''),
-			COALESCE(CAST(json_extract(CASE WHEN json_valid(s.worker) THEN s.worker ELSE '{}' END, '$.tokens') AS INTEGER), 0)
-		FROM worker_runs r LEFT JOIN sessions s ON s.id = r.session_id
-		WHERE r.ended_at >= ? AND r.ended_at < ?`, startUnix, endUnix)
+	runs, err := dbworkers.WeeklyRuns(s.db, startUnix, endUnix)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var ended int64
-		var early, fix int
-		var cause string
-		var tokens int64
-		if err := rows.Scan(&ended, &early, &fix, &cause, &tokens); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		i, ok := index[ISOWeekKey(ended)]
+	for _, r := range runs {
+		i, ok := index[ISOWeekKey(r.EndedAt)]
 		if !ok {
 			continue
 		}
 		buckets[i].runs++
-		buckets[i].early += early
-		buckets[i].fixes += fix
-		buckets[i].tokens += tokens
-		switch cause {
+		buckets[i].early += r.EarlyQuit
+		buckets[i].fixes += r.FixCount
+		buckets[i].tokens += r.Tokens
+		switch r.Cause {
 		case protocol.CauseQuotaAuth, protocol.CauseSandbox, protocol.CauseHarness:
 			buckets[i].causes.Machine++
 		case protocol.CauseTestFailure, protocol.CauseAcceptFinding:
@@ -87,11 +76,6 @@ func (s *Store) ScoresWeeklyAt(now time.Time) ([]protocol.ScoresWeeklyRow, error
 		case protocol.CauseBriefDefect:
 			buckets[i].causes.Brief++
 		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
 	}
 
 	// The task score is the mean of PickerTaskScore over the tasks whose last
@@ -117,39 +101,40 @@ func (s *Store) ScoresWeeklyAt(now time.Time) ([]protocol.ScoresWeeklyRow, error
 	// Brief defects are charged to the caller, not to the worker, and are
 	// counted in the week the caller filed them (worker_defects.at is
 	// Unix seconds, like every other at column).
-	if err := s.countWeeklyAt(`SELECT at FROM worker_defects WHERE blame = 'brief' AND at >= ? AND at < ?`, startUnix, endUnix, index, buckets, func(b *weekBuckets) { b.briefDefects++ }); err != nil {
-		return nil, err
-	}
-	if err := s.countWeeklyAt(`SELECT at FROM worker_defects WHERE blame = 'worker' AND at >= ? AND at < ?`, startUnix, endUnix, index, buckets, func(b *weekBuckets) { b.defects++ }); err != nil {
-		return nil, err
-	}
-	// A defect found later is caught before release or escaped (decision 0145).
-	rows, err = s.db.Query(`SELECT at, COALESCE(escape_phase,'') FROM worker_defects WHERE blame = 'worker' AND at >= ? AND at < ?`, startUnix, endUnix)
+	brief, err := dbworkers.WeeklyBriefDefectTimes(s.db, startUnix, endUnix)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var at int64
-		var phase string
-		if err := rows.Scan(&at, &phase); err != nil {
-			rows.Close()
-			return nil, err
+	for _, at := range brief {
+		if i, ok := index[ISOWeekKey(at)]; ok {
+			buckets[i].briefDefects++
 		}
-		i, ok := index[ISOWeekKey(at)]
+	}
+	own, err := dbworkers.WeeklyWorkerDefectTimes(s.db, startUnix, endUnix)
+	if err != nil {
+		return nil, err
+	}
+	for _, at := range own {
+		if i, ok := index[ISOWeekKey(at)]; ok {
+			buckets[i].defects++
+		}
+	}
+	// A defect found later is caught before release or escaped (decision 0145).
+	phases, err := dbworkers.WeeklyEscapePhases(s.db, startUnix, endUnix)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range phases {
+		i, ok := index[ISOWeekKey(r.At)]
 		if !ok {
 			continue
 		}
-		switch phase {
+		switch r.EscapePhase {
 		case protocol.DefectCaught:
 			buckets[i].causes.Caught++
 		case protocol.DefectEscaped:
 			buckets[i].causes.Escaped++
 		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
 	}
 
 	// One tag per release: every change of a release has its own evidence row,
@@ -184,24 +169,4 @@ func (s *Store) ScoresWeeklyAt(now time.Time) ([]protocol.ScoresWeeklyRow, error
 		out[i].Releases = releases[i]
 	}
 	return out, nil
-}
-
-// countWeeklyAt reads a list of Unix-second timestamps in the window and adds
-// one to the matching week's row.
-func (s *Store) countWeeklyAt(query string, start, end int64, index map[string]int, buckets []weekBuckets, add func(*weekBuckets)) error {
-	rows, err := s.db.Query(query, start, end)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var at int64
-		if err := rows.Scan(&at); err != nil {
-			return err
-		}
-		if i, ok := index[ISOWeekKey(at)]; ok {
-			add(&buckets[i])
-		}
-	}
-	return rows.Err()
 }

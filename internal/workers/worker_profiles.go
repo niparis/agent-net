@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -34,20 +35,14 @@ func CleanMachines(in []string) []string {
 // before. Availability uses this history, never a scan of model lists.
 func (s *Store) ProfileSuccessNodes(p protocol.WorkerProfile) (map[string]bool, error) {
 	out := map[string]bool{}
-	rows, err := s.db.Query(`SELECT DISTINCT node_id FROM worker_runs WHERE harness = ? AND model IN (?, ?) AND outcome <> ?`,
-		p.Harness, p.Model, p.Selection().LegacyModel(), protocol.OutcomeFailed)
+	nodes, err := dbworkers.ProfileSuccessNodes(s.db, p.Harness, p.Model, p.Selection().LegacyModel(), protocol.OutcomeFailed)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var node string
-		if err := rows.Scan(&node); err != nil {
-			return nil, err
-		}
+	for _, node := range nodes {
 		out[node] = true
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // workerProfileActor is who a roster edit acts as. The daemon names the CTO

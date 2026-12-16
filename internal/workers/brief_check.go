@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -128,9 +129,7 @@ func (s *Store) RunningWorkerBriefs(project string) ([]briefOverlap, error) {
 // workerBriefTask returns the task text of the first task message sent to a
 // worker, without the fixed preamble.
 func (s *Store) workerBriefTask(session string) (string, error) {
-	var body string
-	err := s.db.QueryRow(`SELECT body FROM messages WHERE recipient=? AND COALESCE(worker_task,0)=1
-		ORDER BY created_at DESC, rowid DESC LIMIT 1`, session).Scan(&body)
+	body, err := dbworkers.WorkerBriefBody(s.db, session)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

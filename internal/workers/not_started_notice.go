@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -52,8 +53,7 @@ func notStartedReasonText(reason string) string {
 // is gone.
 func (s *Store) notStartedNotice(tx *sql.Tx, w WorkerStart, host, reason string) (protocol.Message, bool, error) {
 	var none protocol.Message
-	var harness string
-	err := tx.QueryRow(`SELECT harness FROM sessions WHERE id=?`, w.Owner).Scan(&harness)
+	harness, err := dbworkers.SessionHarness(tx, w.Owner)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return none, false, nil
@@ -73,13 +73,8 @@ func (s *Store) notStartedNotice(tx *sql.Tx, w WorkerStart, host, reason string)
 	n := protocol.Message{ID: protocol.NewID("m"), ConversationID: protocol.NewID("c"),
 		From: "agent-net", FromName: "agent-net", FromHarness: "agent-net", To: w.Owner, Type: protocol.TypeNotification,
 		Body: body, IdempotencyKey: notStartedKeyPrefix + w.Ref, CreatedAt: now.UTC(), ExpiresAt: now.Add(protocol.DefaultTTL).UTC(), State: protocol.StateStored}
-	res, err := tx.Exec(`INSERT OR IGNORE INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
-		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, n.ID, n.ConversationID, n.ParentID, n.From, n.To, n.Type, n.Body,
-		n.IdempotencyKey, n.CreatedAt.UnixNano(), n.ExpiresAt.UnixNano(), n.State)
-	if err != nil {
-		return none, false, err
-	}
-	if c, err := res.RowsAffected(); err != nil || c == 0 {
+	stored, err := dbworkers.InsertNoticeIgnore(tx, n)
+	if err != nil || !stored {
 		return none, false, err
 	}
 	if s.deps.EventTx != nil {
@@ -96,13 +91,8 @@ func (s *Store) startReportNotice(owner, id, body string) (protocol.Message, boo
 	n := protocol.Message{ID: protocol.NewID("m"), ConversationID: protocol.NewID("c"),
 		From: "agent-net", FromName: "agent-net", FromHarness: "agent-net", To: owner, Type: protocol.TypeNotification,
 		Body: body, IdempotencyKey: notStartedKeyPrefix + "report:" + id, CreatedAt: now.UTC(), ExpiresAt: now.Add(protocol.DefaultTTL).UTC(), State: protocol.StateStored}
-	res, err := s.db.Exec(`INSERT OR IGNORE INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
-		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, n.ID, n.ConversationID, n.ParentID, n.From, n.To, n.Type, n.Body,
-		n.IdempotencyKey, n.CreatedAt.UnixNano(), n.ExpiresAt.UnixNano(), n.State)
-	if err != nil {
-		return none, false, err
-	}
-	if c, err := res.RowsAffected(); err != nil || c == 0 {
+	stored, err := dbworkers.InsertNoticeIgnore(s.db, n)
+	if err != nil || !stored {
 		return none, false, err
 	}
 	if s.deps.Event != nil {

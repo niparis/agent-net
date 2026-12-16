@@ -7,6 +7,7 @@ import (
 	"sync"
 	"unicode"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/model"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -236,56 +237,43 @@ func QualityPaceClause(note string) string {
 // OnlineWorkerAgents reads only the worker facts the burn projection needs.
 // It is the light read for a preview, which runs on every NodesInfo call.
 func (s *Store) OnlineWorkerAgents() ([]protocol.AgentView, error) {
-	rows, err := s.db.Query(`SELECT id, node_id, harness, model, worker FROM sessions
-		WHERE archived_at=0 AND online=1 AND worker<>'' AND harness NOT IN ('bot','owner')`)
+	rows, err := dbworkers.OnlineWorkerSessions(s.db)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []protocol.AgentView
-	for rows.Next() {
-		var a protocol.AgentView
-		var worker string
-		if err := rows.Scan(&a.SessionID, &a.NodeID, &a.Harness, &a.Model, &worker); err != nil {
-			return nil, err
-		}
+	for _, r := range rows {
 		var w protocol.WorkerInfo
-		if json.Unmarshal([]byte(worker), &w) != nil {
+		if json.Unmarshal([]byte(r.Worker), &w) != nil {
 			continue
 		}
+		a := protocol.AgentView{SessionID: r.ID, NodeID: r.NodeID, Harness: r.Harness, Model: r.Model}
 		a.Worker = &w
 		out = append(out, a)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // OnlineWorkerCounts counts the online workers by node and quota provider. It
 // reads the same sessions as Agents(OnlineOnly) with a worker, without the
 // delegation and charter work a full agent view needs.
 func (s *Store) OnlineWorkerCounts() (map[string]map[string]int, error) {
-	rows, err := s.db.Query(`SELECT s.node_id, s.harness, s.model, s.worker
-		FROM sessions s LEFT JOIN nodes n ON n.id = s.node_id
-		WHERE s.archived_at=0 AND n.id IS NOT NULL AND s.online=1 AND s.worker<>'' AND s.harness NOT IN ('bot','owner')`)
+	rows, err := dbworkers.OnlineWorkerCountSessions(s.db)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]map[string]int{}
-	for rows.Next() {
-		var node, harness, model, worker string
-		if err := rows.Scan(&node, &harness, &model, &worker); err != nil {
-			return nil, err
-		}
+	for _, r := range rows {
 		var w protocol.WorkerInfo
-		if json.Unmarshal([]byte(worker), &w) != nil {
+		if json.Unmarshal([]byte(r.Worker), &w) != nil {
 			continue
 		}
-		if out[node] == nil {
-			out[node] = map[string]int{}
+		if out[r.NodeID] == nil {
+			out[r.NodeID] = map[string]int{}
 		}
-		out[node][protocol.QuotaProviderForStart(harness, model)]++
+		out[r.NodeID][protocol.QuotaProviderForStart(r.Harness, r.Model)]++
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // QualityModel folds a model name into its lower case base name without the

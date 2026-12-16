@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -16,8 +17,7 @@ import (
 // report arrives; the run keeps the caller after the session is cleaned. A
 // missing session or an older machine gives an empty owner.
 func (s *Store) WorkerSessionOwner(sessionID string) (string, error) {
-	var raw string
-	err := s.db.QueryRow(`SELECT worker FROM sessions WHERE id = ?`, sessionID).Scan(&raw)
+	raw, err := dbworkers.SessionWorkerJSON(s.db, sessionID)
 	if errors.Is(err, sql.ErrNoRows) || raw == "" {
 		return "", nil
 	}
@@ -393,7 +393,5 @@ func (c *Coordinator) Cleanup(ctx context.Context, nodeID string, p protocol.Wor
 
 // WorkerRunGeneration is the run a worker's session has on that machine.
 func (s *Store) WorkerRunGeneration(sessionID, nodeID string) (int, error) {
-	var current int
-	err := s.db.QueryRow(`SELECT worker_run_generation FROM sessions WHERE id=? AND node_id=?`, sessionID, nodeID).Scan(&current)
-	return current, err
+	return dbworkers.WorkerRunGeneration(s.db, sessionID, nodeID)
 }

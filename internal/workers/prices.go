@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -47,23 +48,18 @@ func (s *Store) PriceBook() *protocol.PriceBook {
 }
 
 func (s *Store) StoredPrices() ([]protocol.ModelPrice, int64, error) {
-	rows, err := s.db.Query(`SELECT id,prompt,completion,cache_read,cache_write,updated_at FROM model_prices`)
+	rows, err := dbworkers.StoredPrices(s.db)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
 	var list []protocol.ModelPrice
 	var updated int64
-	for rows.Next() {
-		var p protocol.ModelPrice
-		var at int64
-		if err := rows.Scan(&p.ID, &p.Prompt, &p.Completion, &p.CacheRead, &p.CacheWrite, &at); err != nil {
-			return nil, 0, err
-		}
-		updated = max(updated, at)
-		list = append(list, p)
+	for _, r := range rows {
+		updated = max(updated, r.UpdatedAt)
+		list = append(list, protocol.ModelPrice{ID: r.ID, Prompt: r.Prompt, Completion: r.Completion,
+			CacheRead: r.CacheRead, CacheWrite: r.CacheWrite})
 	}
-	return list, updated, rows.Err()
+	return list, updated, nil
 }
 
 // ReplacePrices keeps a new price list in place of the old one and rebuilds the
@@ -77,15 +73,14 @@ func (s *Store) ReplacePrices(list []protocol.ModelPrice) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM model_prices`); err != nil {
-		return err
-	}
 	now := s.now().Unix()
+	prices := make([]dbworkers.ModelPrice, 0, len(list))
 	for _, p := range list {
-		if _, err := tx.Exec(`INSERT OR REPLACE INTO model_prices(id,prompt,completion,cache_read,cache_write,updated_at) VALUES(?,?,?,?,?,?)`,
-			p.ID, p.Prompt, p.Completion, p.CacheRead, p.CacheWrite, now); err != nil {
-			return err
-		}
+		prices = append(prices, dbworkers.ModelPrice{ID: p.ID, Prompt: p.Prompt, Completion: p.Completion,
+			CacheRead: p.CacheRead, CacheWrite: p.CacheWrite, UpdatedAt: now})
+	}
+	if err := dbworkers.ReplacePrices(tx, prices); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -153,9 +148,7 @@ func (s *Store) RunCost(model string, t protocol.RunTokens) (cost float64, price
 // in its notice, and those stand in.
 func runUsageTx(tx *sql.Tx, session string) (protocol.RunTokens, error) {
 	var t protocol.RunTokens
-	var raw string
-	err := tx.QueryRow(`SELECT json_extract(w,'$.usage') FROM (SELECT CASE WHEN json_valid(worker) THEN worker ELSE '{}' END AS w FROM sessions WHERE id=?)
-		WHERE json_type(w,'$.usage')='object'`, session).Scan(&raw)
+	raw, err := dbworkers.SessionUsageJSON(tx, session)
 	if err == nil {
 		_ = json.Unmarshal([]byte(raw), &t)
 		return t, nil
@@ -170,30 +163,17 @@ func runUsageTx(tx *sql.Tx, session string) (protocol.RunTokens, error) {
 // none is given. A session's usage is its running total, which its latest run
 // holds, so the larger count of each kind stands.
 func (s *Store) WorkerUsage(sessions ...string) (map[string]protocol.RunTokens, error) {
-	query, args := `SELECT session_id, MAX(usage_in), MAX(usage_out), MAX(usage_reasoning), MAX(usage_cache_read), MAX(usage_cache_write) FROM worker_runs WHERE session_id<>''`, []any(nil)
-	if len(sessions) > 0 {
-		query += ` AND session_id IN (?` + strings.Repeat(",?", len(sessions)-1) + `)`
-		for _, id := range sessions {
-			args = append(args, id)
-		}
-	}
-	rows, err := s.db.Query(query+` GROUP BY session_id`, args...)
+	usage, err := dbworkers.WorkerUsage(s.db, sessions)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]protocol.RunTokens{}
-	for rows.Next() {
-		var session string
-		var t protocol.RunTokens
-		if err := rows.Scan(&session, &t.In, &t.Out, &t.Reasoning, &t.CacheRead, &t.CacheWrite); err != nil {
-			return nil, err
-		}
-		if !t.Zero() {
-			out[session] = t
+	for _, u := range usage {
+		if !u.Tokens.Zero() {
+			out[u.Session] = u.Tokens
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // noticeUsageLine reads the worker and the "tokens:" line of one stored notice.
@@ -218,20 +198,14 @@ func noticeUsageLine(body string) (session string, tokens protocol.RunTokens, ok
 // without waiting for a later read.
 func noticeUsageTx(tx *sql.Tx, session string) (protocol.RunTokens, error) {
 	var tokens protocol.RunTokens
-	rows, err := tx.Query(`SELECT body FROM messages
-		WHERE body LIKE '[agent-net worker notice]%' AND body LIKE ?`, "%worker: "+session+" (%")
+	bodies, err := dbworkers.NoticeBodiesForWorker(tx, "%worker: "+session+" (%")
 	if err != nil {
 		return tokens, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var body string
-		if err := rows.Scan(&body); err != nil {
-			return tokens, err
-		}
+	for _, body := range bodies {
 		if _, t, ok := noticeUsageLine(body); ok {
 			tokens = tokens.Max(t)
 		}
 	}
-	return tokens, rows.Err()
+	return tokens, nil
 }

@@ -13,12 +13,16 @@ import (
 	"sync"
 	"time"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-// DB is the database a Store reads and writes.
+// DB is the database a Store reads and writes. It has the sqlc statement
+// methods of the workers domain, so the store hands its own connection to the
+// domain package as it stands.
 type DB interface {
+	dbworkers.DBTX
 	QueryRow(query string, args ...any) *sql.Row
 	Query(query string, args ...any) (*sql.Rows, error)
 	Exec(query string, args ...any) (sql.Result, error)
@@ -130,13 +134,6 @@ func (s *Store) readThrough(key string, tables []string, timed bool, load func()
 	return s.deps.ReadThrough(key, tables, timed, load)
 }
 
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {
 		if v != "" {
@@ -147,33 +144,30 @@ func firstNonEmpty(values ...string) string {
 }
 
 // stateGet returns the value of key, and false when it is not set.
-func stateGet(q interface{ QueryRow(string, ...any) *sql.Row }, key string) (string, bool, error) {
-	var v string
-	err := q.QueryRow(`SELECT value FROM gateway_state WHERE key=?`, key).Scan(&v)
+func stateGet(q dbworkers.DBTX, key string) (string, bool, error) {
+	v, err := dbworkers.GatewayStateValue(q, key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
 	return v, err == nil, err
 }
 
-type rower interface{ QueryRow(string, ...any) *sql.Row }
-
 // ownerRaw reads the stored JSON of an owner value. ok is false when the owner
 // never set it.
-func ownerRaw(q rower, key string) (raw string, ok bool, err error) {
-	err = q.QueryRow(`SELECT value FROM setting_values WHERE key=? AND level='network' AND scope='network' AND item=''`, key).Scan(&raw)
+func ownerRaw(q dbworkers.DBTX, key string) (raw string, ok bool, err error) {
+	raw, err = dbworkers.OwnerSettingValue(q, key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
 	return raw, err == nil, err
 }
 
-func ownerJSON(q rower, key string, v any) (bool, error) {
+func ownerJSON(q dbworkers.DBTX, key string, v any) (bool, error) {
 	raw, ok, err := ownerRaw(q, key)
 	return decodeStored(raw, ok, err, v)
 }
 
-func stateJSON(q rower, key string, v any) (bool, error) {
+func stateJSON(q dbworkers.DBTX, key string, v any) (bool, error) {
 	raw, ok, err := stateGet(q, key)
 	return decodeStored(raw, ok, err, v)
 }
@@ -186,12 +180,8 @@ func decodeStored(raw string, ok bool, err error, v any) (bool, error) {
 }
 
 // stateSet writes key. updatedAt is a Unix nanosecond stamp.
-func stateSet(q interface {
-	Exec(string, ...any) (sql.Result, error)
-}, key, value string, updatedAt int64) error {
-	_, err := q.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES(?,?,?)
-		ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, key, value, updatedAt)
-	return err
+func stateSet(q dbworkers.DBTX, key, value string, updatedAt int64) error {
+	return dbworkers.SetGatewayState(q, key, value, updatedAt)
 }
 
 // copyOf returns a copy of v that shares no slice, map or pointer with it.

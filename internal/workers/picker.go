@@ -5,6 +5,7 @@ import (
 	"sort"
 	"sync"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
@@ -104,49 +105,26 @@ func (s *Store) pickerTaskRecordsUsing(usage map[string]protocol.RunTokens) ([]p
 	}
 	// The first valid judge result of each session. The rows come oldest first.
 	judged := map[string]float64{}
-	rows, err := s.db.Query(`SELECT session_id, d FROM worker_assessments WHERE d > 0 ORDER BY started_at, assessed_at`)
+	judgedRows, err := dbworkers.JudgedSessions(s.db)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var session string
-		var d float64
-		if err := rows.Scan(&session, &d); err != nil {
-			rows.Close()
-			return nil, err
+	for _, row := range judgedRows {
+		if judged[row.SessionID] == 0 {
+			judged[row.SessionID] = row.D
 		}
-		if judged[session] == 0 {
-			judged[session] = d
-		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
 	}
 
 	defects := map[string][2]int{}
 	// The defect agent-net records for a failed merger test step is skipped:
 	// the failed step is already counted, and one failure costs once (decision
 	// 0161).
-	rows, err = s.db.Query(`SELECT session_id, COUNT(*), COALESCE(SUM(severity), 0) FROM worker_defects
-		WHERE blame = 'worker' AND auto_kind IS NOT 'test' GROUP BY session_id`)
+	totals, err := dbworkers.DefectTotals(s.db)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var session string
-		var count, severity int
-		if err := rows.Scan(&session, &count, &severity); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		defects[session] = [2]int{count, severity}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
+	for _, t := range totals {
+		defects[t.SessionID] = [2]int{t.Count, t.Severity}
 	}
 
 	// A failed accept, review or test step counts against the worker whose

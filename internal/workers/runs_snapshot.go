@@ -1,6 +1,10 @@
 package workers
 
-import "sort"
+import (
+	"sort"
+
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
+)
 
 // runRow is one worker_runs row, with the columns the reads of the whole table
 // use (track records and the picker).
@@ -29,8 +33,8 @@ func (s *Store) RunsSnapshot() (*RunsSnapshot, error) {
 	defer s.runsMu.Unlock()
 	// The version is read before the rows. A write between the two reads leaves
 	// a copy that is newer than its version, so the next call reloads it.
-	var version int64
-	if err := s.db.QueryRow(`SELECT COALESCE((SELECT CAST(value AS INTEGER) FROM gateway_state WHERE key='worker_runs_version'), 0)`).Scan(&version); err != nil {
+	version, err := dbworkers.WorkerRunsVersion(s.db)
+	if err != nil {
 		return nil, err
 	}
 	if s.runs != nil && s.runs.version == version {
@@ -45,21 +49,18 @@ func (s *Store) RunsSnapshot() (*RunsSnapshot, error) {
 }
 
 func (s *Store) loadRunsSnapshot(version int64) (*RunsSnapshot, error) {
-	rows, err := s.db.Query(`SELECT node_id,session_id,task_id,model,harness,outcome,ended_at,run_seconds,continue_count,fix_count,auto_continue_count,early_quit FROM worker_runs ORDER BY ended_at,id`)
+	rows, err := dbworkers.WorkerRuns(s.db)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	snap := &RunsSnapshot{version: version}
-	for rows.Next() {
-		var r runRow
-		if err := rows.Scan(&r.nodeID, &r.session, &r.task, &r.model, &r.harness, &r.outcome, &r.ended, &r.runSeconds, &r.cont, &r.fix, &r.auto, &r.early); err != nil {
-			return nil, err
-		}
-		snap.rows = append(snap.rows, r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	for _, r := range rows {
+		snap.rows = append(snap.rows, runRow{
+			nodeID: r.NodeID, session: r.SessionID, task: r.TaskID, model: r.Model, harness: r.Harness,
+			outcome: r.Outcome, ended: r.EndedAt, runSeconds: r.RunSeconds,
+			cont: int(r.ContinueCount), fix: int(r.FixCount), auto: int(r.AutoContinueCount),
+			early: r.EarlyQuit != 0,
+		})
 	}
 	return snap, nil
 }

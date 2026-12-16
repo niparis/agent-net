@@ -67,6 +67,26 @@ func (d countingDB) Begin() (*sql.Tx, error) {
 	return d.db.Begin()
 }
 
+func (d countingDB) ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error) {
+	d.n.Add(1)
+	return d.db.ExecContext(ctx, q, args...)
+}
+
+func (d countingDB) QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
+	d.n.Add(1)
+	return d.db.QueryContext(ctx, q, args...)
+}
+
+func (d countingDB) QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row {
+	d.n.Add(1)
+	return d.db.QueryRowContext(ctx, q, args...)
+}
+
+func (d countingDB) PrepareContext(ctx context.Context, q string) (*sql.Stmt, error) {
+	d.n.Add(1)
+	return d.db.PrepareContext(ctx, q)
+}
+
 func openOrchestration(t *testing.T) *orchestration {
 	t.Helper()
 	o := &orchestration{agents: map[string]protocol.AgentView{}, offline: map[string]bool{}}
