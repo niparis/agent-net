@@ -206,6 +206,11 @@ type MachineRow struct {
 
 	OS       string `json:"os,omitempty"`
 	LastSeen string `json:"last_seen,omitempty"`
+	// Tags are the machine's capability tags (machines.tags) and Reserved says
+	// the owner keeps it for starts that name it or ask for one of its tags
+	// (machines.reserved).
+	Tags     []string `json:"tags"`
+	Reserved bool     `json:"reserved"`
 }
 
 // HarnessRow is one harness installed on a machine.

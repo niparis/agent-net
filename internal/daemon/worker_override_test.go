@@ -129,6 +129,25 @@ func TestOverrideNotForAStartWithoutSelectionFields(t *testing.T) {
 	}
 }
 
+// Capability tags are a task requirement, not a picker override: an agent's
+// start with requires goes ahead without the owner's words when the machine
+// has the tag. A tag the machine lacks is refused by the machine filter.
+func TestRequiresIsNotAnOwnerWordsOverride(t *testing.T) {
+	_, w, pi, _ := overrideNode(t)
+	w.cli.mustCall("settings_write", map[string]any{
+		"changes": []any{map[string]any{"key": "machines.tags", "level": "machine", "scope": w.d.cfg.NodeID, "value": []string{"gpu"}}},
+		"reason":  "test",
+	})
+	res := startFrom(t, pi, protocol.WorkerStartRequest{Project: "shop", Requires: []string{"gpu"}, Task: "FAKE:ignore", Isolation: protocol.IsolationNone})
+	if res.SessionID == "" || res.SelectionPath != "" {
+		t.Fatalf("start with requires = %+v", res)
+	}
+	_, err := pi.call("worker_start", protocol.WorkerStartRequest{Project: "shop", Requires: []string{"cuda"}, Task: "FAKE:ignore", Isolation: protocol.IsolationNone})
+	if err == nil || !strings.Contains(err.Error(), "cuda") {
+		t.Fatalf("a tag the machine lacks was not refused: %v", err)
+	}
+}
+
 // The owner's command line chooses a model at once, with no ask. The CTO's
 // standard start has no selection fields, so there is nothing to hold.
 func TestOverrideNotForTheOwnerCommandLine(t *testing.T) {

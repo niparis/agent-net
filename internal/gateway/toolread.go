@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/settings"
 )
 
 // The read tools of the tool redesign. Filtering and paging happen here, in
@@ -494,7 +495,21 @@ func (g *Gateway) nodeOnline(nodeID string) bool {
 	return ok
 }
 
-func machineRow(n protocol.NodeView, online bool, counts [2]int, full bool) protocol.MachineRow {
+// machineCapability is the machine settings a row shows: the capability tags
+// and the reserved flag the owner wrote for that machine.
+type machineCapability struct {
+	Tags     []string
+	Reserved bool
+}
+
+// machineCapabilityOf reads one machine's machines.tags and machines.reserved
+// from a snapshot. Callers read the snapshot once for a whole page.
+func machineCapabilityOf(snap settings.Snapshot, nodeID string) machineCapability {
+	where := settings.Where{Machine: nodeID}
+	return machineCapability{Tags: snap.Strings("machines.tags", where), Reserved: snap.Bool("machines.reserved", where)}
+}
+
+func machineRow(n protocol.NodeView, online bool, counts [2]int, full bool, cap machineCapability) protocol.MachineRow {
 	row := protocol.MachineRow{
 		ID:             n.NodeID,
 		Name:           n.Hostname,
@@ -504,6 +519,8 @@ func machineRow(n protocol.NodeView, online bool, counts [2]int, full bool) prot
 		Harnesses:      []protocol.HarnessRow{},
 		SessionsOnline: counts[0],
 		WorkersRunning: counts[1],
+		Tags:           append([]string{}, cap.Tags...),
+		Reserved:       cap.Reserved,
 	}
 	if n.DownState != "" {
 		row.Since = rfc3339(n.DownSince)
@@ -586,13 +603,17 @@ func (g *Gateway) FindMachines(p protocol.MachinesFindRequest) (protocol.Machine
 	if err != nil {
 		return protocol.MachinesPage{}, err
 	}
+	snap, err := g.store.SettingsSnapshot()
+	if err != nil {
+		return protocol.MachinesPage{}, err
+	}
 	var rows []protocol.MachineRow
 	for _, n := range nodes {
 		up := n.Online
 		if online != "any" && up != (online == "online") {
 			continue
 		}
-		rows = append(rows, machineRow(n, up, counts[n.NodeID], detail == "full"))
+		rows = append(rows, machineRow(n, up, counts[n.NodeID], detail == "full", machineCapabilityOf(snap, n.NodeID)))
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if !strings.EqualFold(rows[i].Name, rows[j].Name) {
@@ -641,12 +662,16 @@ func (g *Gateway) MachineGet(ctx context.Context, p protocol.MachineGetRequest) 
 	if err != nil {
 		return protocol.MachineGetResult{}, err
 	}
+	snap, err := g.store.SettingsSnapshot()
+	if err != nil {
+		return protocol.MachineGetResult{}, err
+	}
 	online := node.Online
 	health, err := g.store.nodeHealth(node.NodeID, online)
 	if err != nil {
 		return protocol.MachineGetResult{}, err
 	}
-	out := protocol.MachineGetResult{Machine: machineRow(node, online, counts[node.NodeID], true), Health: health}
+	out := protocol.MachineGetResult{Machine: machineRow(node, online, counts[node.NodeID], true, machineCapabilityOf(snap, node.NodeID)), Health: health}
 	if category == "" {
 		out.Usage = g.machineUsageNow(ctx, node, online)
 		if g.reqs != nil {
