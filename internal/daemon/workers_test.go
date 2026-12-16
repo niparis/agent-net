@@ -614,7 +614,9 @@ func TestWorkerStopKillsAProcessThatIgnoresTerm(t *testing.T) {
 	set.KillGrace = 300 * time.Millisecond
 	// The fake server is a whole test binary. Under a large test set on a
 	// loaded machine its start can exceed the short default, so give it the
-	// same wider bound as the other harness tests. It only delays a failure.
+	// same wider bound as the other harness tests. The start has no deadline of
+	// its own here (startWorkerNode), but the owner's call waits for it at most
+	// StartTimeout plus a minute (local.go).
 	set.StartTimeout = scaled(30 * time.Second)
 	w := startWorkerNode(t, g, set, nil)
 	repo := newRepo(t, "shop")
@@ -735,8 +737,9 @@ func TestBusyWorkerIsNotIdle(t *testing.T) {
 	set := shortSet
 	set.Idle = time.Hour
 	// The fake server is a race-built test binary. On a loaded host its start
-	// can take longer than the short default, so the start bound is wider. It
-	// only applies when a start fails.
+	// can take longer than the short default, so the start bound is wider. The
+	// start has no deadline of its own here (startWorkerNode), but the owner's
+	// call waits for it at most StartTimeout plus a minute (local.go).
 	set.StartTimeout = scaled(30 * time.Second)
 	w := startWorkerNode(t, g, set, nil)
 	repo := newRepo(t, "shop")

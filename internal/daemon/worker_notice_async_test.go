@@ -23,8 +23,9 @@ func TestWorkerBlockedEndNoticeDoesNotDelayIdleLimit(t *testing.T) {
 	set := shortSet
 	set.Idle, set.MaxAge = time.Hour, 24*time.Hour
 	// The fake server is a race-built test binary. On a loaded host its start
-	// can take longer than the short default, so the start bound is wider. It
-	// only applies when a start fails.
+	// can take longer than the short default, so the start bound is wider. The
+	// start has no deadline of its own here (startWorkerNode), but the owner's
+	// call waits for it at most StartTimeout plus a minute (local.go).
 	set.StartTimeout = scaled(30 * time.Second)
 	w := startWorkerNode(t, g, set, func(c *Config) {
 		c.testGatewayCall = func(ctx context.Context, method string, params any) (json.RawMessage, bool, error) {

@@ -27,6 +27,11 @@ const helperEnv = "AGENT_NET_TEST_MCP_SERVER"
 // TestMain lets the test binary double as a stdio MCP server: a hosted server
 // is started with this binary and the helper variable set.
 func TestMain(m *testing.M) {
+	// Every temp folder of the package is resolved before any test or helper
+	// process runs, so paths built from t.TempDir match the resolved paths the
+	// daemon reports (see resolveTempDirs).
+	resolveTempDirs()
+
 	// A test daemon never installs or runs the owner's quota tools: each
 	// quota test puts a fake binary on the search path.
 
