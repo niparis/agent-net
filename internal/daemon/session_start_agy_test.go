@@ -1045,7 +1045,7 @@ func TestAgyPeerFirstMessageCanBeRepliedTo(t *testing.T) {
 	peer, peerID := helloPi(t, n.node, "writer", repo, true)
 	first := startFirstMessage{Text: "Give your opinion", From: peerID}
 	r := protocol.StartedSession{ID: "st_peer", Harness: "agy", Project: "shop", Path: repo, Status: "starting"}
-	if _, err := n.d.launchOwnerAgy(r, first, "", "", "", false, false); err != nil {
+	if _, err := n.d.launchOwnerAgy(context.Background(), r, first, "", "", "", false, false); err != nil {
 		t.Fatal(err)
 	}
 	id := agyPromptReplyID(t, log)

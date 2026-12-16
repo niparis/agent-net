@@ -14,6 +14,13 @@ import (
 func testTaskAfterFailedRevision(t *testing.T) (*deliveryRig, string) {
 	t.Helper()
 	r := setupMergerRig(t)
+	// The test slot fact names each session from the gateway record, so the
+	// sessions carry the names the slot report uses for them.
+	for id, name := range map[string]string{r.worker: "scout", r.deepseek: "relay"} {
+		if _, err := r.s.RenameSession(id, name); err != nil {
+			t.Fatal(err)
+		}
+	}
 	r.g.store.machineFacts = r.g.stepMachineFacts
 	r.g.usage.set(r.a, r.s.now(), protocol.UsageReport{
 		Machine: protocol.MachineUsage{Cores: 16, CPUAvg: 42, Load: [3]float64{1.2, 2.5, 3.1}},

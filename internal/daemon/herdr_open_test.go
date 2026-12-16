@@ -566,7 +566,14 @@ func TestEnterRemoteViewReusesAgentNetTab(t *testing.T) {
 			t.Fatalf("plan %d %+v, want argv %v", i, p, want)
 		}
 	}
-	requireHerdrOpened(t, remoteLog, "garden", "attach", "job_42")
+	// The tab carries the session's current agent-net name, as the session list
+	// shows it. The fixture registers only a harness title, which is not the
+	// name (decision 0024).
+	view, err := remote.d.agentView(context.Background(), id)
+	if err != nil || view.Profile.Name == "" {
+		t.Fatalf("the session's name: %+v %v", view, err)
+	}
+	requireHerdrOpened(t, remoteLog, view.Profile.Name, "attach", "job_42")
 	requireNoHerdrCalls(t, localLog)
 	if raw := string(mustRead(t, remoteLog)); strings.Count(raw, "create --label") != 1 || !hasOwnHerdrCall(t, remoteLog, "tab focus w1:t1") {
 		t.Fatalf("second enter duplicated the tab: %s", raw)
