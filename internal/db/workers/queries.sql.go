@@ -478,6 +478,50 @@ func (q *Queries) EarlyQuitLevels(ctx context.Context, arg EarlyQuitLevelsParams
 	return items, nil
 }
 
+const endStaleStarts = `-- name: EndStaleStarts :execrows
+UPDATE worker_starts SET state='not_started', closed_at=?1, reason=?2
+WHERE worker_starts.state='open' AND worker_starts.session_id<>'' AND worker_starts.created_at<?3 AND NOT EXISTS(
+ SELECT 1 FROM sessions s WHERE s.id=worker_starts.session_id AND s.online=1)
+`
+
+type EndStaleStartsParams struct {
+	ClosedAt int64
+	Reason   string
+	Before   int64
+}
+
+// An open start older than the limit whose bound session is not online: its
+// machine is gone, and no live worker waits on it. A start with no session yet
+// may be queued by an older machine, so it is left alone. A starting start is
+// inside a relay call that ends within the relay wait, so only open starts are
+// taken.
+func (q *Queries) EndStaleStarts(ctx context.Context, arg EndStaleStartsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, endStaleStarts, arg.ClosedAt, arg.Reason, arg.Before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const endStartsOfEndedWorkers = `-- name: EndStartsOfEndedWorkers :execrows
+UPDATE worker_starts SET state='closed', closed_at=?1
+WHERE worker_starts.state IN ('open', 'starting') AND worker_starts.session_id<>'' AND EXISTS(
+ SELECT 1 FROM worker_runs r WHERE r.session_id=worker_starts.session_id AND r.ended_at*1000000000>=worker_starts.created_at)
+`
+
+// A start whose worker ended after the start was made. The worker ran, so the
+// start did succeed, and it closes as a normal start does: it is not a failure.
+// A run that ended before the start was made, such as the run a continue
+// follows, does not count. worker_runs keeps seconds and worker_starts keeps
+// nanoseconds.
+func (q *Queries) EndStartsOfEndedWorkers(ctx context.Context, closedAt int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, endStartsOfEndedWorkers, closedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const enqueueQueuedStart = `-- name: EnqueueQueuedStart :execresult
 
 INSERT OR IGNORE INTO gateway_worker_queue(seq,id,caller,owner,request,created_at)
@@ -2280,8 +2324,11 @@ func (q *Queries) StartState(ctx context.Context, ref string) (StartStateRow, er
 }
 
 const startingStarts = `-- name: StartingStarts :many
-SELECT ref, owner, session_id, project, harness, title, created_at FROM worker_starts
-WHERE state IN ('open', 'starting') AND session_id<>'' ORDER BY created_at, ref
+SELECT ref, owner, session_id, project, harness, title, created_at FROM (
+ SELECT ref, owner, session_id, project, harness, title, created_at,
+  ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY created_at DESC, rowid DESC) AS rn
+ FROM worker_starts WHERE state IN ('open', 'starting') AND session_id<>'')
+WHERE rn=1 ORDER BY created_at, ref
 `
 
 type StartingStartsRow struct {
@@ -2295,7 +2342,8 @@ type StartingStartsRow struct {
 }
 
 // A start whose launch named a session and has not ended: its worktree is
-// being checked out, or its task is on the way.
+// being checked out, or its task is on the way. Two starts that name one
+// session are listed once, the newer one.
 func (q *Queries) StartingStarts(ctx context.Context) ([]StartingStartsRow, error) {
 	rows, err := q.db.QueryContext(ctx, startingStarts)
 	if err != nil {

@@ -1029,6 +1029,18 @@ func UnknownStarts(q DBTX, before int64) ([]StartRef, error) {
 // ResetStartingStarts sets every claimed start back to open.
 func ResetStartingStarts(q DBTX) error { return New(q).ResetStartingStarts(stmtCtx) }
 
+// EndStartsOfEndedWorkers closes the open or starting starts whose worker run
+// ended after they were made, and returns how many it closed.
+func EndStartsOfEndedWorkers(q DBTX, closedAt int64) (int64, error) {
+	return New(q).EndStartsOfEndedWorkers(stmtCtx, closedAt)
+}
+
+// EndStaleStarts ends the open starts made before a time whose session is not
+// online, and returns how many it ended.
+func EndStaleStarts(q DBTX, before, closedAt int64, reason string) (int64, error) {
+	return New(q).EndStaleStarts(stmtCtx, EndStaleStartsParams{Before: before, ClosedAt: closedAt, Reason: reason})
+}
+
 // nullInt binds an optional integer column.
 func nullInt(v *int64) sql.NullInt64 {
 	if v == nil {

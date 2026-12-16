@@ -468,7 +468,7 @@ Worker runs, their quality and cost, and the data the picker reads.
 - **Written by:** `gateway/brief_check.go`, `gateway/brief_launch.go`, `gateway/session_replace.go`, `gateway/store.go`, `gateway/worker_starts.go`
 - **Read by:** `gateway/brief_check.go`, `gateway/brief_launch.go`, `gateway/context_resolver.go`, `gateway/graph_lifecycle.go`, `gateway/model_unavailable.go`, `gateway/track.go`, `gateway/worker_starts.go`
 - **Shown in:** tool `agent_worker_start`; tool `agent_workers_find`
-- **Kept:** Closed starts are deleted after 30 days, when the next start is recorded.
+- **Kept:** Closed starts are deleted after 30 days, when the next start is recorded. An open start whose machine never reports it is settled by the gateway's minute loop. When its worker has ended, the start is closed, since the worker ran. After an hour, when the session it is bound to is not online, it is a not-started row with the reason. Both are deleted 30 days later like the others.
 
 ## Shared MCP servers
 

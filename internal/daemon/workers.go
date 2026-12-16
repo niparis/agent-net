@@ -853,6 +853,13 @@ func (d *Daemon) runWorkerStart(ctx context.Context, l protocol.WorkerLaunch, se
 		w.startDone = make(chan struct{})
 		sid := w.sessionID
 		d.wmu.Unlock()
+		// The checkout goes on after this answer. The report that the start did
+		// not begin is kept before the goroutine starts, so a daemon that dies
+		// during the checkout leaves it for the next daemon, as an accepted start
+		// does (holdAcceptedStart). It is dropped once the gateway has the task.
+		if l.StartRef != "" {
+			d.holdStartOutcome(notStartedOutcomeKey(l.StartRef), outcomeNotStarted, protocol.WorkerNotStarted{Ref: l.StartRef, Owner: l.Owner, Project: l.Project, Harness: l.Harness, Reason: restartedStartNote, Permissions: l.Permissions})
+		}
 		d.wg.Add(1)
 		transferredBase = true
 		go func() {
@@ -873,6 +880,10 @@ func (d *Daemon) runWorkerStart(ctx context.Context, l protocol.WorkerLaunch, se
 				return
 			}
 			err = d.sendQueuedStart(d.ctoCtx, w, protocol.WorkerQueuedStart{Ref: l.StartRef, Owner: l.Owner, SessionID: out.SessionID, Harness: l.Harness, Project: l.Project, Task: l.Task, Worktree: out.Worktree, Branch: out.Branch, Base: l.Base, ProjectRules: out.ProjectRules, Permissions: l.Permissions, OSSandbox: out.OSSandbox, FromCTO: l.FromCTO})
+			if err == nil && l.StartRef != "" {
+				// The gateway has the task, so the start is closed and its report is no longer owed.
+				d.st.dropStartOutcome(notStartedOutcomeKey(l.StartRef))
+			}
 			if errors.Is(err, errWorkerEnded) {
 				d.notStarted(d.ctoCtx, l, "the worker ended before its task was sent")
 				return
