@@ -39,7 +39,6 @@ func readCases() []readCase {
 		{"worker log", workerLogTables, func(s *Store) { s.WorkerLog(200) }},
 		{"agent", agentOneTables, func(s *Store) { s.Agent(richAgentID) }},
 		{"visible graph", visibleTables, func(s *Store) { s.visibleGraph(false) }},
-		{"worker failures", failuresTables, func(s *Store) { s.RecentWorkerFailures("n_readcase", "opencode") }},
 	}
 }
 

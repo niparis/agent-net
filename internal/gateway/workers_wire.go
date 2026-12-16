@@ -196,7 +196,6 @@ const (
 
 var (
 	workerLogTables = tableUnion(workers.WorkerLogOwnTables, agentListTables)
-	failuresTables  = workers.FailuresTables
 	pickerTables    = workers.PickerTables
 )
 
