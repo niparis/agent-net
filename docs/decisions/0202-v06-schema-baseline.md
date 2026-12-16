@@ -2,6 +2,8 @@
 
 Date: 2026-11-28
 Status: Built. The owner approved it as cut #4 of the v0.6 simplification.
+Superseded for the baseline number by decision
+[0232](0232-v06-schema-baseline-at-280.md).
 
 ## Context
 

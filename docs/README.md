@@ -53,7 +53,7 @@ These files record how the project was planned and built. They are kept for cont
 - [0183](decisions/0183-worker-tables-rework.md): approved 2026-11-21. Fold nine worker and picker tables into the rows they describe, and remove the delegation policy.
 - [0203](decisions/0203-composable-role-sessions.md): approved 2026-11-29, built. CTO and chief of staff declare a composable `roleSpec` that differs only in MCP profile, initial prompt, skills, folder, model list and gateway pin. The chief and the CTO's Claude, Codex and OpenCode runtimes run on the shared engine, and the CTO's harness switch and harness pick use it. The end-to-end checks and dead-code removal are done.
 - [0204](decisions/0204-learned-task-needs.md): done 2026-12-01. The browser routing rules are deleted: the picker no longer guesses what a task needs or what a harness can do with a browser, and every harness stays a candidate.
-- [0202](decisions/0202-v06-schema-baseline.md): built 2026-11-28. v0.6 makes a new gateway database from one baseline, `schema.sql`, the exact version 261 schema, and refuses a database older than v0.5.185.
+- [0202](decisions/0202-v06-schema-baseline.md): built 2026-11-28. v0.6 makes a new gateway database from one baseline, `schema.sql`, the exact version 261 schema, and refuses a database older than v0.5.185. Superseded for the baseline number by [0232](decisions/0232-v06-schema-baseline-at-280.md).
 - [0222](decisions/0222-remove-the-chief-of-staff.md): the chief of staff is removed. What went to it goes to the CTO session. Replaces 0114 and 0201.
 - [0226](decisions/0226-codex-cto-on-the-shared-app-server.md): the Codex CTO is a thread of the shared app server, with `agent-net cto-mcp --codex`; OpenCode no longer runs the CTO. Amends 0157 and 0203.
 - [0227](decisions/0227-claude-cto-is-an-ordinary-background-session.md): the Claude CTO is an ordinary `claude --bg` session; its private job engine is gone. Amends 0171 and 0203.
@@ -99,6 +99,7 @@ These files record how the project was planned and built. They are kept for cont
 - [0022](decisions/0022-component-graph-and-cto.md): built. A graph of components with charters, edges with modes, and a CTO agent in the TUI that changes it by conversation.
 - [0230](decisions/0230-remove-maturity.md): the maturity levels, their defaults and the `maturity` charter fields are gone; node rules are plain settings. Removes the retired `delivery.handback_check` setting. Amends 0022 and 0086.
 - [0231](decisions/0231-drop-the-dead-schema.md): migration 280 drops the tables and columns nothing reads or writes, then vacuums once. Step 1 of the database reset.
+- [0232](decisions/0232-v06-schema-baseline-at-280.md): the schema baseline moves to version 280; a file from 1 to 279 is refused and names v0.6.81. Supersedes 0202 for the baseline number. Step 2 of the database reset.
 - [0023](decisions/0023-model-lists-for-every-harness.md): model lists for every harness, loose names resolved for all of them, recent success ranking, and the start gap counting only starts that ran.
 - [0024](decisions/0024-session-names.md): a session's name is its project name, duplicates get ` 2`/` 3`, workers are `<project> worker <n>`, and a harness title goes to TASK.
 - [0032](decisions/0032-enter-enters-the-session.md): Enter opens the selected session (like `e`); the read-only conversation view is removed.

@@ -1,9 +1,6 @@
 index agent_loops_session ON agent_loops
 CREATE INDEX agent_loops_session ON agent_loops(session_id)
 
-index agents_team ON agents
-CREATE INDEX agents_team ON agents(team_id)
-
 index app_tokens_app ON app_tokens
 CREATE INDEX app_tokens_app ON app_tokens (app_id)
 
@@ -19,14 +16,14 @@ CREATE UNIQUE INDEX apps_active_name ON apps (name) WHERE revoked_at IS NULL AND
 index apps_client ON apps
 CREATE INDEX apps_client ON apps (client_id)
 
-index charter_drafts_key ON charter_drafts
-CREATE INDEX charter_drafts_key ON charter_drafts(level,scope,attr,status)
-
 index deliveries_at ON deliveries
 CREATE INDEX deliveries_at ON deliveries (at)
 
 index deliveries_message_state ON deliveries
 CREATE INDEX deliveries_message_state ON deliveries(message_id, state, id)
+
+index delivery_changes_caller ON delivery_changes
+CREATE INDEX delivery_changes_caller ON delivery_changes (caller, state, revision)
 
 index delivery_changes_open_branch ON delivery_changes
 CREATE UNIQUE INDEX delivery_changes_open_branch ON delivery_changes(project, branch) WHERE state = 'open'
@@ -39,6 +36,12 @@ CREATE INDEX delivery_evidence_change ON delivery_evidence(change_id, seq)
 
 index delivery_evidence_session ON delivery_evidence
 CREATE INDEX delivery_evidence_session ON delivery_evidence(by_session, at)
+
+index delivery_test_runs_change ON delivery_test_runs
+CREATE INDEX delivery_test_runs_change ON delivery_test_runs(change_id, revision, seq)
+
+index delivery_test_runs_head ON delivery_test_runs
+CREATE INDEX delivery_test_runs_head ON delivery_test_runs(head_commit, exit_code)
 
 index events_at ON events
 CREATE INDEX events_at ON events (at)
@@ -64,17 +67,20 @@ CREATE INDEX friction_read ON friction(id DESC, project, area, created_at, sessi
 index friction_recent ON friction
 CREATE INDEX friction_recent ON friction(created_at DESC, id DESC)
 
-index graph_history_node ON graph_history
-CREATE INDEX graph_history_node ON graph_history(node, id)
-
 index graph_outcomes_edge ON graph_outcomes
 CREATE INDEX graph_outcomes_edge ON graph_outcomes(source, target, at)
 
 index graph_outcomes_overrule_msg ON graph_outcomes
 CREATE INDEX graph_outcomes_overrule_msg ON graph_outcomes(overrule_message_id) WHERE overrule_message_id<>''
 
+index messages_agent_net_pending ON messages
+CREATE INDEX messages_agent_net_pending ON messages (sender, idem_key) WHERE sender='agent-net' AND state IN ('stored','dispatched')
+
 index messages_author_time ON messages
 CREATE INDEX messages_author_time ON messages(sender, created_at)
+
+index messages_batch_id ON messages
+CREATE INDEX messages_batch_id ON messages(batch_id) WHERE batch_id<>''
 
 index messages_conv ON messages
 CREATE INDEX messages_conv ON messages (conversation_id)
@@ -90,9 +96,6 @@ CREATE INDEX messages_normal_threads ON messages
  (pair_gid, created_at, conversation_id, worker_lifecycle, blocked, sender, owner_approved)
  WHERE worker_side = ''
 
-index messages_owner_prompt ON messages
-CREATE INDEX messages_owner_prompt ON messages (created_at) WHERE owner_prompt <> ''
-
 index messages_pair ON messages
 CREATE INDEX messages_pair ON messages (sender, recipient, type)
 
@@ -103,11 +106,17 @@ CREATE INDEX messages_pair_gid ON messages
 index messages_recipient ON messages
 CREATE INDEX messages_recipient ON messages (recipient, created_at)
 
+index messages_requests_due ON messages
+CREATE INDEX messages_requests_due ON messages (state, created_at) WHERE type='request'
+
 index messages_sender ON messages
 CREATE INDEX messages_sender ON messages (sender, created_at)
 
 index messages_state ON messages
 CREATE INDEX messages_state ON messages (state)
+
+index messages_step_ask ON messages
+CREATE INDEX messages_step_ask ON messages (idem_key) WHERE idem_key GLOB 'owner_item:step:*'
 
 index messages_waiting ON messages
 CREATE INDEX messages_waiting ON messages (recipient, state, batch_id)
@@ -131,24 +140,6 @@ CREATE INDEX messages_worker_side ON messages
 index nodes_code_hash ON nodes
 CREATE INDEX nodes_code_hash ON nodes (code_hash) WHERE code_hash <> ''
 
-index nudge_fires_message ON nudge_fires
-CREATE UNIQUE INDEX nudge_fires_message ON nudge_fires(message_id)
-
-index nudge_fires_recent ON nudge_fires
-CREATE INDEX nudge_fires_recent ON nudge_fires(fired_at, followed_at)
-
-index nudge_fires_recipient ON nudge_fires
-CREATE INDEX nudge_fires_recipient ON nudge_fires(recipient, followed_at, fired_at)
-
-index nudge_pauses_active ON nudge_pauses
-CREATE INDEX nudge_pauses_active ON nudge_pauses(kind,agent_id,team_id) WHERE ended_at=0
-
-index nudge_repo_sessions_limited ON sessions
-CREATE INDEX nudge_repo_sessions_limited ON sessions(repo_id,limited_until)
-
-index nudge_sessions_limited ON sessions
-CREATE INDEX nudge_sessions_limited ON sessions(agent_id,limited_until)
-
 index oauth_attempts_source ON oauth_attempts
 CREATE INDEX oauth_attempts_source ON oauth_attempts (kind, source, at)
 
@@ -167,23 +158,14 @@ CREATE UNIQUE INDEX oauth_pending_user_code ON oauth_pending (user_code) WHERE s
 index repos_merger_session ON repos
 CREATE UNIQUE INDEX repos_merger_session ON repos(merger_session) WHERE merger_session<>''
 
-index repos_team ON repos
-CREATE INDEX repos_team ON repos(team_id)
+index sessions_online_workers ON sessions
+CREATE INDEX sessions_online_workers ON sessions (online) WHERE online=1 AND worker<>''
 
 index sessions_seen ON sessions
 CREATE INDEX sessions_seen ON sessions (online, last_seen)
 
-index skill_archive_content ON skill_archive
-CREATE UNIQUE INDEX skill_archive_content ON skill_archive(name, hash)
-
-index skill_archive_in_use ON skill_archive
-CREATE UNIQUE INDEX skill_archive_in_use ON skill_archive(name) WHERE in_use=1
-
-index skill_archive_live ON skill_archive
-CREATE INDEX skill_archive_live ON skill_archive(name, removed_at)
-
-index skill_node_lists_node ON skill_node_lists
-CREATE INDEX skill_node_lists_node ON skill_node_lists(level, scope)
+index sessions_stall_scan ON sessions
+CREATE INDEX sessions_stall_scan ON sessions (harness) WHERE online=1 AND worker='' AND waiting=''
 
 index sqlite_autoindex_agent_loops_1 ON agent_loops
 
@@ -212,7 +194,13 @@ index sqlite_autoindex_delivery_revisions_1 ON delivery_revisions
 index sqlite_autoindex_delivery_step_tasks_1 ON delivery_step_tasks
 
 
+index sqlite_autoindex_delivery_test_runs_1 ON delivery_test_runs
+
+
 index sqlite_autoindex_gateway_state_1 ON gateway_state
+
+
+index sqlite_autoindex_gateway_worker_queue_1 ON gateway_worker_queue
 
 
 index sqlite_autoindex_graph_edges_1 ON graph_edges
@@ -222,9 +210,6 @@ index sqlite_autoindex_graph_outcomes_1 ON graph_outcomes
 
 
 index sqlite_autoindex_mcp_servers_1 ON mcp_servers
-
-
-index sqlite_autoindex_member_blocked_notices_1 ON member_blocked_notices
 
 
 index sqlite_autoindex_messages_1 ON messages
@@ -248,9 +233,6 @@ index sqlite_autoindex_nodes_1 ON nodes
 index sqlite_autoindex_nodes_2 ON nodes
 
 
-index sqlite_autoindex_nudge_pauses_1 ON nudge_pauses
-
-
 index sqlite_autoindex_oauth_codes_1 ON oauth_codes
 
 
@@ -261,12 +243,6 @@ index sqlite_autoindex_pick_candidates_1 ON pick_candidates
 
 
 index sqlite_autoindex_pick_quota_1 ON pick_quota
-
-
-index sqlite_autoindex_playbook_1 ON playbook
-
-
-index sqlite_autoindex_project_bar_rules_1 ON project_bar_rules
 
 
 index sqlite_autoindex_projects_1 ON projects
@@ -284,28 +260,7 @@ index sqlite_autoindex_sessions_1 ON sessions
 index sqlite_autoindex_sessions_2 ON sessions
 
 
-index sqlite_autoindex_setting_history_1 ON setting_history
-
-
 index sqlite_autoindex_setting_values_1 ON setting_values
-
-
-index sqlite_autoindex_skill_archive_1 ON skill_archive
-
-
-index sqlite_autoindex_skill_archive_blocks_1 ON skill_archive_blocks
-
-
-index sqlite_autoindex_skill_changes_1 ON skill_changes
-
-
-index sqlite_autoindex_skill_node_lists_1 ON skill_node_lists
-
-
-index sqlite_autoindex_standing_orders_1 ON standing_orders
-
-
-index sqlite_autoindex_teams_1 ON teams
 
 
 index sqlite_autoindex_transfers_1 ON transfers
@@ -314,14 +269,8 @@ index sqlite_autoindex_transfers_1 ON transfers
 index sqlite_autoindex_worker_assessments_1 ON worker_assessments
 
 
-index sqlite_autoindex_worker_ratings_1 ON worker_ratings
-
-
 index sqlite_autoindex_worker_starts_1 ON worker_starts
 
-
-index standing_orders_note_name ON standing_orders
-CREATE UNIQUE INDEX standing_orders_note_name ON standing_orders(scope, scope_ref, name) WHERE name<>''
 
 index transfers_expires ON transfers
 CREATE INDEX transfers_expires ON transfers(expires_at)
@@ -353,9 +302,6 @@ CREATE INDEX worker_runs_node ON worker_runs (node_id, harness, model, ended_at)
 index worker_runs_session ON worker_runs
 CREATE INDEX worker_runs_session ON worker_runs (session_id, id)
 
-index worker_starts_legacy_ref ON worker_starts
-CREATE INDEX worker_starts_legacy_ref ON worker_starts(legacy_ref) WHERE legacy_ref <> ''
-
 table agent_loops ON agent_loops
 CREATE TABLE agent_loops (
  node TEXT PRIMARY KEY,
@@ -376,7 +322,7 @@ CREATE TABLE agent_loops (
  last_result TEXT NOT NULL DEFAULT '')
 
 table agents ON agents
-CREATE TABLE agents (id TEXT PRIMARY KEY, display_name TEXT NOT NULL, role TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, tombstone INTEGER NOT NULL DEFAULT 0, lead_level INTEGER NOT NULL DEFAULT 0, lead_session TEXT, settings_token TEXT NOT NULL DEFAULT '', team_id TEXT NOT NULL DEFAULT '')
+CREATE TABLE agents (id TEXT PRIMARY KEY, display_name TEXT NOT NULL, role TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, tombstone INTEGER NOT NULL DEFAULT 0, lead_session TEXT)
 
 table app_tokens ON app_tokens
 CREATE TABLE app_tokens (
@@ -392,19 +338,6 @@ CREATE TABLE apps (
  redirect_uris TEXT NOT NULL DEFAULT '[]',
  created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER,
  grants TEXT NOT NULL DEFAULT '[]', grant_types TEXT NOT NULL DEFAULT '[]', response_types TEXT NOT NULL DEFAULT '[]', token_endpoint_auth_method TEXT NOT NULL DEFAULT 'none', source TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'approved' CHECK (state IN ('registered','approved')))
-
-table charter_drafts ON charter_drafts
-CREATE TABLE "charter_drafts" (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- level TEXT NOT NULL CHECK(level IN ('repo','agent','team','bar')),
- scope TEXT NOT NULL, attr TEXT NOT NULL, value TEXT NOT NULL,
- source TEXT NOT NULL, source_hash TEXT NOT NULL DEFAULT '',
- status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('asked','pending','accepted','rejected','superseded')),
- drafted_by TEXT NOT NULL DEFAULT '',
- created_at INTEGER NOT NULL,
- decided_at INTEGER NOT NULL DEFAULT 0, decided_by TEXT NOT NULL DEFAULT '',
- asked_at INTEGER NOT NULL DEFAULT 0
-)
 
 table charter_values ON charter_values
 CREATE TABLE "charter_values" (
@@ -429,7 +362,7 @@ CREATE TABLE delivery_changes (
  title TEXT NOT NULL DEFAULT '', difficulty TEXT NOT NULL DEFAULT '',
  state TEXT NOT NULL CHECK (state IN ('open', 'merged', 'done', 'stopped')),
  merged_commit TEXT NOT NULL DEFAULT '',
- created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0, risk INTEGER NOT NULL DEFAULT 0, sensitive_path TEXT NOT NULL DEFAULT '', done TEXT NOT NULL DEFAULT '[]')
+ created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0, done TEXT NOT NULL DEFAULT '[]')
 
 table delivery_evidence ON delivery_evidence
 CREATE TABLE delivery_evidence (
@@ -456,8 +389,24 @@ CREATE TABLE delivery_step_tasks (
  change_id TEXT NOT NULL, revision INTEGER NOT NULL, step TEXT NOT NULL,
  for_step TEXT NOT NULL DEFAULT '', after_merge INTEGER NOT NULL DEFAULT 0,
  owner_node TEXT NOT NULL, claimed_by TEXT NOT NULL DEFAULT '',
- created_at INTEGER NOT NULL, urgent INTEGER NOT NULL DEFAULT 0, last_notice_at INTEGER NOT NULL DEFAULT 0, stuck_notified INTEGER NOT NULL DEFAULT 0, waiting_reason TEXT NOT NULL DEFAULT '', waiting_at INTEGER NOT NULL DEFAULT 0, waiting_until INTEGER NOT NULL DEFAULT 0, last_notice_due_at INTEGER NOT NULL DEFAULT 0, notices TEXT NOT NULL DEFAULT '{}', delegates TEXT NOT NULL DEFAULT '[]',
+ created_at INTEGER NOT NULL, urgent INTEGER NOT NULL DEFAULT 0, last_notice_at INTEGER NOT NULL DEFAULT 0, notices TEXT NOT NULL DEFAULT '{}', delegates TEXT NOT NULL DEFAULT '[]',
  PRIMARY KEY(change_id, revision, step, for_step, after_merge))
+
+table delivery_test_runs ON delivery_test_runs
+CREATE TABLE delivery_test_runs (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,
+ id TEXT NOT NULL UNIQUE,
+ change_id TEXT NOT NULL,
+ revision INTEGER NOT NULL,
+ session TEXT NOT NULL,
+ command TEXT NOT NULL,
+ cwd TEXT NOT NULL DEFAULT '',
+ head_commit TEXT NOT NULL DEFAULT '',
+ exit_code INTEGER NOT NULL,
+ duration_ms INTEGER NOT NULL,
+ started_at INTEGER NOT NULL,
+ at INTEGER NOT NULL
+)
 
 table events ON events
 CREATE TABLE events (
@@ -482,14 +431,17 @@ CREATE TABLE friction (
 table gateway_state ON gateway_state
 CREATE TABLE gateway_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0)
 
+table gateway_worker_queue ON gateway_worker_queue
+CREATE TABLE gateway_worker_queue (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, caller TEXT NOT NULL, owner TEXT NOT NULL,
+ request TEXT NOT NULL, created_at INTEGER NOT NULL
+)
+
 table graph_edges ON graph_edges
 CREATE TABLE graph_edges (source TEXT NOT NULL, target TEXT NOT NULL, kind TEXT NOT NULL, mode TEXT NOT NULL, rule TEXT NOT NULL, source_kind TEXT NOT NULL DEFAULT '', target_kind TEXT NOT NULL DEFAULT '', PRIMARY KEY(source, target, kind))
 
-table graph_history ON graph_history
-CREATE TABLE graph_history (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, node TEXT NOT NULL, attr TEXT NOT NULL, old_value TEXT NOT NULL, new_value TEXT NOT NULL, at INTEGER NOT NULL, actor TEXT NOT NULL, source_kind TEXT NOT NULL DEFAULT '', target_kind TEXT NOT NULL DEFAULT '')
-
 table graph_outcomes ON graph_outcomes
-CREATE TABLE graph_outcomes (source TEXT NOT NULL, target TEXT NOT NULL, message_id TEXT NOT NULL, reply_id TEXT NOT NULL PRIMARY KEY, outcome TEXT NOT NULL, reason TEXT NOT NULL, redirect_to TEXT NOT NULL, recommendation TEXT NOT NULL, at INTEGER NOT NULL, resolution TEXT NOT NULL DEFAULT '', overruled INTEGER NOT NULL DEFAULT 0, overrule_message_id TEXT NOT NULL DEFAULT '')
+CREATE TABLE graph_outcomes (source TEXT NOT NULL, target TEXT NOT NULL, message_id TEXT NOT NULL, reply_id TEXT NOT NULL PRIMARY KEY, outcome TEXT NOT NULL, reason TEXT NOT NULL, recommendation TEXT NOT NULL, at INTEGER NOT NULL, resolution TEXT NOT NULL DEFAULT '', overrule_message_id TEXT NOT NULL DEFAULT '')
 
 table mcp_servers ON mcp_servers
 CREATE TABLE mcp_servers (
@@ -500,16 +452,12 @@ CREATE TABLE mcp_servers (
 	health TEXT NOT NULL DEFAULT 'unknown', health_detail TEXT NOT NULL DEFAULT '',
 	health_at INTEGER NOT NULL DEFAULT 0, tools TEXT NOT NULL DEFAULT '[]')
 
-table member_blocked_notices ON member_blocked_notices
-CREATE TABLE member_blocked_notices (
- session_id TEXT PRIMARY KEY, text_hash TEXT NOT NULL, at INTEGER NOT NULL, tick_hash TEXT NOT NULL DEFAULT '')
-
 table messages ON messages
 CREATE TABLE messages (
 	id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, parent_id TEXT NOT NULL DEFAULT '',
 	sender TEXT NOT NULL, recipient TEXT NOT NULL, type TEXT NOT NULL, body TEXT NOT NULL,
 	hop INTEGER NOT NULL, idem_key TEXT NOT NULL, created_at INTEGER NOT NULL,
-	expires_at INTEGER NOT NULL, state TEXT NOT NULL, sender_cto INTEGER NOT NULL DEFAULT 0, owner_approved INTEGER NOT NULL DEFAULT 0, approval_note TEXT NOT NULL DEFAULT '', reminded INTEGER NOT NULL DEFAULT 0, worker_task INTEGER, handed_off_by TEXT NOT NULL DEFAULT '', is_order INTEGER NOT NULL DEFAULT 0, urgent INTEGER NOT NULL DEFAULT 0, held_for_busy INTEGER NOT NULL DEFAULT 0, held_at INTEGER NOT NULL DEFAULT 0, batch_id TEXT NOT NULL DEFAULT '', batch_json TEXT NOT NULL DEFAULT '', withdrawn_at INTEGER NOT NULL DEFAULT 0, pair_gid TEXT NOT NULL DEFAULT '', worker_lifecycle INTEGER NOT NULL DEFAULT 0, blocked INTEGER NOT NULL DEFAULT 0, worker_side TEXT NOT NULL DEFAULT '', hold_kind TEXT NOT NULL DEFAULT '', hold_until INTEGER NOT NULL DEFAULT 0, files TEXT NOT NULL DEFAULT '', progress INTEGER NOT NULL DEFAULT 0, progress_until INTEGER NOT NULL DEFAULT 0, owner_prompt TEXT NOT NULL DEFAULT '', redirect_note TEXT NOT NULL DEFAULT '',
+	expires_at INTEGER NOT NULL, state TEXT NOT NULL, sender_cto INTEGER NOT NULL DEFAULT 0, owner_approved INTEGER NOT NULL DEFAULT 0, approval_note TEXT NOT NULL DEFAULT '', worker_task INTEGER, is_order INTEGER NOT NULL DEFAULT 0, urgent INTEGER NOT NULL DEFAULT 0, held_for_busy INTEGER NOT NULL DEFAULT 0, held_at INTEGER NOT NULL DEFAULT 0, batch_id TEXT NOT NULL DEFAULT '', batch_json TEXT NOT NULL DEFAULT '', withdrawn_at INTEGER NOT NULL DEFAULT 0, pair_gid TEXT NOT NULL DEFAULT '', worker_lifecycle INTEGER NOT NULL DEFAULT 0, blocked INTEGER NOT NULL DEFAULT 0, worker_side TEXT NOT NULL DEFAULT '', hold_kind TEXT NOT NULL DEFAULT '', hold_until INTEGER NOT NULL DEFAULT 0, files TEXT NOT NULL DEFAULT '', progress INTEGER NOT NULL DEFAULT 0, progress_until INTEGER NOT NULL DEFAULT 0, redirect_note TEXT NOT NULL DEFAULT '',
 	UNIQUE (sender, idem_key))
 
 table model_failures ON model_failures
@@ -533,38 +481,6 @@ CREATE TABLE nodes (
 	id TEXT PRIMARY KEY, hostname TEXT NOT NULL, os TEXT NOT NULL,
 	token_hash TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, version TEXT NOT NULL DEFAULT '', seen_at INTEGER NOT NULL DEFAULT 0, harnesses TEXT NOT NULL DEFAULT 'null', harnesses_at INTEGER NOT NULL DEFAULT 0, launch INTEGER NOT NULL DEFAULT -1, reported_hostname TEXT NOT NULL DEFAULT '', display_name TEXT NOT NULL DEFAULT '', removed INTEGER NOT NULL DEFAULT 0, pending_token_hash TEXT NOT NULL DEFAULT '', health_report TEXT NOT NULL DEFAULT '', health_reported_at INTEGER NOT NULL DEFAULT 0, tailscale_ip TEXT NOT NULL DEFAULT '', tailscale_updated_at INTEGER NOT NULL DEFAULT 0, time_zone TEXT NOT NULL DEFAULT '', time_zone_updated_at INTEGER NOT NULL DEFAULT 0, silence_dropped_at INTEGER NOT NULL DEFAULT 0, silence_asleep_from INTEGER NOT NULL DEFAULT 0, silence_asleep_to INTEGER NOT NULL DEFAULT 0, silence_silent_at INTEGER NOT NULL DEFAULT 0, graph_refs_supported INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'enrolled', code_hash TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL DEFAULT 0, used_at INTEGER NOT NULL DEFAULT 0)
 
-table nudge_fires ON nudge_fires
-CREATE TABLE nudge_fires (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- kind TEXT NOT NULL,
- recipient TEXT NOT NULL,
- agent_id TEXT NOT NULL DEFAULT '',
- team_id TEXT NOT NULL DEFAULT '',
- message_id TEXT NOT NULL,
- fired_at INTEGER NOT NULL,
- followed_at INTEGER NOT NULL DEFAULT 0,
- followed_kind TEXT NOT NULL DEFAULT '',
- checked_at INTEGER NOT NULL DEFAULT 0
-)
-
-table nudge_pauses ON nudge_pauses
-CREATE TABLE nudge_pauses (
- id TEXT PRIMARY KEY,
- kind TEXT NOT NULL,
- team_id TEXT NOT NULL DEFAULT '',
- agent_id TEXT NOT NULL DEFAULT '',
- until_at INTEGER NOT NULL DEFAULT 0,
- provider_reset INTEGER NOT NULL DEFAULT 0,
- reason TEXT NOT NULL DEFAULT '',
- created_at INTEGER NOT NULL,
- created_by TEXT NOT NULL,
- ended_at INTEGER NOT NULL DEFAULT 0,
- ended_by TEXT NOT NULL DEFAULT '',
- receipt TEXT NOT NULL,
- undo_action TEXT NOT NULL,
- CHECK ((team_id='') <> (agent_id=''))
-)
-
 table oauth_attempts ON oauth_attempts
 CREATE TABLE oauth_attempts (
  kind TEXT NOT NULL CHECK (kind IN ('code_miss', 'registration')),
@@ -583,7 +499,7 @@ CREATE TABLE oauth_pending (
  redirect_uri TEXT NOT NULL, code_challenge TEXT NOT NULL, state TEXT NOT NULL,
  resource TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
  status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'refused')),
- app_id TEXT NOT NULL DEFAULT '', approved_at INTEGER, browser_hash TEXT NOT NULL DEFAULT '', browser_expires_at INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT '')
+ app_id TEXT NOT NULL DEFAULT '', approved_at INTEGER, source TEXT NOT NULL DEFAULT '')
 
 table pick_candidates ON pick_candidates
 CREATE TABLE pick_candidates (
@@ -634,20 +550,6 @@ CREATE TABLE pick_quota (
  read TEXT NOT NULL,
  run_end TEXT NOT NULL DEFAULT '')
 
-table playbook ON playbook
-CREATE TABLE playbook (
-  subject_kind TEXT NOT NULL, subject TEXT NOT NULL, harness TEXT NOT NULL DEFAULT '',
-  note TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'owner', support INTEGER NOT NULL DEFAULT 0,
-  track_line TEXT NOT NULL DEFAULT '', pinned INTEGER NOT NULL DEFAULT 0,
-  stale INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-  PRIMARY KEY (subject_kind, subject, harness))
-
-table project_bar_rules ON project_bar_rules
-CREATE TABLE project_bar_rules (
-  project TEXT NOT NULL, n INTEGER NOT NULL, text TEXT NOT NULL,
-  source TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL,
-  PRIMARY KEY(project,n))
-
 table projects ON projects
 CREATE TABLE projects (
 	node_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
@@ -670,9 +572,8 @@ CREATE TABLE "repos" (
  created_at INTEGER NOT NULL,
  updated_at INTEGER NOT NULL,
  archived INTEGER NOT NULL DEFAULT 0,
- held_back TEXT NOT NULL DEFAULT '',
  lead_agent_id TEXT,
- team_id TEXT NOT NULL DEFAULT '', settings_token TEXT NOT NULL DEFAULT '', bar_next INTEGER NOT NULL DEFAULT 0, train_fails INTEGER NOT NULL DEFAULT 0, train_last_run TEXT NOT NULL DEFAULT '', merger_node TEXT NOT NULL DEFAULT '', merger_session TEXT NOT NULL DEFAULT ''
+ train_fails INTEGER NOT NULL DEFAULT 0, train_last_run TEXT NOT NULL DEFAULT '', merger_node TEXT NOT NULL DEFAULT '', merger_session TEXT NOT NULL DEFAULT ''
 )
 
 table schema_version ON schema_version
@@ -683,117 +584,18 @@ CREATE TABLE sessions (
 	id TEXT PRIMARY KEY, node_id TEXT NOT NULL, harness TEXT NOT NULL, native_id TEXT NOT NULL,
 	name TEXT NOT NULL DEFAULT '', cwd TEXT NOT NULL DEFAULT '', pid INTEGER NOT NULL DEFAULT 0,
 	status TEXT NOT NULL DEFAULT 'unknown', delivery TEXT NOT NULL DEFAULT '',
-	last_seen INTEGER NOT NULL, online INTEGER NOT NULL DEFAULT 0, repo_root TEXT NOT NULL DEFAULT '', repo_project TEXT NOT NULL DEFAULT '', repo_remote TEXT NOT NULL DEFAULT '', repo_branch TEXT NOT NULL DEFAULT '', repo_worktree TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', worker TEXT NOT NULL DEFAULT '', repo_description TEXT NOT NULL DEFAULT '', peer_trust INTEGER NOT NULL DEFAULT 0, delegation TEXT NOT NULL DEFAULT '', worker_started INTEGER NOT NULL DEFAULT 0, tools_version TEXT NOT NULL DEFAULT '', tools_old INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, waiting TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', graph_excluded INTEGER NOT NULL DEFAULT 0, last_active INTEGER NOT NULL DEFAULT 0, no_project INTEGER NOT NULL DEFAULT 0, worker_title TEXT NOT NULL DEFAULT '', worker_run_active INTEGER NOT NULL DEFAULT 1, agent_id TEXT REFERENCES agents(id), repo_id TEXT REFERENCES repos(id), worker_run_generation INTEGER NOT NULL DEFAULT 0, harness_activity INTEGER NOT NULL DEFAULT 0, harness_lost INTEGER NOT NULL DEFAULT 0, archived_at INTEGER NOT NULL DEFAULT 0, owner_used_at INTEGER NOT NULL DEFAULT 0, owner_uses INTEGER NOT NULL DEFAULT 0, pinned_at INTEGER NOT NULL DEFAULT 0, closed_at INTEGER NOT NULL DEFAULT 0, idle_compacted_at INTEGER NOT NULL DEFAULT 0, limited_until INTEGER NOT NULL DEFAULT 0, limited_reason TEXT NOT NULL DEFAULT '', worker_retained INTEGER NOT NULL DEFAULT 0, busy_since INTEGER NOT NULL DEFAULT 0, replaced_by TEXT NOT NULL DEFAULT '', last_compacted_reason TEXT NOT NULL DEFAULT '', owner_typed_at INTEGER NOT NULL DEFAULT 0, started_by TEXT NOT NULL DEFAULT 'owner', turn_error TEXT NOT NULL DEFAULT '', turn_error_at INTEGER NOT NULL DEFAULT 0, owner_prompt TEXT NOT NULL DEFAULT '', owner_prompt_at INTEGER NOT NULL DEFAULT 0, function TEXT NOT NULL DEFAULT '', capabilities TEXT NOT NULL DEFAULT '[]', task TEXT NOT NULL DEFAULT '', expertise TEXT NOT NULL DEFAULT '', task_started INTEGER NOT NULL DEFAULT 0, announced_at INTEGER NOT NULL DEFAULT 0, name_fixed INTEGER NOT NULL DEFAULT 0, announced_project TEXT NOT NULL DEFAULT '', check_active INTEGER NOT NULL DEFAULT 0, check_waiting INTEGER NOT NULL DEFAULT 0, check_more INTEGER NOT NULL DEFAULT 0, check_open INTEGER NOT NULL DEFAULT 0, check_msgs INTEGER NOT NULL DEFAULT 0, check_day TEXT NOT NULL DEFAULT '', check_day_count INTEGER NOT NULL DEFAULT 0, check_task_hash TEXT NOT NULL DEFAULT '', check_announced_at INTEGER NOT NULL DEFAULT 0, check_fingerprint TEXT NOT NULL DEFAULT '', wake_day TEXT NOT NULL DEFAULT '', wake_day_count INTEGER NOT NULL DEFAULT 0, wake_streak INTEGER NOT NULL DEFAULT 0, wake_open INTEGER NOT NULL DEFAULT 0, wake_msgs INTEGER NOT NULL DEFAULT 0, wake_failed_at INTEGER NOT NULL DEFAULT 0, wake_failed_reason TEXT NOT NULL DEFAULT '', wake_attempted_at INTEGER NOT NULL DEFAULT 0, rate_offered_at INTEGER NOT NULL DEFAULT 0, rate_asked INTEGER NOT NULL DEFAULT 0, requested_model TEXT NOT NULL DEFAULT '', stood_down TEXT NOT NULL DEFAULT '', stood_down_for TEXT NOT NULL DEFAULT '', stalled_since INTEGER NOT NULL DEFAULT 0, stall_asked_for INTEGER NOT NULL DEFAULT 0, stall_asked_at INTEGER NOT NULL DEFAULT 0, worker_stopped_at INTEGER NOT NULL DEFAULT 0, worker_stop_pending INTEGER NOT NULL DEFAULT 0,
+	last_seen INTEGER NOT NULL, online INTEGER NOT NULL DEFAULT 0, repo_root TEXT NOT NULL DEFAULT '', repo_project TEXT NOT NULL DEFAULT '', repo_remote TEXT NOT NULL DEFAULT '', repo_branch TEXT NOT NULL DEFAULT '', repo_worktree TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', worker TEXT NOT NULL DEFAULT '', repo_description TEXT NOT NULL DEFAULT '', peer_trust INTEGER NOT NULL DEFAULT 0, delegation TEXT NOT NULL DEFAULT '', worker_started INTEGER NOT NULL DEFAULT 0, tools_version TEXT NOT NULL DEFAULT '', tools_old INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, waiting TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', graph_excluded INTEGER NOT NULL DEFAULT 0, last_active INTEGER NOT NULL DEFAULT 0, no_project INTEGER NOT NULL DEFAULT 0, worker_title TEXT NOT NULL DEFAULT '', worker_run_active INTEGER NOT NULL DEFAULT 1, agent_id TEXT REFERENCES agents(id), repo_id TEXT REFERENCES repos(id), worker_run_generation INTEGER NOT NULL DEFAULT 0, harness_activity INTEGER NOT NULL DEFAULT 0, harness_lost INTEGER NOT NULL DEFAULT 0, archived_at INTEGER NOT NULL DEFAULT 0, owner_used_at INTEGER NOT NULL DEFAULT 0, owner_uses INTEGER NOT NULL DEFAULT 0, pinned_at INTEGER NOT NULL DEFAULT 0, closed_at INTEGER NOT NULL DEFAULT 0, idle_compacted_at INTEGER NOT NULL DEFAULT 0, limited_until INTEGER NOT NULL DEFAULT 0, limited_reason TEXT NOT NULL DEFAULT '', worker_retained INTEGER NOT NULL DEFAULT 0, busy_since INTEGER NOT NULL DEFAULT 0, replaced_by TEXT NOT NULL DEFAULT '', last_compacted_reason TEXT NOT NULL DEFAULT '', owner_typed_at INTEGER NOT NULL DEFAULT 0, started_by TEXT NOT NULL DEFAULT 'owner', turn_error TEXT NOT NULL DEFAULT '', turn_error_at INTEGER NOT NULL DEFAULT 0, function TEXT NOT NULL DEFAULT '', capabilities TEXT NOT NULL DEFAULT '[]', task TEXT NOT NULL DEFAULT '', expertise TEXT NOT NULL DEFAULT '', task_started INTEGER NOT NULL DEFAULT 0, announced_at INTEGER NOT NULL DEFAULT 0, name_fixed INTEGER NOT NULL DEFAULT 0, announced_project TEXT NOT NULL DEFAULT '', check_active INTEGER NOT NULL DEFAULT 0, check_waiting INTEGER NOT NULL DEFAULT 0, check_more INTEGER NOT NULL DEFAULT 0, check_open INTEGER NOT NULL DEFAULT 0, check_msgs INTEGER NOT NULL DEFAULT 0, check_day TEXT NOT NULL DEFAULT '', check_day_count INTEGER NOT NULL DEFAULT 0, check_task_hash TEXT NOT NULL DEFAULT '', check_announced_at INTEGER NOT NULL DEFAULT 0, check_fingerprint TEXT NOT NULL DEFAULT '', wake_day TEXT NOT NULL DEFAULT '', wake_day_count INTEGER NOT NULL DEFAULT 0, wake_streak INTEGER NOT NULL DEFAULT 0, wake_open INTEGER NOT NULL DEFAULT 0, wake_msgs INTEGER NOT NULL DEFAULT 0, wake_failed_at INTEGER NOT NULL DEFAULT 0, wake_failed_reason TEXT NOT NULL DEFAULT '', wake_attempted_at INTEGER NOT NULL DEFAULT 0, requested_model TEXT NOT NULL DEFAULT '', stood_down TEXT NOT NULL DEFAULT '', stood_down_for TEXT NOT NULL DEFAULT '', stalled_since INTEGER NOT NULL DEFAULT 0, stall_asked_for INTEGER NOT NULL DEFAULT 0, stall_asked_at INTEGER NOT NULL DEFAULT 0, worker_stopped_at INTEGER NOT NULL DEFAULT 0, worker_stop_pending INTEGER NOT NULL DEFAULT 0, folder_gone_at INTEGER NOT NULL DEFAULT 0, warning TEXT NOT NULL DEFAULT '',
 	UNIQUE (node_id, harness, native_id))
 
-table setting_history ON setting_history
-CREATE TABLE setting_history (
- revision INTEGER NOT NULL, seq INTEGER NOT NULL, key TEXT NOT NULL, level TEXT NOT NULL,
- scope TEXT NOT NULL, item TEXT NOT NULL DEFAULT '', old_value TEXT, new_value TEXT,
- actor TEXT NOT NULL, reason TEXT NOT NULL,
- cause TEXT NOT NULL CHECK (cause IN ('write', 'parent', 'undo', 'release', 'cutover')),
- undo_of INTEGER, at INTEGER NOT NULL, PRIMARY KEY (revision, seq),
- CHECK (old_value IS NOT NULL OR new_value IS NOT NULL))
-
 table setting_values ON setting_values
-CREATE TABLE setting_values (
- key TEXT NOT NULL, level TEXT NOT NULL CHECK (level IN ('network', 'team', 'repo', 'agent')),
+CREATE TABLE "setting_values" (
+ key TEXT NOT NULL, level TEXT NOT NULL CHECK (level IN ('network', 'team', 'repo', 'agent', 'machine')),
  scope TEXT NOT NULL, item TEXT NOT NULL DEFAULT '', value TEXT NOT NULL CHECK (json_valid(value)),
  revision INTEGER NOT NULL, PRIMARY KEY (key, level, scope, item),
  CHECK (level <> 'network' OR scope = 'network'))
 
-table skill_archive ON skill_archive
-CREATE TABLE skill_archive (
- name TEXT NOT NULL,
- version INTEGER NOT NULL,
- hash TEXT NOT NULL,
- content BLOB NOT NULL,
- description TEXT NOT NULL DEFAULT '',
- tokens INTEGER NOT NULL DEFAULT 0,
- source_kind TEXT NOT NULL DEFAULT 'machine',
- source_node TEXT NOT NULL DEFAULT '',
- source_path TEXT NOT NULL DEFAULT '',
- source_url TEXT NOT NULL DEFAULT '',
- source_commit TEXT NOT NULL DEFAULT '',
- source_session TEXT NOT NULL DEFAULT '',
- added_by TEXT NOT NULL DEFAULT '',
- added_at INTEGER NOT NULL,
- removed_at INTEGER NOT NULL DEFAULT 0, source_project TEXT NOT NULL DEFAULT '', context_tokens INTEGER NOT NULL DEFAULT 0, in_use INTEGER NOT NULL DEFAULT 0,
- PRIMARY KEY(name, version))
-
-table skill_archive_blocks ON skill_archive_blocks
-CREATE TABLE skill_archive_blocks (
- name TEXT NOT NULL,
- hash TEXT NOT NULL DEFAULT '',
- actor TEXT NOT NULL DEFAULT '',
- at INTEGER NOT NULL,
- PRIMARY KEY(name, hash))
-
-table skill_changes ON skill_changes
-CREATE TABLE skill_changes (
- id TEXT PRIMARY KEY,
- kind TEXT NOT NULL CHECK (kind IN ('archive', 'list')),
- action TEXT NOT NULL DEFAULT '',
- name TEXT NOT NULL DEFAULT '',
- version INTEGER NOT NULL DEFAULT 0,
- versions TEXT NOT NULL DEFAULT '[]',
- restored INTEGER NOT NULL DEFAULT 0,
- previous INTEGER NOT NULL DEFAULT 0,
- level TEXT NOT NULL DEFAULT '',
- scope TEXT NOT NULL DEFAULT '',
- before TEXT NOT NULL DEFAULT '',
- after TEXT NOT NULL DEFAULT '',
- actor TEXT NOT NULL DEFAULT '',
- at INTEGER NOT NULL,
- undone_at INTEGER NOT NULL DEFAULT 0)
-
-table skill_node_lists ON skill_node_lists
-CREATE TABLE skill_node_lists (
- level TEXT NOT NULL,
- scope TEXT NOT NULL DEFAULT '',
- name TEXT NOT NULL,
- action TEXT NOT NULL,
- pin INTEGER NOT NULL DEFAULT 0,
- added_by TEXT NOT NULL DEFAULT '',
- added_at INTEGER NOT NULL,
- PRIMARY KEY(level, scope, name))
-
 table sqlite_sequence ON sqlite_sequence
 CREATE TABLE sqlite_sequence(name,seq)
-
-table standing_order_history ON standing_order_history
-CREATE TABLE standing_order_history(order_id TEXT NOT NULL,text TEXT NOT NULL,tags TEXT NOT NULL,changed_at INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'order', area TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '')
-
-table standing_orders ON standing_orders
-CREATE TABLE standing_orders (
- id TEXT PRIMARY KEY, text TEXT NOT NULL, saved_at INTEGER NOT NULL,
- source TEXT NOT NULL DEFAULT 'owner', tags TEXT NOT NULL DEFAULT '[]', pinned INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT 'order', area TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '', action TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '', scope TEXT NOT NULL DEFAULT 'owner', scope_ref TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', used_at INTEGER NOT NULL DEFAULT 0, uses INTEGER NOT NULL DEFAULT 0, voided_at INTEGER NOT NULL DEFAULT 0, void_reason TEXT NOT NULL DEFAULT '')
-
-table standing_orders_fts ON standing_orders_fts
-CREATE VIRTUAL TABLE standing_orders_fts USING fts5(text,tags,content='standing_orders',content_rowid='rowid')
-
-table standing_orders_fts_config ON standing_orders_fts_config
-CREATE TABLE 'standing_orders_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID
-
-table standing_orders_fts_data ON standing_orders_fts_data
-CREATE TABLE 'standing_orders_fts_data'(id INTEGER PRIMARY KEY, block BLOB)
-
-table standing_orders_fts_docsize ON standing_orders_fts_docsize
-CREATE TABLE 'standing_orders_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)
-
-table standing_orders_fts_idx ON standing_orders_fts_idx
-CREATE TABLE 'standing_orders_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID
-
-table teams ON teams
-CREATE TABLE teams (
- id TEXT PRIMARY KEY,
- name TEXT NOT NULL,
- purpose TEXT NOT NULL DEFAULT '',
- owner_agent_id TEXT REFERENCES agents(id),
- active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
- created_at INTEGER NOT NULL,
- updated_at INTEGER NOT NULL
-, authority_mode TEXT NOT NULL DEFAULT 'charter_first', held_back TEXT NOT NULL DEFAULT '', asks_to TEXT NOT NULL DEFAULT 'owner', lead_merges TEXT NOT NULL DEFAULT 'off', settings_token TEXT NOT NULL DEFAULT '')
 
 table transfers ON transfers
 CREATE TABLE transfers (
@@ -828,22 +630,11 @@ CREATE TABLE worker_defects (
   note TEXT NOT NULL DEFAULT '',
   at INTEGER NOT NULL, severity INTEGER NOT NULL DEFAULT 1, cause TEXT NOT NULL DEFAULT '', escape_phase TEXT NOT NULL DEFAULT '', auto_change_id TEXT, auto_kind TEXT, auto_revision INTEGER, blame TEXT NOT NULL DEFAULT 'worker')
 
-table worker_ratings ON worker_ratings
-CREATE TABLE worker_ratings (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  run_id INTEGER NOT NULL DEFAULT 0,
-  session_id TEXT NOT NULL UNIQUE,
-  caller TEXT NOT NULL DEFAULT '',
-  rater_model TEXT NOT NULL DEFAULT '',
-  score INTEGER NOT NULL CHECK(score BETWEEN 1 AND 5),
-  note TEXT NOT NULL DEFAULT '',
-  at INTEGER NOT NULL)
-
 table worker_runs ON worker_runs
 CREATE TABLE worker_runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, node_id TEXT NOT NULL, session_id TEXT NOT NULL DEFAULT '',
   harness TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', outcome TEXT NOT NULL,
-  started_at INTEGER NOT NULL DEFAULT 0, ended_at INTEGER NOT NULL, run_seconds INTEGER NOT NULL DEFAULT 0, continue_count INTEGER NOT NULL DEFAULT 0, fix_count INTEGER NOT NULL DEFAULT 0, caller TEXT NOT NULL DEFAULT '', difficulty TEXT NOT NULL DEFAULT '', counters_known INTEGER NOT NULL DEFAULT 0, touches TEXT NOT NULL DEFAULT '', difficulty_used TEXT NOT NULL DEFAULT '', auto_continue_count INTEGER NOT NULL DEFAULT 0, task_id TEXT NOT NULL DEFAULT '', midrun_count INTEGER NOT NULL DEFAULT 0, caller_session_id TEXT NOT NULL DEFAULT '', caller_agent_id TEXT REFERENCES agents(id), files_changed INTEGER, lines_changed INTEGER, worker_complete INTEGER, early_quit INTEGER NOT NULL DEFAULT 0, struggle_failed INTEGER NOT NULL DEFAULT 0, struggle_repeats INTEGER NOT NULL DEFAULT 0, struggle_retries INTEGER NOT NULL DEFAULT 0, struggle_exploration INTEGER NOT NULL DEFAULT 0, struggle_env INTEGER NOT NULL DEFAULT 0, struggle_top TEXT NOT NULL DEFAULT '', struggle_trace TEXT NOT NULL DEFAULT '', struggle_capped INTEGER NOT NULL DEFAULT 0, cause TEXT NOT NULL DEFAULT '', usage_in REAL NOT NULL DEFAULT 0, usage_out REAL NOT NULL DEFAULT 0, usage_reasoning REAL NOT NULL DEFAULT 0, usage_cache_read REAL NOT NULL DEFAULT 0, usage_cache_write REAL NOT NULL DEFAULT 0, cost_usd REAL, run_generation INTEGER NOT NULL DEFAULT 0, proof_unavailable TEXT NOT NULL DEFAULT '', offered_at INTEGER NOT NULL DEFAULT 0, rate_asked INTEGER NOT NULL DEFAULT 0)
+  started_at INTEGER NOT NULL DEFAULT 0, ended_at INTEGER NOT NULL, run_seconds INTEGER NOT NULL DEFAULT 0, continue_count INTEGER NOT NULL DEFAULT 0, fix_count INTEGER NOT NULL DEFAULT 0, caller TEXT NOT NULL DEFAULT '', difficulty TEXT NOT NULL DEFAULT '', counters_known INTEGER NOT NULL DEFAULT 0, touches TEXT NOT NULL DEFAULT '', difficulty_used TEXT NOT NULL DEFAULT '', auto_continue_count INTEGER NOT NULL DEFAULT 0, task_id TEXT NOT NULL DEFAULT '', midrun_count INTEGER NOT NULL DEFAULT 0, caller_session_id TEXT NOT NULL DEFAULT '', caller_agent_id TEXT REFERENCES agents(id), files_changed INTEGER, lines_changed INTEGER, worker_complete INTEGER, early_quit INTEGER NOT NULL DEFAULT 0, cause TEXT NOT NULL DEFAULT '', usage_in REAL NOT NULL DEFAULT 0, usage_out REAL NOT NULL DEFAULT 0, usage_reasoning REAL NOT NULL DEFAULT 0, usage_cache_read REAL NOT NULL DEFAULT 0, usage_cache_write REAL NOT NULL DEFAULT 0, cost_usd REAL, run_generation INTEGER NOT NULL DEFAULT 0, proof_unavailable TEXT NOT NULL DEFAULT '')
 
 table worker_starts ON worker_starts
 CREATE TABLE "worker_starts" (
@@ -852,10 +643,9 @@ CREATE TABLE "worker_starts" (
  permissions TEXT NOT NULL DEFAULT '', session_id TEXT NOT NULL DEFAULT '',
  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'starting', 'closed', 'not_started', 'refused')),
  created_at INTEGER NOT NULL, closed_at INTEGER NOT NULL DEFAULT 0,
- legacy_ref TEXT NOT NULL DEFAULT '', launch_state TEXT NOT NULL DEFAULT '',
+ launch_state TEXT NOT NULL DEFAULT '',
  caller_agent_id TEXT REFERENCES agents(id), done TEXT NOT NULL DEFAULT '[]',
- brief_hash TEXT NOT NULL DEFAULT '', not_attempted_at INTEGER NOT NULL DEFAULT 0,
- task_key TEXT NOT NULL DEFAULT '', failures TEXT NOT NULL DEFAULT '', owner_choice TEXT NOT NULL DEFAULT '')
+ failures TEXT NOT NULL DEFAULT '', request TEXT NOT NULL DEFAULT '')
 
 trigger bot_agent_insert ON apps
 CREATE TRIGGER bot_agent_insert AFTER INSERT ON apps WHEN NEW.kind='bot' AND NEW.revoked_at IS NULL BEGIN
@@ -869,9 +659,7 @@ END
 
 trigger bot_agent_revoke ON apps
 CREATE TRIGGER bot_agent_revoke AFTER UPDATE OF revoked_at ON apps WHEN NEW.kind='bot' AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL BEGIN
- INSERT INTO graph_history(type,node,attr,old_value,new_value,at,actor,target_kind)
-  SELECT 'team',team_id,'membership:agent:'||NEW.id,team_id,'',NEW.revoked_at,'apps','' FROM agents WHERE id=NEW.id AND team_id<>'';
- UPDATE agents SET team_id='', tombstone=CASE WHEN role='bot' THEN 1 ELSE tombstone END, updated_at=CASE WHEN role='bot' THEN NEW.revoked_at ELSE updated_at END WHERE id=NEW.id;
+ UPDATE agents SET tombstone=CASE WHEN role='bot' THEN 1 ELSE tombstone END, updated_at=CASE WHEN role='bot' THEN NEW.revoked_at ELSE updated_at END WHERE id=NEW.id;
 END
 
 trigger bot_names_rename ON apps
@@ -885,14 +673,8 @@ END
 
 trigger bot_names_revoke ON apps
 CREATE TRIGGER bot_names_revoke AFTER UPDATE OF revoked_at ON apps WHEN NEW.kind='bot' AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL BEGIN
- INSERT INTO graph_history(type,node,attr,old_value,new_value,at,actor,target_kind)
-  SELECT 'team',team_id,'membership:agent:'||id,team_id,'',NEW.revoked_at,'apps','' FROM agents WHERE team_id<>'' AND substr(id,1,length(NEW.id)+1)=NEW.id||'/';
- UPDATE agents SET team_id='', tombstone=1, updated_at=NEW.revoked_at WHERE role='bot' AND substr(id,1,length(NEW.id)+1)=NEW.id||'/';
+ UPDATE agents SET tombstone=1, updated_at=NEW.revoked_at WHERE role='bot' AND substr(id,1,length(NEW.id)+1)=NEW.id||'/';
 END
-
-trigger delivery_evidence_ends_wait ON delivery_evidence
-CREATE TRIGGER delivery_evidence_ends_wait AFTER INSERT ON delivery_evidence
-            BEGIN UPDATE delivery_step_tasks SET waiting_at=0 WHERE change_id=NEW.change_id AND waiting_at<>0; END
 
 trigger delivery_evidence_no_delete ON delivery_evidence
 CREATE TRIGGER delivery_evidence_no_delete BEFORE DELETE ON delivery_evidence
@@ -901,15 +683,6 @@ BEGIN SELECT RAISE(ABORT, 'delivery evidence is append-only'); END
 trigger delivery_evidence_no_update ON delivery_evidence
 CREATE TRIGGER delivery_evidence_no_update BEFORE UPDATE ON delivery_evidence
 BEGIN SELECT RAISE(ABORT, 'delivery evidence is append-only'); END
-
-trigger edge_history_kinds_insert ON graph_history
-CREATE TRIGGER edge_history_kinds_insert AFTER INSERT ON graph_history WHEN NEW.type='edge' BEGIN
- UPDATE graph_history SET
- source_kind=CASE WHEN NEW.attr='depends' THEN 'repo' WHEN NEW.attr IN ('governs','reports_to') THEN 'agent' WHEN NEW.node LIKE '/delivery/%' THEN 'special' ELSE 'agent' END,
- target_kind=CASE WHEN NEW.attr='governs' THEN 'agent'
-  WHEN NEW.attr='reports_to' AND json_extract(CASE WHEN json_valid(NEW.new_value) THEN NEW.new_value ELSE NEW.old_value END,'$.to')='owner' THEN 'special'
-  WHEN NEW.attr='reports_to' THEN 'agent' ELSE 'repo' END WHERE id=NEW.id;
-END
 
 trigger edge_kinds_insert ON graph_edges
 CREATE TRIGGER edge_kinds_insert AFTER INSERT ON graph_edges BEGIN
@@ -931,8 +704,9 @@ INSERT OR IGNORE INTO graph_edges(source,target,kind,mode,rule,source_kind,targe
 SELECT '/delivery/caller',target,kind,mode,rule,'special','repo' FROM graph_edges
 WHERE source='/delivery/merger' AND target=OLD.id AND kind<>'accepts';
 DELETE FROM graph_edges WHERE source='/delivery/merger' AND target=OLD.id AND kind<>'accepts';
-INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,at)
- SELECT COALESCE(MAX(revision),0)+1,0,'revision','network','network','',NULL,'"bump"','agent-net','settings revision','cutover',0 FROM setting_history;
+INSERT INTO gateway_state(key,value,updated_at)
+ VALUES('settings_revision', CAST(COALESCE((SELECT CAST(value AS INTEGER) FROM gateway_state WHERE key='settings_revision'),0)+1 AS TEXT), 0)
+ ON CONFLICT(key) DO UPDATE SET value=excluded.value;
 END
 
 trigger merger_replaced ON repos
@@ -957,14 +731,14 @@ CREATE TRIGGER messages_thread_ai AFTER INSERT ON messages BEGIN
  instr(body, char(10)||'status: not started'||char(10)) > 0) THEN 1 ELSE 0 END, blocked = CASE WHEN body LIKE '%blocked on%' OR body LIKE '%blocked by%'
  OR body LIKE '%blocked:%' OR body LIKE '%is blocked%' OR body LIKE '%I am blocked%'
  THEN 1 ELSE 0 END, worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
-			OR (NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
+			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
 				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
 					AND x.body LIKE '[agent-net worker notice]%'
 					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
 				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
 					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
 		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
-			OR (NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
+			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
 				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
 					AND x.body LIKE '[agent-net worker notice]%'
 					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
@@ -984,14 +758,14 @@ CREATE TRIGGER messages_thread_au AFTER UPDATE OF body ON messages BEGIN
  instr(body, char(10)||'status: not started'||char(10)) > 0) THEN 1 ELSE 0 END, blocked = CASE WHEN body LIKE '%blocked on%' OR body LIKE '%blocked by%'
  OR body LIKE '%blocked:%' OR body LIKE '%is blocked%' OR body LIKE '%I am blocked%'
  THEN 1 ELSE 0 END, worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
-			OR (NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
+			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
 				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
 					AND x.body LIKE '[agent-net worker notice]%'
 					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
 				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
 					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
 		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
-			OR (NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
+			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
 				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
 					AND x.body LIKE '[agent-net worker notice]%'
 					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
@@ -1066,14 +840,14 @@ END
 trigger sessions_worker_ad ON sessions
 CREATE TRIGGER sessions_worker_ad AFTER DELETE ON sessions WHEN old.worker <> '' BEGIN
  UPDATE messages SET worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
-			OR (NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
+			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
 				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
 					AND x.body LIKE '[agent-net worker notice]%'
 					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
 				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
 					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
 		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
-			OR (NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
+			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
 				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
 					AND x.body LIKE '[agent-net worker notice]%'
 					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
@@ -1084,14 +858,14 @@ END
 trigger sessions_worker_ai ON sessions
 CREATE TRIGGER sessions_worker_ai AFTER INSERT ON sessions WHEN new.worker <> '' BEGIN
  UPDATE messages SET worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
-			OR (NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
+			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
 				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
 					AND x.body LIKE '[agent-net worker notice]%'
 					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
 				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
 					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
 		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
-			OR (NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
+			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
 				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
 					AND x.body LIKE '[agent-net worker notice]%'
 					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
@@ -1102,59 +876,20 @@ END
 trigger sessions_worker_au ON sessions
 CREATE TRIGGER sessions_worker_au AFTER UPDATE OF worker ON sessions WHEN old.worker <> new.worker BEGIN
  UPDATE messages SET worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
-			OR (NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
+			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
 				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
 					AND x.body LIKE '[agent-net worker notice]%'
 					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
 				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
 					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
 		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
-			OR (NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
+			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
 				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
 					AND x.body LIKE '[agent-net worker notice]%'
 					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
 				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
 					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE sender = new.id OR recipient = new.id;
 END
-
-trigger setting_history_no_delete ON setting_history
-CREATE TRIGGER setting_history_no_delete BEFORE DELETE ON setting_history
-BEGIN SELECT RAISE(ABORT, 'setting history is append-only'); END
-
-trigger setting_history_no_update ON setting_history
-CREATE TRIGGER setting_history_no_update BEFORE UPDATE ON setting_history
-BEGIN SELECT RAISE(ABORT, 'setting history is append-only'); END
-
-trigger settings_token_agent_tombstone ON agents
-CREATE TRIGGER settings_token_agent_tombstone AFTER UPDATE OF tombstone ON agents WHEN NEW.tombstone<>0 BEGIN
- UPDATE agents SET settings_token='' WHERE id=NEW.id;
-END
-
-trigger standing_orders_ad ON standing_orders
-CREATE TRIGGER standing_orders_ad AFTER DELETE ON standing_orders BEGIN
- INSERT INTO standing_orders_fts(standing_orders_fts,rowid,text,tags) VALUES('delete',old.rowid,old.text,old.tags);
- INSERT INTO standing_order_history(order_id,text,tags,changed_at,kind,area,ref) VALUES(old.id,old.text,old.tags,unixepoch(),old.kind,old.area,old.ref); END
-
-trigger standing_orders_ai ON standing_orders
-CREATE TRIGGER standing_orders_ai AFTER INSERT ON standing_orders BEGIN
- INSERT INTO standing_orders_fts(rowid,text,tags) VALUES(new.rowid,new.text,new.tags); END
-
-trigger standing_orders_au ON standing_orders
-CREATE TRIGGER standing_orders_au AFTER UPDATE ON standing_orders
- WHEN old.text IS NOT new.text OR old.tags IS NOT new.tags OR old.kind IS NOT new.kind OR old.area IS NOT new.area OR old.ref IS NOT new.ref OR old.description IS NOT new.description BEGIN
- INSERT INTO standing_orders_fts(standing_orders_fts,rowid,text,tags) VALUES('delete',old.rowid,old.text,old.tags);
- INSERT INTO standing_orders_fts(rowid,text,tags) VALUES(new.rowid,new.text,new.tags);
- INSERT INTO standing_order_history(order_id,text,tags,changed_at,kind,area,ref) VALUES(old.id,old.text,old.tags,unixepoch(),old.kind,old.area,old.ref); END
-
-trigger team_owner_delete ON agents
-CREATE TRIGGER team_owner_delete BEFORE DELETE ON agents
- WHEN EXISTS(SELECT 1 FROM teams WHERE owner_agent_id=OLD.id)
- BEGIN SELECT RAISE(ABORT,'clear or transfer Team ownership first'); END
-
-trigger team_owner_tombstone ON agents
-CREATE TRIGGER team_owner_tombstone BEFORE UPDATE OF tombstone ON agents
- WHEN NEW.tombstone<>0 AND EXISTS(SELECT 1 FROM teams WHERE owner_agent_id=OLD.id)
- BEGIN SELECT RAISE(ABORT,'clear or transfer Team ownership first'); END
 
 trigger worker_runs_version_delete ON worker_runs
 CREATE TRIGGER worker_runs_version_delete AFTER DELETE ON worker_runs

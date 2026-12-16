@@ -46,3 +46,7 @@ VACUUM cannot run inside the transaction of a step. `openStoreWith` calls
 version 280 and is at or above it now. A new file is skipped. A failed vacuum
 is logged and does not stop the open: the weekly `MaybeVacuum` frees the pages
 later. The upgrade backup of the old file already exists.
+
+The re-baseline of [decision 0232](0232-v06-schema-baseline-at-280.md) removed
+`vacuumAfterUpgrade`: a file at version 280 has no step to cross any more, so
+only the weekly `MaybeVacuum` runs.

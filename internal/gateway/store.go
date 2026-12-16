@@ -141,432 +141,24 @@ func (s *Store) tempRoots() []string {
 	return temppath.Default()
 }
 
-// baselineSchemaVersion is the schema version that schema.sql makes. v0.6
-// squashed migrations 1 to 261, the history up to v0.5.185, into that one file
-// (decision 0202).
-const baselineSchemaVersion = 261
+// baselineSchemaVersion is the schema version that schema.sql makes. The
+// baseline was squashed twice: migrations 1 to 261 in v0.6 (decision 0202),
+// then 262 to 280 in the release after v0.6.81 (decision 0232).
+const baselineSchemaVersion = 280
 
 // baselineRelease is the last release that can upgrade a file older than the
 // baseline. The error that refuses such a file names it.
-const baselineRelease = "v0.5.185"
+const baselineRelease = "v0.6.81"
 
-// baselineSchema makes an empty file a version 261 store in one step.
+// baselineSchema makes an empty file a version 280 store in one step.
 //
 //go:embed schema.sql
 var baselineSchema string
 
 // migrations are applied in order after the baseline: migrations[0] makes
-// version 262. Never edit one that has shipped; testdata/migrations.lock holds
-// one hash per migration, after the 261 lines of the squashed history.
-var migrations = []string{
-	// 262: when the machine of an offline lead session found its folder gone.
-	`ALTER TABLE sessions ADD COLUMN folder_gone_at INTEGER NOT NULL DEFAULT 0`,
-	// 263: drops the nudge pause and firing tables. The chief's pause tools
-	// and the nudge log are gone, so nothing reads or writes them.
-	`DROP INDEX IF EXISTS nudge_sessions_limited;
-DROP INDEX IF EXISTS nudge_repo_sessions_limited;
-DROP TABLE IF EXISTS nudge_fires;
-DROP TABLE IF EXISTS nudge_pauses`,
-	// 264: finds the stored owner ask of a delivery step by its key alone, on
-	// every gateway start, without scanning the messages.
-	`CREATE INDEX messages_step_ask ON messages (idem_key) WHERE idem_key GLOB 'owner_item:step:*'`,
-	// 265: drops the playbook and the write-only worker ratings. Nothing reads
-	// them.
-	`DROP TABLE IF EXISTS playbook;
-DROP TABLE IF EXISTS worker_ratings`,
-	// 266: what the session's daemon warns its owner about.
-	`ALTER TABLE sessions ADD COLUMN warning TEXT NOT NULL DEFAULT ''`,
-	// 267: starts wait for room across all registered machines.
-	`CREATE TABLE gateway_worker_queue (
- seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, caller TEXT NOT NULL, owner TEXT NOT NULL,
- request TEXT NOT NULL, created_at INTEGER NOT NULL
-)`,
-	// 268: what an automatic start asked for, so it can move to another model.
-	`ALTER TABLE worker_starts ADD COLUMN request TEXT NOT NULL DEFAULT ''`,
-	// 269: the suites that agent-net test-run finished, tied to a change.
-	`CREATE TABLE delivery_test_runs (
- seq INTEGER PRIMARY KEY AUTOINCREMENT,
- id TEXT NOT NULL UNIQUE,
- change_id TEXT NOT NULL,
- revision INTEGER NOT NULL,
- session TEXT NOT NULL,
- command TEXT NOT NULL,
- cwd TEXT NOT NULL DEFAULT '',
- head_commit TEXT NOT NULL DEFAULT '',
- exit_code INTEGER NOT NULL,
- duration_ms INTEGER NOT NULL,
- started_at INTEGER NOT NULL,
- at INTEGER NOT NULL
-);
-CREATE INDEX delivery_test_runs_change ON delivery_test_runs(change_id, revision, seq);
-CREATE INDEX delivery_test_runs_head ON delivery_test_runs(head_commit, exit_code)`,
-	// 270: Teams are gone; the three-level pyramid covers them (decision 0205).
-	// The bot triggers are made again because they named agents.team_id.
-	`DROP TRIGGER team_owner_delete;
-DROP TRIGGER team_owner_tombstone;
-DROP TRIGGER bot_agent_revoke;
-DROP TRIGGER bot_names_revoke;
-CREATE TRIGGER bot_agent_revoke AFTER UPDATE OF revoked_at ON apps WHEN NEW.kind='bot' AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL BEGIN
- UPDATE agents SET tombstone=CASE WHEN role='bot' THEN 1 ELSE tombstone END, updated_at=CASE WHEN role='bot' THEN NEW.revoked_at ELSE updated_at END WHERE id=NEW.id;
-END;
-CREATE TRIGGER bot_names_revoke AFTER UPDATE OF revoked_at ON apps WHEN NEW.kind='bot' AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL BEGIN
- UPDATE agents SET tombstone=1, updated_at=NEW.revoked_at WHERE role='bot' AND substr(id,1,length(NEW.id)+1)=NEW.id||'/';
-END;
--- Team rows go down to the repos of each active team before they are deleted,
--- so the repos keep what the team gave them. Rules and refuses join across
--- levels, so the team's text goes in front of a repo's own text.
-INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
- SELECT 'repo',r.id,v.attr,v.value,v.updated_at,v.updated_by
- FROM charter_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN repos r ON r.team_id=t.id
- WHERE v.level='team' AND v.attr IN ('rules','refuses') AND v.value<>''
- ON CONFLICT(level,scope,attr) DO UPDATE SET value=CASE WHEN charter_values.value='' THEN excluded.value ELSE excluded.value||'; '||charter_values.value END,updated_at=excluded.updated_at,updated_by=excluded.updated_by;
--- Any other attribute is replaced at its own level, so a repo's own value wins.
-INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
- SELECT 'repo',r.id,v.attr,v.value,v.updated_at,v.updated_by
- FROM charter_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN repos r ON r.team_id=t.id
- WHERE v.level='team' AND v.attr NOT IN ('rules','refuses') AND v.value<>''
- ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by WHERE charter_values.value='';
--- The team's own purpose is the purpose of each repo that has none. It runs after
--- the team's charter, so a purpose the team set in the charter wins.
-INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
- SELECT 'repo',r.id,'purpose',t.purpose,t.updated_at,'teams_removed'
- FROM teams t JOIN repos r ON r.team_id=t.id
- WHERE t.active=1 AND t.purpose<>''
- ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by WHERE charter_values.value='';
--- An Agent of an active team that leads no repo has no repo to take the team's
--- rows, so they go down to its own level. Its own value still wins.
-INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
- SELECT 'agent',a.id,v.attr,v.value,v.updated_at,v.updated_by
- FROM charter_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN agents a ON a.team_id=t.id
- WHERE v.level='team' AND v.attr IN ('rules','refuses') AND v.value<>''
- AND NOT EXISTS(SELECT 1 FROM repos r WHERE r.lead_agent_id=a.id)
- ON CONFLICT(level,scope,attr) DO UPDATE SET value=CASE WHEN charter_values.value='' THEN excluded.value ELSE excluded.value||'; '||charter_values.value END,updated_at=excluded.updated_at,updated_by=excluded.updated_by;
-INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
- SELECT 'agent',a.id,v.attr,v.value,v.updated_at,v.updated_by
- FROM charter_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN agents a ON a.team_id=t.id
- WHERE v.level='team' AND v.attr NOT IN ('rules','refuses') AND v.value<>''
- AND NOT EXISTS(SELECT 1 FROM repos r WHERE r.lead_agent_id=a.id)
- ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by WHERE charter_values.value='';
-INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
- SELECT 'agent',a.id,'purpose',t.purpose,t.updated_at,'teams_removed'
- FROM teams t JOIN agents a ON a.team_id=t.id
- WHERE t.active=1 AND t.purpose<>''
- AND NOT EXISTS(SELECT 1 FROM repos r WHERE r.lead_agent_id=a.id)
- ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by WHERE charter_values.value='';
--- A repo keeps its own setting and skill entry for a key or name; the team's fill the rest.
-INSERT INTO setting_values(key,level,scope,item,value,revision)
- SELECT v.key,'repo',r.id,v.item,v.value,v.revision
- FROM setting_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN repos r ON r.team_id=t.id
- WHERE v.level='team'
- ON CONFLICT(key,level,scope,item) DO NOTHING;
-INSERT INTO skill_node_lists(level,scope,name,action,pin,added_by,added_at)
- SELECT 'repo',r.id,v.name,v.action,v.pin,v.added_by,v.added_at
- FROM skill_node_lists v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN repos r ON r.team_id=t.id
- WHERE v.level='team'
- ON CONFLICT(level,scope,name) DO NOTHING;
--- The same settings and skill entries go to an Agent of an active team that
--- leads no repo.
-INSERT INTO setting_values(key,level,scope,item,value,revision)
- SELECT v.key,'agent',a.id,v.item,v.value,v.revision
- FROM setting_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN agents a ON a.team_id=t.id
- WHERE v.level='team'
- AND NOT EXISTS(SELECT 1 FROM repos r WHERE r.lead_agent_id=a.id)
- ON CONFLICT(key,level,scope,item) DO NOTHING;
-INSERT INTO skill_node_lists(level,scope,name,action,pin,added_by,added_at)
- SELECT 'agent',a.id,v.name,v.action,v.pin,v.added_by,v.added_at
- FROM skill_node_lists v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN agents a ON a.team_id=t.id
- WHERE v.level='team'
- AND NOT EXISTS(SELECT 1 FROM repos r WHERE r.lead_agent_id=a.id)
- ON CONFLICT(level,scope,name) DO NOTHING;
--- A team scope covered the repos of the team and the repos its agents lead. Each
--- of those repos gets the same scope, and a repo scope it already has keeps its note.
-INSERT INTO node_scopes(node,kind,over_ref,note,set_by,set_at)
- SELECT ns.node,ns.kind,'repo:'||r.id,ns.note,ns.set_by,ns.set_at
- FROM node_scopes ns JOIN repos r ON r.team_id=substr(ns.over_ref,6) OR r.lead_agent_id IN (SELECT a.id FROM agents a WHERE a.team_id=substr(ns.over_ref,6))
- WHERE ns.over_ref GLOB 'team:?*'
- ON CONFLICT(node,kind,over_ref) DO NOTHING;
--- A rule scoped to a team applied in the repos of that team. Each live one
--- becomes one repo rule per repo with the same words, kind, scope, tags, pin
--- and source, and the team-scoped original is voided so it applies once. The
--- inserts keep standing_orders_fts in step; its triggers do that work.
-INSERT INTO standing_orders(id,text,saved_at,source,tags,pinned,updated_at,kind,area,ref,scope,scope_ref,description,used_at,uses,action,category)
- SELECT o.id||'/repo/'||r.id,o.text,o.saved_at,o.source,o.tags,o.pinned,o.updated_at,o.kind,'repo:'||r.id,o.ref,o.scope,o.scope_ref,o.description,o.used_at,o.uses,o.action,o.category
- FROM standing_orders o JOIN teams t ON t.id=substr(o.area,6) JOIN repos r ON r.team_id=t.id
- WHERE o.area GLOB 'team:?*' AND o.voided_at=0
- ON CONFLICT(id) DO NOTHING;
-UPDATE standing_orders SET voided_at=unixepoch(),void_reason='teams removed: copied to repo areas'
- WHERE voided_at=0 AND area GLOB 'team:?*'
- AND EXISTS(SELECT 1 FROM teams t JOIN repos r ON r.team_id=t.id WHERE t.id=substr(standing_orders.area,6));
--- A team rule whose team is gone still holds where the team name is a repo.
--- One that names nothing keeps its area and stays live for the lead to decide.
-UPDATE standing_orders SET area='repo:'||substr(area,6)
- WHERE voided_at=0 AND area GLOB 'team:?*'
- AND NOT EXISTS(SELECT 1 FROM teams WHERE id=substr(standing_orders.area,6))
- AND EXISTS(SELECT 1 FROM repos WHERE id=substr(standing_orders.area,6));
-DELETE FROM charter_values WHERE level='team';
-DELETE FROM setting_values WHERE level='team';
-DELETE FROM skill_node_lists WHERE level='team';
-DELETE FROM node_scopes WHERE over_ref GLOB 'team:*';
-DROP INDEX agents_team;
-DROP INDEX repos_team;
-ALTER TABLE agents DROP COLUMN team_id;
-ALTER TABLE repos DROP COLUMN team_id;
-ALTER TABLE repos DROP COLUMN held_back;
-DROP TABLE teams`,
-	// 271: the minute stall check reads only live sessions instead of every
-	// session the file ever held, and finds the open changes of a caller and
-	// the online workers of a session without scanning those tables. The
-	// notice sweep runs on every session report, so its nudge carrier lookup
-	// reads only nudge messages instead of every stored message in the file.
-	`CREATE INDEX sessions_stall_scan ON sessions (harness) WHERE online=1 AND worker='' AND waiting='';
-CREATE INDEX sessions_online_workers ON sessions (online) WHERE online=1 AND worker<>'';
-CREATE INDEX delivery_changes_caller ON delivery_changes (caller, state, revision);
-CREATE INDEX messages_agent_net_pending ON messages (sender, idem_key) WHERE sender='agent-net' AND state IN ('stored','dispatched')`,
-	// 272: each step dispatch looks for requests still due a reminder. Without
-	// this index it read every open message of any type to find them.
-	`CREATE INDEX messages_requests_due ON messages (state, created_at) WHERE type='request'`,
-	// 273: removes the owner's standing orders and rules. They live in
-	// charters now and no code reads them. Notes, answers and the table stay.
-	// The delete trigger copies each removed row into the history table, so
-	// the order rows are purged from it after.
-	`DELETE FROM standing_orders WHERE kind IN ('order','rule');
-DELETE FROM standing_order_history WHERE kind IN ('order','rule')`,
-	// 274: drops the gateway's skill store. Skills are the machine's own now:
-	// a session reads its home skill folders and its repo's, and nothing scans
-	// or archives them (owner's answer of 2026-12-12).
-	`DROP INDEX IF EXISTS skill_archive_content;
-DROP INDEX IF EXISTS skill_archive_live;
-DROP INDEX IF EXISTS skill_archive_in_use;
-DROP INDEX IF EXISTS skill_node_lists_node;
-DROP TABLE IF EXISTS skill_archive;
-DROP TABLE IF EXISTS skill_archive_blocks;
-DROP TABLE IF EXISTS skill_changes;
-DROP TABLE IF EXISTS skill_node_lists`,
-	// 275: the reserved sender agent-net is never a worker. A worker brief sent
-	// to it used to set worker_side to agent-net, so the thread list showed a
-	// worker thread for the system. The five triggers that set worker_side skip
-	// the system, and each row that carries it is set again: a worker on the
-	// other side keeps the row, and any other row is cleared.
-	`DROP TRIGGER messages_thread_ai;
-DROP TRIGGER messages_thread_au;
-DROP TRIGGER sessions_worker_ai;
-DROP TRIGGER sessions_worker_au;
-DROP TRIGGER sessions_worker_ad;
-CREATE TRIGGER messages_thread_ai AFTER INSERT ON messages BEGIN
- UPDATE messages SET pair_gid = CASE
- WHEN sender = 'agent-net' OR recipient = 'agent-net' THEN conversation_id
- WHEN sender < recipient THEN 'pair:' || sender || char(0) || recipient
- ELSE 'pair:' || recipient || char(0) || sender END, worker_lifecycle = CASE WHEN body LIKE '[agent-net worker notice]%' AND (
- instr(body, char(10)||'status: started'||char(10)) > 0 OR
- instr(body, char(10)||'status: difficulty'||char(10)) > 0 OR
- instr(body, char(10)||'status: queued'||char(10)) > 0 OR
- instr(body, char(10)||'status: not started'||char(10)) > 0) THEN 1 ELSE 0 END, blocked = CASE WHEN body LIKE '%blocked on%' OR body LIKE '%blocked by%'
- OR body LIKE '%blocked:%' OR body LIKE '%is blocked%' OR body LIKE '%I am blocked%'
- THEN 1 ELSE 0 END, worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
-			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
-				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
-					AND x.body LIKE '[agent-net worker notice]%'
-					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
-				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
-					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
-		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
-			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
-				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
-					AND x.body LIKE '[agent-net worker notice]%'
-					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
-				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
-					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE rowid = new.rowid;
-END;
-CREATE TRIGGER messages_thread_au AFTER UPDATE OF body ON messages BEGIN
- UPDATE messages SET pair_gid = CASE
- WHEN sender = 'agent-net' OR recipient = 'agent-net' THEN conversation_id
- WHEN sender < recipient THEN 'pair:' || sender || char(0) || recipient
- ELSE 'pair:' || recipient || char(0) || sender END, worker_lifecycle = CASE WHEN body LIKE '[agent-net worker notice]%' AND (
- instr(body, char(10)||'status: started'||char(10)) > 0 OR
- instr(body, char(10)||'status: difficulty'||char(10)) > 0 OR
- instr(body, char(10)||'status: queued'||char(10)) > 0 OR
- instr(body, char(10)||'status: not started'||char(10)) > 0) THEN 1 ELSE 0 END, blocked = CASE WHEN body LIKE '%blocked on%' OR body LIKE '%blocked by%'
- OR body LIKE '%blocked:%' OR body LIKE '%is blocked%' OR body LIKE '%I am blocked%'
- THEN 1 ELSE 0 END, worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
-			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
-				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
-					AND x.body LIKE '[agent-net worker notice]%'
-					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
-				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
-					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
-		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
-			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
-				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
-					AND x.body LIKE '[agent-net worker notice]%'
-					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
-				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
-					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE rowid = new.rowid;
-END;
-CREATE TRIGGER sessions_worker_ai AFTER INSERT ON sessions WHEN new.worker <> '' BEGIN
- UPDATE messages SET worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
-			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
-				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
-					AND x.body LIKE '[agent-net worker notice]%'
-					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
-				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
-					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
-		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
-			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
-				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
-					AND x.body LIKE '[agent-net worker notice]%'
-					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
-				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
-					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE sender = new.id OR recipient = new.id;
-END;
-CREATE TRIGGER sessions_worker_au AFTER UPDATE OF worker ON sessions WHEN old.worker <> new.worker BEGIN
- UPDATE messages SET worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
-			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
-				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
-					AND x.body LIKE '[agent-net worker notice]%'
-					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
-				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
-					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
-		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
-			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
-				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
-					AND x.body LIKE '[agent-net worker notice]%'
-					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
-				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
-					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE sender = new.id OR recipient = new.id;
-END;
-CREATE TRIGGER sessions_worker_ad AFTER DELETE ON sessions WHEN old.worker <> '' BEGIN
- UPDATE messages SET worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
-			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
-				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
-					AND x.body LIKE '[agent-net worker notice]%'
-					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
-				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
-					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
-		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
-			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
-				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
-					AND x.body LIKE '[agent-net worker notice]%'
-					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
-				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
-					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE sender = old.id OR recipient = old.id;
-END;
- UPDATE messages SET worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
-			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
-				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
-					AND x.body LIKE '[agent-net worker notice]%'
-					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
-				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
-					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
-		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
-			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
-				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
-					AND x.body LIKE '[agent-net worker notice]%'
-					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
-				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
-					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE worker_side = 'agent-net';
-`,
-	// 276: find batch members without assuming that recipients match.
-	`CREATE INDEX messages_batch_id ON messages(batch_id) WHERE batch_id<>''`,
-	// 277: the chief of staff is gone (decision 0222). What went to it goes to
-	// the CTO. Its session stays, as an ordinary session.
-	`DELETE FROM gateway_state WHERE key IN ('chief_session','chief_cleared');
-DELETE FROM setting_values WHERE key IN ('chief.model','chief.brief_time')`,
-	// Remove the retired request prompt stamp and its pending session text.
-	`DROP INDEX IF EXISTS messages_owner_prompt;
-ALTER TABLE messages DROP COLUMN owner_prompt;
-ALTER TABLE sessions DROP COLUMN owner_prompt;
-ALTER TABLE sessions DROP COLUMN owner_prompt_at`,
-	// Machine settings share the existing value store.
-	`CREATE TABLE setting_values_new (
- key TEXT NOT NULL, level TEXT NOT NULL CHECK (level IN ('network', 'team', 'repo', 'agent', 'machine')),
- scope TEXT NOT NULL, item TEXT NOT NULL DEFAULT '', value TEXT NOT NULL CHECK (json_valid(value)),
- revision INTEGER NOT NULL, PRIMARY KEY (key, level, scope, item),
- CHECK (level <> 'network' OR scope = 'network'));
-INSERT INTO setting_values_new(key,level,scope,item,value,revision)
- SELECT key,level,scope,item,value,revision FROM setting_values;
-DROP TABLE setting_values;
-ALTER TABLE setting_values_new RENAME TO setting_values`,
-	// 280: drops every table and column that no code reads or writes any more
-	// after the deletion waves of v0.6.52 to v0.6.78, then the open VACUUMs
-	// once (vacuumAfterVersion). Kept on purpose: messages.worker_side,
-	// worker_lifecycle and pair_gid, which the thread triggers still keep in
-	// step, and graph_outcomes.reply_id, a primary key column of a table the
-	// owner-words gate reads (SQLite cannot drop it).
-	// Also deleted: the settings_network_token row of the dropped token columns.
-	// The settings revision lived in setting_history before gateway_state held
-	// it. The row is seeded from the old maximum, and the merger_removed
-	// trigger bumps the gateway_state row, because it wrote the table.
-	`INSERT OR IGNORE INTO gateway_state(key,value,updated_at)
- SELECT 'settings_revision', CAST(COALESCE(MAX(revision),0) AS TEXT), 0 FROM setting_history;
-DROP TRIGGER merger_removed;
-CREATE TRIGGER merger_removed AFTER UPDATE OF merger_session ON repos
-WHEN OLD.merger_session<>'' AND NEW.merger_session='' BEGIN
-UPDATE messages SET state='expired' WHERE state IN ('stored','dispatched','failed') AND id IN (
-SELECT d.value FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id JOIN json_each(t.notices) d
-WHERE t.owner_node='/merger' AND c.project=OLD.id);
-UPDATE delivery_step_tasks SET notices='{}',owner_node='/caller',claimed_by='',urgent=1
-WHERE owner_node='/merger' AND change_id IN (SELECT c.id FROM delivery_changes c WHERE c.project=OLD.id);
-INSERT OR IGNORE INTO graph_edges(source,target,kind,mode,rule,source_kind,target_kind)
-SELECT '/delivery/caller',target,kind,mode,rule,'special','repo' FROM graph_edges
-WHERE source='/delivery/merger' AND target=OLD.id AND kind<>'accepts';
-DELETE FROM graph_edges WHERE source='/delivery/merger' AND target=OLD.id AND kind<>'accepts';
-INSERT INTO gateway_state(key,value,updated_at)
- VALUES('settings_revision', CAST(COALESCE((SELECT CAST(value AS INTEGER) FROM gateway_state WHERE key='settings_revision'),0)+1 AS TEXT), 0)
- ON CONFLICT(key) DO UPDATE SET value=excluded.value;
-END;
-DROP TABLE setting_history;
-DELETE FROM gateway_state WHERE key='settings_network_token';
-DROP TABLE charter_drafts;
-DROP TABLE graph_history;
-DROP TABLE member_blocked_notices;
-DROP TABLE project_bar_rules;
-DROP TABLE standing_orders_fts;
-DROP TABLE standing_order_history;
-DROP TABLE standing_orders;
-DROP TRIGGER delivery_evidence_ends_wait;
-DROP TRIGGER settings_token_agent_tombstone;
-DROP INDEX worker_starts_legacy_ref;
-ALTER TABLE repos DROP COLUMN settings_token;
-ALTER TABLE repos DROP COLUMN bar_next;
-ALTER TABLE agents DROP COLUMN settings_token;
-ALTER TABLE agents DROP COLUMN lead_level;
-ALTER TABLE worker_starts DROP COLUMN brief_hash;
-ALTER TABLE worker_starts DROP COLUMN legacy_ref;
-ALTER TABLE worker_starts DROP COLUMN not_attempted_at;
-ALTER TABLE worker_starts DROP COLUMN owner_choice;
-ALTER TABLE worker_starts DROP COLUMN task_key;
-ALTER TABLE oauth_pending DROP COLUMN browser_expires_at;
-ALTER TABLE oauth_pending DROP COLUMN browser_hash;
-ALTER TABLE messages DROP COLUMN handed_off_by;
-ALTER TABLE messages DROP COLUMN reminded;
-ALTER TABLE delivery_step_tasks DROP COLUMN last_notice_due_at;
-ALTER TABLE delivery_step_tasks DROP COLUMN stuck_notified;
-ALTER TABLE delivery_step_tasks DROP COLUMN waiting_at;
-ALTER TABLE delivery_step_tasks DROP COLUMN waiting_reason;
-ALTER TABLE delivery_step_tasks DROP COLUMN waiting_until;
-ALTER TABLE delivery_changes DROP COLUMN risk;
-ALTER TABLE delivery_changes DROP COLUMN sensitive_path;
-ALTER TABLE worker_runs DROP COLUMN offered_at;
-ALTER TABLE worker_runs DROP COLUMN rate_asked;
-ALTER TABLE worker_runs DROP COLUMN struggle_capped;
-ALTER TABLE worker_runs DROP COLUMN struggle_env;
-ALTER TABLE worker_runs DROP COLUMN struggle_exploration;
-ALTER TABLE worker_runs DROP COLUMN struggle_failed;
-ALTER TABLE worker_runs DROP COLUMN struggle_repeats;
-ALTER TABLE worker_runs DROP COLUMN struggle_retries;
-ALTER TABLE worker_runs DROP COLUMN struggle_top;
-ALTER TABLE worker_runs DROP COLUMN struggle_trace;
-ALTER TABLE sessions DROP COLUMN rate_asked;
-ALTER TABLE sessions DROP COLUMN rate_offered_at;
-ALTER TABLE graph_outcomes DROP COLUMN overruled;
-ALTER TABLE graph_outcomes DROP COLUMN redirect_to`,
-}
-
-// vacuumAfterVersion is the migration whose upgrade leaves the most free
-// pages. A file that crosses it is vacuumed once, right after the steps, and
-// not on the weekly schedule of MaybeVacuum. VACUUM cannot run inside the
-// transaction of a step, so it is a separate statement (vacuumAfterUpgrade).
-const vacuumAfterVersion = 280
+// version 281. Never edit one that has shipped; testdata/migrations.lock holds
+// one hash per migration, after the 280 lines of the squashed history.
+var migrations = []string{}
 
 // stmtCacheSize is how many prepared statements the connection keeps. The
 // gateway runs a few hundred different statements.
@@ -671,15 +263,9 @@ func openStoreWith(path string, o storeOpen) (*Store, error) {
 	if o.startup != nil {
 		o.startup.Migrate = time.Now()
 	}
-	from, err := s.migrate(steps)
-	if err != nil {
+	if err := s.migrate(steps); err != nil {
 		db.Close()
 		return nil, err
-	}
-	// Best effort: the steps are committed, and a failed vacuum only leaves
-	// the free pages for the weekly MaybeVacuum.
-	if err := s.vacuumAfterUpgrade(from, baselineSchemaVersion+len(steps)); err != nil {
-		o.logf("db.vacuum_failed", "err", err)
 	}
 	if o.startup != nil {
 		o.startup.Migrated = time.Now()
@@ -746,60 +332,40 @@ func (s *Store) Close() error {
 }
 
 // migrate brings the file to the version after steps: an empty file gets the
-// baseline, then each step after the baseline runs in order. It returns the
-// version the file had before, 0 for an empty file.
-func (s *Store) migrate(steps []string) (from int, err error) {
+// baseline, then each step after the baseline runs in order.
+func (s *Store) migrate(steps []string) error {
 	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)`); err != nil {
-		return 0, err
+		return err
 	}
 	var cur int
 	if err := s.db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_version`).Scan(&cur); err != nil {
-		return 0, err
+		return err
 	}
-	from = cur
 	latest := baselineSchemaVersion + len(steps)
 	// A database from a newer release may hold tables, columns and triggers
 	// this binary does not know. Opening it would silently drop the rules the
 	// newer code enforced, so refuse and let the owner restore its backup.
 	if cur > latest {
-		return from, fmt.Errorf("gateway.db schema version %d is newer than this agent-net (knows %d); upgrade agent-net or restore the backup taken before the upgrade", cur, latest)
+		return fmt.Errorf("gateway.db schema version %d is newer than this agent-net (knows %d); upgrade agent-net or restore the backup taken before the upgrade", cur, latest)
 	}
 	// The steps from an older file to the baseline are no longer in this
 	// binary. Nothing is changed, so the owner can upgrade through the last
 	// release that has them.
 	if cur > 0 && cur < baselineSchemaVersion {
-		return from, fmt.Errorf("gateway.db schema version %d is older than this agent-net can upgrade (needs %d); install agent-net %s, start the gateway once so it upgrades the file, then install this version", cur, baselineSchemaVersion, baselineRelease)
+		return fmt.Errorf("gateway.db schema version %d is older than this agent-net can upgrade (needs %d); install agent-net %s, start the gateway once so it upgrades the file, then install this version", cur, baselineSchemaVersion, baselineRelease)
 	}
 	if cur == 0 {
 		if err := s.applyStep(baselineSchemaVersion, baselineSchema); err != nil {
-			return from, fmt.Errorf("baseline schema: %w", err)
+			return fmt.Errorf("baseline schema: %w", err)
 		}
 		cur = baselineSchemaVersion
 	}
 	for v := cur; v < latest; v++ {
 		if err := s.applyStep(v+1, steps[v-baselineSchemaVersion]); err != nil {
-			return from, fmt.Errorf("migration %d: %w", v+1, err)
+			return fmt.Errorf("migration %d: %w", v+1, err)
 		}
 	}
 	s.repoFolded.Store(true)
-	return from, nil
-}
-
-// vacuumAfterUpgrade runs one VACUUM when this open took a file across
-// vacuumAfterVersion. The dropped tables and columns leave their pages free,
-// and a vacuum is the only way to give them back to the disk. A new file, or
-// one already past that version, has nothing to give back. The read pool is
-// not open yet, so no reader holds the file.
-func (s *Store) vacuumAfterUpgrade(from, latest int) error {
-	if from == 0 || from >= vacuumAfterVersion || latest < vacuumAfterVersion {
-		return nil
-	}
-	before := fileSize(s.path)
-	if _, err := s.db.Exec(`VACUUM`); err != nil {
-		return err
-	}
-	s.checkpoint()
-	s.logf("db.vacuum", "before", before, "after", fileSize(s.path), "after_version", vacuumAfterVersion)
 	return nil
 }
 
