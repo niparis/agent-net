@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,11 +34,31 @@ type testSlotState struct {
 	conn *localConn
 	// The session and folder that asked, kept from the request: the process
 	// tree that maps the connection to them is gone once the harness stops.
-	sessionID, name, cwd string
-	startedAt            time.Time
-	parallel             int
+	sessionID, name, cwd, class string
+	startedAt                   time.Time
+	parallel                    int
 	// cost is what worker admission counts while the suite runs.
 	cost WorkerCost
+}
+
+// gateDraining reports whether a gate slot is held or waiting in the queue.
+func (d *Daemon) gateDraining() bool {
+	d.tmu.Lock()
+	defer d.tmu.Unlock()
+	return d.gateDrainingLocked()
+}
+
+// gateDrainingLocked reports whether a gate slot is held or waiting. Caller holds tmu.
+func (d *Daemon) gateDrainingLocked() bool {
+	if d.testSlot != nil && d.testSlot.class == protocol.SlotClassGate {
+		return true
+	}
+	for _, w := range d.testWait {
+		if w.class == protocol.SlotClassGate {
+			return true
+		}
+	}
+	return false
 }
 
 // runningTestSlot is the suite that holds the slot, or nil. The copy is made
@@ -67,16 +88,18 @@ func (d *Daemon) testSlotUsage() *protocol.TestSlotUsage {
 	for _, w := range d.testWait {
 		waiters = append(waiters, *w)
 	}
+	draining := d.gateDrainingLocked()
 	d.tmu.Unlock()
 
-	u := &protocol.TestSlotUsage{Held: holder != nil}
+	u := &protocol.TestSlotUsage{Held: holder != nil, Draining: draining}
 	u.Parallel = d.testParallelNow(0)
 	if holder != nil {
 		u.Parallel = holder.parallel
 		u.HeldBy, u.HeldByName = holder.sessionID, holder.name
+		u.Class = holder.class
 	}
 	for _, w := range waiters {
-		u.Queued = append(u.Queued, protocol.TestSlotWaiter{SessionID: w.sessionID, Name: w.name})
+		u.Queued = append(u.Queued, protocol.TestSlotWaiter{SessionID: w.sessionID, Name: w.name, Class: w.class})
 	}
 	return u
 }
@@ -280,27 +303,73 @@ func (d *Daemon) testTimeout(repo string) time.Duration {
 	return testTimeoutDefault
 }
 
+func normalizeSlotClass(raw string) (string, bool) {
+	switch raw {
+	case "", protocol.SlotClassGate:
+		return protocol.SlotClassGate, true
+	case protocol.SlotClassHeavy:
+		return protocol.SlotClassHeavy, true
+	default:
+		return "", false
+	}
+}
+
+func missingSlotTag(snap settings.Snapshot, nodeID string, requires []string) string {
+	if len(requires) == 0 {
+		return ""
+	}
+	var have []string
+	if e, err := snap.Resolve("machines.tags", settings.Where{Machine: nodeID}); err == nil {
+		_ = json.Unmarshal(e.Value, &have)
+	}
+	tagSet := make(map[string]bool, len(have))
+	for _, t := range have {
+		if t = strings.ToLower(strings.TrimSpace(t)); t != "" {
+			tagSet[t] = true
+		}
+	}
+	for _, req := range requires {
+		if req = strings.TrimSpace(req); req != "" && !tagSet[strings.ToLower(req)] {
+			return req
+		}
+	}
+	return ""
+}
+
 // acquireTestSlot asks for the machine's test slot. When it is held, the
 // caller is queued and told its place. The caller keeps its local connection
 // open while the suite runs; closing it frees the slot.
 func (d *Daemon) acquireTestSlot(lc *localConn, cwd string) protocol.TestSlotResult {
-	return d.acquireTestSlotWith(lc, cwd, false)
+	return d.acquireTestSlotReq(lc, protocol.TestSlotRequest{Cwd: cwd})
 }
 
-func (d *Daemon) acquireTestSlotWith(lc *localConn, cwd string, noStartGap bool) protocol.TestSlotResult {
+func (d *Daemon) acquireTestSlotReq(lc *localConn, req protocol.TestSlotRequest) protocol.TestSlotResult {
+	return d.acquireTestSlotWith(lc, req, false)
+}
+
+func (d *Daemon) acquireTestSlotWith(lc *localConn, req protocol.TestSlotRequest, noStartGap bool) protocol.TestSlotResult {
 	host := d.hostName()
 	repo := ""
-	if cwd != "" {
-		repo = d.repo.Lookup(cwd).Project
+	if req.Cwd != "" {
+		repo = d.repo.Lookup(req.Cwd).Project
 	}
 	timeout := d.testTimeout(repo)
 	seconds := int64(timeout / time.Second)
+	class, ok := normalizeSlotClass(req.Class)
+	if !ok {
+		return protocol.TestSlotResult{Rejected: true, TimeoutSeconds: seconds, Hostname: host,
+			Reason: fmt.Sprintf("unknown slot class %q (want gate or heavy)", req.Class)}
+	}
+	snap := d.SettingsSnapshot()
+	if missing := missingSlotTag(snap, d.cfg.NodeID, req.Requires); missing != "" {
+		return protocol.TestSlotResult{Rejected: true, Class: class, TimeoutSeconds: seconds, Hostname: host,
+			Reason: fmt.Sprintf("machine %s lacks required tag %q", host, missing)}
+	}
 	// A connection that ended frees nothing later, so it gets nothing now.
-	gone := protocol.TestSlotResult{TimeoutSeconds: seconds, Hostname: host, Reason: "the connection closed"}
+	gone := protocol.TestSlotResult{Class: class, TimeoutSeconds: seconds, Hostname: host, Reason: "the connection closed"}
 	// The owner is read before tmu: it walks the process tree.
-	me := testSlotWaiter{conn: lc}
-	me.sessionID, me.name = d.connSession(lc, cwd)
-	me.cwd = cwd
+	me := testSlotWaiter{conn: lc, cwd: req.Cwd, class: class}
+	me.sessionID, me.name = d.connSession(lc, req.Cwd)
 
 	d.tmu.Lock()
 	if lc.isClosed() {
@@ -309,15 +378,21 @@ func (d *Daemon) acquireTestSlotWith(lc *localConn, cwd string, noStartGap bool)
 	}
 	if d.testSlot != nil && d.testSlot.conn == lc {
 		parallel := d.testSlot.parallel
+		slotClass := d.testSlot.class
 		d.tmu.Unlock()
-		return protocol.TestSlotResult{Admitted: true, Parallel: parallel, TimeoutSeconds: seconds, Hostname: host}
+		return protocol.TestSlotResult{Admitted: true, Class: slotClass, Parallel: parallel, TimeoutSeconds: seconds, Hostname: host}
 	}
+	wasDraining := d.gateDrainingLocked()
 	pos := d.testQueuePositionLocked(me)
 	head := d.testWait[0].conn == lc
 	running := d.testSlot != nil
+	nowDraining := d.gateDrainingLocked()
 	d.tmu.Unlock()
+	if wasDraining != nowDraining {
+		d.goBackground(d.reportRoom)
+	}
 	if !head || running {
-		return protocol.TestSlotResult{Position: pos, TimeoutSeconds: seconds, Hostname: host,
+		return protocol.TestSlotResult{Position: pos, Class: class, TimeoutSeconds: seconds, Hostname: host,
 			Reason: testQueueReason(host, running, pos)}
 	}
 
@@ -332,10 +407,10 @@ func (d *Daemon) acquireTestSlotWith(lc *localConn, cwd string, noStartGap bool)
 	}
 	d.qmu.Unlock()
 	if !dec.OK {
-		return protocol.TestSlotResult{Position: pos, TimeoutSeconds: seconds, Hostname: host, Reason: dec.Reason}
+		return protocol.TestSlotResult{Position: pos, Class: class, TimeoutSeconds: seconds, Hostname: host, Reason: dec.Reason}
 	}
 
-	snap := d.SettingsSnapshot()
+	snap = d.SettingsSnapshot()
 	parallel := d.testParallelNow(d.callerTreeCores(lc))
 	cost := d.testAdmissionCost(snap)
 	cost.Cores = float64(parallel)
@@ -345,25 +420,35 @@ func (d *Daemon) acquireTestSlotWith(lc *localConn, cwd string, noStartGap bool)
 		d.tmu.Unlock()
 		return gone
 	}
-	if d.testSlot != nil {
+	if d.testSlot != nil || len(d.testWait) == 0 || d.testWait[0].conn != lc {
+		wasDraining = d.gateDrainingLocked()
 		pos = d.testQueuePositionLocked(me)
-		running = true
+		running = d.testSlot != nil
+		nowDraining = d.gateDrainingLocked()
 		d.tmu.Unlock()
-		return protocol.TestSlotResult{Position: pos, TimeoutSeconds: seconds, Hostname: host,
+		if wasDraining != nowDraining {
+			d.goBackground(d.reportRoom)
+		}
+		return protocol.TestSlotResult{Position: pos, Class: class, TimeoutSeconds: seconds, Hostname: host,
 			Reason: testQueueReason(host, running, pos)}
 	}
-	d.testSlot = &testSlotState{conn: lc, sessionID: me.sessionID, name: me.name, cwd: me.cwd,
+	wasDraining = d.gateDrainingLocked()
+	d.testSlot = &testSlotState{conn: lc, sessionID: me.sessionID, name: me.name, cwd: me.cwd, class: class,
 		startedAt: time.Now(), parallel: parallel, cost: cost}
 	d.removeTestWaiterLocked(lc)
+	nowDraining = d.gateDrainingLocked()
 	d.tmu.Unlock()
+	if wasDraining != nowDraining {
+		d.goBackground(d.reportRoom)
+	}
 
 	// The suite is a start like a worker start, so the start gap holds.
 	d.qmu.Lock()
 	d.lastStart = time.Now()
 	d.qmu.Unlock()
 
-	d.Logf("test.slot admitted host=%s parallel=%d timeout=%s", host, parallel, timeout)
-	return protocol.TestSlotResult{Admitted: true, Parallel: parallel, TimeoutSeconds: seconds, Hostname: host}
+	d.Logf("test.slot admitted host=%s class=%s parallel=%d timeout=%s", host, class, parallel, timeout)
+	return protocol.TestSlotResult{Admitted: true, Class: class, Parallel: parallel, TimeoutSeconds: seconds, Hostname: host}
 }
 
 // testQueueReason says why a suite waits.
@@ -378,16 +463,22 @@ func testQueueReason(host string, running bool, pos int) string {
 // waiting request out of the queue.
 func (d *Daemon) releaseTestSlot(lc *localConn) {
 	d.tmu.Lock()
-	defer d.tmu.Unlock()
+	wasDraining := d.gateDrainingLocked()
 	d.removeTestWaiterLocked(lc)
 	if d.testSlot != nil && d.testSlot.conn == lc {
 		d.testSlot = nil
 		d.Logf("test.slot released host=%s", d.hostName())
 	}
+	nowDraining := d.gateDrainingLocked()
+	d.tmu.Unlock()
+	if wasDraining != nowDraining {
+		d.goBackground(d.reportRoom)
+	}
 }
 
 // testQueuePositionLocked returns the caller's place in the test queue, 1
-// first, and remembers it. The caller holds tmu.
+// first, and remembers it. Gate waiters jump ahead of heavy waiters. The
+// caller holds tmu.
 func (d *Daemon) testQueuePositionLocked(me testSlotWaiter) int {
 	for i, w := range d.testWait {
 		if w.conn == me.conn {
@@ -396,6 +487,19 @@ func (d *Daemon) testQueuePositionLocked(me testSlotWaiter) int {
 			}
 			return i + 1
 		}
+	}
+	if me.class == protocol.SlotClassGate {
+		idx := len(d.testWait)
+		for i, w := range d.testWait {
+			if w.class != protocol.SlotClassGate {
+				idx = i
+				break
+			}
+		}
+		d.testWait = append(d.testWait, nil)
+		copy(d.testWait[idx+1:], d.testWait[idx:])
+		d.testWait[idx] = &me
+		return idx + 1
 	}
 	d.testWait = append(d.testWait, &me)
 	return len(d.testWait)

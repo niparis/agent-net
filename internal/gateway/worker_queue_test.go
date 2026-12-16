@@ -710,3 +710,40 @@ func TestMessageToResumingWorkerHasNoEndedNotice(t *testing.T) {
 	}
 	t.Log("frame: contradictory ended-worker notices=0")
 }
+
+func TestWorkerQueueSkipsRoomGateAndWakesOnRoomOK(t *testing.T) {
+	launches := make(chan string, 2)
+	f := newGatewayQueueFixture(t, func(l protocol.WorkerLaunch) protocol.WorkerLaunched {
+		launches <- l.StartRef
+		return protocol.WorkerLaunched{SessionID: "s_" + l.StartRef}
+	})
+	cleaned := cleanUsage(protocol.UsageReport{
+		Workers: &protocol.WorkerLoad{Room: protocol.RoomGate},
+		TestSlot: &protocol.TestSlotUsage{
+			Held:     true,
+			Class:    protocol.SlotClassGate,
+			Draining: true,
+			Queued:   []protocol.TestSlotWaiter{{Class: protocol.SlotClassHeavy}},
+		},
+	})
+	if cleaned.Workers.Room != protocol.RoomGate || cleaned.TestSlot.Class != protocol.SlotClassGate || !cleaned.TestSlot.Draining || cleaned.TestSlot.Queued[0].Class != protocol.SlotClassHeavy {
+		t.Fatalf("cleanUsage stripped gate fields: %+v %+v", cleaned.Workers, cleaned.TestSlot)
+	}
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomGate})
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomCap})
+
+	ans := queueStart(t, f, queueRequest(f))
+	if !ans.Queued || queuedRows(t, f) != 1 || len(launches) != 0 {
+		t.Fatalf("while nodeA is RoomGate: %+v rows=%d launches=%d", ans, queuedRows(t, f), len(launches))
+	}
+	// Transitioning nodeA from RoomGate to RoomOK wakes the queue and launches.
+	queueReport(t, f, f.nodeA, protocol.RoomOK)
+	select {
+	case <-launches:
+	case <-time.After(2 * time.Second):
+		t.Fatal("queue did not launch after nodeA transitioned from RoomGate to RoomOK")
+	}
+	if queuedRows(t, f) != 0 {
+		t.Fatalf("queued rows after RoomOK = %d, want 0", queuedRows(t, f))
+	}
+}

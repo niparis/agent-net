@@ -267,6 +267,13 @@ func (d *Daemon) clearGapAfterShortWorker(w *worker) {
 // admission decides whether a worker of this harness and model may start
 // now. The caller holds d.qmu.
 func (d *Daemon) admission(harness, model string) Decision {
+	if d.gateDraining() {
+		return Decision{
+			OK:     false,
+			Room:   protocol.RoomGate,
+			Reason: "a gate slot is waiting or running on this machine",
+		}
+	}
 	snap := d.SettingsSnapshot()
 	return d.admissionWith(snap, d.expectedCostWithSnapshot(harness, model, d.load().Total, snap))
 }

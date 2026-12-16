@@ -41,16 +41,30 @@ type TestRun struct {
 	StartedAt int64 `json:"started_at"`
 }
 
+// Slot classes for local test/work slots. Gate slots drain workers and jump
+// ahead of heavy waiters; heavy slots are exclusive against gate and heavy
+// while counting as normal worker load.
+const (
+	SlotClassGate  = "gate"
+	SlotClassHeavy = "heavy"
+)
+
 // TestSlotRequest asks for the machine's test slot. Cwd is the folder the
 // suite runs in; it names the repo whose merger.test_timeout applies.
 type TestSlotRequest struct {
 	Cwd string `json:"cwd,omitempty"`
+	// Class is "gate" or "heavy". Empty means "gate": an older test-run
+	// sends no class, and its suite must still drain workers.
+	Class    string   `json:"class,omitempty"`
+	Requires []string `json:"requires,omitempty"`
 }
 
 // TestSlotResult answers a test slot request. Admitted is false while another
 // suite runs; Position is the caller's place in the queue, 1 first. Parallel
 // is the number of packages to build or test at once. TimeoutSeconds is the
-// wall-clock limit from merger.test_timeout.
+// wall-clock limit from merger.test_timeout. Rejected is true when the request
+// cannot be satisfied on this machine (for example, missing required tags or an
+// unknown class) so the caller should fail without waiting.
 type TestSlotResult struct {
 	Admitted       bool   `json:"admitted"`
 	Position       int    `json:"position,omitempty"`
@@ -58,4 +72,6 @@ type TestSlotResult struct {
 	TimeoutSeconds int64  `json:"timeout_seconds,omitempty"`
 	Hostname       string `json:"hostname,omitempty"`
 	Reason         string `json:"reason,omitempty"`
+	Class          string `json:"class,omitempty"`
+	Rejected       bool   `json:"rejected,omitempty"`
 }

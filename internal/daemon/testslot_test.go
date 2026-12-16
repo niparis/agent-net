@@ -8,14 +8,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/niparis/agent-net/internal/gateway"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/usage"
 )
 
 func acquireTestSlot(t *testing.T, lc *localClient, cwd string) protocol.TestSlotResult {
 	t.Helper()
+	return acquireTestSlotReq(t, lc, protocol.TestSlotRequest{Cwd: cwd})
+}
+
+func acquireTestSlotReq(t *testing.T, lc *localClient, req protocol.TestSlotRequest) protocol.TestSlotResult {
+	t.Helper()
 	var r protocol.TestSlotResult
-	if err := json.Unmarshal(lc.mustCall(protocol.OpTestSlot, protocol.TestSlotRequest{Cwd: cwd}), &r); err != nil {
+	if err := json.Unmarshal(lc.mustCall(protocol.OpTestSlot, req), &r); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -166,21 +172,35 @@ func TestTestSlotFreedWhenClientDisconnects(t *testing.T) {
 }
 
 // A running suite is load for workers: it counts against the machine cap and
-// takes its place in the load figures.
+// takes its place in the load figures. A request with no class is a gate slot,
+// so an older test-run that sends no class still drains workers.
 func TestTestSlotCountsForWorkerAdmission(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	set := queueSet
 	set.Max = 1
 	w := startWorkerNode(t, g, set, withLoad(&fakeLoad{l: roomyLoad()}))
 	a := cliClient(t, w.node)
-	if r := acquireTestSlot(t, a, ""); !r.Admitted {
-		t.Fatalf("acquire: %+v", r)
+	if r := acquireTestSlot(t, a, ""); !r.Admitted || r.Class != protocol.SlotClassGate {
+		t.Fatalf("acquire with no class: %+v, want admitted as gate", r)
 	}
 	w.d.qmu.Lock()
 	dec := w.d.admission("opencode", "fake/m1")
 	w.d.qmu.Unlock()
+	if dec.OK || dec.Room != protocol.RoomGate {
+		t.Fatalf("a worker beside a slot with no class: %+v, want the gate room", dec)
+	}
+	a.c.Close()
+	eventually(t, "the gate slot is released", func() bool { return !testSlotHeld(w.d) })
+
+	b := cliClient(t, w.node)
+	if r := acquireTestSlotReq(t, b, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy}); !r.Admitted || r.Class != protocol.SlotClassHeavy {
+		t.Fatalf("heavy acquire: %+v", r)
+	}
+	w.d.qmu.Lock()
+	dec = w.d.admission("opencode", "fake/m1")
+	w.d.qmu.Unlock()
 	if dec.OK || dec.Room != protocol.RoomCap {
-		t.Fatalf("a worker beside a suite: %+v, want the machine cap", dec)
+		t.Fatalf("a worker beside a heavy suite: %+v, want the machine cap", dec)
 	}
 }
 
@@ -191,5 +211,141 @@ func TestTestSlotTimeoutFromSettings(t *testing.T) {
 	w := startWorkerNode(t, g, queueSet, withLoad(&fakeLoad{l: roomyLoad()}))
 	if got := w.d.testTimeout(""); got != 90*time.Minute {
 		t.Fatalf("timeout %s, want 90m", got)
+	}
+}
+
+// A gate slot drains workers while held or waiting, reporting RoomGate and
+// Draining=true, and returns to RoomOK when released.
+func TestSlotGateDrainsWorkersAndReportsRoomGate(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	w := startWorkerNode(t, g, queueSet, withLoad(&fakeLoad{l: roomyLoad()}))
+	a := cliClient(t, w.node)
+	r := acquireTestSlotReq(t, a, protocol.TestSlotRequest{Class: protocol.SlotClassGate})
+	if !r.Admitted || r.Class != protocol.SlotClassGate {
+		t.Fatalf("gate acquire: %+v", r)
+	}
+	w.d.qmu.Lock()
+	dec := w.d.admission("opencode", "fake/m1")
+	w.d.qmu.Unlock()
+	if dec.OK || dec.Room != protocol.RoomGate {
+		t.Fatalf("worker admission while gate held: %+v, want RoomGate", dec)
+	}
+	u := w.d.testSlotUsage()
+	if !u.Draining || u.Class != protocol.SlotClassGate {
+		t.Fatalf("usage while gate held: %+v, want Draining=true Class=gate", u)
+	}
+	a.c.Close()
+	eventually(t, "gate slot released and draining cleared", func() bool {
+		w.d.qmu.Lock()
+		dec := w.d.admission("opencode", "fake/m1")
+		w.d.qmu.Unlock()
+		return dec.OK && dec.Room == protocol.RoomOK && !w.d.testSlotUsage().Draining
+	})
+}
+
+// A waiting gate slot blocks new workers with RoomGate even while a heavy slot
+// currently holds the slot.
+func TestSlotGateDrainingWhileWaiting(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	set := queueSet
+	set.Max = 4
+	w := startWorkerNode(t, g, set, withLoad(&fakeLoad{l: roomyLoad()}))
+	heavy := cliClient(t, w.node)
+	if r := acquireTestSlotReq(t, heavy, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy}); !r.Admitted {
+		t.Fatalf("heavy acquire: %+v", r)
+	}
+	// Heavy alone does not drain workers.
+	w.d.qmu.Lock()
+	dec := w.d.admission("opencode", "fake/m1")
+	w.d.qmu.Unlock()
+	if !dec.OK || dec.Room != protocol.RoomOK {
+		t.Fatalf("worker admission beside heavy: %+v, want RoomOK", dec)
+	}
+	// Once a gate waiter enters the queue, workers are drained with RoomGate.
+	gate := cliClient(t, w.node)
+	if r := acquireTestSlotReq(t, gate, protocol.TestSlotRequest{Class: protocol.SlotClassGate}); r.Admitted || r.Position != 1 {
+		t.Fatalf("gate wait: %+v, want queued at position 1", r)
+	}
+	w.d.qmu.Lock()
+	dec = w.d.admission("opencode", "fake/m1")
+	w.d.qmu.Unlock()
+	if dec.OK || dec.Room != protocol.RoomGate {
+		t.Fatalf("worker admission while gate waiting: %+v, want RoomGate", dec)
+	}
+	if u := w.d.testSlotUsage(); !u.Draining || len(u.Queued) != 1 || u.Queued[0].Class != protocol.SlotClassGate {
+		t.Fatalf("usage while gate waiting: %+v", u)
+	}
+}
+
+// Gate waiters jump ahead of heavy waiters in the slot queue.
+func TestSlotGateJumpsAheadOfHeavyWaiters(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	w := startWorkerNode(t, g, queueSet, withLoad(&fakeLoad{l: roomyLoad()}))
+	holder := cliClient(t, w.node)
+	if r := acquireTestSlotReq(t, holder, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy}); !r.Admitted {
+		t.Fatalf("holder acquire: %+v", r)
+	}
+	heavyWaiter := cliClient(t, w.node)
+	if r := acquireTestSlotReq(t, heavyWaiter, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy}); r.Admitted || r.Position != 1 {
+		t.Fatalf("heavy waiter: %+v, want position 1", r)
+	}
+	gateWaiter := cliClient(t, w.node)
+	if r := acquireTestSlotReq(t, gateWaiter, protocol.TestSlotRequest{Class: protocol.SlotClassGate}); r.Admitted || r.Position != 1 {
+		t.Fatalf("gate waiter: %+v, want position 1 ahead of heavy", r)
+	}
+	// Heavy waiter is now pushed to position 2.
+	if r := acquireTestSlotReq(t, heavyWaiter, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy}); r.Admitted || r.Position != 2 {
+		t.Fatalf("heavy waiter after gate: %+v, want position 2", r)
+	}
+	holder.c.Close()
+	eventually(t, "heavy holder released", func() bool { return !testSlotHeld(w.d) })
+
+	// Heavy waiter still cannot take the slot while gate is ahead.
+	if r := acquireTestSlotReq(t, heavyWaiter, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy}); r.Admitted || r.Position != 2 {
+		t.Fatalf("heavy waiter before gate: %+v, want position 2", r)
+	}
+	// Gate waiter takes the slot next.
+	if r := acquireTestSlotReq(t, gateWaiter, protocol.TestSlotRequest{Class: protocol.SlotClassGate}); !r.Admitted {
+		t.Fatalf("gate waiter acquire: %+v", r)
+	}
+	gateWaiter.c.Close()
+	eventually(t, "gate slot released", func() bool { return !testSlotHeld(w.d) })
+
+	// Now heavy waiter is admitted.
+	if r := acquireTestSlotReq(t, heavyWaiter, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy}); !r.Admitted {
+		t.Fatalf("heavy waiter after gate: %+v", r)
+	}
+}
+
+// Requires validates against machines.tags for the local node and rejects
+// immediately when a required tag is missing.
+func TestSlotRequiresMachineTags(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	w := startWorkerNode(t, g, queueSet, withLoad(&fakeLoad{l: roomyLoad()}))
+	if _, err := g.gw.Store().WriteSettings([]gateway.SettingsChange{
+		{Key: "machines.tags", Level: "machine", Scope: w.node.cfg.NodeID, Value: json.RawMessage(`["gpu","linux"]`)},
+	}, "owner", "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "machine tags reach daemon snapshot", func() bool {
+		return missingSlotTag(w.d.SettingsSnapshot(), w.node.cfg.NodeID, []string{"gpu", "linux"}) == ""
+	})
+	c := cliClient(t, w.node)
+	if r := acquireTestSlotReq(t, c, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy, Requires: []string{"gpu", "tpu"}}); r.Admitted || !r.Rejected {
+		t.Fatalf("missing tag: %+v, want Rejected=true Admitted=false", r)
+	}
+	if r := acquireTestSlotReq(t, c, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy, Requires: []string{"gpu", "linux"}}); !r.Admitted || r.Rejected {
+		t.Fatalf("matching tags: %+v, want Admitted=true", r)
+	}
+	c.c.Close()
+	eventually(t, "the slot is released", func() bool { return !testSlotHeld(w.d) })
+
+	// Tags match regardless of case and surrounding spaces.
+	d := cliClient(t, w.node)
+	if r := acquireTestSlotReq(t, d, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy, Requires: []string{"GPU", "TPU"}}); r.Admitted || !r.Rejected {
+		t.Fatalf("missing tag in other case: %+v, want Rejected=true", r)
+	}
+	if r := acquireTestSlotReq(t, d, protocol.TestSlotRequest{Class: protocol.SlotClassHeavy, Requires: []string{"GPU", " Linux "}}); !r.Admitted || r.Rejected {
+		t.Fatalf("matching tags in other case: %+v, want Admitted=true", r)
 	}
 }
