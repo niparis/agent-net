@@ -3396,9 +3396,9 @@ when the requesting session is the CTO.
 The standard worker brief asks for a scenario whenever a change alters what a
 user sees. Name each step and its action. Capture terminal frames as text at a
 fixed size, such as 120x34. Capture graphical screens at stated sizes. Include
-the build commit and any errors. Commit the scenario script so a reviewer can
-rerun it. Use existing project verification scripts. Wait for the screen state,
-keep steps independent, and fix size, fonts, locale and sample data.
+the build commit and any errors. Use existing project verification scripts.
+Wait for the screen state, keep steps independent, and fix size, fonts, locale
+and sample data.
 
 A user-visible brief without an expected visible outcome gets a WARNING. This
 warning does not refuse the worker start.
