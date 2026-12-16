@@ -145,6 +145,13 @@ const (
 	ChangesCallerAnyone = "anyone"
 )
 
+// Values of ChangesFindArgs.Detail. A list of changes is concise unless the
+// caller asks for full rows. Change reads one change in full either way.
+const (
+	ChangesDetailConcise = "concise"
+	ChangesDetailFull    = "full"
+)
+
 // ChangesFindArgs are the arguments of agent_changes_find. Change reads one
 // change in full; the other fields filter and page the list.
 type ChangesFindArgs struct {
@@ -154,6 +161,9 @@ type ChangesFindArgs struct {
 	Caller  string `json:"caller,omitempty"`
 	Limit   int    `json:"limit,omitempty"`
 	Cursor  string `json:"cursor,omitempty"`
+	// Detail is concise or full. Empty means concise when the agent calls and
+	// full for the owner's TUI, which reads rows in full.
+	Detail string `json:"detail,omitempty"`
 	// IfVersion is the changes topic version the caller already holds. An
 	// unchanged topic answers NotModified and no rows.
 	IfVersion uint64 `json:"if_version,omitempty"`

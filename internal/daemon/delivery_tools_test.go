@@ -662,6 +662,136 @@ func TestChangesFindPassesFilters(t *testing.T) {
 	}
 }
 
+// A list of changes is concise by default: a row keeps what picks the next
+// step and drops the done checklist, the evidence notes and the steps that are
+// not next, so a poll stays small. detail full returns today's rows, and a
+// read of one change is always full.
+func TestChangesFindListIsConciseByDefault(t *testing.T) {
+	t.Parallel()
+	n, f := startDeliveryNode(t)
+	_, wt := deliveryWorktree(t)
+	lc, sid := helloDelivery(t, n, "np-concise", wt, "claude-opus-5-5")
+	note := strings.Repeat("the review read every file it was given and found nothing to change. ", 60)
+	var done []string
+	for i := 0; i < 12; i++ {
+		done = append(done, fmt.Sprintf("outcome %02d: %s", i, strings.Repeat("x", 80)))
+	}
+	var rows []protocol.ChangeView
+	for _, id := range []string{"ch_1", "ch_2"} {
+		c := protocol.Change{ID: id, Project: "demo", Branch: "feat/" + id, HeadCommit: strings.Repeat("a", 40), Revision: 1,
+			Origin: protocol.ChangeOrigin{Kind: protocol.OriginSession, SessionID: sid, Model: "claude-opus-5-5"},
+			Done:   done, State: protocol.ChangeOpen, CreatedAt: 1}
+		ev := []protocol.Evidence{{ChangeID: id, Revision: 1, Step: protocol.StepAccept, Result: protocol.StepResultPass,
+			Commit: c.HeadCommit, By: sid, At: 2, Note: note}}
+		rows = append(rows, protocol.ChangeView{Change: c, Steps: protocol.PipelineToday().Status(c, ev)})
+	}
+	f.answer(protocol.FrameChangeList, func(json.RawMessage) (any, error) {
+		return protocol.ChangeListResult{Changes: rows}, nil
+	})
+	f.answer(protocol.FrameChangeGet, func(json.RawMessage) (any, error) {
+		return rows[0], nil
+	})
+
+	list := lc.mustCall(protocol.OpChangesFind, protocol.ChangesFindArgs{Project: "demo"})
+	var concise protocol.ChangesFindResult
+	if err := json.Unmarshal(list, &concise); err != nil || len(concise.Items) != 2 {
+		t.Fatalf("concise list %s: %v", list, err)
+	}
+	for _, item := range concise.Items {
+		raw := deliveryJSON(item)
+		if len(raw) >= 1024 {
+			t.Errorf("concise row %s is %d bytes, want under 1 KB", item.Change.ID, len(raw))
+		}
+		if strings.Contains(raw, "outcome") || strings.Contains(raw, "review read every file") {
+			t.Errorf("concise row %s keeps the done list or an evidence note: %s", item.Change.ID, raw)
+		}
+		if len(item.Steps) == 0 {
+			t.Errorf("concise row %s has no ready or running step", item.Change.ID)
+		}
+		for _, st := range item.Steps {
+			switch st.State {
+			case protocol.StepStateReady, protocol.StepStateRunning, protocol.StepStateFailed:
+			default:
+				t.Errorf("concise row %s keeps a %s step %s", item.Change.ID, st.State, st.Step)
+			}
+		}
+	}
+
+	full := lc.mustCall(protocol.OpChangesFind, protocol.ChangesFindArgs{Project: "demo", Detail: protocol.ChangesDetailFull})
+	var fullList protocol.ChangesFindResult
+	if err := json.Unmarshal(full, &fullList); err != nil || len(fullList.Items) != 2 {
+		t.Fatalf("full list %s: %v", full, err)
+	}
+	for i, item := range fullList.Items {
+		if got, want := deliveryJSON(item), deliveryJSON(rows[i]); got != want {
+			t.Errorf("detail full row %d\n got %s\nwant %s", i, got, want)
+		}
+	}
+
+	one := lc.mustCall(protocol.OpChangesFind, protocol.ChangesFindArgs{Change: "ch_1"})
+	if raw := string(one); !strings.Contains(raw, "outcome 11") || !strings.Contains(raw, "review read every file") {
+		t.Errorf("reading one change drops its done list or evidence: %s", raw)
+	}
+
+	if _, err := lc.call(protocol.OpChangesFind, protocol.ChangesFindArgs{Detail: "some"}); err == nil || !strings.Contains(err.Error(), "detail") {
+		t.Errorf("bad detail: %v", err)
+	}
+}
+
+// A concise row keeps a failed step with its owner, so the poll shows what
+// failed and who has to act. The failed evidence and its note stay with the
+// full read of the change.
+func TestChangesFindConciseKeepsAFailedStep(t *testing.T) {
+	t.Parallel()
+	n, f := startDeliveryNode(t)
+	_, wt := deliveryWorktree(t)
+	lc, sid := helloDelivery(t, n, "np-failed", wt, "claude-opus-5-5")
+	note := strings.Repeat("the accept check read the diff and found a missing test for the new branch. ", 30)
+	c := protocol.Change{ID: "ch_1", Project: "demo", Branch: "feat/ch_1", HeadCommit: strings.Repeat("a", 40), Revision: 1,
+		Origin: protocol.ChangeOrigin{Kind: protocol.OriginSession, SessionID: sid, Model: "claude-opus-5-5"},
+		State:  protocol.ChangeOpen, CreatedAt: 1}
+	ev := []protocol.Evidence{{ChangeID: "ch_1", Revision: 1, Step: protocol.StepAccept, Result: protocol.StepResultFail,
+		Commit: c.HeadCommit, By: sid, At: 2, Note: note}}
+	row := protocol.ChangeView{Change: c, Steps: protocol.PipelineToday().Status(c, ev)}
+	f.answer(protocol.FrameChangeList, func(json.RawMessage) (any, error) {
+		return protocol.ChangeListResult{Changes: []protocol.ChangeView{row}}, nil
+	})
+
+	list := lc.mustCall(protocol.OpChangesFind, protocol.ChangesFindArgs{Project: "demo"})
+	var concise protocol.ChangesFindResult
+	if err := json.Unmarshal(list, &concise); err != nil || len(concise.Items) != 1 {
+		t.Fatalf("concise list %s: %v", list, err)
+	}
+	item := concise.Items[0]
+	raw := deliveryJSON(item)
+	if len(raw) >= 1024 {
+		t.Errorf("concise row is %d bytes, want under 1 KB: %s", len(raw), raw)
+	}
+	if strings.Contains(raw, "missing test for the new branch") {
+		t.Errorf("concise row keeps the failed evidence note: %s", raw)
+	}
+
+	accept, ok := protocol.PipelineToday().Find(protocol.StepRef{Step: protocol.StepAccept})
+	if !ok {
+		t.Fatal("the pipeline has no accept step")
+	}
+	var failed []protocol.StepStatus
+	for _, st := range item.Steps {
+		if st.State == protocol.StepStateFailed {
+			failed = append(failed, st)
+		}
+	}
+	if len(failed) != 1 {
+		t.Fatalf("concise row has %d failed steps, want the accept step: %s", len(failed), raw)
+	}
+	if got := failed[0]; got.Step != protocol.StepAccept || got.Owner != accept.Owner {
+		t.Errorf("failed step is %s owned by %+v, want accept owned by %+v", got.Step, got.Owner, accept.Owner)
+	}
+	if failed[0].Evidence != nil || failed[0].Note != "" || len(failed[0].Missing) != 0 {
+		t.Errorf("failed step keeps evidence, a note or missing items: %+v", failed[0])
+	}
+}
+
 // An error of the gateway reaches the agent as it is.
 func TestDeliveryGatewayErrorsReachTheAgent(t *testing.T) {
 	t.Parallel()

@@ -561,6 +561,10 @@ func (d *Daemon) changesFind(ctx context.Context, sid string, a protocol.Changes
 	default:
 		return out, fmt.Errorf("caller must be %q or %q", protocol.ChangesCallerMe, protocol.ChangesCallerAnyone)
 	}
+	detail, err := changesDetail(a.Detail, sid)
+	if err != nil {
+		return out, err
+	}
 	if a.Change != "" {
 		var view protocol.ChangeView
 		if err := d.deliveryCall(ctx, protocol.FrameChangeGet, protocol.ChangeGetRequest{ChangeID: a.Change}, &view); err != nil {
@@ -580,6 +584,9 @@ func (d *Daemon) changesFind(ctx context.Context, sid string, a protocol.Changes
 		return out, nil
 	}
 	for _, v := range page.Changes {
+		if detail == protocol.ChangesDetailConcise {
+			v = conciseChangeView(v)
+		}
 		out.Items = append(out.Items, fillChangeView(v))
 	}
 	out.Total, out.NextCursor = len(out.Items), page.Next
@@ -621,6 +628,49 @@ func (d *Daemon) ownerStepReport(ctx context.Context, a protocol.ChangesOwnerRep
 	}
 	out.Change = fillChangeView(out.Change)
 	return out, nil
+}
+
+// changesDetail resolves the detail of a list of changes. An agent's list is
+// concise unless it asks for full rows. The owner's read has no session and
+// stays full, because the TUI reads rows in full.
+func changesDetail(detail, sid string) (string, error) {
+	switch detail {
+	case "":
+		if sid != "" {
+			return protocol.ChangesDetailConcise, nil
+		}
+		return protocol.ChangesDetailFull, nil
+	case protocol.ChangesDetailConcise, protocol.ChangesDetailFull:
+		return detail, nil
+	}
+	return "", fmt.Errorf("detail must be %s or %s, not %q", protocol.ChangesDetailConcise, protocol.ChangesDetailFull, detail)
+}
+
+// conciseChangeView is a list row of agent_changes_find: what picks the next
+// step. It keeps the change's own fields and the steps that are ready, running
+// or failed, with their owners. A running step keeps its claimer in its note.
+// A failed step stays so the row shows what failed and who has to act; its
+// evidence and note stay with the full read. It drops the done checklist, the
+// origin details, the next list, the handback check, and every other step
+// (waiting, skipped, passed, closed and so on). detail full keeps all of it.
+func conciseChangeView(v protocol.ChangeView) protocol.ChangeView {
+	c := v.Change
+	c.Done = nil
+	c.Origin = protocol.ChangeOrigin{Kind: c.Origin.Kind}
+	out := protocol.ChangeView{Change: c, Steps: []protocol.StepStatus{}}
+	for _, st := range v.Steps {
+		switch st.State {
+		case protocol.StepStateReady, protocol.StepStateRunning, protocol.StepStateFailed:
+		default:
+			continue
+		}
+		st.Missing, st.Evidence = nil, nil
+		if st.State == protocol.StepStateFailed {
+			st.Note = ""
+		}
+		out.Steps = append(out.Steps, st)
+	}
+	return out
 }
 
 // fillChangeView makes the lists the tool schemas require non-nil.
