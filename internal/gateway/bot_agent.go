@@ -1,10 +1,10 @@
 package gateway
 
 import (
-	"database/sql"
 	"encoding/json"
 	"strings"
 
+	dbapps "github.com/niparis/agent-net/internal/db/apps"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -21,7 +21,7 @@ import (
 // server. A server with neither draws no edge (the Graph has no machine
 // nodes); the node's "can call" list still names it.
 func (s *Store) addBotGraph(g *protocol.Graph, byRef map[protocol.GraphRef]*protocol.Node) error {
-	rows, err := s.db.Query(`SELECT id,client_name,created_at,last_used_at,grants FROM apps WHERE kind='bot' AND revoked_at IS NULL ORDER BY created_at,id`)
+	rows, err := dbapps.On(s.db).BotApps(stmtCtx)
 	if err != nil {
 		return err
 	}
@@ -31,39 +31,29 @@ func (s *Store) addBotGraph(g *protocol.Graph, byRef map[protocol.GraphRef]*prot
 		children []*protocol.NodeBot
 	}
 	var bots []bot
-	for rows.Next() {
-		var id, client, raw string
-		var created int64
-		var used sql.NullInt64
-		if err = rows.Scan(&id, &client, &created, &used, &raw); err != nil {
-			rows.Close()
-			return err
-		}
+	for _, row := range rows {
 		var grants []string
-		if err = json.Unmarshal([]byte(raw), &grants); err != nil {
-			rows.Close()
+		if err = json.Unmarshal([]byte(row.Grants), &grants); err != nil {
 			return err
 		}
-		n := byRef[protocol.GraphRef{Kind: "agent", ID: id}]
+		n := byRef[protocol.GraphRef{Kind: "agent", ID: row.ID}]
 		if n == nil {
 			continue
 		}
-		n.Bot = &protocol.NodeBot{Client: client, ConnectedAt: created, LastUsedAt: used.Int64}
-		b := bot{id: id, grants: grants}
+		n.Bot = &protocol.NodeBot{Client: row.ClientName, ConnectedAt: row.CreatedAt, LastUsedAt: row.LastUsedAt.Int64}
+		b := bot{id: row.ID, grants: grants}
 		// A name of the bot (decision 0118) is a child node with the app's
 		// details. It draws no calls edge of its own: the app's node has them.
 		for ref, child := range byRef {
-			if ref.Kind == "agent" && strings.HasPrefix(ref.ID, id+"/") && child.Role == "bot" {
-				child.Bot = &protocol.NodeBot{Client: client, ConnectedAt: created, LastUsedAt: used.Int64, Parent: id}
+			if ref.Kind == "agent" && strings.HasPrefix(ref.ID, row.ID+"/") && child.Role == "bot" {
+				child.Bot = &protocol.NodeBot{Client: row.ClientName, ConnectedAt: row.CreatedAt, LastUsedAt: row.LastUsedAt.Int64, Parent: row.ID}
 				b.children = append(b.children, child.Bot)
 			}
 		}
 		bots = append(bots, b)
 	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil || len(bots) == 0 {
-		return err
+	if len(bots) == 0 {
+		return nil
 	}
 	var servers map[string]protocol.MCPServer
 	for _, b := range bots {
