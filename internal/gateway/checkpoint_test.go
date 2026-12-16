@@ -16,7 +16,7 @@ import (
 )
 
 // openSlowSyncStore opens a store whose fsyncs run hook first.
-func openSlowSyncStore(t testing.TB, hook func(), logf func(event string, kv ...any)) *Store {
+func openSlowSyncStore(t testing.TB, hook func(), logf func(event string, kv ...any), with ...func(*storeOpen)) *Store {
 	t.Helper()
 	// SQLite opens the resolved path, and the hook matches on it.
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -33,7 +33,11 @@ func openSlowSyncStore(t testing.TB, hook func(), logf func(event string, kv ...
 			hook()
 		}
 	})
-	s, err := openStoreWith(filepath.Join(dir, "gateway.db"), storeOpen{seed: seedFromTemplate, vfs: slowSyncVFS, logf: logf})
+	o := storeOpen{seed: seedFromTemplate, vfs: slowSyncVFS, logf: logf}
+	for _, set := range with {
+		set(&o)
+	}
+	s, err := openStoreWith(filepath.Join(dir, "gateway.db"), o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,8 +66,9 @@ func stuckFsync() (hook, release func(), reached <-chan struct{}) {
 	}, func() { once.Do(func() { close(free) }) }, seen
 }
 
-// writeWAL commits about pages pages to the write-ahead log, a few at a time.
-func writeWAL(s *Store, pages int) error {
+// writeWAL commits about pages pages to the write-ahead log, a few at a time,
+// and calls committed after each commit.
+func writeWAL(s *Store, pages int, committed func()) error {
 	const perCommit = 50
 	for n := 0; n < pages; n += perCommit {
 		if _, err := s.db.Exec(`INSERT INTO ckpt_test
@@ -71,6 +76,7 @@ func writeWAL(s *Store, pages int) error {
 			SELECT zeroblob(4000) FROM n`); err != nil {
 			return err
 		}
+		committed()
 	}
 	return nil
 }
@@ -79,14 +85,28 @@ func writeWAL(s *Store, pages int) error {
 func mustWriteWAL(t *testing.T, s *Store, pages int) {
 	t.Helper()
 	done := make(chan error, 1)
-	go func() { done <- writeWAL(s, pages) }()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
+	progress := make(chan struct{}, 1)
+	go func() {
+		done <- writeWAL(s, pages, func() {
+			select {
+			case progress <- struct{}{}:
+			default:
+			}
+		})
+	}()
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+			return
+		case <-progress:
+		// The limit is for one commit: all of them together take long on a
+		// busy machine with no write waiting for anything.
+		case <-time.After(30 * time.Second):
+			t.Fatal("a write waited for a stuck fsync")
 		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("a write waited for a stuck fsync")
 	}
 }
 
@@ -123,11 +143,20 @@ func TestStuckCheckpointDoesNotHoldWrites(t *testing.T) {
 // Writes far past the checkpoint size keep reusing the same log.
 func TestCheckpointsKeepTheWALBounded(t *testing.T) {
 	t.Parallel()
-	s := openSlowSyncStore(t, func() {}, nil)
+	// The passes run between the rounds only. One that fell into a round could
+	// fold the log there, and the rest of the round, shorter than the
+	// checkpoint size, would then never be folded.
+	ticks := make(chan chan struct{})
+	s := openSlowSyncStore(t, func() {}, nil, func(o *storeOpen) { o.checkpointTicks = ticks })
 	const rounds = 3
 	for range rounds {
 		mustWriteWAL(t, s, walCheckpointPages+500)
-		eventuallyWithin(t, 30*time.Second, "the log is folded into the database", func() bool { return walFolded(t, s) })
+		passed := make(chan struct{})
+		ticks <- passed
+		<-passed
+		if !walFolded(t, s) {
+			t.Fatal("the log is not folded into the database")
+		}
 	}
 	// A frame is a 4 KB page and a small header.
 	if size, max := walSizeBytes(s.path), int64(2*walCheckpointPages*4200); size > max {
@@ -187,7 +216,11 @@ func TestCloseWithARunningCheckpoint(t *testing.T) {
 func TestVacuumCheckpointWaitsForTheBackgroundOne(t *testing.T) {
 	t.Parallel()
 	hook, release, reached := stuckFsync()
-	s := openSlowSyncStore(t, hook, nil)
+	// No time limit: a busy machine takes longer than it to end the background
+	// checkpoint, and the vacuum's then gives up.
+	s := openSlowSyncStore(t, hook, nil, func(o *storeOpen) {
+		o.checkpointLimit = func() <-chan time.Time { return nil }
+	})
 	t.Cleanup(release)
 	mustWriteWAL(t, s, walCheckpointPages+500)
 	select {
