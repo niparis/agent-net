@@ -5,9 +5,9 @@
 package org
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"reflect"
@@ -16,12 +16,15 @@ import (
 	"sync/atomic"
 	"time"
 
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-// DB is the database a Store reads and writes.
+// DB is the database a Store reads and writes. It also offers the fixed-shape
+// org queries of internal/db/org, which sqlc generated from the real schema.
 type DB interface {
+	dborg.DBTX
 	QueryRow(query string, args ...any) *sql.Row
 	Query(query string, args ...any) (*sql.Rows, error)
 	Exec(query string, args ...any) (sql.Result, error)
@@ -153,6 +156,9 @@ func NewStore(db DB, deps StoreDeps) *Store {
 	}
 	return s
 }
+
+// q is the fixed-shape org statements over the store's database.
+func (s *Store) q() *dborg.Queries { return dborg.New(s.db) }
 
 func (s *Store) now() time.Time {
 	if s.deps.Now != nil {
@@ -382,26 +388,17 @@ const (
 const graphRefGateSQL = `(SELECT value FROM gateway_state WHERE key='` + graphRefGateKey + `')`
 
 // StateGet returns the value of key, and false when it is not set.
-func StateGet(q interface{ QueryRow(string, ...any) *sql.Row }, key string) (string, bool, error) {
-	var v string
-	err := q.QueryRow(`SELECT value FROM gateway_state WHERE key=?`, key).Scan(&v)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
-	return v, err == nil, err
+func StateGet(q dborg.RowQueryer, key string) (string, bool, error) {
+	return dborg.StateValue(q, key)
 }
 
 // StateSet writes key. updatedAt is a Unix nanosecond stamp.
-func StateSet(q interface {
-	Exec(string, ...any) (sql.Result, error)
-}, key, value string, updatedAt int64) error {
-	_, err := q.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES(?,?,?)
-		ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, key, value, updatedAt)
-	return err
+func StateSet(q dborg.Execer, key, value string, updatedAt int64) error {
+	return dborg.PutState(q, key, value, updatedAt)
 }
 
 // GraphRefGateOn says whether the typed Graph cutover is on. A missing row is off.
-func GraphRefGateOn(q interface{ QueryRow(string, ...any) *sql.Row }) (bool, error) {
+func GraphRefGateOn(q dborg.RowQueryer) (bool, error) {
 	v, _, err := StateGet(q, graphRefGateKey)
 	return v == "1", err
 }
@@ -482,20 +479,7 @@ func DeepCopyValue(v reflect.Value) {
 
 // orgPairs reads two columns into a map, the same helper the org tree uses.
 func orgPairs(q Querier, query string, args ...any) (map[string]string, error) {
-	rows, err := q.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]string{}
-	for rows.Next() {
-		var k, v string
-		if err := rows.Scan(&k, &v); err != nil {
-			return nil, err
-		}
-		out[k] = v
-	}
-	return out, rows.Err()
+	return dborg.Pairs(q, query, args...)
 }
 
 // RepoTopAgentOfSQL is the lead of the Repo named by a SQL expression. A NULL
@@ -523,8 +507,8 @@ func LiveAgentTx(tx *sql.Tx, id string) error {
 	if err := ref.Validate(); err != nil {
 		return err
 	}
-	var exists bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, id).Scan(&exists); err != nil {
+	exists, err := dborg.New(tx).AgentLive(context.Background(), id)
+	if err != nil {
 		return err
 	}
 	if !exists {
@@ -536,8 +520,8 @@ func LiveAgentTx(tx *sql.Tx, id string) error {
 // RefuseBotLead stops a bot or a merger from becoming the owner or lead of a
 // Repo.
 func RefuseBotLead(tx *sql.Tx, agent string) error {
-	var role string
-	if err := tx.QueryRow(`SELECT COALESCE((SELECT role FROM agents WHERE id=? AND role IN ('bot','merger')),'')`, agent).Scan(&role); err != nil {
+	role, err := dborg.New(tx).BotOrMergerRole(context.Background(), agent)
+	if err != nil {
 		return err
 	}
 	if role != "" {
@@ -577,14 +561,11 @@ func ActorAllowed(actor, kind string) bool {
 // The first bump of a file that never had one starts at 1. Migration 280 copied
 // the last revision of the retired history table into the row.
 func BumpSettingsRevision(tx *sql.Tx) error {
-	_, err := tx.Exec(`INSERT INTO gateway_state(key,value,updated_at)
-        VALUES('settings_revision', CAST(COALESCE((SELECT CAST(value AS INTEGER) FROM gateway_state WHERE key='settings_revision'),0)+1 AS TEXT), ?)
-        ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`, time.Now().UnixNano())
-	return err
+	return dborg.New(tx).BumpSettingsRevision(context.Background(), time.Now().UnixNano())
 }
 
-func SettingsRevision(q RowQuerier) (rev int64, err error) {
-	err = q.QueryRow(`SELECT CAST(value AS INTEGER) FROM gateway_state WHERE key='settings_revision'`).Scan(&rev)
+func SettingsRevision(q dborg.DBTX) (rev int64, err error) {
+	rev, err = dborg.New(q).SettingsRevision(context.Background())
 	if err == sql.ErrNoRows {
 		return 0, nil
 	}

@@ -1,6 +1,8 @@
 package org
 
 import (
+	"context"
+
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -70,9 +72,11 @@ func (s *Store) applyEffectiveCharters(g *protocol.Graph) error {
 			case "agent":
 				agent = n.Ref.ID
 				// A standalone Agent uses its sole owned Repo when that context is unique.
-				if err := s.db.QueryRow(`SELECT CASE WHEN count(*)=1 THEN min(id) ELSE '' END FROM repos WHERE lead_agent_id=? AND archived=0`, agent).Scan(&repo); err != nil {
+				led, err := s.q().AgentSoleLedRepo(context.Background(), agent)
+				if err != nil {
 					return err
 				}
+				repo = led
 			default:
 				continue
 			}

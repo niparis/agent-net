@@ -1,11 +1,14 @@
 package org
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -14,37 +17,24 @@ import (
 // non-archived, non-worker session of the same Agent. That session waits in the
 // queue and the wake on message resumes it, like a send to its ID.
 func (s *Store) ResolveSessionName(name string) (string, error) {
-	rows, err := s.db.Query(`SELECT s.id,COALESCE(s.agent_id,''),s.online,s.worker,s.harness,COALESCE(n.hostname,'-'),s.cwd
-		FROM sessions s LEFT JOIN nodes n ON n.id=s.node_id
-		WHERE s.name=? AND s.archived_at=0 AND s.replaced_by=''`, name)
+	rows, err := s.q().SessionsNamed(context.Background(), name)
 	if err != nil {
 		return "", err
 	}
 	type liveSession struct{ id, harness, host, cwd string }
 	var live []liveSession
 	agents := map[string]bool{}
-	for rows.Next() {
-		var id, agent, worker, harness, host, cwd string
-		var online int
-		if err := rows.Scan(&id, &agent, &online, &worker, &harness, &host, &cwd); err != nil {
-			rows.Close()
-			return "", err
-		}
-		if harness == "owner" {
+	for _, row := range rows {
+		if row.Harness == "owner" {
 			continue
 		}
-		if online != 0 {
-			live = append(live, liveSession{id, harness, host, cwd})
+		if row.Online != 0 {
+			live = append(live, liveSession{row.ID, row.Harness, row.Hostname, row.Cwd})
 			continue
 		}
-		if worker == "" && agent != "" && harness != "cto" {
-			agents[agent] = true
+		if row.Worker == "" && row.AgentID != "" && row.Harness != "cto" {
+			agents[row.AgentID] = true
 		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return "", err
 	}
 	switch {
 	case len(live) == 1:
@@ -66,10 +56,8 @@ func (s *Store) ResolveSessionName(name string) (string, error) {
 	for a := range agents {
 		agent = a
 	}
-	var id string
-	err = s.db.QueryRow(`SELECT s.id FROM sessions s WHERE s.agent_id=? AND s.worker='' AND s.archived_at=0 AND s.replaced_by=''
-		AND s.harness NOT IN ('owner','cto') ORDER BY s.last_seen DESC,s.id LIMIT 1`, agent).Scan(&id)
-	if err == sql.ErrNoRows {
+	id, err := s.q().NewestSessionOfAgent(context.Background(), agent)
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", reject("no session is named %q; use agent_sessions_find to find a session_id", name)
 	}
 	return id, err
@@ -120,14 +108,12 @@ func ValidateLeadAddress(tx *sql.Tx, address, recipient string, now time.Time) e
 // LimitedNote is the extra line in the sender's receipt when the recipient
 // hit its provider usage limit. The message is still delivered.
 func LimitedNote(tx *sql.Tx, recipient string, now time.Time) (string, error) {
-	var until int64
-	var reason, name string
-	err := tx.QueryRow(`SELECT s.limited_until,s.limited_reason,COALESCE(NULLIF(s.name,''),s.id) FROM sessions s WHERE s.id=?`, recipient).Scan(&until, &reason, &name)
-	if err == sql.ErrNoRows {
+	row, err := dborg.New(tx).SessionLimit(context.Background(), recipient)
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
-	if err != nil || until <= now.Unix() {
+	if err != nil || row.LimitedUntil <= now.Unix() {
 		return "", err
 	}
-	return fmt.Sprintf("%s hit its %s; it can answer after %s UTC", name, protocol.LimitKind(reason), time.Unix(until, 0).UTC().Format("15:04")), nil
+	return fmt.Sprintf("%s hit its %s; it can answer after %s UTC", row.Name, protocol.LimitKind(row.LimitedReason), time.Unix(row.LimitedUntil, 0).UTC().Format("15:04")), nil
 }

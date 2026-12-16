@@ -1,6 +1,7 @@
 package org
 
 import (
+	"context"
 	"strconv"
 	"time"
 
@@ -83,21 +84,13 @@ func (s *Store) VisibleGraphRead(all bool) (protocol.Graph, error) {
 		}
 		return s.GraphContext(g)
 	}
-	rows, err := s.db.Query(`SELECT name FROM projects WHERE graph_excluded<>1 UNION SELECT scope FROM charter_values WHERE level='repo' AND value<>'' UNION SELECT source FROM graph_edges WHERE kind<>'reports_to' UNION SELECT target FROM graph_edges WHERE kind<>'reports_to' UNION SELECT repo_project FROM sessions WHERE archived_at=0 AND repo_project<>'' AND (online=1 OR last_seen>=?)`, s.now().Add(-7*24*time.Hour).UnixNano())
+	names, err := s.q().VisibleProjects(context.Background(), s.now().Add(-7*24*time.Hour).UnixNano())
 	if err != nil {
 		return g, err
 	}
-	defer rows.Close()
 	keep := map[string]bool{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return g, err
-		}
+	for _, name := range names {
 		keep[name] = true
-	}
-	if err := rows.Err(); err != nil {
-		return g, err
 	}
 	nodes := make([]protocol.Node, 0, len(g.Nodes))
 	for _, n := range g.Nodes {

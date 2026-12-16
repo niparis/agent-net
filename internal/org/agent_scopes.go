@@ -1,7 +1,7 @@
 package org
 
 import (
-	"strings"
+	"context"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -22,44 +22,26 @@ func (s *Store) ApplyAgentScopes(rows []protocol.AgentView) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	args := make([]any, len(ids))
-	marks := make([]string, len(ids))
-	for i, id := range ids {
-		args[i] = id
-		marks[i] = "?"
-	}
-	query := `SELECT a.id, COALESCE(a.lead_session,''), COALESCE(ns.kind,''), COALESCE(ns.over_ref,''),
-		COALESCE(ns.note,''), COALESCE(ns.set_by,''), COALESCE(ns.set_at,0)
-		FROM agents a LEFT JOIN node_scopes ns ON ns.node=a.id
-		WHERE a.id IN (` + strings.Join(marks, ",") + `) ORDER BY a.id, ns.kind, ns.over_ref`
-	res, err := s.db.Query(query, args...)
+	res, err := s.q().AgentScopeRows(context.Background(), ids)
 	if err != nil {
 		return err
 	}
-	defer res.Close()
 	type agentScopes struct {
 		lead   string
 		scopes []protocol.Scope
 	}
 	byAgent := map[string]*agentScopes{}
-	for res.Next() {
-		var id, lead string
-		var sc protocol.Scope
-		if err := res.Scan(&id, &lead, &sc.Kind, &sc.Over, &sc.Note, &sc.SetBy, &sc.SetAt); err != nil {
-			return err
-		}
-		got := byAgent[id]
+	for _, row := range res {
+		sc := protocol.Scope{Kind: row.Kind, Over: row.OverRef, Note: row.Note, SetBy: row.SetBy, SetAt: row.SetAt}
+		got := byAgent[row.ID]
 		if got == nil {
-			got = &agentScopes{lead: lead}
-			byAgent[id] = got
+			got = &agentScopes{lead: row.LeadSession}
+			byAgent[row.ID] = got
 		}
 		if sc.Kind != "" {
-			sc.Node = id
+			sc.Node = row.ID
 			got.scopes = append(got.scopes, sc)
 		}
-	}
-	if err := res.Err(); err != nil {
-		return err
 	}
 	for i := range rows {
 		got := byAgent[rows[i].AgentID]

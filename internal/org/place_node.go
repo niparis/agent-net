@@ -1,6 +1,10 @@
 package org
 
-import "github.com/niparis/agent-net/internal/protocol"
+import (
+	"context"
+
+	"github.com/niparis/agent-net/internal/protocol"
+)
 
 // The Graph carries each record's place (decision 0089) so the owner's card
 // reads the same lead data as the turn text. A graph read
@@ -56,29 +60,16 @@ func (s *Store) BuildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (*Plac
 		return nil, err
 	}
 
-	rows, err := s.db.Query(`SELECT s.id,COALESCE(s.agent_id,''),COALESCE(s.repo_id,''),
-		COALESCE(NULLIF(s.name,''),NULLIF(s.title,''),NULLIF(s.repo_project,''),s.announced_project)
-		FROM sessions s
-		ORDER BY s.last_seen DESC,s.id`)
+	sessions, err := s.q().SessionLabels(context.Background())
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var id, agent, repo, label string
-		if err := rows.Scan(&id, &agent, &repo, &label); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		idx.sessionLabel[id] = label
-		if agent != "" && repo != "" && idx.sessionRepo[agent] == "" {
-			idx.sessionRepo[agent] = repo
+	for _, row := range sessions {
+		idx.sessionLabel[row.ID] = row.Label
+		if row.AgentID != "" && row.RepoID != "" && idx.sessionRepo[row.AgentID] == "" {
+			idx.sessionRepo[row.AgentID] = row.RepoID
 		}
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
 	return idx, nil
 }
 
