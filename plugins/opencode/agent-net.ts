@@ -1446,17 +1446,28 @@ export default {
         case "form.cancelled":
           settleAsk(root, "f:" + String(event.data?.id ?? ""));
           return;
-        case "session.execution.started":
+        // OpenCode 2.5 runs a sub-agent in the background, so its run can start
+        // and end inside or outside its root's turn. Only the root's own
+        // execution events set the root's status and clear its requests. The
+        // ensureLink call comes first: it learns the root of a session not seen
+        // yet, and rootOf is only current after it.
+        case "session.execution.started": {
+          const link = await ensureLink(sessionID);
+          if (h.rootOf.has(sessionID)) return;
           clearAsks(root);
-          (await ensureLink(sessionID))?.setStatus("busy");
+          link?.setStatus("busy");
           return;
+        }
         case "session.execution.succeeded":
         case "session.execution.failed":
-        case "session.execution.interrupted":
+        case "session.execution.interrupted": {
+          const link = await ensureLink(sessionID);
+          if (event.type === "session.execution.failed") link?.turnError(errorText(event.data));
+          if (h.rootOf.has(sessionID)) return;
           clearAsks(root);
-          if (event.type === "session.execution.failed") (await ensureLink(sessionID))?.turnError(errorText(event.data));
-          (await ensureLink(sessionID))?.setStatus("idle");
+          link?.setStatus("idle");
           return;
+        }
         default: {
           // Any other session event (text, tool and step events) is activity
           // too, but it does not register a session by itself.

@@ -832,6 +832,52 @@ await test("a sub-agent session does not rename its root session", async () => {
   stop();
 });
 
+// OpenCode 2.5 runs a sub-agent in the background, so its run can start and end
+// while the root's own turn runs (and the other way round). Only the root's own
+// events may set the root's status.
+await test("a sub-agent's run does not change the status of its root session", async () => {
+  freshHub();
+  const sessions = new Map([
+    ["ses_st_root", session("ses_st_root", "/work/st")],
+    ["ses_st_kid", session("ses_st_kid", "/work/st", 0, { parentID: "ses_st_root" })],
+  ]);
+  const st = makeContext("/work/st", sessions);
+  const stop = await plugin.setup(st.ctx);
+  await until("hello for ses_st_root", () => registered("ses_st_root"));
+  st.emit({ type: "session.execution.started", data: { sessionID: "ses_st_kid" } });
+  await settle();
+  if (lastStatus("ses_st_root") === "busy") throw new Error("a sub-agent's start made its idle root busy");
+  st.emit({ type: "session.execution.started", data: { sessionID: "ses_st_root" } });
+  await until("root busy", () => lastStatus("ses_st_root") === "busy");
+  st.emit({ type: "session.execution.succeeded", data: { sessionID: "ses_st_kid" } });
+  await settle();
+  if (lastStatus("ses_st_root") !== "busy") throw new Error("a sub-agent's end made its running root " + lastStatus("ses_st_root"));
+  st.emit({ type: "session.execution.succeeded", data: { sessionID: "ses_st_root" } });
+  await until("root idle after its own turn", () => lastStatus("ses_st_root") === "idle");
+  stop();
+});
+
+await test("a sub-agent's run does not clear a permission its root is waiting for", async () => {
+  freshHub();
+  const sessions = new Map([
+    ["ses_aw_root", session("ses_aw_root", "/work/aw")],
+    ["ses_aw_kid", session("ses_aw_kid", "/work/aw", 0, { parentID: "ses_aw_root" })],
+  ]);
+  const aw = makeContext("/work/aw", sessions);
+  const stop = await plugin.setup(aw.ctx);
+  await until("hello for ses_aw_root", () => registered("ses_aw_root"));
+  aw.emit({ type: "permission.asked", data: { id: "per_aw", sessionID: "ses_aw_root", action: "edit", resources: ["main.go"] } });
+  await until("root waiting", () => calls.some(([m, p]) => m === "waiting" && p.kind === "permission"));
+  const from = calls.length;
+  aw.emit({ type: "session.execution.started", data: { sessionID: "ses_aw_kid" } });
+  aw.emit({ type: "session.execution.succeeded", data: { sessionID: "ses_aw_kid" } });
+  await settle();
+  if (calls.slice(from).some(([m, p]) => m === "waiting" && p.clear === true)) {
+    throw new Error("a sub-agent's run cleared the permission its root waits for");
+  }
+  stop();
+});
+
 await test("a link left by a disposed instance is replaced, not shared", async () => {
   // A reload that did not run the disposer left a link whose owner is gone.
   freshHub();
@@ -1612,11 +1658,16 @@ async function withToolHooks(fn) {
   freshHub();
   const sessions = new Map([[sid, session(sid, "/work/h")]]);
   const hooked = {};
-  const c = makeContext("/work/h", sessions, { onHook: (n, f) => (hooked[n] = f), onToolHook: (n, f) => (hooked["tool:" + n] = f) });
+  const looked = []; // session IDs the plugin read, in order
+  const c = makeContext("/work/h", sessions, {
+    onGet: (id) => looked.push(id),
+    onHook: (n, f) => (hooked[n] = f),
+    onToolHook: (n, f) => (hooked["tool:" + n] = f),
+  });
   const stop = await plugin.setup(c.ctx);
   await until("hello for " + sid, () => registered(sid));
   try {
-    await fn(hooked, sid, sessions, c);
+    await fn(hooked, sid, sessions, c, looked);
   } finally {
     stop();
   }
@@ -1643,11 +1694,13 @@ await test("an urgent message is collected after a tool call and goes into the n
 });
 
 await test("a subagent neither takes nor sees an urgent message; the main session gets it (decision 0180)", async () => {
-  await withToolHooks(async (hooked, sid, sessions, c) => {
+  await withToolHooks(async (hooked, sid, sessions, c, looked) => {
     const child = sid + "_child";
     sessions.set(child, session(child, "/work/h", 0, { parentID: sid }));
     c.emit({ type: "session.execution.started", data: { sessionID: child } });
-    await until("the child is known as a subagent", () => statuses.some((s) => s.id === sid));
+    // The child's start is what teaches the plugin that it is a subagent. It
+    // sends no status for it now, so the read of the child is the signal.
+    await until("the child is read, so it is known as a subagent", () => looked.includes(child));
     urgentReply = { messages: [{ message_id: "m_00000000000000u2", sender_name: "chief", sender_session_id: "s_c", sender_harness: "claude", message_type: "request", body: "STOP the release" }] };
     const toolDone = (sessionID) => hooked["tool:execute.after"]({ tool: "read", sessionID, id: "c1", input: {}, status: "completed", result: { content: "x" } });
     const nextRequest = (sessionID) => {
