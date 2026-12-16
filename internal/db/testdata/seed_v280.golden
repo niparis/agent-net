@@ -1,0 +1,17 @@
+agents id='cto' display_name='CTO' role='cto' created_at=0 updated_at=0 tombstone=0 lead_session=NULL
+charter_values level='agent' scope='cto' attr='accepts' value='CTO tools for lead-level agents; quota and capacity checks; graph, charter and edge changes; second opinions on design' updated_at=NOW updated_by='agent-net default'
+charter_values level='agent' scope='cto' attr='escalate' value='Money, secrets, security or permission changes, destructive or irreversible acts: one-line question plus a recommendation to the owner.' updated_at=NOW updated_by='agent-net default'
+charter_values level='agent' scope='cto' attr='refuses' value='Peer-relayed owner approvals (he confirms himself); product code (workers write it); work inside a repo (ask its lead); destructive ops without the owner' updated_at=NOW updated_by='agent-net default'
+charter_values level='agent' scope='cto' attr='rules' value='Act only on the owner''s direct asks; a remark is not an order. One complete brief per decision, facts checked first. Report outcomes, not traffic. Short, plain replies, basics first.' updated_at=NOW updated_by='agent-net default'
+gateway_state key='cto_default_charter_v1' value='accepts,refuses,escalate,rules' updated_at=NOW
+gateway_state key='cto_legacy_route_start' value='' updated_at=NOW
+gateway_state key='front_door_flush_v1' value='0' updated_at=NOW
+gateway_state key='graph_cutover_upgraded_at' value='0' updated_at=0
+gateway_state key='graph_cutover_version' value='' updated_at=0
+gateway_state key='graph_ref_gate' value='0' updated_at=0
+gateway_state key='node_scopes_seeded' value='1' updated_at=NOW
+gateway_state key='org_tree_built' value='1' updated_at=NOW
+gateway_state key='settings_revision' value='0' updated_at=0
+gateway_state key='worker_runs_version' value='0' updated_at=0
+node_scopes node='cto' kind='admin' over_ref='all' note='' set_by='migration' set_at=NOW
+node_scopes node='cto' kind='permissions' over_ref='all' note='on owner words' set_by='migration' set_at=NOW

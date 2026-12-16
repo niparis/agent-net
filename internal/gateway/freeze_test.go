@@ -439,7 +439,7 @@ func TestFreezeWriterHolderConcurrentAndEdgeCases(t *testing.T) {
 			}
 
 			// Text BEGIN and COMMIT on a pinned writer connection.
-			conn, err := g.store.db.w.Conn(ctx)
+			conn, err := g.store.db.Writer().Conn(ctx)
 			if err != nil {
 				t.Errorf("conn: %v", err)
 				return
@@ -454,7 +454,7 @@ func TestFreezeWriterHolderConcurrentAndEdgeCases(t *testing.T) {
 			_ = conn.Close()
 
 			// Rows closed late on writer connection.
-			rows, err := g.store.db.w.QueryContext(ctx, `SELECT key FROM gateway_state LIMIT 1`)
+			rows, err := g.store.db.Writer().QueryContext(ctx, `SELECT key FROM gateway_state LIMIT 1`)
 			if err != nil {
 				t.Errorf("query writer: %v", err)
 			} else {
@@ -464,7 +464,7 @@ func TestFreezeWriterHolderConcurrentAndEdgeCases(t *testing.T) {
 
 			// Errors in Exec and Query.
 			_, _ = g.store.db.ExecContext(ctx, `INVALID SQL STATEMENT`)
-			if r, qerr := g.store.db.w.QueryContext(ctx, `SELECT * FROM nonexistent_table_xyz`); qerr == nil {
+			if r, qerr := g.store.db.Writer().QueryContext(ctx, `SELECT * FROM nonexistent_table_xyz`); qerr == nil {
 				_ = r.Close()
 			}
 		}(i)

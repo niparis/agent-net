@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"database/sql"
 	"fmt"
 	"io/fs"
 	"os"
@@ -10,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/niparis/agent-net/internal/sqlitecache"
+	storedb "github.com/niparis/agent-net/internal/db"
 )
 
 // upgradeBackupDir is the folder beside the gateway data directory that holds
@@ -50,22 +49,6 @@ func backupVersionPart(version string) string {
 	}, version)
 }
 
-// storedSchemaVersion reports the highest applied migration. ok is false when
-// the file has no version table, so it is new and holds nothing to back up.
-func (s *Store) storedSchemaVersion() (version int, ok bool, err error) {
-	var tables int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='schema_version'`).Scan(&tables); err != nil {
-		return 0, false, err
-	}
-	if tables == 0 {
-		return 0, false, nil
-	}
-	if err := s.db.QueryRow(`SELECT COALESCE(MAX(version),0) FROM schema_version`).Scan(&version); err != nil {
-		return 0, false, err
-	}
-	return version, true, nil
-}
-
 // backupBeforeUpgrade snapshots the store before a migration changes it.
 func (s *Store) backupBeforeUpgrade(version string, now time.Time) (string, error) {
 	dataDir := filepath.Dir(s.path)
@@ -75,11 +58,11 @@ func (s *Store) backupBeforeUpgrade(version string, now time.Time) (string, erro
 	}
 	if err := backupStoreWithSnapshot(dest, dataDir, func(dst string) error {
 		// At this point startup has not opened the read pool or started writers.
-		var busy, frames, folded int
-		if err := s.db.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &folded); err != nil {
+		busy, err := s.db.TruncateWAL()
+		if err != nil {
 			return err
 		}
-		if busy != 0 {
+		if busy {
 			return fmt.Errorf("checkpoint before upgrade backup is busy")
 		}
 		return copyPrivateFile(s.path, dst)
@@ -90,18 +73,12 @@ func (s *Store) backupBeforeUpgrade(version string, now time.Time) (string, erro
 }
 
 // backupOldStoreBeforeUpgrade writes the automatic backup when an older release
-// made the file and the steps up to version latest are pending. A fresh file
-// has no version table and nothing to protect. A failed backup stops the open,
-// so the gateway never migrates without one.
-func (s *Store) backupOldStoreBeforeUpgrade(version string, latest int) error {
-	cur, ok, err := s.storedSchemaVersion()
-	if err != nil {
+// made the file and steps are pending on it. A failed backup stops the open, so
+// the gateway never migrates without one.
+func (s *Store) backupOldStoreBeforeUpgrade(version string, steps []string) error {
+	pending, err := s.db.UpgradePending(steps)
+	if err != nil || !pending {
 		return err
-	}
-	// A file older than the baseline is refused before any change, so it
-	// needs no backup either.
-	if !ok || cur < baselineSchemaVersion || cur >= latest {
-		return nil
 	}
 	dest, err := s.backupBeforeUpgrade(version, s.now())
 	if err != nil {
@@ -112,17 +89,14 @@ func (s *Store) backupOldStoreBeforeUpgrade(version string, latest int) error {
 	return nil
 }
 
-// openSnapshotStore opens a backup snapshot for validation without running a
-// migration. Read only, so the snapshot keeps the schema of the release that
-// took it and an older binary can be restored from it.
+// openSnapshotStore opens a backup snapshot for validation, read only and
+// without a migration.
 func openSnapshotStore(path string) (*Store, error) {
-	connector, err := sqlitecache.New("file:"+path+"?mode=ro&_pragma=busy_timeout(5000)", stmtCacheSize)
+	db, err := storedb.OpenSnapshot(path)
 	if err != nil {
 		return nil, err
 	}
-	wdb := sql.OpenDB(connector)
-	wdb.SetMaxOpenConns(1)
-	return &Store{db: &storeDB{w: wdb}, connector: connector, path: path, now: time.Now, logf: func(string, ...any) {}, buckets: map[string]*bucket{}}, nil
+	return &Store{db: db, connector: db.Connector(), path: path, now: time.Now, logf: func(string, ...any) {}, buckets: map[string]*bucket{}}, nil
 }
 
 // folderSize is the total size of the regular files under dir, for the log line

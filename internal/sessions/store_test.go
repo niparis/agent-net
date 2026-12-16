@@ -2,12 +2,12 @@ package sessions
 
 import (
 	"database/sql"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	storedb "github.com/niparis/agent-net/internal/db"
 	"github.com/niparis/agent-net/internal/protocol"
 	_ "modernc.org/sqlite"
 )
@@ -27,11 +27,7 @@ func newTestStore(t *testing.T) (*Store, *testClock) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	schema, err := os.ReadFile("../gateway/schema.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(string(schema)); err != nil {
+	if _, err := db.Exec(storedb.Baseline()); err != nil {
 		t.Fatal(err)
 	}
 	c := &testClock{t: time.Unix(1_700_000_000, 0)}

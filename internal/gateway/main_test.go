@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Opening an empty database applies schema.sql, which costs about half a
+// Opening an empty database applies the baseline schema, which costs about half a
 // second under the race detector, and most tests only need an empty one. The
 // first fresh database of a test process is made for real and its bytes are
 // kept; every later fresh file starts as a copy of them, about three times

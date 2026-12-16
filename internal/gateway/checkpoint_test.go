@@ -173,7 +173,7 @@ func TestCloseWithARunningCheckpoint(t *testing.T) {
 		t.Fatal("the store did not close")
 	}
 	select {
-	case <-s.ckpt.done:
+	case <-s.db.CheckpointerDone():
 	default:
 		t.Fatal("the checkpointer still runs")
 	}
@@ -205,7 +205,7 @@ func TestVacuumCheckpointWaitsForTheBackgroundOne(t *testing.T) {
 		}
 	})
 	done := make(chan struct{})
-	go func() { s.checkpoint(); close(done) }()
+	go func() { s.db.Checkpoint(); close(done) }()
 	<-tried
 	release()
 	<-done

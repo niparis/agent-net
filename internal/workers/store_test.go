@@ -4,26 +4,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	storedb "github.com/niparis/agent-net/internal/db"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 	_ "modernc.org/sqlite"
 )
-
-// testSchema is the gateway schema the worker tables live in. The worker store
-// reads the same database, so the test opens a temp copy of it.
-func testSchema(t *testing.T) string {
-	t.Helper()
-	raw, err := os.ReadFile("../gateway/schema.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(raw)
-}
 
 // openTestStore makes a worker store over a temp database with the real schema.
 func openTestStore(t *testing.T, tweak func(*StoreDeps)) *Store {
@@ -33,7 +22,7 @@ func openTestStore(t *testing.T, tweak func(*StoreDeps)) *Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	if _, err := db.Exec(testSchema(t)); err != nil {
+	if _, err := db.Exec(storedb.Baseline()); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)

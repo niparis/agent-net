@@ -255,8 +255,8 @@ Owner settings and their history.
 ### schema_version
 
 - **Holds:** One row per applied database migration number.
-- **Written by:** `gateway/store.go`
-- **Read by:** `gateway/store.go`, `gateway/store_pool.go`, `gateway/store_upgrade_backup.go`
+- **Written by:** `db/migrate.go`
+- **Read by:** `db/db.go`, `db/migrate.go`
 - **Shown in:** Not shown on a screen or in a tool. The gateway uses it itself.
 - **Kept:** Forever; one row added per migration.
 

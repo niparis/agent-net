@@ -85,6 +85,8 @@ jobs:
               done
               GOOS=darwin GOARCH=arm64 go vet ./...
               go -C tools/rulecheck vet ./... && go -C tools/rulecheck test -exec=true ./...
-              go test -exec=true ./internal/gateway
+              go test -exec=true ./internal/gateway ./internal/db
+              # Builds sqlc, which the generated files check runs.
+              sh scripts/sqlc.sh version
               ;;
           esac

@@ -145,7 +145,7 @@ func TestSecondSessionOfCallerAgentReportsCallerStep(t *testing.T) {
 
 func TestCallerResolutionUsesOpenTransactionWithReadPool(t *testing.T) {
 	r := newCallerAgentRig(t)
-	if r.s.db.r.Load() == nil {
+	if r.s.db.Readers() == nil {
 		t.Fatal("test needs an open read pool")
 	}
 	id := r.submitAs(r.caller, "feature/transaction-holder", commitA)

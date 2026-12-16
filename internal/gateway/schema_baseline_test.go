@@ -1,39 +1,13 @@
 package gateway
 
 import (
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-// schemaListing prints every entry of sqlite_master, sorted by type and name,
-// so two files can be compared without caring in which order SQLite stored
-// their entries.
-func schemaListing(t *testing.T, db *sql.DB) string {
-	t.Helper()
-	rows, err := db.Query(`SELECT type, name, tbl_name, COALESCE(sql, '') FROM sqlite_master ORDER BY type, name`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var b strings.Builder
-	for rows.Next() {
-		var typ, name, tbl, stmt string
-		if err := rows.Scan(&typ, &name, &tbl, &stmt); err != nil {
-			t.Fatal(err)
-		}
-		fmt.Fprintf(&b, "%s %s ON %s\n%s\n\n", typ, name, tbl, stmt)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	return b.String()
-}
 
 // openRawDB opens a database file without the store, so a test can write a
 // schema_version the store would refuse or read a file the store refused.
@@ -46,50 +20,6 @@ func openRawDB(t *testing.T, path string) *sql.DB {
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
 	return db
-}
-
-// testdata/schema_v280.golden is the listing of a new database made by the 280
-// historical migrations of v0.6.81 (commit 91d3250539). A new database made
-// from schema.sql must match it entry for entry.
-func TestBaselineSchemaMatchesTheMigratedV280Schema(t *testing.T) {
-	t.Parallel()
-	s, err := openStoreWith(filepath.Join(t.TempDir(), "gateway.db"), storeOpen{migrations: []string{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	want, err := os.ReadFile("testdata/schema_v280.golden")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := schemaListing(t, s.db.w); got != string(want) {
-		t.Fatalf("the baseline schema differs from the migrated v280 schema:\n%s", firstDiff(got, string(want)))
-	}
-	if v, err := s.SchemaVersion(); err != nil || v != baselineSchemaVersion {
-		t.Fatalf("schema version = %d, %v; want %d", v, err, baselineSchemaVersion)
-	}
-	var steps int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM schema_version`).Scan(&steps); err != nil || steps != 1 {
-		t.Fatalf("schema_version rows = %d, %v; want the one baseline row", steps, err)
-	}
-}
-
-// firstDiff shows the first line where got and want differ.
-func firstDiff(got, want string) string {
-	g, w := strings.Split(got, "\n"), strings.Split(want, "\n")
-	for i := 0; i < len(g) || i < len(w); i++ {
-		var gl, wl string
-		if i < len(g) {
-			gl = g[i]
-		}
-		if i < len(w) {
-			wl = w[i]
-		}
-		if gl != wl {
-			return fmt.Sprintf("line %d\n got: %s\nwant: %s", i+1, gl, wl)
-		}
-	}
-	return "no line differs"
 }
 
 // The baseline seeds the rows the historical migrations seeded: the CTO agent
@@ -144,20 +74,6 @@ func TestBaselineSeedsTheCTOAndTheStateMarkers(t *testing.T) {
 	}
 }
 
-// schema.sql is the squashed history. Editing it would give new files a
-// schema that no upgraded file has. testdata/schema.lock holds its hash.
-func TestBaselineSchemaIsLocked(t *testing.T) {
-	t.Parallel()
-	raw, err := os.ReadFile("testdata/schema.lock")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256([]byte(baselineSchema))
-	if got := hex.EncodeToString(sum[:]); got != strings.TrimSpace(string(raw)) {
-		t.Fatalf("schema.sql changed (sha256 %s); the baseline never changes: add a new migration at the end of migrations instead", got)
-	}
-}
-
 // A file already at version 280, as every v0.6.81 gateway left it, takes the
 // steps after the baseline once and keeps its rows.
 func TestStoreAtBaselineOpensUnchanged(t *testing.T) {
@@ -178,7 +94,7 @@ func TestStoreAtBaselineOpensUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upgrade from the baseline: %v", err)
 	}
-	before := schemaListing(t, s.db.w)
+	before := schemaListing(t, s.db.Writer())
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +103,7 @@ func TestStoreAtBaselineOpensUnchanged(t *testing.T) {
 		t.Fatalf("reopen: %v", err)
 	}
 	defer s.Close()
-	if got := schemaListing(t, s.db.w); got != before {
+	if got := schemaListing(t, s.db.Writer()); got != before {
 		t.Fatalf("reopen changed the schema:\n%s", firstDiff(got, before))
 	}
 	var hostname string
@@ -237,7 +153,7 @@ func TestStoreAtV280OpensAsItselfWithoutABackup(t *testing.T) {
 		t.Fatal("a file already at the baseline got an upgrade backup")
 	}
 	want := baselineListing(t)
-	if got := schemaListing(t, s.db.w); got != want {
+	if got := schemaListing(t, s.db.Writer()); got != want {
 		t.Fatalf("opening a 280 file changed its schema:\n%s", firstDiff(got, want))
 	}
 }
@@ -251,7 +167,7 @@ func baselineListing(t *testing.T) string {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	return schemaListing(t, s.db.w)
+	return schemaListing(t, s.db.Writer())
 }
 
 // writeSchemaVersion makes a file that claims version v and holds nothing else.

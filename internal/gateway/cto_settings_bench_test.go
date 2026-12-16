@@ -47,7 +47,7 @@ func busyWriter(b *testing.B, s *Store) {
 // must not wait for them.
 func BenchmarkCTOSettingsGetWhileWritesRun(b *testing.B) {
 	s, _ := newTestStore(b)
-	if s.db.r.Load() == nil {
+	if s.db.Readers() == nil {
 		b.Skip("the read pool is off")
 	}
 	_, token, err := s.CreateNode("box", "linux")
@@ -73,7 +73,7 @@ func BenchmarkCTOSettingsGetWhileWritesRun(b *testing.B) {
 // every proposals list asks, with the same busy writers.
 func BenchmarkNodesInfoWhileWritesRun(b *testing.B) {
 	s, _ := newTestStore(b)
-	if s.db.r.Load() == nil {
+	if s.db.Readers() == nil {
 		b.Skip("the read pool is off")
 	}
 	g := &Gateway{store: s, conns: map[string]*nodeConn{}, reqs: newRequestStats(time.Now())}

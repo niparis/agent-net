@@ -16,7 +16,7 @@ func TestWakeOfflineStepOwnersClosesRowsBeforeReadingHolds(t *testing.T) {
 	defer func() { readPoolMax = old }()
 
 	r := newCallerAgentRig(t)
-	if pool := r.s.db.r.Load(); pool == nil || pool.Stats().MaxOpenConnections != 1 {
+	if pool := r.s.db.Readers(); pool == nil || pool.Stats().MaxOpenConnections != 1 {
 		t.Fatalf("test needs a read pool of one connection, got %v", pool)
 	}
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "charter.autonomy_mode", Level: "repo", Scope: "demo",

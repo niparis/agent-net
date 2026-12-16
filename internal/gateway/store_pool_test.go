@@ -9,10 +9,6 @@ import (
 	"time"
 )
 
-// Conn returns the writer connection, the one every write waits for. Tests
-// hold it to make the writer busy.
-func (d *storeDB) Conn(ctx context.Context) (*sql.Conn, error) { return d.w.Conn(ctx) }
-
 // holdAllConnections takes the writer connection and every read connection of
 // the store, so any statement waits. The returned function gives them back; it
 // is safe to call twice.
@@ -25,7 +21,7 @@ func holdAllConnections(t testing.TB, s *Store) func() {
 		t.Fatal(err)
 	}
 	conns = append(conns, w)
-	if r := s.db.r.Load(); r != nil {
+	if r := s.db.Readers(); r != nil {
 		for i := 0; i < r.Stats().MaxOpenConnections; i++ {
 			c, err := r.Conn(ctx)
 			if err != nil {
@@ -75,7 +71,7 @@ func readCachedSetting(s *Store, cacheKey string, keys []string, setting string)
 func TestPoolReadsDoNotWaitForTheWriterConnection(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if s.db.r.Load() == nil {
+	if s.db.Readers() == nil {
 		t.Skip("the read pool is off")
 	}
 	setOwnerSetting(t, s.db, "k", "v1")
@@ -106,7 +102,7 @@ func TestPoolReadsDoNotWaitForTheWriterConnection(t *testing.T) {
 func TestPoolWritesAndTransactionsRunOnTheWriter(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	r := s.db.r.Load()
+	r := s.db.Readers()
 	if r == nil {
 		t.Skip("the read pool is off")
 	}
@@ -114,7 +110,7 @@ func TestPoolWritesAndTransactionsRunOnTheWriter(t *testing.T) {
 		t.Fatal("a pool connection accepted a write")
 	}
 	for _, q := range []string{`INSERT INTO gateway_state(key,value,updated_at) VALUES('x','y',0) RETURNING key`, `PRAGMA user_version`, `WITH a AS (SELECT 1) INSERT INTO gateway_state(key,value,updated_at) SELECT 'z','y',0 FROM a`} {
-		if s.db.reader(q) != s.db.w {
+		if s.db.Reader(q) != s.db.Writer() {
 			t.Fatalf("%q is routed to the pool", q)
 		}
 	}
@@ -147,7 +143,7 @@ func TestReadPoolOffRunsEverythingOnTheWriter(t *testing.T) {
 	readPoolMax = 0
 	defer func() { readPoolMax = old }()
 	s, _ := newTestStore(t)
-	if s.db.r.Load() != nil {
+	if s.db.Readers() != nil {
 		t.Fatal("the pool is open with readPoolMax 0")
 	}
 	setOwnerSetting(t, s.db, "k", "v")
@@ -160,14 +156,14 @@ func TestReadPoolOffRunsEverythingOnTheWriter(t *testing.T) {
 func TestReadPoolSize(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	r := s.db.r.Load()
+	r := s.db.Readers()
 	if r == nil {
 		t.Fatal("no read pool")
 	}
 	if got, want := r.Stats().MaxOpenConnections, readPoolSize(); got != want || got < 1 || got > 4 {
 		t.Fatalf("pool size %d, want %d (1 to 4)", got, want)
 	}
-	if got := s.db.w.Stats().MaxOpenConnections; got != 1 {
+	if got := s.db.Writer().Stats().MaxOpenConnections; got != 1 {
 		t.Fatalf("writer connections %d, want 1", got)
 	}
 }
@@ -184,7 +180,7 @@ func TestCachedReadIsFreshAfterACommitThatRanDuringItsLoad(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			s, _ := newTestStore(t)
-			if s.db.r.Load() == nil {
+			if s.db.Readers() == nil {
 				t.Skip("the read pool is off")
 			}
 			setOwnerSetting(t, s.db, "k", "v1")
@@ -248,7 +244,7 @@ func TestCachedReadIsKeptAcrossARolledBackTransaction(t *testing.T) {
 func TestPoolReadsAfterAWriteSeeItWhileReadersRun(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if s.db.r.Load() == nil {
+	if s.db.Readers() == nil {
 		t.Skip("the read pool is off")
 	}
 	setOwnerSetting(t, s.db, "n", "0")

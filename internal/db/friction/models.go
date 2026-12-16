@@ -3,20 +3,3 @@
 //   sqlc v1.31.1
 
 package friction
-
-type Friction struct {
-	ID         int64
-	Project    string
-	Session    string
-	ChangeID   string
-	Harness    string
-	Model      string
-	Area       string
-	Text       string
-	CreatedAt  int64
-	Status     string
-	StatusBy   string
-	StatusAt   int64
-	StatusLink string
-	StatusNote string
-}

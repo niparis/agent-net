@@ -20,9 +20,9 @@ To add a lesson, write a section with the four parts used below (Rule, What happ
 
 **What happened.** Schema work in November 2026 had to run against rewound and replayed databases, where a column could already exist. Several branches also added migrations at the same time and collided.
 
-**How to apply.** Add the step at the end of `migrations` in `internal/gateway/store.go`; it runs on a version 280 store or later. Never edit `internal/gateway/schema.sql`, the v0.6 baseline: `testdata/schema.lock` holds its hash. Regenerate `testdata/migrations.lock` with `-update-migrations-lock`; it may only gain lines at the end, after the 280 lines of the squashed history.
+**How to apply.** Add the step as the next numbered file in `internal/db/migrations/`; it runs on a version 280 store or later. Never edit `internal/db/schema.sql` or `seed.sql`, the v0.6 baseline: `testdata/schema.lock` holds their hashes. Regenerate `testdata/migrations.lock` with `go test ./internal/db -run TestMigrationsAreAppendOnly -update-migrations-lock`; it may only gain lines at the end, after the 280 lines of the squashed history. Then run `go generate ./...`, so sqlc checks its queries against the new schema.
 
-**Where.** Rule B5, `internal/gateway/migrations_lock_test.go`, `internal/gateway/schema_baseline_test.go`, and decisions [0202](decisions/0202-v06-schema-baseline.md), [0232](decisions/0232-v06-schema-baseline-at-280.md), [0179](decisions/0179-gateway-schema-reduction.md), [0183](decisions/0183-worker-tables-rework.md), [0184](decisions/0184-org-graph-leadership-and-folds.md) and [0186](decisions/0186-oauth-clients-live-in-apps.md).
+**Where.** Rule B5, `internal/db/migrations_lock_test.go`, `internal/db/migrate_test.go`, `internal/gateway/schema_baseline_test.go`, and decisions [0202](decisions/0202-v06-schema-baseline.md), [0232](decisions/0232-v06-schema-baseline-at-280.md), [0179](decisions/0179-gateway-schema-reduction.md), [0183](decisions/0183-worker-tables-rework.md), [0184](decisions/0184-org-graph-leadership-and-folds.md) and [0186](decisions/0186-oauth-clients-live-in-apps.md).
 
 ## Prefer capability checks to version gates
 

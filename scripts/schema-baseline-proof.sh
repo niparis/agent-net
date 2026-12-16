@@ -68,15 +68,17 @@ db_version() {
 print(sqlite3.connect(sys.argv[1]).execute("select coalesce(max(version),0) from schema_version").fetchone()[0])' "$1"
 }
 
-# make_v280 PATH writes the 280 baseline: schema.sql, the schema the 280 steps
-# make, at version 280. A copy of a fresh store would carry step 281 with it.
+# make_v280 PATH writes the 280 baseline: schema.sql and seed.sql, what the 280
+# steps make, at version 280. A copy of a fresh store would carry step 281 with
+# it.
 make_v280() {
   python3 -c 'import sqlite3,sys
 db = sqlite3.connect(sys.argv[1])
-db.executescript(open(sys.argv[2]).read())
+for name in sys.argv[2:]:
+    db.executescript(open(name).read())
 db.execute("create table if not exists schema_version (version integer not null)")
 db.execute("insert into schema_version (version) values (280)")
-db.commit()' "$1" internal/gateway/schema.sql
+db.commit()' "$1" internal/db/schema.sql internal/db/seed.sql
 }
 
 # rewind PATH VERSION makes a copy of the store at another schema version.
