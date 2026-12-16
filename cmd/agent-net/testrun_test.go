@@ -13,8 +13,10 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -279,4 +281,115 @@ func TestHelperPrintPriority(t *testing.T) {
 	}
 	prio, err := syscall.Getpriority(syscall.PRIO_PROCESS, 0)
 	fmt.Printf("PRIORITY=%d err=%v\n", prio, err)
+}
+
+func startRecordingSlotServer(t *testing.T, reject bool) (string, *[]string, *[]protocol.TestSlotRequest) {
+	t.Helper()
+	testsock.Skip(t)
+	sock := testsock.Path(t, "daemon.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	var mu sync.Mutex
+	var methods []string
+	var slots []protocol.TestSlotRequest
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				sc := bufio.NewScanner(c)
+				for sc.Scan() {
+					var req struct {
+						ID     json.RawMessage `json:"id"`
+						Method string          `json:"method"`
+						Params json.RawMessage `json:"params"`
+					}
+					if json.Unmarshal(sc.Bytes(), &req) != nil {
+						return
+					}
+					mu.Lock()
+					methods = append(methods, req.Method)
+					var result any = map[string]any{}
+					if req.Method == protocol.OpTestSlot {
+						var p protocol.TestSlotRequest
+						_ = json.Unmarshal(req.Params, &p)
+						slots = append(slots, p)
+						if reject {
+							result = protocol.TestSlotResult{Rejected: true, Reason: "machine lacks required tag \"tpu\""}
+						} else {
+							result = protocol.TestSlotResult{Admitted: true, Parallel: 2, Hostname: "box", TimeoutSeconds: 60, Class: p.Class}
+						}
+					}
+					mu.Unlock()
+					line, _ := json.Marshal(map[string]any{"id": req.ID, "result": result})
+					c.Write(append(line, '\n'))
+				}
+			}()
+		}
+	}()
+	return sock, &methods, &slots
+}
+
+func TestRunSlotFlagsAndRequests(t *testing.T) {
+	sock, methods, slots := startRecordingSlotServer(t, false)
+	t.Setenv("AGENT_NET_SOCKET", sock)
+
+	if err := cmdRunSlot(context.Background(), []string{"--class", "gate", "--requires", "gpu, linux", "--timeout", "30s", "--", "sh", "-c", "exit 0"}); err != nil {
+		t.Fatalf("run-slot gate: %v", err)
+	}
+	if err := cmdRunSlot(context.Background(), []string{"--", "sh", "-c", "exit 0"}); err != nil {
+		t.Fatalf("run-slot default: %v", err)
+	}
+	if len(*slots) != 2 {
+		t.Fatalf("slot requests = %d, want 2", len(*slots))
+	}
+	if (*slots)[0].Class != protocol.SlotClassGate || !reflect.DeepEqual((*slots)[0].Requires, []string{"gpu", "linux"}) {
+		t.Fatalf("first slot req = %+v", (*slots)[0])
+	}
+	if (*slots)[1].Class != protocol.SlotClassHeavy || len((*slots)[1].Requires) != 0 {
+		t.Fatalf("second slot req = %+v", (*slots)[1])
+	}
+	for _, m := range *methods {
+		if m == protocol.OpTestRun {
+			t.Fatalf("run-slot must not call %s", protocol.OpTestRun)
+		}
+	}
+	if err := cmdRunSlot(context.Background(), []string{"--class", "bogus", "--", "sh", "-c", "exit 0"}); err == nil {
+		t.Fatal("expected error for invalid --class")
+	}
+
+	rejSock, _, rejSlots := startRecordingSlotServer(t, true)
+	t.Setenv("AGENT_NET_SOCKET", rejSock)
+	if err := cmdRunSlot(context.Background(), []string{"--requires", "tpu", "--", "sh", "-c", "exit 0"}); err == nil {
+		t.Fatal("expected error when slot is rejected")
+	}
+	if len(*rejSlots) != 1 {
+		t.Fatalf("rejected slot polled %d times, want 1", len(*rejSlots))
+	}
+}
+
+func TestTestRunSendsGateClass(t *testing.T) {
+	sock, methods, slots := startRecordingSlotServer(t, false)
+	t.Setenv("AGENT_NET_SOCKET", sock)
+	if err := cmdTestRun(context.Background(), []string{"--", "sh", "-c", "exit 0"}); err != nil {
+		t.Fatalf("test-run: %v", err)
+	}
+	if len(*slots) != 1 || (*slots)[0].Class != protocol.SlotClassGate {
+		t.Fatalf("test-run slot req = %+v, want Class=%q", *slots, protocol.SlotClassGate)
+	}
+	var sawRecord bool
+	for _, m := range *methods {
+		if m == protocol.OpTestRun {
+			sawRecord = true
+		}
+	}
+	if !sawRecord {
+		t.Fatalf("test-run did not call %s: %v", protocol.OpTestRun, *methods)
+	}
 }

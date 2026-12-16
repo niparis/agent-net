@@ -32,6 +32,28 @@ type exitCodeError struct{ code int }
 
 func (e exitCodeError) Error() string { return fmt.Sprintf("exit code %d", e.code) }
 
+type slotRunOpts struct {
+	label    string
+	class    string
+	requires []string
+	timeout  time.Duration
+	argv     []string
+	record   bool
+}
+
+func parseRequiresTags(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	var tags []string
+	for part := range strings.SplitSeq(raw, ",") {
+		if t := strings.TrimSpace(part); t != "" {
+			tags = append(tags, t)
+		}
+	}
+	return tags
+}
+
 func cmdTestRun(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("test-run", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -43,6 +65,42 @@ func cmdTestRun(ctx context.Context, args []string) error {
 	if len(argv) == 0 {
 		return errors.New("usage: agent-net test-run [--timeout D] -- <command...>")
 	}
+	return runWithSlot(ctx, slotRunOpts{
+		label:   "test-run",
+		class:   protocol.SlotClassGate,
+		timeout: *timeout,
+		argv:    argv,
+		record:  true,
+	})
+}
+
+func cmdRunSlot(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("run-slot", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	class := fs.String("class", protocol.SlotClassHeavy, "slot class: gate or heavy")
+	requires := fs.String("requires", "", "comma-separated required machine tags")
+	timeout := fs.Duration("timeout", 0, "wall-clock limit (default: merger.test_timeout)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *class != protocol.SlotClassGate && *class != protocol.SlotClassHeavy {
+		return fmt.Errorf("run-slot: invalid --class %q (want gate or heavy)", *class)
+	}
+	argv := fs.Args()
+	if len(argv) == 0 {
+		return errors.New("usage: agent-net run-slot [--class gate|heavy] [--requires tag1,tag2] [--timeout D] -- <command...>")
+	}
+	return runWithSlot(ctx, slotRunOpts{
+		label:    "run-slot",
+		class:    *class,
+		requires: parseRequiresTags(*requires),
+		timeout:  *timeout,
+		argv:     argv,
+		record:   false,
+	})
+}
+
+func runWithSlot(ctx context.Context, opts slotRunOpts) error {
 	cl, err := dialCLI(ctx)
 	if err != nil {
 		return err
@@ -54,20 +112,24 @@ func cmdTestRun(ctx context.Context, args []string) error {
 	defer poll.Stop()
 	var slot protocol.TestSlotResult
 	last := 0
+	req := protocol.TestSlotRequest{Cwd: cwd, Class: opts.class, Requires: opts.requires}
 	for {
-		raw, err := cl.Call(ctx, protocol.OpTestSlot, protocol.TestSlotRequest{Cwd: cwd})
+		raw, err := cl.Call(ctx, protocol.OpTestSlot, req)
 		if err != nil {
 			return err
 		}
 		if err := json.Unmarshal(raw, &slot); err != nil {
 			return err
 		}
+		if slot.Rejected {
+			return fmt.Errorf("%s: %s", opts.label, slot.Reason)
+		}
 		if slot.Admitted {
 			break
 		}
 		if slot.Position != last {
 			last = slot.Position
-			fmt.Fprintf(os.Stderr, "test-run: waiting for the test slot on %s, position %d: %s\n", slot.Hostname, slot.Position, slot.Reason)
+			fmt.Fprintf(os.Stderr, "%s: waiting for the test slot on %s, position %d: %s\n", opts.label, slot.Hostname, slot.Position, slot.Reason)
 		}
 		select {
 		case <-ctx.Done():
@@ -76,33 +138,35 @@ func cmdTestRun(ctx context.Context, args []string) error {
 		}
 	}
 
-	wait := *timeout
+	wait := opts.timeout
 	if wait <= 0 {
 		wait = time.Duration(slot.TimeoutSeconds) * time.Second
 	}
 	if wait <= 0 {
 		wait = 90 * time.Minute
 	}
-	fmt.Fprintf(os.Stderr, "test-run: you may use %d cores on %s, timeout %s\n", slot.Parallel, slot.Hostname, wait)
+	fmt.Fprintf(os.Stderr, "%s: you may use %d cores on %s, timeout %s\n", opts.label, slot.Parallel, slot.Hostname, wait)
 	started := time.Now()
-	code, err := runTestCommand(ctx, argv, wait, os.Stdout, os.Stderr)
+	code, err := runTestCommand(ctx, opts.argv, wait, os.Stdout, os.Stderr)
 	if err != nil {
-		return fmt.Errorf("cannot run %s: %w", argv[0], err)
+		return fmt.Errorf("cannot run %s: %w", opts.argv[0], err)
 	}
-	record := testRunRecord(argv, cwd, code, started, time.Since(started))
-	raw, err := cl.Call(ctx, protocol.OpTestRun, record)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "test-run: the run was not recorded: %v\n", err)
-	} else {
-		var result protocol.TestRunResult
-		if len(raw) > 0 && json.Unmarshal(raw, &result) == nil {
-			if note := testRunNote(result); note != "" {
-				fmt.Fprintln(os.Stderr, note)
+	if opts.record {
+		record := testRunRecord(opts.argv, cwd, code, started, time.Since(started))
+		raw, err := cl.Call(ctx, protocol.OpTestRun, record)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "test-run: the run was not recorded: %v\n", err)
+		} else {
+			var result protocol.TestRunResult
+			if len(raw) > 0 && json.Unmarshal(raw, &result) == nil {
+				if note := testRunNote(result); note != "" {
+					fmt.Fprintln(os.Stderr, note)
+				}
 			}
 		}
 	}
 	if code == testRunTimeoutExit {
-		fmt.Fprintf(os.Stderr, "test-run: killed the process group after %s\n", wait)
+		fmt.Fprintf(os.Stderr, "%s: killed the process group after %s\n", opts.label, wait)
 	}
 	if code != 0 {
 		return exitCodeError{code: code}

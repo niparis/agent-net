@@ -67,6 +67,8 @@ const usage = `usage: agent-net <command>
   workers    list the workers on the network with their owners
   test-run   run a local test suite through this machine's admission:
              agent-net test-run [--timeout D] -- <command...>
+  run-slot   run a command through this machine's 3-class work slot:
+             agent-net run-slot [--class gate|heavy] [--requires tag1,tag2] [--timeout D] -- <command...>
   cto        show or change CTO harness and model settings
   charter    show, set or list the history of a node's charter
   graph      show the graph or undo a change
@@ -184,6 +186,8 @@ func run(ctx context.Context, argv []string, stderr io.Writer) int {
 		err = cmdWorkers(ctx, args)
 	case "test-run":
 		err = cmdTestRun(ctx, args)
+	case "run-slot":
+		err = cmdRunSlot(ctx, args)
 	case "cto":
 		err = cmdCTO(ctx, args)
 	case "charter", "graph", "node", "edge", "merger":

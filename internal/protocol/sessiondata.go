@@ -66,6 +66,8 @@ type TestSlotUsage struct {
 	Held       bool   `json:"held"`
 	HeldBy     string `json:"held_by,omitempty"`
 	HeldByName string `json:"held_by_name,omitempty"`
+	Class      string `json:"class,omitempty"`
+	Draining   bool   `json:"draining,omitempty"`
 	// Parallel is the holder's parallel count, or the count the next suite
 	// would get when the slot is free.
 	Parallel int              `json:"parallel"`
@@ -76,6 +78,7 @@ type TestSlotUsage struct {
 type TestSlotWaiter struct {
 	SessionID string `json:"session_id,omitempty"`
 	Name      string `json:"name,omitempty"`
+	Class     string `json:"class,omitempty"`
 }
 
 // UsageReport is the "node.usage" request: a daemon's report to the gateway,
@@ -109,6 +112,7 @@ const (
 	RoomCap       = "cap"       // the hard cap of workers is reached
 	RoomGap       = "gap"       // a worker started less than a minute ago
 	RoomMeasuring = "measuring" // the daemon has not measured the machine long enough
+	RoomGate      = "gate"      // a gate slot is waiting or running
 )
 
 // WorkerLoad is a machine's worker count and admission state (decision 0018).

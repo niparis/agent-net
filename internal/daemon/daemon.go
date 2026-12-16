@@ -445,7 +445,7 @@ func key(harness, nativeID string) string { return harness + "/" + nativeID }
 type testSlotWaiter struct {
 	conn *localConn
 	// The session and folder that asked (see testSlotState).
-	sessionID, name, cwd string
+	sessionID, name, cwd, class string
 }
 
 type Daemon struct {

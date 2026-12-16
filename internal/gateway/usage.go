@@ -232,6 +232,7 @@ func cleanUsage(r protocol.UsageReport) protocol.UsageReport {
 	if slot := r.TestSlot; slot != nil {
 		cp := *slot
 		cp.HeldBy, cp.HeldByName = clip(cp.HeldBy, 80), clip(cp.HeldByName, 80)
+		cp.Class = cleanSlotClass(cp.Class)
 		cp.Parallel = max(cp.Parallel, 1)
 		if len(cp.Queued) > 20 {
 			cp.Queued = cp.Queued[:20]
@@ -240,6 +241,7 @@ func cleanUsage(r protocol.UsageReport) protocol.UsageReport {
 		for i := range cp.Queued {
 			cp.Queued[i].SessionID = clip(cp.Queued[i].SessionID, 80)
 			cp.Queued[i].Name = clip(cp.Queued[i].Name, 80)
+			cp.Queued[i].Class = cleanSlotClass(cp.Queued[i].Class)
 		}
 		r.TestSlot = &cp
 	}
@@ -247,7 +249,7 @@ func cleanUsage(r protocol.UsageReport) protocol.UsageReport {
 		cp := *w
 		cp.Running = max(cp.Running, 0)
 		switch cp.Room {
-		case protocol.RoomOK, protocol.RoomCPU, protocol.RoomMem, protocol.RoomCap, protocol.RoomGap, protocol.RoomMeasuring:
+		case protocol.RoomOK, protocol.RoomCPU, protocol.RoomMem, protocol.RoomCap, protocol.RoomGap, protocol.RoomMeasuring, protocol.RoomGate:
 		default:
 			cp.Room = ""
 		}
@@ -268,6 +270,15 @@ func cleanUsage(r protocol.UsageReport) protocol.UsageReport {
 	r.QuotaNote = clip(r.QuotaNote, 300)
 	r.Quotas = cleanQuotas(r.Quotas)
 	return r
+}
+
+func cleanSlotClass(class string) string {
+	switch class {
+	case protocol.SlotClassGate, protocol.SlotClassHeavy:
+		return class
+	default:
+		return ""
+	}
 }
 
 // cleanQuotas bounds a quota reading from a node: sizes, values and text.
