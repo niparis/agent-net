@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -520,11 +522,17 @@ type Effective struct {
 	Revision    int64
 }
 
+// Clone returns a copy of s that shares no slice or map with it. A new field
+// that holds a reference must be copied here; TestSnapshotCloneIsDeep fails
+// until it is.
 func (s Snapshot) Clone() Snapshot {
-	b, _ := json.Marshal(s)
-	var c Snapshot
-	json.Unmarshal(b, &c)
-	return c
+	s.DeliveryAssignments = slices.Clone(s.DeliveryAssignments)
+	s.Values = slices.Clone(s.Values)
+	for i := range s.Values {
+		s.Values[i].Value = slices.Clone(s.Values[i].Value)
+	}
+	s.RepoAgents = maps.Clone(s.RepoAgents)
+	return s
 }
 func (s Snapshot) Resolve(key string, w Where) (Effective, error) {
 	if raw, ok := fixedValues[key]; ok {

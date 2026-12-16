@@ -422,8 +422,12 @@ func TableUnion(lists ...[]string) []string {
 	return out
 }
 
-// CopyOf returns a copy of v that shares no slice, map or pointer with it.
+// CopyOf returns a copy of v that shares no slice, map or pointer with it. A
+// type with its own Clone is copied by it, which is much faster than reflect.
 func CopyOf[T any](v T) T {
+	if c, ok := any(v).(interface{ Clone() T }); ok {
+		return c.Clone()
+	}
 	src := reflect.ValueOf(&v).Elem()
 	DeepCopyValue(src)
 	return v
