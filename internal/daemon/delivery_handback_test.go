@@ -145,7 +145,7 @@ func TestCompleteHandbackRecordsAChange(t *testing.T) {
 		t.Fatal("the hand-back made no commit")
 	}
 
-	found := findChanges(t, caller, protocol.ChangesFindArgs{Project: "shop"})
+	found := findChanges(t, caller, protocol.ChangesFindArgs{Project: "shop", Detail: protocol.ChangesDetailFull})
 	if len(found.Items) != 1 {
 		t.Fatalf("changes_find: %+v", found)
 	}
@@ -244,7 +244,7 @@ func TestCompleteHandbackRecordsAChange(t *testing.T) {
 	if !strings.Contains(n2.Body, "\nchange: "+ch.ID) {
 		t.Errorf("the second notice does not name change %s:\n%s", ch.ID, n2.Body)
 	}
-	all := findChanges(t, caller, protocol.ChangesFindArgs{Project: "shop", State: protocol.ChangeListAny})
+	all := findChanges(t, caller, protocol.ChangesFindArgs{Project: "shop", State: protocol.ChangeListAny, Detail: protocol.ChangesDetailFull})
 	if len(all.Items) != 1 {
 		t.Fatalf("the continue made another change: %+v", all.Items)
 	}
@@ -387,7 +387,7 @@ func TestFixByMessageIsTheNextRevision(t *testing.T) {
 	if !strings.Contains(notices[0].Body, "\nchange: "+id) {
 		t.Errorf("the second notice does not name change %s:\n%s", id, notices[0].Body)
 	}
-	all := findChanges(t, caller, protocol.ChangesFindArgs{State: protocol.ChangeListAny})
+	all := findChanges(t, caller, protocol.ChangesFindArgs{State: protocol.ChangeListAny, Detail: protocol.ChangesDetailFull})
 	if len(all.Items) != 1 {
 		t.Fatalf("the fix made another change: %+v", all.Items)
 	}
