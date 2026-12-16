@@ -712,8 +712,8 @@ type WorkerRunInsert struct {
 }
 
 // InsertWorkerRun stores one ended run. It takes the agent of the tracked start
-// that became the run's session when there is one, and the session's own agent
-// otherwise.
+// that became the run's session when there is one, and the caller session's
+// agent otherwise.
 func InsertWorkerRun(q DBTX, in WorkerRunInsert) error {
 	early := int64(0)
 	if in.EarlyQuit {
@@ -725,7 +725,7 @@ func InsertWorkerRun(q DBTX, in WorkerRunInsert) error {
 		FixCount: in.Fix, AutoContinueCount: in.AutoContinue, Caller: in.Caller, CallerSessionID: in.CallerSessionID,
 		Difficulty: in.Difficulty, Touches: in.Touches, DifficultyUsed: in.DifficultyUsed, TaskID: in.TaskID,
 		MidrunCount: in.Midrun, FilesChanged: nullInt(in.FilesChanged), LinesChanged: nullInt(in.LinesChanged),
-		WorkerComplete: nullBool(in.Complete), EarlyQuit: early, AgentSession: in.SessionID, AgentOwner: in.CallerSessionID,
+		WorkerComplete: nullBool(in.Complete), EarlyQuit: early, AgentSession: in.SessionID, AgentOwner: in.CallerSessionID, CallerSession: in.CallerSessionID,
 		Cause: in.Cause, UsageIn: in.Tokens.In, UsageOut: in.Tokens.Out, UsageReasoning: in.Tokens.Reasoning,
 		UsageCacheRead: in.Tokens.CacheRead, UsageCacheWrite: in.Tokens.CacheWrite, CostUsd: nullFloat(in.Cost),
 		RunGeneration: in.RunGeneration})

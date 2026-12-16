@@ -718,7 +718,7 @@ func (q *Queries) InsertWorkerDefect(ctx context.Context, arg InsertWorkerDefect
 
 const insertWorkerRun = `-- name: InsertWorkerRun :exec
 INSERT INTO worker_runs (node_id, session_id, harness, model, outcome, started_at, ended_at, run_seconds, continue_count, fix_count, auto_continue_count, caller, caller_session_id, difficulty, touches, difficulty_used, task_id, midrun_count, counters_known, files_changed, lines_changed, worker_complete, early_quit, caller_agent_id, cause, usage_in, usage_out, usage_reasoning, usage_cache_read, usage_cache_write, cost_usd, run_generation)
-VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,1, ?19,?20,?21,?22, CASE WHEN EXISTS(SELECT 1 FROM worker_starts ws WHERE ws.session_id=?23 AND ws.owner=?24) THEN (SELECT ws.caller_agent_id FROM worker_starts ws WHERE ws.session_id=?23 AND ws.owner=?24 ORDER BY ws.created_at DESC,ws.rowid DESC LIMIT 1) ELSE (SELECT agent_id FROM sessions WHERE id=?23) END, ?25, ?26,?27,?28,?29,?30,?31,?32)
+VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,1, ?19,?20,?21,?22, CASE WHEN EXISTS(SELECT 1 FROM worker_starts ws WHERE ws.session_id=?23 AND ws.owner=?24) THEN (SELECT ws.caller_agent_id FROM worker_starts ws WHERE ws.session_id=?23 AND ws.owner=?24 ORDER BY ws.created_at DESC,ws.rowid DESC LIMIT 1) ELSE (SELECT se.agent_id FROM sessions se WHERE se.id=?25) END, ?26, ?27,?28,?29,?30,?31,?32,?33)
 `
 
 type InsertWorkerRunParams struct {
@@ -746,6 +746,7 @@ type InsertWorkerRunParams struct {
 	EarlyQuit         int64
 	AgentSession      string
 	AgentOwner        string
+	CallerSession     string
 	Cause             string
 	UsageIn           float64
 	UsageOut          float64
@@ -782,6 +783,7 @@ func (q *Queries) InsertWorkerRun(ctx context.Context, arg InsertWorkerRunParams
 		arg.EarlyQuit,
 		arg.AgentSession,
 		arg.AgentOwner,
+		arg.CallerSession,
 		arg.Cause,
 		arg.UsageIn,
 		arg.UsageOut,

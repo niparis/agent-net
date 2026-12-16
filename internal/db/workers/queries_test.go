@@ -278,17 +278,18 @@ func TestDropQueuedStartsAfterEndsTheRestartsOfOneSession(t *testing.T) {
 }
 
 // A run takes the agent of the tracked start that became its session, and falls
-// back to the session's own agent.
+// back to the caller session's agent, not the worker session's.
 func TestInsertWorkerRunRecordsTheAgentOfItsStart(t *testing.T) {
 	t.Parallel()
 	db := openTestDB(t)
-	for _, agent := range []string{"ag_start", "ag_session"} {
+	for _, agent := range []string{"ag_start", "ag_worker", "ag_caller"} {
 		if _, err := db.Exec(`INSERT INTO agents(id,display_name,created_at,updated_at) VALUES(?,'a',0,0)`, agent); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, err := db.Exec(`INSERT INTO sessions(id,node_id,harness,native_id,last_seen,worker,agent_id)
-		VALUES('s_worker','n_1','pi','n_w',0,'{"owner":"s_owner"}','ag_session')`); err != nil {
+		VALUES('s_worker','n_1','pi','n_w',0,'{"owner":"s_caller"}','ag_worker'),
+		('s_caller','n_1','pi','n_c',0,'','ag_caller')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO worker_starts(ref,node_id,owner,created_at,caller_agent_id)
@@ -314,8 +315,8 @@ func TestInsertWorkerRunRecordsTheAgentOfItsStart(t *testing.T) {
 	if err := db.QueryRow(`SELECT caller_agent_id FROM worker_runs ORDER BY id DESC LIMIT 1`).Scan(&bound); err != nil {
 		t.Fatal(err)
 	}
-	if fallback != "ag_session" || bound != "ag_start" {
-		t.Fatalf("agents = %q then %q, want the session's then the start's", fallback, bound)
+	if fallback != "ag_caller" || bound != "ag_start" {
+		t.Fatalf("agents = %q then %q, want the caller's then the start's", fallback, bound)
 	}
 }
 
