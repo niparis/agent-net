@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/model"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
@@ -129,21 +130,13 @@ func wrapWorkersErr(err error) error {
 // openChangeDiffs reads the branch and changed files of the open changes in
 // one project, from the diff stat stored for the current revision.
 func (s *Store) openChangeDiffs(project string) ([]workers.OpenChangeDiff, error) {
-	rows, err := s.db.Query(`SELECT c.id, c.branch, COALESCE(st.diff_stat,'')
-		FROM delivery_changes c
-		LEFT JOIN delivery_revisions st ON st.change_id=c.id AND st.number=c.revision
-		WHERE c.project=? AND c.state='open' ORDER BY c.id`, project)
+	rows, err := dbdelivery.New(s.db).OpenChangeDiffs(context.Background(), project)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []workers.OpenChangeDiff
-	for rows.Next() {
-		var id, branch, stat string
-		if err := rows.Scan(&id, &branch, &stat); err != nil {
-			return nil, err
-		}
-		paths := protocol.BriefPaths(stat)
+	for _, row := range rows {
+		paths := protocol.BriefPaths(row.DiffStat)
 		// Diff stats name exact repository paths. A root file is not a
 		// caller's ambiguous bare filename, so keep it root-relative.
 		for i, file := range paths {
@@ -152,64 +145,40 @@ func (s *Store) openChangeDiffs(project string) ([]workers.OpenChangeDiff, error
 		if len(paths) == 0 {
 			continue
 		}
-		out = append(out, workers.OpenChangeDiff{Kind: "open change", ID: id, Branch: branch, Paths: paths})
+		out = append(out, workers.OpenChangeDiff{Kind: "open change", ID: row.ID, Branch: row.Branch, Paths: paths})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // failedStepsBySession counts the failed accept, review and test steps of each
 // worker session that opened a change.
 func (s *Store) failedStepsBySession() (map[string]map[string]int, error) {
-	rows, err := s.db.Query(`SELECT json_extract(c.origin, '$.session_id'), e.step, COUNT(*)
-		FROM delivery_evidence e JOIN delivery_changes c ON c.id = e.change_id
-		WHERE e.result = 'fail' AND e.step IN ('accept', 'review', 'test')
-		GROUP BY 1, 2`)
+	rows, err := dbdelivery.New(s.db).FailedStepCountsByOrigin(context.Background())
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	failed := map[string]map[string]int{}
-	for rows.Next() {
-		var session *string
-		var step string
-		var count int
-		if err := rows.Scan(&session, &step, &count); err != nil {
-			return nil, err
+	for _, row := range rows {
+		if failed[row.SessionID] == nil {
+			failed[row.SessionID] = map[string]int{}
 		}
-		if session != nil {
-			if failed[*session] == nil {
-				failed[*session] = map[string]int{}
-			}
-			failed[*session][step] = count
-		}
+		failed[row.SessionID][row.Step] = int(row.Failures)
 	}
-	return failed, rows.Err()
+	return failed, nil
 }
 
 // weeklyReleases reads one tag per release: every change of a release has its
 // own evidence row, so the tag is grouped and placed by its first row.
 func (s *Store) weeklyReleases(start, end int64) ([]workers.ReleaseTag, error) {
-	rows, err := s.db.Query(`
-		SELECT json_extract(fields, '$.tag') AS tag, MIN(at)
-		FROM delivery_evidence
-		WHERE step = 'release' AND json_extract(fields, '$.tag') IS NOT NULL AND json_extract(fields, '$.tag') <> ''
-			AND at >= ? AND at < ?
-		GROUP BY tag
-		ORDER BY MIN(at) ASC`, start, end)
+	rows, err := dbdelivery.New(s.db).ReleaseTagsInWindow(context.Background(), dbdelivery.ReleaseTagsInWindowParams{FromAt: start, ToAt: end})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []workers.ReleaseTag
-	for rows.Next() {
-		var tag string
-		var at int64
-		if err := rows.Scan(&tag, &at); err != nil {
-			return nil, err
-		}
-		out = append(out, workers.ReleaseTag{Tag: tag, At: at})
+	for _, row := range rows {
+		out = append(out, workers.ReleaseTag{Tag: row.Tag, At: row.FirstAt})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // The worker SQL and key prefixes are shared with gateway statements.

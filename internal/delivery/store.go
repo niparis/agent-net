@@ -12,12 +12,15 @@ import (
 	"strings"
 	"time"
 
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-// DB is the database a Store reads and writes.
+// DB is the database a Store reads and writes. The sqlc queries of the
+// delivery tables take the context methods, which *db.DB and *sql.DB have too.
 type DB interface {
+	dbdelivery.DBTX
 	QueryRow(query string, args ...any) *sql.Row
 	Query(query string, args ...any) (*sql.Rows, error)
 	Exec(query string, args ...any) (sql.Result, error)

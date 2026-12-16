@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"regexp"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/model"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -113,33 +115,22 @@ func (g *Gateway) providerPrices() ([]protocol.ProviderPrice, error) {
 // The store keeps no claim time, so a wait is the time since the step became
 // ready, for the steps nobody has claimed yet.
 func (g *Gateway) mergeQueuePrices(project string, now time.Time) ([]protocol.MergeQueuePrice, error) {
-	rows, err := g.store.db.Query(`SELECT c.project, t.claimed_by<>'', t.created_at
-		FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id
-		WHERE t.owner_node='/merger' AND c.state='open' AND (?1='' OR c.project=?1)`, project)
+	rows, err := dbdelivery.New(g.store.db).MergeQueueWaits(context.Background(), project)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	waits := map[string][]int64{}
 	claimed := map[string]int{}
-	for rows.Next() {
-		var proj string
-		var isClaimed bool
-		var created int64
-		if err := rows.Scan(&proj, &isClaimed, &created); err != nil {
-			return nil, err
-		}
-		if isClaimed {
+	for _, row := range rows {
+		proj := row.Project
+		if row.Claimed != 0 {
 			claimed[proj]++
 			if _, ok := waits[proj]; !ok {
 				waits[proj] = nil
 			}
 			continue
 		}
-		waits[proj] = append(waits[proj], max(0, now.Unix()-created))
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+		waits[proj] = append(waits[proj], max(0, now.Unix()-row.CreatedAt))
 	}
 	if _, ok := waits[project]; project != "" && !ok {
 		waits[project] = nil
@@ -165,29 +156,19 @@ func percentile(sorted []int64, p float64) int64 {
 // activeFilePrices lists the files that the newest revision of each open
 // change touches, read from the revision's diff stat.
 func (g *Gateway) activeFilePrices(project string) ([]protocol.ActiveFilesPrice, int, error) {
-	rows, err := g.store.db.Query(`SELECT c.project, c.id, r.diff_stat
-		FROM delivery_changes c JOIN delivery_revisions r ON r.change_id=c.id AND r.number=c.revision
-		WHERE c.state='open' AND (?1='' OR c.project=?1) ORDER BY c.project, c.seq`, project)
+	rows, err := dbdelivery.New(g.store.db).OpenChangeFileStats(context.Background(), project)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
 	byFile := map[[2]string]*protocol.ActiveFilesPrice{}
-	for rows.Next() {
-		var proj, id, stat string
-		if err := rows.Scan(&proj, &id, &stat); err != nil {
-			return nil, 0, err
-		}
-		for _, path := range diffStatPaths(stat) {
-			key := [2]string{proj, path}
+	for _, row := range rows {
+		for _, path := range diffStatPaths(row.DiffStat) {
+			key := [2]string{row.Project, path}
 			if byFile[key] == nil {
-				byFile[key] = &protocol.ActiveFilesPrice{Project: proj, Path: path, Changes: []string{}}
+				byFile[key] = &protocol.ActiveFilesPrice{Project: row.Project, Path: path, Changes: []string{}}
 			}
-			byFile[key].Changes = append(byFile[key].Changes, id)
+			byFile[key].Changes = append(byFile[key].Changes, row.ID)
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
 	}
 	out := make([]protocol.ActiveFilesPrice, 0, len(byFile))
 	for _, f := range byFile {

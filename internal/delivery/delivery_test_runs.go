@@ -1,10 +1,12 @@
 package delivery
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strings"
 
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -20,13 +22,11 @@ func (s *Store) RecordTestRun(machine string, rec protocol.TestRun) (protocol.Te
 	if err != nil {
 		return protocol.TestRunResult{}, err
 	}
-	var change string
-	var revision int
-	err = s.db.QueryRow(`SELECT t.change_id,t.revision FROM delivery_step_tasks t
-		JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
-		WHERE t.claimed_by=? AND t.step=? AND t.after_merge=0 AND c.state=?
-		ORDER BY CASE WHEN c.head_commit=? THEN 0 ELSE 1 END, t.created_at DESC, c.seq DESC LIMIT 1`,
-		rec.SessionID, protocol.StepTest, protocol.ChangeOpen, rec.HeadCommit).Scan(&change, &revision)
+	ctx := context.Background()
+	q := dbdelivery.New(s.db)
+	claim, err := q.ClaimedTestTask(ctx, dbdelivery.ClaimedTestTaskParams{
+		HeadCommit: rec.HeadCommit, Session: rec.SessionID, Step: protocol.StepTest, State: protocol.ChangeOpen,
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.TestRunResult{Note: protocol.TestRunNotClaimed}, nil
 	}
@@ -50,12 +50,11 @@ func (s *Store) RecordTestRun(machine string, rec protocol.TestRun) (protocol.Te
 	if exit < 0 {
 		exit = 1
 	}
-	_, err = s.db.Exec(`INSERT OR IGNORE INTO delivery_test_runs
-		(id,change_id,revision,session,command,cwd,head_commit,exit_code,duration_ms,started_at,at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		clip(id, 80), change, revision, rec.SessionID,
-		CleanTestRunText(rec.Command, 4096), CleanTestRunText(rec.Cwd, 1024), head,
-		exit, max(rec.DurationMS, 0), started, now)
+	err = q.InsertTestRun(ctx, dbdelivery.InsertTestRunParams{
+		ID: clip(id, 80), ChangeID: claim.ChangeID, Revision: claim.Revision, Session: rec.SessionID,
+		Command: CleanTestRunText(rec.Command, 4096), Cwd: CleanTestRunText(rec.Cwd, 1024), HeadCommit: head,
+		ExitCode: int64(exit), DurationMs: max(rec.DurationMS, 0), StartedAt: started, At: now,
+	})
 	if err != nil {
 		return protocol.TestRunResult{}, err
 	}

@@ -1,10 +1,12 @@
 package delivery
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
 
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -89,24 +91,21 @@ func (s *Store) testRuns(c protocol.Change, revision int, failedOnly bool) []pro
 	if revision < 1 {
 		return nil
 	}
-	query := `SELECT command,head_commit,exit_code,duration_ms FROM delivery_test_runs
-		WHERE change_id=? AND revision=?`
+	failed := int64(0)
 	if failedOnly {
-		query += ` AND exit_code<>0`
+		failed = 1
 	}
-	query += ` ORDER BY seq`
-	rows, err := s.db.Query(query, c.ID, revision)
+	rows, err := dbdelivery.New(s.db).TestRunsOfRevision(context.Background(), dbdelivery.TestRunsOfRevisionParams{
+		ChangeID: c.ID, Revision: int64(revision), FailedOnly: failed,
+	})
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
 	var runs []protocol.TestRun
-	for rows.Next() {
-		var r protocol.TestRun
-		if err := rows.Scan(&r.Command, &r.HeadCommit, &r.ExitCode, &r.DurationMS); err != nil {
-			return nil
-		}
-		runs = append(runs, r)
+	for _, row := range rows {
+		runs = append(runs, protocol.TestRun{
+			Command: row.Command, HeadCommit: row.HeadCommit, ExitCode: int(row.ExitCode), DurationMS: row.DurationMs,
+		})
 	}
 	return runs
 }
@@ -122,19 +121,14 @@ func (s *Store) baseFailures(c protocol.Change, runs []protocol.TestRun) []strin
 	for _, r := range runs {
 		wanted[r.Command] = true
 	}
-	rows, err := s.db.Query(`SELECT r.command FROM delivery_test_runs r
-		JOIN delivery_changes ch ON ch.id=r.change_id
-		WHERE ch.project=? AND r.head_commit=? AND r.exit_code<>0`, c.Project, c.BaseCommit)
+	commands, err := dbdelivery.New(s.db).FailedTestCommandsAtCommit(context.Background(), dbdelivery.FailedTestCommandsAtCommitParams{
+		Project: c.Project, HeadCommit: c.BaseCommit,
+	})
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
 	failed := map[string]bool{}
-	for rows.Next() {
-		var command string
-		if err := rows.Scan(&command); err != nil {
-			return nil
-		}
+	for _, command := range commands {
 		if wanted[command] {
 			failed[command] = true
 		}
