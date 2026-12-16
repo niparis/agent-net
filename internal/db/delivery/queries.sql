@@ -77,3 +77,25 @@ ORDER BY seq;
 SELECT r.command FROM delivery_test_runs r
 JOIN delivery_changes ch ON ch.id=r.change_id
 WHERE ch.project=sqlc.arg(project) AND r.head_commit=sqlc.arg(head_commit) AND r.exit_code<>0;
+
+-- name: DueRetryMessageIDs :many
+SELECT message_id FROM delivery_retries WHERE next_at <= sqlc.arg(now);
+
+-- name: DeleteRetry :exec
+DELETE FROM delivery_retries WHERE message_id=sqlc.arg(message_id);
+
+-- name: DeleteRetryIfMessageIn :exec
+DELETE FROM delivery_retries WHERE message_id=sqlc.arg(message_id)
+  AND EXISTS (SELECT 1 FROM messages WHERE id=sqlc.arg(message_id) AND state=sqlc.arg(state));
+
+-- name: DeleteRetriesOfConversationRequests :exec
+DELETE FROM delivery_retries WHERE message_id IN (SELECT id FROM messages
+  WHERE conversation_id=sqlc.arg(conversation_id) AND sender=sqlc.arg(sender) AND recipient=sqlc.arg(recipient)
+    AND (type=sqlc.arg(request_type) OR is_order=1) AND state=sqlc.arg(state));
+
+-- name: RetryAttempts :one
+SELECT attempts FROM delivery_retries WHERE message_id=sqlc.arg(message_id);
+
+-- name: UpsertRetry :exec
+INSERT INTO delivery_retries(message_id,attempts,next_at) VALUES(sqlc.arg(message_id),sqlc.arg(attempts),sqlc.arg(next_at))
+ON CONFLICT(message_id) DO UPDATE SET attempts=excluded.attempts,next_at=excluded.next_at;

@@ -1,10 +1,12 @@
 package gateway
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -173,7 +175,7 @@ func (s *Store) withdrawOne(tx *sql.Tx, m protocol.Message, now int64) error {
 	if n != 1 {
 		return reject("message %s is no longer undelivered; it cannot be withdrawn", m.ID)
 	}
-	if _, err := tx.Exec(`DELETE FROM delivery_retries WHERE message_id=?`, m.ID); err != nil {
+	if err := dbdelivery.New(tx).DeleteRetry(context.Background(), m.ID); err != nil {
 		return err
 	}
 	return nil
@@ -205,8 +207,7 @@ func (s *Store) removeFromBatch(tx *sql.Tx, m protocol.Message, now int64) error
 			protocol.StateWithdrawn, now, carrier.ID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`DELETE FROM delivery_retries WHERE message_id=?`, carrier.ID)
-		return err
+		return dbdelivery.New(tx).DeleteRetry(context.Background(), carrier.ID)
 	}
 	kind := keep[0].Type
 	urgent := false

@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 )
 
 // Retry only known pre-write failures. Unknown refusals, policy decisions and
@@ -47,19 +49,11 @@ func (g *Gateway) RunRetries(ctx context.Context) {
 		case <-t.C:
 			func() {
 				defer g.startLoop("retries")()
-				rows, err := g.store.db.Query(`SELECT message_id FROM delivery_retries WHERE next_at <= ?`, g.store.now().UnixNano())
+				ids, err := dbdelivery.New(g.store.db).DueRetryMessageIDs(ctx, g.store.now().UnixNano())
 				if err != nil {
 					g.logLine("error", "where", "retry query", "err", err)
 					return
 				}
-				var ids []string
-				for rows.Next() {
-					var id string
-					if rows.Scan(&id) == nil {
-						ids = append(ids, id)
-					}
-				}
-				rows.Close()
 				for _, id := range ids {
 					m, ok, err := g.store.Message(id)
 					if err == nil && ok && m.ExpiresAt.After(g.store.now()) {
