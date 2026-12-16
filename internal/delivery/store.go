@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	storedb "github.com/niparis/agent-net/internal/db"
 	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
@@ -48,12 +49,14 @@ func reject(format string, args ...any) error { return Rejection(fmt.Sprintf(for
 // StoreDeps are the gateway callbacks the store calls back into. Each reads
 // the gateway's live field, so a test hook set after start is still seen.
 type StoreDeps struct {
-	Now          func() time.Time
-	Settings     func() (settings.Snapshot, error)
-	SettingsTx   func(*sql.Tx) (settings.Snapshot, error)
-	RepoContext  func(project string) (repo string, snap settings.Snapshot, err error)
-	ReadStamp    func() uint64
-	ListCache    func(protocol.ChangeListRequest, func() (protocol.ChangeListResult, error)) (protocol.ChangeListResult, error)
+	Now         func() time.Time
+	Settings    func() (settings.Snapshot, error)
+	SettingsTx  func(*sql.Tx) (settings.Snapshot, error)
+	RepoContext func(ctx context.Context, project string) (repo string, snap settings.Snapshot, err error)
+	ReadStamp   func() uint64
+	// ListCache keeps a change list until something it read is written: the
+	// load runs every statement with the context it is given.
+	ListCache    func(context.Context, protocol.ChangeListRequest, func(context.Context) (protocol.ChangeListResult, error)) (protocol.ChangeListResult, error)
 	MachineFacts func(c protocol.Change, session string) string
 	LiteView     func(*protocol.ChangeView)
 	ETagOf       func(any) string
@@ -85,12 +88,27 @@ type StoreDeps struct {
 type Store struct {
 	db   DB
 	deps StoreDeps
+	// ctx is set on the view ForRead makes, which lives for one read.
+	ctx context.Context
 }
 
 // NewStore makes a Store over db. The writer is the only connection that
 // writes; a read runs on the pool db already chooses.
 func NewStore(db DB, deps StoreDeps) *Store {
 	return &Store{db: db, deps: deps}
+}
+
+// ForRead is the store as one kept read sees it: its statements, and the reads
+// it asks the gateway for, are recorded by the read recorder of ctx.
+func (s *Store) ForRead(ctx context.Context) *Store {
+	return &Store{db: storedb.ForRead(ctx, s.db), deps: s.deps, ctx: ctx}
+}
+
+func (s *Store) context() context.Context {
+	if s.ctx == nil {
+		return context.Background()
+	}
+	return s.ctx
 }
 
 // q is the sqlc queries of the delivery tables over the store's database.

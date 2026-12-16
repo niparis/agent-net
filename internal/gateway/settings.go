@@ -43,22 +43,27 @@ func (s *Store) refreshDeliveryTasks() {
 func bumpSettingsRevision(tx *sql.Tx) error { return org.BumpSettingsRevision(tx) }
 
 // settingsTables are the tables settingsSnapshotTx reads. Keep it equal to the
-// queries there (see readThrough).
+// queries there: the topic versions and the check of the recorded reads use it.
 var settingsTables = []string{"gateway_state", "setting_values", "charter_values", "graph_edges",
 	"repos.id", "repos.lead_agent_id", "agents.id"}
 
-// SettingsSnapshot reads all settings. The read is kept until one of
-// settingsTables is written, and each caller gets a copy.
+// SettingsSnapshot reads all settings. The read is kept until something it
+// read is written, and each caller gets a copy.
 func (s *Store) SettingsSnapshot() (settings.Snapshot, error) {
-	v, err := s.readThrough("settings", settingsTables, false, func() (any, error) { return s.settingsSnapshotRead() })
+	return s.settingsSnapshotCtx(context.Background())
+}
+
+// settingsSnapshotCtx is SettingsSnapshot inside a read that ctx records.
+func (s *Store) settingsSnapshotCtx(ctx context.Context) (settings.Snapshot, error) {
+	v, err := s.readRecorded(ctx, "settings", false, func(ctx context.Context) (any, error) { return s.settingsSnapshotRead(ctx) })
 	if err != nil {
 		return settings.Snapshot{}, err
 	}
 	return copyOf(v.(settings.Snapshot)), nil
 }
 
-func (s *Store) settingsSnapshotRead() (settings.Snapshot, error) {
-	tx, err := s.db.BeginRead()
+func (s *Store) settingsSnapshotRead(ctx context.Context) (settings.Snapshot, error) {
+	tx, err := s.db.BeginReadContext(ctx)
 	if err != nil {
 		return settings.Snapshot{}, err
 	}

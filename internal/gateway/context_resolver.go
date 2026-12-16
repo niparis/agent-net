@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"strings"
@@ -27,13 +28,18 @@ func (c resolvedContext) resolveSetting(key string, session, run map[string]json
 
 // resolveRepoContext retains the project-keyed delivery compatibility path.
 func (s *Store) resolveRepoContext(project string) (resolvedContext, error) {
+	return s.resolveRepoContextCtx(context.Background(), project)
+}
+
+// resolveRepoContextCtx is resolveRepoContext inside a read that ctx records.
+func (s *Store) resolveRepoContextCtx(ctx context.Context, project string) (resolvedContext, error) {
 	var c resolvedContext
 	var err error
-	c.Graph, err = s.Graph()
+	c.Graph, err = s.graphCtx(ctx)
 	if err != nil {
 		return c, err
 	}
-	c.Settings, err = s.SettingsSnapshot()
+	c.Settings, err = s.settingsSnapshotCtx(ctx)
 	if err != nil {
 		return c, err
 	}

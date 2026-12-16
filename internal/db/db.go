@@ -250,10 +250,16 @@ func (d *DB) Begin() (*sql.Tx, error) { return d.w.Begin() }
 // snapshot without waiting for the writer. It runs on the writer while the
 // pool is not open. End it with Rollback.
 func (d *DB) BeginRead() (*sql.Tx, error) {
+	return d.BeginReadContext(context.Background())
+}
+
+// BeginReadContext is BeginRead with a context: a read recorder in it takes the
+// statements of the transaction.
+func (d *DB) BeginReadContext(ctx context.Context) (*sql.Tx, error) {
 	if r := d.r.Load(); r != nil {
-		return r.Begin()
+		return r.BeginTx(ctx, nil)
 	}
-	return d.w.Begin()
+	return d.w.BeginTx(ctx, nil)
 }
 
 func (d *DB) BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {

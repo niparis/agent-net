@@ -1,8 +1,10 @@
 package gateway
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -11,14 +13,15 @@ import (
 	"github.com/niparis/agent-net/internal/sqlitecache"
 )
 
-// A cached read names the tables it reads (see readThrough). A table missing
-// from the set is a stale read, so these tests hold the sets true:
+// A cached read is kept under the tables its statements read (see
+// readRecorded). The hand-kept sets name what each read may read, for the
+// screen versions and as a check on the recorder:
 //
 //   - TestCachedReadsDeclareEveryTableTheyRead runs each cached read and asks
 //     SQLite which tables its statements read. A table that is not declared
 //     fails the test.
-//   - TestCachedReadsAreInvalidatedByEveryDeclaredTable writes a row to each
-//     declared table and checks the read loads again.
+//   - TestCachedReadsAreInvalidatedByEveryKeyTheyAreKeptUnder writes to each
+//     key a read recorded and checks the read loads again.
 //   - TestCachedReadsSurviveWritesToOtherTables checks the point of it all.
 
 // readCase is one cached read, the tables it declares and how to run it.
@@ -345,7 +348,9 @@ var writeRowSQL = map[string]string{
 // A trigger refuses the tombstone of an agent that owns or leads a repo, and a
 // tombstoned agent cannot own one afterwards, so a new row stands in.
 var writeColumnSQL = map[string]string{
-	"agents.tombstone": `INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES('probe_tombstone','probe','',1,1,1)`,
+	// Each repo has a merger of its own.
+	"repos.merger_session": `UPDATE repos SET merger_session = id`,
+	"agents.tombstone":     `INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES('probe_tombstone','probe','',1,1,1)`,
 }
 
 func writeTo(t *testing.T, s *Store, table string, n int) {
@@ -394,25 +399,44 @@ func TestRareReadsAreNotKept(t *testing.T) {
 	}
 }
 
-func TestCachedReadsAreInvalidatedByEveryDeclaredTable(t *testing.T) {
+// The read cases leave out the change list, which needs changes to list.
+func TestCachedReadsAreInvalidatedByEveryKeyTheyAreKeptUnder(t *testing.T) {
 	t.Parallel()
-	for _, c := range readCases() {
+	for _, c := range recordedCases()[:4] {
 		c := c
 		t.Run(c.name, func(t *testing.T) {
-			s := richReadStore(t)
-			c.run(s)
-			if n := statements(s, func() { c.run(s) }); n != 0 {
+			parent := t
+			var s *Store
+			run := func() { c.run(context.Background(), s) }
+			// keys reads cold and gives what the read is now kept under.
+			keys := func() []string {
+				rec := sqlitecache.NewReadRecorder()
+				s.rc = readCache{}
+				if err := c.run(sqlitecache.WithReadRecorder(context.Background(), rec), s); err != nil {
+					t.Fatal(err)
+				}
+				return rec.Keys(columnKeyTables)
+			}
+			s = richReadStore(t)
+			all := keys()
+			if n := statements(s, run); n != 0 {
 				t.Fatalf("the second read ran %d statements: it is not kept", n)
 			}
-			for i, key := range c.tables {
+			for i, key := range all {
 				i, key := i, key
 				t.Run(key, func(t *testing.T) {
+					// The writes pile up, and can change which statements the
+					// load runs. A key it no longer reads gets a new store.
+					if !slices.Contains(keys(), key) {
+						s = richReadStore(parent)
+						keys()
+					}
 					writeKey(t, s, key, i)
-					if n := statements(s, func() { c.run(s) }); n == 0 {
+					if n := statements(s, run); n == 0 {
 						t.Errorf("a write to %s did not make the read load again", key)
 					}
 					// And it is kept again.
-					if n := statements(s, func() { c.run(s) }); n != 0 {
+					if n := statements(s, run); n != 0 {
 						t.Errorf("after the write to %s the read was not kept (%d statements)", key, n)
 					}
 				})

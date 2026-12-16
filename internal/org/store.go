@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	storedb "github.com/niparis/agent-net/internal/db"
 	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
@@ -92,9 +93,11 @@ type StoreDeps struct {
 	SettingsNotify       func()
 	RefreshDeliveryTasks func()
 	CharterWrote         func(err error) error
-	ReadThrough          func(key string, tables []string, timed bool, load func() (any, error)) (any, error)
+	// ReadThrough keeps a read until something it read is written: the load
+	// runs every statement with the context it is given.
+	ReadThrough func(ctx context.Context, key string, timed bool, load func(context.Context) (any, error)) (any, error)
 
-	SettingsSnapshot     func() (settings.Snapshot, error)
+	SettingsSnapshot     func(ctx context.Context) (settings.Snapshot, error)
 	WriteSettingsTx      func(tx *sql.Tx, changes []SettingsChange, actor string) (SettingsResult, error)
 	RemoveRepoSettingsTx func(tx *sql.Tx, node, actor string) (bool, error)
 	NodeExplicitSettings func(node, level string) (map[string]string, error)
@@ -113,7 +116,7 @@ type StoreDeps struct {
 	// asked before, or there is no CTO.
 	SendToCTO func(sender, source, body string) (id string, sent bool, err error)
 
-	ApplyLoopsToGraph     func(g *protocol.Graph) error
+	ApplyLoopsToGraph     func(ctx context.Context, g *protocol.Graph) error
 	Projects              func(name string) ([]protocol.ProjectView, error)
 	ProjectLocations      func(name string) ([]protocol.ProjectView, error)
 	Agents                func(f protocol.QueryAgents) ([]protocol.AgentView, error)
@@ -140,6 +143,8 @@ type Store struct {
 	// standalone (tests).
 	repoFolded    *atomic.Bool
 	ownRepoFolded atomic.Bool
+	// ctx is set on the view ForRead makes, which lives for one read.
+	ctx context.Context
 }
 
 // NewStore returns a store over db.
@@ -156,6 +161,19 @@ func NewStore(db DB, deps StoreDeps) *Store {
 		s.repoFolded = &s.ownRepoFolded
 	}
 	return s
+}
+
+// ForRead is the store as one kept read sees it: its statements, and the reads
+// it asks the gateway for, are recorded by the read recorder of ctx.
+func (s *Store) ForRead(ctx context.Context) *Store {
+	return &Store{db: storedb.ForRead(ctx, s.db), deps: s.deps, graphRefsOn: s.graphRefsOn, repoFolded: s.repoFolded, ctx: ctx}
+}
+
+func (s *Store) context() context.Context {
+	if s.ctx == nil {
+		return context.Background()
+	}
+	return s.ctx
 }
 
 // q is the fixed-shape org statements over the store's database.
@@ -193,18 +211,18 @@ func (s *Store) charterWrote(err error) error {
 	return err
 }
 
-func (s *Store) readThrough(key string, tables []string, timed bool, load func() (any, error)) (any, error) {
+func (s *Store) readThrough(key string, load func(context.Context) (any, error)) (any, error) {
 	if s.deps.ReadThrough == nil {
-		return load()
+		return load(s.context())
 	}
-	return s.deps.ReadThrough(key, tables, timed, load)
+	return s.deps.ReadThrough(s.context(), key, false, load)
 }
 
 func (s *Store) settingsSnapshot() (settings.Snapshot, error) {
 	if s.deps.SettingsSnapshot == nil {
 		return settings.Snapshot{}, nil
 	}
-	return s.deps.SettingsSnapshot()
+	return s.deps.SettingsSnapshot(s.context())
 }
 
 func (s *Store) writeSettings(tx *sql.Tx, changes []SettingsChange, actor string) (SettingsResult, error) {
@@ -256,7 +274,7 @@ func (s *Store) applyLoopsToGraph(g *protocol.Graph) error {
 	if s.deps.ApplyLoopsToGraph == nil {
 		return nil
 	}
-	return s.deps.ApplyLoopsToGraph(g)
+	return s.deps.ApplyLoopsToGraph(s.context(), g)
 }
 
 func (s *Store) isReleaseVersion(version string) bool {

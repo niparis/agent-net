@@ -125,7 +125,7 @@ func (s *Store) TrainRunNoticeTx(tx *sql.Tx, project string, e protocol.Evidence
 }
 
 func (s *Store) Pipeline(project string) (protocol.Pipeline, error) {
-	repo, snap, err := s.deps.RepoContext(project)
+	repo, snap, err := s.deps.RepoContext(s.context(), project)
 	if err != nil {
 		return protocol.Pipeline{}, err
 	}
@@ -815,7 +815,7 @@ func (s *Store) ListChanges(q protocol.ChangeListRequest) (protocol.ChangeListRe
 	// Only common page sizes are kept, so distinct client limits cannot leave
 	// an unbounded number of large pages in the shared read cache.
 	if s.deps.ListCache != nil && (q.Limit == changeListDefault || q.Limit == changeListMax) {
-		return s.deps.ListCache(q, func() (protocol.ChangeListResult, error) { return s.listChanges(q) })
+		return s.deps.ListCache(s.context(), q, func(ctx context.Context) (protocol.ChangeListResult, error) { return s.ForRead(ctx).listChanges(q) })
 	}
 	return s.listChanges(q)
 }

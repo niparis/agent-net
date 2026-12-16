@@ -91,10 +91,8 @@ func (s *Store) org() *org.Store {
 			SettingsNotify:       s.settingsNotify,
 			RefreshDeliveryTasks: s.refreshDeliveryTasks,
 			CharterWrote:         func(err error) error { return s.charterWrote(err) },
-			ReadThrough: func(key string, tables []string, timed bool, load func() (any, error)) (any, error) {
-				return s.readThrough(key, tables, timed, load)
-			},
-			SettingsSnapshot: s.SettingsSnapshot,
+			ReadThrough:          s.readRecorded,
+			SettingsSnapshot:     s.settingsSnapshotCtx,
 			WriteSettingsTx: func(tx *sql.Tx, changes []protocol.SettingsChange, actor string) (org.SettingsResult, error) {
 				res, err := s.writeSettingsTx(tx, changes, actor)
 				return org.SettingsResult{Changed: res.changed}, err
@@ -309,7 +307,12 @@ func (s *Store) graphRefsEnabled() (bool, error) {
 }
 
 func (s *Store) Graph() (protocol.Graph, error) {
-	g, err := s.org().Graph()
+	return s.graphCtx(context.Background())
+}
+
+// graphCtx is Graph inside a read that ctx records.
+func (s *Store) graphCtx(ctx context.Context) (protocol.Graph, error) {
+	g, err := s.org().ForRead(ctx).Graph()
 	return g, wrapOrgErr(err)
 }
 
