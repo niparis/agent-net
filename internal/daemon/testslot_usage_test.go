@@ -3,7 +3,9 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -55,6 +57,43 @@ func TestTestSlotUsageNamesLateRunsByTheirCurrentName(t *testing.T) {
 		t.Fatalf("holder: %+v", got)
 	}
 	t.Logf("test slot held by %q, the current agent-net name", got.HeldByName)
+}
+
+// The usage is part of a status read. A gateway that never answers the name
+// lookup must not hold the read: it returns in time with the local title.
+func TestTestSlotUsageBoundsTheGatewayNameRead(t *testing.T) {
+	var deadlined bool
+	d := &Daemon{
+		cfg: Config{testGatewayCall: func(ctx context.Context, typ string, _ any) (json.RawMessage, bool, error) {
+			if typ != "query.agent" {
+				return nil, false, nil
+			}
+			_, deadlined = ctx.Deadline()
+			select {
+			case <-ctx.Done():
+				return nil, true, ctx.Err()
+			case <-time.After(10 * time.Second):
+				return nil, true, errors.New("the gateway answered after the read gave up")
+			}
+		}},
+		sessions: map[string]*localSession{
+			"s_holder": {sessionID: "s_holder", info: protocol.SessionInfo{PID: 101, Name: "scout"}},
+		},
+		workers: map[string]*worker{},
+	}
+	d.testSlot = &testSlotState{conn: &localConn{d: d, peerPID: 101}, parallel: 8}
+
+	start := time.Now()
+	got := d.testSlotUsage()
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("usage read took %s, want it bounded by its gateway timeout", elapsed)
+	}
+	if !deadlined {
+		t.Fatalf("the gateway name lookup had no deadline")
+	}
+	if got == nil || !got.Held || got.HeldByName != "scout" {
+		t.Fatalf("holder: %+v, want the local title while the gateway is silent", got)
+	}
 }
 
 // The holder is named by its current agent-net name when it asks for the slot.
