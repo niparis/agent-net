@@ -1,0 +1,14 @@
+version: "2"
+sql:
+  - engine: "sqlite"
+    schema:
+      - "../schema.sql"
+      - "../migrations"
+    queries: "queries.sql"
+    gen:
+      go:
+        package: "nodes"
+        out: "."
+        # The schema is the whole database; only the types these queries use
+        # belong in this package.
+        omit_unused_structs: true

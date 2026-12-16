@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+
+	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 )
 
 // silentAfter is how long a machine may stay offline without a sleep report
@@ -77,8 +79,8 @@ func machineState(online bool, lastFrame, now time.Time, downState string, downS
 func (s *Store) NodeLinkDown(nodeID string, t time.Time) error {
 	s.linkMu.Lock()
 	defer s.linkMu.Unlock()
-	var seen int64
-	switch err := s.db.QueryRow(`SELECT seen_at FROM nodes WHERE id=?`, nodeID).Scan(&seen); err {
+	q := dbnodes.On(s.db)
+	switch seen, err := q.NodeSeenAt(stmtCtx, nodeID); err {
 	case nil:
 		if seen > t.UnixNano() {
 			return nil
@@ -87,22 +89,18 @@ func (s *Store) NodeLinkDown(nodeID string, t time.Time) error {
 	default:
 		return err
 	}
-	var asleepFrom, asleepTo int64
-	err := s.db.QueryRow(`SELECT silence_asleep_from,silence_asleep_to FROM nodes WHERE id=?`, nodeID).Scan(&asleepFrom, &asleepTo)
+	span, err := q.NodeSleepSpan(stmtCtx, nodeID)
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
-	keep := asleepFrom > 0
-	if keep && asleepTo > 0 {
-		keep = sleepExplains(t.UnixNano(), time.Unix(0, asleepFrom), time.Unix(0, asleepTo))
+	keep := span.SilenceAsleepFrom > 0
+	if keep && span.SilenceAsleepTo > 0 {
+		keep = sleepExplains(t.UnixNano(), time.Unix(0, span.SilenceAsleepFrom), time.Unix(0, span.SilenceAsleepTo))
 	}
 	if keep {
-		_, err := s.db.Exec(`UPDATE nodes SET silence_dropped_at=?,silence_silent_at=0 WHERE id=?`, t.UnixNano(), nodeID)
-		return err
+		return q.OpenOutageKeepingSleep(stmtCtx, dbnodes.OpenOutageKeepingSleepParams{SilenceDroppedAt: t.UnixNano(), ID: nodeID})
 	}
-	_, err = s.db.Exec(`UPDATE nodes SET silence_dropped_at=?,silence_asleep_from=0,silence_asleep_to=0,silence_silent_at=0 WHERE id=?`,
-		t.UnixNano(), nodeID)
-	return err
+	return q.OpenOutage(stmtCtx, dbnodes.OpenOutageParams{SilenceDroppedAt: t.UnixNano(), ID: nodeID})
 }
 
 // NodeLinkUp records that a machine returned and forgets the outage row.
@@ -114,27 +112,13 @@ func (s *Store) NodeLinkUp(nodeID string) error {
 		return err
 	}
 	defer tx.Rollback()
-	var row NodeSilence
-	var dropped, asleepFrom, asleepTo, silentAt int64
-	err = tx.QueryRow(`SELECT silence_dropped_at,silence_asleep_from,silence_asleep_to,silence_silent_at FROM nodes WHERE id=?`, nodeID).
-		Scan(&dropped, &asleepFrom, &asleepTo, &silentAt)
-	if err == sql.ErrNoRows {
+	q := dbnodes.On(tx)
+	if _, err := q.NodeSilence(stmtCtx, nodeID); err == sql.ErrNoRows {
 		return tx.Commit()
-	}
-	if err != nil {
+	} else if err != nil {
 		return err
 	}
-	row = NodeSilence{NodeID: nodeID, DroppedAt: time.Unix(0, dropped)}
-	if asleepFrom > 0 {
-		row.AsleepFrom = time.Unix(0, asleepFrom)
-	}
-	if asleepTo > 0 {
-		row.AsleepTo = time.Unix(0, asleepTo)
-	}
-	if silentAt > 0 {
-		row.SilentAt = time.Unix(0, silentAt)
-	}
-	if _, err := tx.Exec(`UPDATE nodes SET silence_dropped_at=0,silence_asleep_from=0,silence_asleep_to=0,silence_silent_at=0 WHERE id=?`, nodeID); err != nil {
+	if err := q.ClearOutage(stmtCtx, nodeID); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -153,35 +137,32 @@ func (s *Store) NodeSlept(nodeID string, from, to time.Time) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	var dropped, asleepFrom, asleepTo, silentAt int64
-	err = tx.QueryRow(`SELECT silence_dropped_at,silence_asleep_from,silence_asleep_to,silence_silent_at FROM nodes WHERE id=?`, nodeID).
-		Scan(&dropped, &asleepFrom, &asleepTo, &silentAt)
+	q := dbnodes.On(tx)
+	row, err := q.NodeSilence(stmtCtx, nodeID)
 	if err == sql.ErrNoRows {
 		return false, tx.Commit()
 	}
 	if err != nil {
 		return false, err
 	}
-	if dropped == 0 && asleepFrom == 0 && asleepTo == 0 && silentAt == 0 {
+	if row == (dbnodes.NodeSilenceRow{}) {
 		// No outage is open. An announced sleep that is still ongoing is kept,
 		// and the drop that follows it keeps the span (NodeLinkDown).
 		if to.IsZero() {
-			if _, err := tx.Exec(`UPDATE nodes SET silence_asleep_from=?,silence_asleep_to=0,silence_silent_at=0 WHERE id=?`,
-				from.UnixNano(), nodeID); err != nil {
+			if err := q.SetOngoingSleep(stmtCtx, dbnodes.SetOngoingSleepParams{SilenceAsleepFrom: from.UnixNano(), ID: nodeID}); err != nil {
 				return false, err
 			}
 		}
 		return false, tx.Commit()
 	}
-	if !sleepExplains(dropped, from, to) {
+	if !sleepExplains(row.SilenceDroppedAt, from, to) {
 		return false, tx.Commit()
 	}
 	var toNanos int64
 	if !to.IsZero() {
 		toNanos = to.UnixNano()
 	}
-	if _, err := tx.Exec(`UPDATE nodes SET silence_asleep_from=?,silence_asleep_to=?,silence_silent_at=0 WHERE id=?`,
-		from.UnixNano(), toNanos, nodeID); err != nil {
+	if err := q.SetSleepSpan(stmtCtx, dbnodes.SetSleepSpanParams{SilenceAsleepFrom: from.UnixNano(), SilenceAsleepTo: toNanos, ID: nodeID}); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
@@ -231,10 +212,8 @@ func (s *Store) MarkSilentNodes(now time.Time) ([]NodeSilence, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query(`SELECT n.id,n.silence_dropped_at,n.silence_asleep_from,n.silence_asleep_to,n.silence_silent_at,
- COALESCE(NULLIF(n.display_name,''),NULLIF(n.hostname,''),n.id)
-FROM nodes n
-WHERE n.silence_dropped_at>0 AND n.silence_silent_at=0 AND n.silence_dropped_at<=?`, cutoff)
+	q := dbnodes.On(tx)
+	rows, err := q.UnmarkedOutages(stmtCtx, cutoff)
 	if err != nil {
 		return nil, err
 	}
@@ -243,43 +222,29 @@ WHERE n.silence_dropped_at>0 AND n.silence_silent_at=0 AND n.silence_dropped_at<
 		host string
 	}
 	var list []candidate
-	for rows.Next() {
-		var c candidate
-		var dropped, asleepFrom, asleepTo, silentAt int64
-		if err := rows.Scan(&c.row.NodeID, &dropped, &asleepFrom, &asleepTo, &silentAt, &c.host); err != nil {
-			rows.Close()
-			return nil, err
+	for _, r := range rows {
+		c := candidate{row: NodeSilence{NodeID: r.ID, DroppedAt: time.Unix(0, r.SilenceDroppedAt)}, host: r.Host}
+		if r.SilenceAsleepFrom > 0 {
+			c.row.AsleepFrom = time.Unix(0, r.SilenceAsleepFrom)
 		}
-		c.row.DroppedAt = time.Unix(0, dropped)
-		if asleepFrom > 0 {
-			c.row.AsleepFrom = time.Unix(0, asleepFrom)
+		if r.SilenceAsleepTo > 0 {
+			c.row.AsleepTo = time.Unix(0, r.SilenceAsleepTo)
 		}
-		if asleepTo > 0 {
-			c.row.AsleepTo = time.Unix(0, asleepTo)
-		}
-		if silentAt > 0 {
-			c.row.SilentAt = time.Unix(0, silentAt)
+		if r.SilenceSilentAt > 0 {
+			c.row.SilentAt = time.Unix(0, r.SilenceSilentAt)
 		}
 		if c.row.Asleep() {
 			continue
 		}
 		list = append(list, c)
 	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
 	var marked []NodeSilence
 	for _, c := range list {
-		res, err := tx.Exec(`UPDATE nodes SET silence_silent_at=? WHERE id=? AND silence_silent_at=0`, now.UnixNano(), c.row.NodeID)
+		n, err := q.MarkSilent(stmtCtx, dbnodes.MarkSilentParams{SilenceSilentAt: now.UnixNano(), ID: c.row.NodeID})
 		if err != nil {
 			return nil, err
 		}
-		if n, err := res.RowsAffected(); err != nil || n == 0 {
-			if err != nil {
-				return nil, err
-			}
+		if n == 0 {
 			continue
 		}
 		c.row.SilentAt = now

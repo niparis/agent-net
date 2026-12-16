@@ -8,6 +8,7 @@ import (
 	"time"
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/temppath"
@@ -218,8 +219,7 @@ func (s *Store) QueryEvents(f EventFilter) ([]protocol.Event, error) {
 	if f.Limit > 1000 {
 		f.Limit = 1000
 	}
-	where := []string{"1=1"}
-	var args []any
+	q := dbnodes.EventQuery{Session: f.Session, Kind: f.Kind, AfterID: f.AfterID, Limit: f.Limit}
 	if f.Node != "" {
 		ids, err := s.nodeIDs(f.Node)
 		if err != nil {
@@ -228,28 +228,7 @@ func (s *Store) QueryEvents(f EventFilter) ([]protocol.Event, error) {
 		if len(ids) == 0 {
 			return []protocol.Event{}, nil
 		}
-		in := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-		var a []any
-		for _, id := range ids {
-			a = append(a, id)
-		}
-		clause := `(e.node_id IN (` + in + `)
-			OR e.session_id IN (SELECT id FROM sessions WHERE node_id IN (` + in + `))
-			OR e.message_id IN (SELECT m.id FROM messages m WHERE
-				m.sender IN (SELECT id FROM sessions WHERE node_id IN (` + in + `))
-				OR m.recipient IN (SELECT id FROM sessions WHERE node_id IN (` + in + `))))`
-		where = append(where, clause)
-		for i := 0; i < 4; i++ {
-			args = append(args, a...)
-		}
-	}
-	if f.Session != "" {
-		where = append(where, `(e.session_id = ? OR e.message_id IN (SELECT id FROM messages WHERE sender = ? OR recipient = ?))`)
-		args = append(args, f.Session, f.Session, f.Session)
-	}
-	if f.Kind != "" {
-		where = append(where, `(e.kind = ? OR substr(e.kind, 1, ?) = ?)`)
-		args = append(args, f.Kind, len(f.Kind)+1, f.Kind+".")
+		q.NodeIDs = ids
 	}
 	if !f.Since.IsZero() {
 		// UnixNano overflows outside the years 1678 to 2262.
@@ -260,42 +239,9 @@ func (s *Store) QueryEvents(f EventFilter) ([]protocol.Event, error) {
 		case f.Since.Year() < 1700:
 			ns = 0
 		}
-		where = append(where, `e.at >= ?`)
-		args = append(args, ns)
+		q.Since = &ns
 	}
-	order := "DESC"
-	if f.AfterID > 0 {
-		where = append(where, `e.id > ?`)
-		args = append(args, f.AfterID)
-		order = "ASC"
-	}
-	args = append(args, f.Limit)
-	rows, err := s.db.Query(`SELECT e.id, e.at, e.kind, e.node_id, COALESCE(n.hostname,''), e.session_id, e.message_id, e.detail
-		FROM events e LEFT JOIN nodes n ON n.id = e.node_id
-		WHERE `+strings.Join(where, " AND ")+` ORDER BY e.id `+order+` LIMIT ?`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []protocol.Event{}
-	for rows.Next() {
-		var e protocol.Event
-		var at int64
-		if err := rows.Scan(&e.ID, &at, &e.Kind, &e.NodeID, &e.Hostname, &e.SessionID, &e.MessageID, &e.Detail); err != nil {
-			return nil, err
-		}
-		e.Time = time.Unix(0, at).UTC()
-		out = append(out, e)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if order == "DESC" {
-		for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-			out[i], out[j] = out[j], out[i]
-		}
-	}
-	return out, nil
+	return dbnodes.QueryEvents(s.db, q)
 }
 
 // Feed limits.
@@ -324,55 +270,17 @@ func (s *Store) feedEventsBefore(afterID, beforeID int64, limit int) ([]protocol
 	if limit > MaxFeedLimit {
 		limit = MaxFeedLimit
 	}
-	var kinds []string
-	var args []any
-	for _, k := range feedKinds {
-		kinds = append(kinds, `substr(e.kind, 1, ?) = ?`)
-		args = append(args, len(k)+1, k+".")
-	}
-	where := `(` + strings.Join(kinds, " OR ") + `)`
-	order := "DESC"
-	if afterID > 0 {
-		where += ` AND e.id > ?`
-		args = append(args, afterID)
-		order = "ASC"
-	}
-	if beforeID > 0 {
-		where += ` AND e.id < ?`
-		args = append(args, beforeID)
-	}
-	args = append(args, limit)
-	rows, err := s.db.Query(`SELECT e.id, e.at, e.kind, e.node_id, COALESCE(n.hostname,''), e.session_id, e.message_id, e.detail,
-		COALESCE(m.sender,''), COALESCE(m.recipient,''), COALESCE(m.type,''), COALESCE(m.parent_id,''), COALESCE(m.sender_cto,0), COALESCE(m.conversation_id,''), COALESCE(m.owner_approved,0), COALESCE(src.harness,'') = 'owner', COALESCE(src.harness,'') = 'owner', COALESCE(dst.harness,'') = 'owner'
-		FROM events e LEFT JOIN nodes n ON n.id = e.node_id LEFT JOIN messages m ON m.id = e.message_id AND e.message_id != '' LEFT JOIN sessions src ON src.id=m.sender LEFT JOIN sessions dst ON dst.id=m.recipient
-		WHERE `+where+` ORDER BY e.id `+order+` LIMIT ?`, args...)
+	out, err := dbnodes.FeedEvents(s.db, dbnodes.FeedQuery{Kinds: feedKinds, AfterID: afterID, BeforeID: beforeID, Limit: limit})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []protocol.FeedEvent{}
-	for rows.Next() {
-		var e protocol.FeedEvent
-		var at int64
-		if err := rows.Scan(&e.ID, &at, &e.Kind, &e.NodeID, &e.Hostname, &e.SessionID, &e.MessageID, &e.Detail,
-			&e.From, &e.To, &e.Type, &e.Parent, &e.FromCTO, &e.ConversationID, &e.OwnerApproved, &e.Voice, &e.SenderOwner, &e.RecipientOwner); err != nil {
-			return nil, err
-		}
-		e.Time = time.Unix(0, at).UTC()
+	for i := range out {
+		e := &out[i]
 		if e.Kind == "node.connected" {
 			e.Detail = "" // the address of the machine
 		}
 		if len(e.Detail) > maxFeedDetail {
 			e.Detail = strings.ToValidUTF8(e.Detail[:maxFeedDetail], "")
-		}
-		out = append(out, e)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if order == "DESC" {
-		for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-			out[i], out[j] = out[j], out[i]
 		}
 	}
 	return out, nil
@@ -380,20 +288,7 @@ func (s *Store) feedEventsBefore(afterID, beforeID int64, limit int) ([]protocol
 
 // nodeIDs resolves a node ID or host name to node IDs.
 func (s *Store) nodeIDs(idOrHost string) ([]string, error) {
-	rows, err := s.db.Query(`SELECT id FROM nodes WHERE id = ? OR hostname = ?`, idOrHost, idOrHost)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return dbnodes.On(s.db).NodeIDsByIDOrHostname(stmtCtx, idOrHost)
 }
 
 // ---- retention ----
@@ -497,9 +392,11 @@ func (s *Store) Prune(r Retention) (PruneResult, error) {
 		}
 	}
 	if r.Events > 0 {
-		if err := del(&res.Events, `DELETE FROM events WHERE at < ?`, now.Add(-r.Events).UnixNano()); err != nil {
+		n, err := dbnodes.On(s.db).DeleteEventsBefore(stmtCtx, now.Add(-r.Events).UnixNano())
+		if err != nil {
 			return res, err
 		}
+		res.Events += int(n)
 	}
 	if r.WorkerRuns > 0 {
 		if err := del(&res.WorkerRuns, `DELETE FROM worker_runs WHERE ended_at < ?`,

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode"
 
+	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -12,7 +13,8 @@ import (
 // ProjectDisplayName reads the optional name while keeping the project identity.
 func (s *Store) ProjectDisplayName(project string) (protocol.ProjectDisplayResult, error) {
 	out := protocol.ProjectDisplayResult{Project: project}
-	err := s.db.QueryRow(`SELECT COALESCE(NULLIF(display_name,id),'') FROM repos WHERE id=?`, project).Scan(&out.Name)
+	name, err := dbnodes.On(s.db).RepoDisplayName(stmtCtx, project)
+	out.Name = name
 	if err == sql.ErrNoRows {
 		err = nil
 	}
@@ -21,20 +23,15 @@ func (s *Store) ProjectDisplayName(project string) (protocol.ProjectDisplayResul
 
 // projectDisplayNames is ProjectDisplayName for every project that has one.
 func (s *Store) projectDisplayNames() (map[string]string, error) {
-	rows, err := s.db.Query(`SELECT id,display_name FROM repos WHERE display_name<>'' AND display_name<>id`)
+	rows, err := dbnodes.On(s.db).RepoDisplayNames(stmtCtx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]string{}
-	for rows.Next() {
-		var id, name string
-		if err := rows.Scan(&id, &name); err != nil {
-			return nil, err
-		}
-		out[id] = name
+	for _, r := range rows {
+		out[r.ID] = r.DisplayName
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // SetProjectDisplayName saves an owner-chosen label; an empty label clears it.
@@ -67,7 +64,7 @@ func (s *Store) SetProjectDisplayName(project, name string, validate ...bool) (p
 		stored = project
 	}
 	now := s.now().UnixNano()
-	_, err = s.db.Exec(`INSERT INTO repos(id,display_name,created_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,updated_at=excluded.updated_at`, project, stored, now, now)
+	err = dbnodes.On(s.db).UpsertRepoDisplayName(stmtCtx, dbnodes.UpsertRepoDisplayNameParams{ID: project, DisplayName: stored, CreatedAt: now, UpdatedAt: now})
 	out.Name = name
 	return out, err
 }

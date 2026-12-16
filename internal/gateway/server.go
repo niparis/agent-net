@@ -22,6 +22,7 @@ import (
 	"github.com/coder/websocket"
 	delegated "github.com/niparis/agent-net/internal/authority"
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/funnel"
@@ -1129,11 +1130,11 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if err := st.SetNodeGraphRefs(nc.id, p.Version, p.GraphRefs); err != nil {
 			return nil, err
 		}
-		var supported bool
-		if err := st.db.QueryRow(`SELECT graph_refs_supported FROM nodes WHERE id=?`, nc.id).Scan(&supported); err != nil {
+		supported, err := dbnodes.On(st.db).NodeGraphRefsSupported(stmtCtx, nc.id)
+		if err != nil {
 			return nil, err
 		}
-		nc.graphRefs.Store(supported)
+		nc.graphRefs.Store(supported != 0)
 		if err := st.SetNodeHello(nc.id, p.Hostname, p.Version); err != nil {
 			return nil, err
 		}
