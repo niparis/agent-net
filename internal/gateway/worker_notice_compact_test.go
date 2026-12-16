@@ -73,10 +73,14 @@ func TestWorkerHandbackCombinesCallerStepTask(t *testing.T) {
 	}
 	body := bodies[0]
 	contract := strings.Split(r.s.stepContract("demo", protocol.StepAccept), "\n  Project rules")[0]
-	for _, want := range []string{c.ID, "step:", "The login works.", "Checked the login.", "complete: yes", "worktree:", contract} {
+	for _, want := range []string{c.ID, "step:", "Checked the login.", "complete: yes", "worktree:", contract} {
 		if !strings.Contains(body, want) {
 			t.Errorf("combined hand-back missing %q: %s", want, body)
 		}
+	}
+	// The caller wrote the done list in its brief, so its accept carries none.
+	if strings.Contains(body, "The login works.") {
+		t.Errorf("combined hand-back repeats the done list: %s", body)
 	}
 	stat := "main.go | 2 +-\n1 file changed, 1 insertion(+), 1 deletion(-)"
 	if strings.Count(body, stat) != 1 || strings.Count(body, "change: "+c.ID) != 1 {

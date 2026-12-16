@@ -64,6 +64,10 @@ hand-back the gateway carries it onto the delivery change, so
 start and a continued worker use the same text; the machine that sends the
 task renders the same fields.
 
+An accept sent to the caller that started the worker leaves the list out,
+because that caller wrote it. A review, or a task sent to any other session,
+still repeats it.
+
 ### (b) Each project has a quality bar
 
 The gateway stores a short list of rules per repository. The project's lead

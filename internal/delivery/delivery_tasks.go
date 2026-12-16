@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -712,19 +713,19 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 				body = fmt.Sprintf("%s\nchange: %s\nproject: %s\nbranch: %s\nrevision: %d\ncommit: %s\nuncommitted: %t\nstep: %s\nowner: %s\ntitle: %s\ndiff stat:\n%s\nevidence: %s\nreport fields: %s",
 					header, c.ID, protocol.NeutralizeMarkers(c.Project), protocol.NeutralizeMarkers(c.Branch), c.Revision, commit, c.Uncommitted, t.ref.String()+"\n"+s.stepContract(c.Project, t.ref.Step), protocol.NeutralizeMarkers(displayOwner),
 					protocol.NeutralizeMarkers(c.Title), protocol.NeutralizeMarkers(stat), protocol.NeutralizeMarkers(string(encoded)), strings.Join(d.pipeline.ReportFields(t.ref), ", "))
-				if doneText := changeDoneText(c, []protocol.StepRef{t.ref}); doneText != "" {
+				if doneText := changeDoneText(c, t.session, []protocol.StepRef{t.ref}); doneText != "" {
 					body += "\n" + doneText
 				}
 				body += "\nClaim the task with agent_step_claim before starting, then report the result with agent_step_report from your session."
 			}
-			if doneLine := changeDoneLine(c, []protocol.StepRef{t.ref}); doneLine != "" {
+			if doneLine := changeDoneLine(c, t.session, []protocol.StepRef{t.ref}); doneLine != "" {
 				line += doneLine
 			}
 			if !isBatch {
 				body += "\n" + protocol.FrictionReportLine
 			}
 			line += "\n" + s.stepContract(c.Project, t.ref.Step)
-			notices = append(notices, notice{targets: group, body: body, line: line, doneLine: changeDoneLine(c, run)})
+			notices = append(notices, notice{targets: group, body: body, line: line, doneLine: changeDoneLine(c, t.session, run)})
 			continue
 		}
 		names := stepRunNames(run)
@@ -768,16 +769,16 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 		body := fmt.Sprintf("%s\nchange: %s\nproject: %s\nbranch: %s\nrevision: %d\ncommit: %s\nuncommitted: %t\nsteps: %s\nowner: %s\ntitle: %s\ndiff stat:\n%s\nevidence: %s\nreport fields:\n%s",
 			header, c.ID, protocol.NeutralizeMarkers(c.Project), protocol.NeutralizeMarkers(c.Branch), c.Revision, commit, c.Uncommitted, steps+"\n"+contracts(c.Project, run), protocol.NeutralizeMarkers(displayOwner),
 			protocol.NeutralizeMarkers(c.Title), protocol.NeutralizeMarkers(stat), protocol.NeutralizeMarkers(string(encoded)), strings.Join(fields, "\n"))
-		if doneText := changeDoneText(c, run); doneText != "" {
+		if doneText := changeDoneText(c, t.session, run); doneText != "" {
 			body += "\n" + doneText
 		}
 		body += "\nClaim and report each step in order: " + order + "."
-		if doneLine := changeDoneLine(c, run); doneLine != "" {
+		if doneLine := changeDoneLine(c, t.session, run); doneLine != "" {
 			line += doneLine
 		}
 		body += "\n" + protocol.FrictionReportLine
 		line += "\n" + contracts(c.Project, run)
-		notices = append(notices, notice{targets: group, body: body, line: line, doneLine: changeDoneLine(c, run), order: order})
+		notices = append(notices, notice{targets: group, body: body, line: line, doneLine: changeDoneLine(c, t.session, run), order: order})
 	}
 	if len(notices) == 0 {
 		return protocol.Message{}, nil
@@ -1025,33 +1026,15 @@ func missingTaskError(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, other
 	return reject(otherwise, ref)
 }
 
-// changeDoneText is the done list the accept and review step tasks repeat, so
-// the reviewer grades the same outcomes the brief named. Other steps get none.
-func changeDoneText(c protocol.Change, refs []protocol.StepRef) string {
-	if len(c.Done) == 0 || !stepChecksDone(refs) {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("definition of done (check each):")
-	wrote := false
-	for _, item := range c.Done {
-		item = strings.TrimSpace(item)
-		if item == "" {
-			continue
-		}
-		b.WriteString("\n- " + protocol.NeutralizeMarkers(item))
-		wrote = true
-	}
-	if !wrote {
-		return ""
-	}
-	return b.String()
-}
-
-// changeDoneLine is changeDoneText as one line, for a batch notice.
-func changeDoneLine(c protocol.Change, refs []protocol.StepRef) string {
-	if len(c.Done) == 0 || !stepChecksDone(refs) {
-		return ""
+// changeDoneItems are the outcomes that an accept or review step task repeats,
+// so the reviewer grades what the brief named. The caller that started the
+// worker wrote them in the brief and keeps them on the change, so an accept
+// sent to that caller leaves them out. A review, and a task for any other
+// session, repeats them. Other steps get none.
+func changeDoneItems(c protocol.Change, session string, refs []protocol.StepRef) []string {
+	review := slices.ContainsFunc(refs, func(ref protocol.StepRef) bool { return ref.Step == protocol.StepReview })
+	if !stepChecksDone(refs) || (session == c.Caller && !review) {
+		return nil
 	}
 	var items []string
 	for _, item := range c.Done {
@@ -1059,6 +1042,26 @@ func changeDoneLine(c protocol.Change, refs []protocol.StepRef) string {
 			items = append(items, protocol.NeutralizeMarkers(item))
 		}
 	}
+	return items
+}
+
+// changeDoneText is changeDoneItems as the lines of a single step task.
+func changeDoneText(c protocol.Change, session string, refs []protocol.StepRef) string {
+	items := changeDoneItems(c, session, refs)
+	if len(items) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("definition of done (check each):")
+	for _, item := range items {
+		b.WriteString("\n- " + item)
+	}
+	return b.String()
+}
+
+// changeDoneLine is changeDoneItems as one line, for a batch notice.
+func changeDoneLine(c protocol.Change, session string, refs []protocol.StepRef) string {
+	items := changeDoneItems(c, session, refs)
 	if len(items) == 0 {
 		return ""
 	}
