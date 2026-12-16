@@ -55,6 +55,10 @@ func newFakeConversationID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
+// fakeAgyKey is a throwaway key for the denied-action redaction tests. It is
+// split so the file holds no key-shaped literal.
+const fakeAgyKey = "sk-" + "secretsecretsecretsecret"
+
 // The fake agy script execs this test binary. No vendor binaries, credentials,
 // or user configuration are used, including by its MCP client.
 func TestAgyProcess(t *testing.T) {
@@ -277,7 +281,7 @@ func TestAgyProcess(t *testing.T) {
 		if strings.Contains(body, "FAKE:denied") {
 			result["denied_actions"] = []map[string]any{
 				{"tool_name": "ReadFile", "args": map[string]any{"Path": "/home/test/repo/.git/worktrees/w_test/HEAD"}, "reason": "outside the workspace"},
-				{"tool_name": "run_command", "args": map[string]any{"CommandLine": "curl -H 'Authorization: Bearer sk-secretsecretsecretsecret'"}, "reason": "not permitted"},
+				{"tool_name": "run_command", "args": map[string]any{"CommandLine": "curl -H 'Authorization: Bearer " + fakeAgyKey + "'"}, "reason": "not permitted"},
 			}
 		}
 		write(map[string]any{"event": "result", "result": result})
@@ -988,11 +992,11 @@ func TestAgyWorkerDeniedNamesTool(t *testing.T) {
 			t.Errorf("notice lacks %q: %s", want, n.Body)
 		}
 	}
-	if strings.Contains(n.Body, "sk-secretsecretsecretsecret") || !strings.Contains(n.Body, "[REDACTED]") {
+	if strings.Contains(n.Body, fakeAgyKey) || !strings.Contains(n.Body, "[REDACTED]") {
 		t.Errorf("secret not redacted: %s", n.Body)
 	}
 	logs := w.logs.lines("worker.agy.denied")
-	if len(logs) != 1 || !strings.Contains(logs[0], "ReadFile") || !strings.Contains(logs[0], "run_command") || strings.Contains(logs[0], "sk-secretsecretsecretsecret") {
+	if len(logs) != 1 || !strings.Contains(logs[0], "ReadFile") || !strings.Contains(logs[0], "run_command") || strings.Contains(logs[0], fakeAgyKey) {
 		t.Fatalf("denied log: %v", logs)
 	}
 }
