@@ -627,9 +627,11 @@ func (d *Daemon) agyFirstPrompt(m startFirstMessage) (string, error) {
 
 // agyWriterLabel says who wrote a first message that the owner did not write.
 // A message from the CTO session is model output, as any message from it is.
+// The CTO takes replies only, and this prompt carries no message ID that
+// agent_message_reply could name, so the label points at no messaging tool.
 func agyWriterLabel(sender, name, harness string, cto bool) string {
 	if cto {
-		return "[agent-net] Message " + protocol.CTOPeerNote + " Reply with agent_message_send to " + sender + " if an answer is needed."
+		return "[agent-net] Message " + protocol.CTOPeerNote + " This prompt has no message ID, so you cannot reply to it with a tool: the CTO takes replies only. Do the work it asks, and tell your user what the CTO needs to know."
 	}
 	who := firstNonEmpty(cleanLine(name), "another agent")
 	if harness != "" {

@@ -901,8 +901,16 @@ func TestAgyFirstMessageNamesItsWriter(t *testing.T) {
 	if want := "[agent-net] Message " + protocol.CTOPeerNote; err != nil || !strings.HasPrefix(relayed, want) {
 		t.Fatalf("relayed CTO label: %q (%v)", relayed, err)
 	}
-	if label := agyWriterLabel("s_cto", "", "", true); !strings.HasPrefix(label, "[agent-net] Message ") || !strings.Contains(label, protocol.CTOPeerNote) || !strings.HasSuffix(label, "Reply with agent_message_send to s_cto if an answer is needed.") {
-		t.Fatalf("CTO label: %q", label)
+	// The CTO takes replies only, and this prompt has no message ID for a reply,
+	// so the label must not point the session at any messaging tool.
+	label := agyWriterLabel("s_cto", "", "", true)
+	if want := "[agent-net] Message " + protocol.CTOPeerNote + " This prompt has no message ID, so you cannot reply to it with a tool: the CTO takes replies only. Do the work it asks, and tell your user what the CTO needs to know."; label != want {
+		t.Fatalf("CTO label:\n%q\nwant\n%q", label, want)
+	}
+	for _, tool := range []string{"agent_message_send", "agent_message_reply"} {
+		if strings.Contains(label, tool) {
+			t.Fatalf("the CTO label names %s, which the CTO refuses or cannot take without a message ID: %q", tool, label)
+		}
 	}
 }
 
