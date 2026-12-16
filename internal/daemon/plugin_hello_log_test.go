@@ -27,7 +27,7 @@ func TestRefusedWorkerHelloIsLoggedAndNamedInStartFailure(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	set := shortSet
 	set.StartTimeout = scaled(3 * time.Second)
-	w := startWorkerNode(t, g, set, nil)
+	w := startWorkerNodeWithDeadline(t, g, set, nil)
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
 	_, err := w.start(protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
@@ -82,7 +82,7 @@ func TestRefusedWorkerSessionReportIsLoggedAndNamedInStartFailure(t *testing.T) 
 	g := startGateway(t, t.TempDir(), "")
 	set := shortSet
 	set.StartTimeout = scaled(3 * time.Second)
-	w := startWorkerNode(t, g, set, func(c *Config) {
+	w := startWorkerNodeWithDeadline(t, g, set, func(c *Config) {
 		// Refuse only the worker's own session. The owner's session must still
 		// register, or the node never gets ready.
 		c.testGatewayCall = func(_ context.Context, typ string, params any) (json.RawMessage, bool, error) {
