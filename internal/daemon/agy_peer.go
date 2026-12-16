@@ -49,6 +49,10 @@ type agyAdapter struct {
 	// checkMu makes one checkTurn at a time, so two passes cannot both give
 	// back the same turn and type its message twice.
 	checkMu sync.Mutex
+	// typeMu makes one typing pass at a time. A message is off the queue while
+	// its pass claims the session's turn, and a hook that comes then does not
+	// see it. A pass that finds another one typing leaves the queue to it.
+	typeMu sync.Mutex
 	// moves are the conversations agy's /new left behind, by native ID, and
 	// their move to the new conversation's session at the gateway. Guarded by
 	// mu.
@@ -1723,6 +1727,22 @@ func agySGRDim(params string, on bool) bool {
 // proves it, because the Stop that would have said so never came. It returns
 // whether a message was typed, and why not when one was held.
 func (a *agyAdapter) typeQueued(peer protocol.SessionInfo, recheck bool) (typed bool, hold agyHold) {
+	// A pass that finds typing in progress returns instead of waiting. The pass
+	// that holds typeMu owns the queue head until its claim, and the next pass (a
+	// kick, a recheck or the ticker) retries anything this one leaves.
+	if !a.typeMu.TryLock() {
+		return false, agyHold{}
+	}
+	defer a.typeMu.Unlock()
+	// A message leaves the queue only for a session that can take it. typeInPane
+	// makes the same check, but only after the message is off the queue, where a
+	// hook could miss it.
+	a.d.mu.Lock()
+	event := a.d.agyEvents[peer.NativeID]
+	a.d.mu.Unlock()
+	if event.Event != "Stop" && (!recheck || event.Event == agyTurnStarted) {
+		return false, agyHold{}
+	}
 	var m protocol.Message
 	var text string
 	found, blocked := false, false

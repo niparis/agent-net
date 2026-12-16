@@ -197,6 +197,62 @@ func TestAgyLostTypedTurnIsTypedAgain(t *testing.T) {
 	}
 }
 
+// A notice that arrives while a lost turn is typed again waits for the hook of
+// that turn. Another typing pass can start while the first one claims the turn.
+// It must leave the queue alone until the claim is made, or the notice is typed
+// into the same turn and the hook never hands it to agy.
+func TestAgyNoticeWaitsWhileTheLostTurnIsClaimed(t *testing.T) {
+	r := idleRig(t)
+	r.deliver("m_first", "first message")
+	r.deliver("m_notice", "worker handed back")
+	// The overdue pass reads the pane to check the typed turn, then reads it
+	// again to claim the turn that types the message. That second read is held.
+	claim := r.screenReads() + 2
+	r.gateRead(t, claim)
+	overdue := make(chan struct{})
+	go func() {
+		defer close(overdue)
+		r.overdue()
+	}()
+	eventually(t, "the claim of the retyped message is held", func() bool {
+		_, err := os.Stat(r.readFlag("paused", claim))
+		return err == nil
+	})
+	r.adapter().refresh()
+	r.releaseRead(claim)
+	<-overdue
+	if strings.Contains(r.typed(), "worker handed back") {
+		t.Fatalf("the notice was typed into the lost turn:\n%s", r.typed())
+	}
+	if n := strings.Count(r.typed(), "\x1b[200~first message"); n != 2 {
+		t.Fatalf("typed %d times, want 2:\n%s", n, r.typed())
+	}
+	out, _ := json.Marshal(r.hook(t, "PreInvocation", false))
+	if !strings.Contains(string(out), "worker handed back") {
+		t.Fatalf("hook of the typed turn: %s", out)
+	}
+}
+
+// gateRead holds the fake herdr's screen read number n until releaseRead. The
+// hold ends with the test, so a failing test does not leave a read blocked.
+func (r *agyHerdrRig) gateRead(t *testing.T, n int) {
+	t.Helper()
+	gate := r.readFlag("gate", n)
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(gate) })
+}
+
+// releaseRead lets the held screen read number n return.
+func (r *agyHerdrRig) releaseRead(n int) { _ = os.Remove(r.readFlag("gate", n)) }
+
+// readFlag is the file the fake herdr uses for its screen read number n. The
+// script in startAgyInHerdrAt reads the gate and writes the paused flag.
+func (r *agyHerdrRig) readFlag(name string, n int) string {
+	return filepath.Join(r.f.dir, fmt.Sprintf("%s-%d", name, n))
+}
+
 // When the typed text still sits in agy's input box, only the Enter was lost.
 // The daemon presses Enter again and does not type the text twice.
 func TestAgyTypedTextLeftInBoxGetsEnterAgain(t *testing.T) {
