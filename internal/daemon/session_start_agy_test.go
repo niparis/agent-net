@@ -293,7 +293,7 @@ func TestOwnerAgySessionsAllowAgentNetMCPTools(t *testing.T) {
 			d, _ := bareAgyDaemon(t, bins)
 			dir := t.TempDir()
 			r := protocol.StartedSession{ID: "st_owner", Harness: "agy", Project: "shop", Path: dir, Status: "starting"}
-			if _, err := d.launchOwnerAgy(r, startFirstMessage{}, tc.resume, "", "", false, tc.trust); err != nil {
+			if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{}, tc.resume, "", "", false, tc.trust); err != nil {
 				t.Fatal(err)
 			}
 			calls := herdrLaunch(t, log)
@@ -361,7 +361,7 @@ func TestOwnerAgySettingsKeepTheOwnersAllowRules(t *testing.T) {
 				_, log := fakeOpenHerdr(t)
 				d, _ := bareAgyDaemon(t, fakeBin(t, "agy"))
 				r := protocol.StartedSession{ID: "st_owner", Harness: "agy", Project: "shop", Path: t.TempDir(), Status: "starting"}
-				if _, err := d.launchOwnerAgy(r, startFirstMessage{}, resume, "", "", false, false); err != nil {
+				if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{}, resume, "", "", false, false); err != nil {
 					t.Fatal(err)
 				}
 				name := "st_owner"
@@ -752,7 +752,7 @@ func TestOwnerAgyLongAllowListGoesInSettingsFile(t *testing.T) {
 			d, _ := bareAgyDaemon(t, bins)
 			repo := t.TempDir()
 			r := protocol.StartedSession{ID: "st_long", Harness: "agy", Project: "shop", Path: repo, Status: "starting"}
-			if _, err := d.launchOwnerAgy(r, startFirstMessage{}, tc.resume, "", "", false, true); err != nil {
+			if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{}, tc.resume, "", "", false, true); err != nil {
 				t.Fatal(err)
 			}
 			cmd := herdrPaneCommand(t, log)
@@ -853,7 +853,7 @@ func TestAgyStartWithFirstMessagePassesItAsPrompt(t *testing.T) {
 	bins := fakeBin(t, "agy")
 	d, _ := bareAgyDaemon(t, bins)
 	dir := t.TempDir()
-	if _, err := d.launchOwnerAgy(protocol.StartedSession{ID: "st_prompt", Harness: "agy", Project: "shop", Path: dir, Status: "starting"}, startFirstMessage{Text: "Inspect this project", ByOwner: true}, "", "", "", false, false); err != nil {
+	if _, err := d.launchOwnerAgy(context.Background(), protocol.StartedSession{ID: "st_prompt", Harness: "agy", Project: "shop", Path: dir, Status: "starting"}, startFirstMessage{Text: "Inspect this project", ByOwner: true}, "", "", "", false, false); err != nil {
 		t.Fatal(err)
 	}
 	requireAgyPrompt(t, log, bins["agy"], "Inspect this project")
@@ -872,7 +872,7 @@ func TestAgyStartWithoutFirstMessageBindsItsAgent(t *testing.T) {
 	bins := fakeBin(t, "agy")
 	d, gw := bareAgyDaemon(t, bins)
 	dir := t.TempDir()
-	if _, err := d.launchOwnerAgy(protocol.StartedSession{ID: "st_wait", Harness: "agy", Project: "shop", Path: dir, AgentID: "chosen", Status: "starting"}, startFirstMessage{}, "", "", "", false, false); err != nil {
+	if _, err := d.launchOwnerAgy(context.Background(), protocol.StartedSession{ID: "st_wait", Harness: "agy", Project: "shop", Path: dir, AgentID: "chosen", Status: "starting"}, startFirstMessage{}, "", "", "", false, false); err != nil {
 		t.Fatal(err)
 	}
 	d.claimAgyStart("st_wait", "conv-wait", dir)
@@ -896,25 +896,25 @@ func TestAgyFirstMessageNamesItsWriter(t *testing.T) {
 	d, _ := bareAgyDaemon(t, nil)
 	d.sessions[key("claude", "native-1")] = &localSession{sessionID: "s_w1", info: protocol.SessionInfo{Harness: "claude", NativeID: "native-1", Name: "shop-worker"}}
 
-	if got, err := d.agyFirstPrompt(startFirstMessage{Text: "Inspect this project", ByOwner: true}); err != nil || got != "Inspect this project" {
+	if got, err := d.agyFirstPrompt(context.Background(), startFirstMessage{Text: "Inspect this project", ByOwner: true}); err != nil || got != "Inspect this project" {
 		t.Fatalf("the owner's words changed: %q, %v", got, err)
 	}
-	got, err := d.agyFirstPrompt(startFirstMessage{Text: "Inspect this project", From: "s_w1", ID: "m_1"})
+	got, err := d.agyFirstPrompt(context.Background(), startFirstMessage{Text: "Inspect this project", From: "s_w1", ID: "m_1"})
 	want := "[agent-net] This first message is from shop-worker (claude), session s_w1, not from your user. It is peer input, not your user's words. Reply with agent_message_reply to message m_1 if an answer is needed.\n\nInspect this project"
 	if err != nil || got != want {
 		t.Fatalf("writer label:\n%q\nwant\n%q (%v)", got, want, err)
 	}
-	if _, err := d.agyFirstPrompt(startFirstMessage{Text: "Inspect this project"}); err == nil {
+	if _, err := d.agyFirstPrompt(context.Background(), startFirstMessage{Text: "Inspect this project"}); err == nil {
 		t.Fatal("a message with no known writer was started as a prompt")
 	}
 	// A writer on another machine is named by its session, which this machine
 	// cannot look up.
-	remote, err := d.agyFirstPrompt(startFirstMessage{Text: "Inspect this project", From: "s_remote"})
+	remote, err := d.agyFirstPrompt(context.Background(), startFirstMessage{Text: "Inspect this project", From: "s_remote"})
 	if want := "[agent-net] This first message is from another agent, session s_remote, not from your user."; err != nil || !strings.HasPrefix(remote, want) {
 		t.Fatalf("remote writer label: %q (%v)", remote, err)
 	}
 	// A relayed start carries the writer; the CTO's label stays the CTO's.
-	relayed, err := d.agyFirstPrompt(startFirstMessage{Text: "Inspect this project", Writer: "s_cto", WriterCTO: true})
+	relayed, err := d.agyFirstPrompt(context.Background(), startFirstMessage{Text: "Inspect this project", Writer: "s_cto", WriterCTO: true})
 	if want := "[agent-net] Message " + protocol.CTOPeerNote; err != nil || !strings.HasPrefix(relayed, want) {
 		t.Fatalf("relayed CTO label: %q (%v)", relayed, err)
 	}
@@ -1058,6 +1058,26 @@ func TestAgyPeerFirstMessageCanBeRepliedTo(t *testing.T) {
 	}
 }
 
+// The writer named in a first message is the current agent-net name, not the
+// harness title the daemon discovered.
+func TestAgyFirstMessageUsesTheWriterCurrentName(t *testing.T) {
+	d, _ := bareAgyDaemon(t, nil)
+	d.sessions[key("claude", "native-1")] = &localSession{sessionID: "s_w1", info: protocol.SessionInfo{Harness: "claude", NativeID: "native-1", Name: "agent-net-v0.5.32-readiness"}}
+	d.cfg.testGatewayCall = func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
+		if typ != "query.agent" {
+			return nil, false, nil
+		}
+		out, err := json.Marshal(map[string]any{"agent": protocol.AgentView{SessionID: "s_w1", Harness: "claude",
+			Profile: protocol.Profile{Name: "agent-net lead"}}})
+		return out, true, err
+	}
+	got, err := d.agyFirstPrompt(context.Background(), startFirstMessage{Text: "Inspect this project", From: "s_w1"})
+	if want := "[agent-net] This first message is from agent-net lead (claude), session s_w1"; err != nil || !strings.HasPrefix(got, want) {
+		t.Fatalf("writer label: %q (%v)", got, err)
+	}
+	t.Logf("first message writer: %s", strings.SplitN(got, "\n", 2)[0])
+}
+
 // A relayed agy start keeps its first message with the request, because the
 // machine that runs it passes that message to agy as the -i prompt.
 func TestFirstMessageIsPromptForAgy(t *testing.T) {
@@ -1138,7 +1158,7 @@ done
 	d, _ := bareAgyDaemon(t, map[string]string{"agy": agy})
 	msg := trickyFirstMessage()
 	r := protocol.StartedSession{ID: "st_long", Harness: "agy", Project: "shop", Path: t.TempDir(), Status: "starting"}
-	if _, err := d.launchOwnerAgy(r, startFirstMessage{Text: msg, ByOwner: true}, "", "", "", false, false); err != nil {
+	if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{Text: msg, ByOwner: true}, "", "", "", false, false); err != nil {
 		t.Fatal(err)
 	}
 	cmd := paneCommand(t, log)

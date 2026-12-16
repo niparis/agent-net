@@ -731,6 +731,7 @@ func (g *Gateway) MachineGet(ctx context.Context, p protocol.MachineGetRequest) 
 		if err != nil {
 			return out, err
 		}
+		g.nameSessionProcessRows(rows)
 		start, end, next := paging.page(len(rows))
 		out.Processes = &protocol.MachineProcessPage{Items: rows[start:end], Total: len(rows), NextCursor: next, Roster: roster}
 
@@ -995,6 +996,33 @@ func decodeMachineProcesses(raw []byte) ([]protocol.MachineProcessRow, *protocol
 	return reply.Items, reply.Roster, nil
 }
 
+// nameSessionOwners replaces the harness title a machine reported for a
+// session's process with the name the gateway gave the session. A row names a
+// session, so it shows the current agent-net name (decision 0024), never the
+// title the machine discovered.
+func (g *Gateway) nameSessionOwners(rows []protocol.MachineProcRow) {
+	for i := range rows {
+		g.nameSessionOwner(&rows[i])
+	}
+}
+
+// nameSessionProcessRows is nameSessionOwners for the process page, whose rows
+// carry a refusal and a user name as well.
+func (g *Gateway) nameSessionProcessRows(rows []protocol.MachineProcessRow) {
+	for i := range rows {
+		g.nameSessionOwner(&rows[i].MachineProcRow)
+	}
+}
+
+func (g *Gateway) nameSessionOwner(row *protocol.MachineProcRow) {
+	if row.OwnerKind != protocol.ProcOwnerSession || row.OwnerID == "" {
+		return
+	}
+	if n, err := dbsessions.On(g.store.db).SessionName(stmtCtx, row.OwnerID); err == nil && n != "" {
+		row.Owner = n
+	}
+}
+
 // machineUsageNow asks the machine's daemon for its load and top processes.
 // An offline machine, an old daemon or a slow answer gives a note and never
 // fails the call.
@@ -1015,5 +1043,6 @@ func (g *Gateway) machineUsageNow(ctx context.Context, node protocol.NodeView, o
 	if json.Unmarshal(data, &u) != nil || u.Status == "" {
 		return &protocol.MachineUsageNow{Status: protocol.MachineUsageUnavailable, Note: "the machine gave an unreadable usage reading"}
 	}
+	g.nameSessionOwners(u.Top)
 	return &u
 }

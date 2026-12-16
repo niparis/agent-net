@@ -51,7 +51,7 @@ func (d *Daemon) sessionStopLocal(ctx context.Context, id string) (protocol.Sess
 		// daemon, not the gateway, starts it for a message.
 		return d.stopCTOSession(ctx)
 	}
-	d.recordTestRunOwners()
+	d.recordTestRunOwners(ctx)
 	res, err := d.stopLocalHarness(ctx, id)
 	if err != nil {
 		return res, err

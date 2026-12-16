@@ -21,14 +21,14 @@ func (agySessionHarness) start(ctx context.Context, d *Daemon, in sessionStartIn
 	// A folder agent-net created, or a new worktree, is its own, as for
 	// Claude; any other folder needs the yes in TrustFolder.
 	trust := in.p.TrustFolder || in.created || in.p.Folder == protocol.FolderWorktree
-	return d.launchOwnerAgy(in.r, in.first, "", in.p.HerdrSocket, in.p.HerdrPaneID, in.notify, trust)
+	return d.launchOwnerAgy(ctx, in.r, in.first, "", in.p.HerdrSocket, in.p.HerdrPaneID, in.notify, trust)
 }
 
-func (agySessionHarness) resume(_ context.Context, d *Daemon, in sessionResumeInput) (protocol.StartedSession, error) {
+func (agySessionHarness) resume(ctx context.Context, d *Daemon, in sessionResumeInput) (protocol.StartedSession, error) {
 	if res, done, err := d.agyResumeInPlace(in.a, in.r, in.socket, in.pane); done {
 		return res, err
 	}
-	return d.launchOwnerAgy(in.r, startFirstMessage{}, in.a.NativeID, in.socket, in.pane, false, in.trust || d.agyTrusted(in.a.NativeID))
+	return d.launchOwnerAgy(ctx, in.r, startFirstMessage{}, in.a.NativeID, in.socket, in.pane, false, in.trust || d.agyTrusted(in.a.NativeID))
 }
 
 func (agySessionHarness) wake(ctx context.Context, d *Daemon, a protocol.AgentView, _ string, autonomy bool) error {
@@ -272,7 +272,7 @@ func (d *Daemon) forgetAgyStart(id string) {
 // file (see agyOwnerSettings) and the prompt in the pane's environment file. A resume already knows
 // the ID and runs agy --conversation <id>; it trusts the folder only when its
 // start did (see agyTrusted).
-func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessage, resume, socket, pane string, notify, trust bool) (protocol.StartedSession, error) {
+func (d *Daemon) launchOwnerAgy(ctx context.Context, r protocol.StartedSession, first startFirstMessage, resume, socket, pane string, notify, trust bool) (protocol.StartedSession, error) {
 	bin, err := d.harnessBinary("agy")
 	if err != nil {
 		return protocol.StartedSession{}, err
@@ -298,7 +298,7 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 			if first.ID == "" && first.From != "" {
 				first.ID = protocol.NewID("m")
 			}
-			if prompt, err = d.agyFirstPrompt(first); err != nil {
+			if prompt, err = d.agyFirstPrompt(ctx, first); err != nil {
 				return protocol.StartedSession{}, err
 			}
 		}
@@ -622,7 +622,7 @@ func (d *Daemon) agyStartTail(ctx context.Context, r *protocol.StartedSession) e
 // through as they are. Nothing is sent here, so the writer need not be a session
 // of this machine: a relayed start names it in Writer. A message with no known
 // writer is refused.
-func (d *Daemon) agyFirstPrompt(m startFirstMessage) (string, error) {
+func (d *Daemon) agyFirstPrompt(ctx context.Context, m startFirstMessage) (string, error) {
 	if m.ByOwner {
 		return m.Text, nil
 	}
@@ -634,6 +634,9 @@ func (d *Daemon) agyFirstPrompt(m startFirstMessage) (string, error) {
 	if ls := d.sessionByID(writer); ls != nil {
 		name, harness = ls.info.Name, ls.info.Harness
 	}
+	// The first message names its writer to the worker, so it uses the name
+	// the gateway owns, not the title the daemon discovered.
+	name = d.sessionNameOr(ctx, writer, name)
 	cto := m.WriterCTO || writer == d.ctoSessionID()
 	return agyWriterLabel(cleanLine(writer), name, harness, m.ID, cto) + "\n\n" + m.Text, nil
 }
