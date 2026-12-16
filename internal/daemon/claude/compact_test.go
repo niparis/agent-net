@@ -35,6 +35,16 @@ const fakeCompactOutput = "printf '%s\\n' " +
 // The prompt-timeout case keeps a short deadline because it tests that deadline.
 const compactPromptWait = 5 * time.Second
 
+// compactWait is how long the daemon may take to see the compact boundary in a
+// case that expects one. The product default is 5 minutes, and the daemon
+// polls the transcript, so it returns as soon as the boundary lands: this
+// bound only catches a real hang. A fixed 1s raced the fake attach's own work
+// on a loaded machine, and two of five local runs of TestIdleCompact failed on
+// a shell subtest with "new boundaries=0, want 1" and "compact boundary:
+// context deadline exceeded". The case that tests the deadline keeps a short
+// one.
+const compactWait = 5 * time.Second
+
 func TestIdleCompact(t *testing.T) {
 	testpty.Skip(t)
 	for _, tc := range []struct {
@@ -51,6 +61,9 @@ func TestIdleCompact(t *testing.T) {
 		clients                              string        // ps output; the clients' pids are asked to the host
 		viewing                              bool          // the host says the client's herdr pane is focused, or outside herdr
 		hold                                 time.Duration // the fake stalls before its start marker, as a slow attach does
+		slowCompact                          time.Duration // the fake stalls after its command, before it writes the transcript
+		compactDeadline                      time.Duration // the daemon's budget for the boundary; compactWait by default
+		starts                               int           // attach clients expected to start; 0 means want
 		wantLog                              string
 		wantScans                            int // herdr scans: none when no candidate passes the token check
 		want                                 int
@@ -83,6 +96,10 @@ func TestIdleCompact(t *testing.T) {
 		{name: "attach client in a focused herdr pane or outside herdr", status: "idle", kind: "bg", tokens: 300000, age: time.Hour, clients: "77 claude attach job-test", viewing: true, wantLog: "event=idle_compact session=test result=skipped:viewing", wantScans: 2},
 		{name: "small context is logged once", status: "idle", kind: "bg", tokens: 100000, age: time.Hour, wantLog: "event=idle_compact session=test result=skipped:small_context"},
 		{name: "prompt timeout", status: "idle", kind: "bg", tokens: 300000, age: time.Hour, noPrompt: true, hold: time.Second, wantLog: "event=idle_compact session=test result=error"},
+		// The fake stalls between its command and the transcript write, the way
+		// a loaded machine delayed a shell subtest.
+		{name: "slow attach still compacts", status: "idle", kind: "bg", tokens: 300000, age: time.Hour, slowCompact: 1100 * time.Millisecond, want: 1, wantLog: "event=idle_compact session=test result=ok"},
+		{name: "compact deadline", status: "idle", kind: "bg", tokens: 300000, age: time.Hour, slowCompact: time.Second, compactDeadline: 100 * time.Millisecond, starts: 1, wantLog: "event=idle_compact session=test result=error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -130,7 +147,11 @@ func TestIdleCompact(t *testing.T) {
 			if !tc.noPrompt {
 				script += "printf '❯'\n"
 			}
-			script += "IFS= read -r line\n[ \"$1\" = attach ] && [ \"$2\" = job-test ] && [ \"$line\" = \"$COMPACT_WANT\" ] || exit 12\n" + fakeCompactOutput + "IFS= read -r line\n"
+			script += "IFS= read -r line\n[ \"$1\" = attach ] && [ \"$2\" = job-test ] && [ \"$line\" = \"$COMPACT_WANT\" ] || exit 12\n"
+			if tc.slowCompact > 0 {
+				script += fmt.Sprintf("sleep %g\n", tc.slowCompact.Seconds())
+			}
+			script += fakeCompactOutput + "IFS= read -r line\n"
 			if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -163,7 +184,11 @@ func TestIdleCompact(t *testing.T) {
 				// This case tests the wait itself, so keep it short.
 				a.compactPromptTimeout = 100 * time.Millisecond
 			}
-			a.compactTimeout = time.Second
+			a.compactTimeout = compactWait
+			if tc.compactDeadline > 0 {
+				// This case tests the deadline itself, so keep it short.
+				a.compactTimeout = tc.compactDeadline
+			}
 			if tc.clients != "" {
 				a.compactPS = func(context.Context) ([]byte, error) { return []byte(tc.clients), nil }
 			} else {
@@ -205,8 +230,21 @@ func TestIdleCompact(t *testing.T) {
 				if attempts != 1 {
 					t.Fatalf("attach attempts=%d want 1; logs=%v", attempts, h.logs)
 				}
-			} else if len(startBytes) != tc.want {
-				t.Fatalf("attach attempts=%d want %d", len(startBytes), tc.want)
+			} else if wantStarts := max(tc.starts, tc.want); len(startBytes) != wantStarts {
+				t.Fatalf("attach attempts=%d want %d", len(startBytes), wantStarts)
+			}
+			if tc.compactDeadline > 0 {
+				// The attach ran and stalled, so the logged error must be the
+				// compact deadline, not a failure before the command was typed.
+				attempts := 0
+				for _, l := range h.logs {
+					if strings.Contains(l, "compact boundary: context deadline exceeded") {
+						attempts++
+					}
+				}
+				if attempts != 1 {
+					t.Fatalf("deadline errors=%d want 1; logs=%v", attempts, h.logs)
+				}
 			}
 			if tc.wantLog != "" {
 				n := 0
@@ -433,7 +471,7 @@ func TestIdleCompactNoActivitySinceCompact(t *testing.T) {
 			a.host = h
 			a.compactBinary = bin
 			a.compactPromptTimeout = compactPromptWait
-			a.compactTimeout = time.Second
+			a.compactTimeout = compactWait
 			a.compactAttached = func(context.Context) (map[string]bool, error) { return map[string]bool{}, nil }
 			if got := contextTokens(transcript); got != tc.wantTokens {
 				t.Fatalf("contextTokens=%d, want %d", got, tc.wantTokens)
@@ -511,7 +549,7 @@ func TestIdleCompactTypesFixedInstructions(t *testing.T) {
 	a.host = h
 	a.compactBinary = bin
 	a.compactPromptTimeout = compactPromptWait
-	a.compactTimeout = time.Second
+	a.compactTimeout = compactWait
 	a.compactAttached = func(context.Context) (map[string]bool, error) { return map[string]bool{}, nil }
 	a.poll()
 	a.compactOnce(context.Background())
