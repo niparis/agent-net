@@ -240,12 +240,17 @@ func callerThroughCI(t *testing.T, r *deliveryRig, branch string) string {
 }
 
 // reportCallerRelease reports the after-merge release step of cid, which makes
-// its verify step ready.
+// its verify step ready. It reports through the store, not the gateway handler:
+// the handler wakes the background dispatcher, and a pass that runs between two
+// reports sends the verify tasks it sees and cuts the burst in two. The test
+// runs the pass by hand once the burst is in.
 func reportCallerRelease(t *testing.T, r *deliveryRig, cid string) {
 	t.Helper()
-	r.mustReport(r.a, protocol.StepReportRequest{
+	if _, err := r.s.ReportStep(r.a, protocol.StepReportRequest{
 		SessionID: r.caller, ChangeID: cid, StepRef: protocol.StepRef{Step: "release", AfterMerge: true}, Result: "pass", Commit: commitMerged,
-	})
+	}); err != nil {
+		t.Fatalf("report release of %s: %v", cid, err)
+	}
 }
 
 // callerDeliveryEdges gives the caller the project's own test and merge steps.
@@ -321,17 +326,22 @@ func TestCoalesce25CallerVerifyTasksWithCallerDeliveryEdgeGiveOneBatch(t *testin
 		changeIDs = append(changeIDs, callerThroughCI(t, r, fmt.Sprintf("feature/caller-edge-%d", i)))
 	}
 
-	// Send the prior batches (e.g. release tasks) now.
+	// Send the prior batches (e.g. release tasks) now. Nothing wakes the
+	// dispatcher after this, so no background pass is pending.
 	r.g.dispatchStepTasks(context.Background())
 	r.g.flushStepTaskBatches()
+	r.g.delivery().SwapDispatchRuns()
 
 	// Now report release for all 25 changes, making verify ready for all of them.
 	for _, cid := range changeIDs {
 		reportCallerRelease(t, r, cid)
 	}
+	if n := r.g.delivery().SwapDispatchRuns(); n != 0 {
+		t.Fatalf("%d dispatcher passes ran inside the burst: a pass there sends the tasks it sees and cuts the batch", n)
+	}
 
-	// The 25th task reaches the batch cap and is sent at once. Flush by hand in
-	// case anything is still waiting, so no wall-clock wait decides the result.
+	// One hand pass sees all 25 tasks at once. Flush by hand in case anything is
+	// still waiting, so no wall-clock wait decides the result.
 	r.g.dispatchStepTasks(context.Background())
 	r.g.flushStepTaskBatches()
 
@@ -356,6 +366,52 @@ func TestCoalesce25CallerVerifyTasksWithCallerDeliveryEdgeGiveOneBatch(t *testin
 	}
 	if !strings.HasPrefix(body, "[agent-net step tasks]\n") {
 		t.Fatalf("expected batch prefix [agent-net step tasks], got %s", body)
+	}
+}
+
+// The release notice of a burst is one message linked to every release task,
+// so it expires when the last release is reported, and the caller then has no
+// live step notice. A dispatcher pass that takes its tasks before that report
+// and looks for a live notice after it sends the verify tasks it saw at once,
+// and the one that came after goes in a second message. This is the split the
+// burst test below must never see, so it reports through the store: no report
+// wakes the background dispatcher, and only the hand pass runs. Here the
+// expiry is done by hand at the point where such a pass would see it.
+func TestCoalesceVerifyPassWithoutLiveNoticeSendsTheTasksItSawAtOnce(t *testing.T) {
+	t.Parallel()
+	r := newDeliveryRig(t)
+	r.g.stepTaskQuietWindow = time.Hour
+	r.g.stepTaskBatchCap = 25
+	defer r.g.flushStepTaskBatches()
+	callerNeedsSharedPipeline(t, r)
+	callerDeliveryEdges(t, r)
+
+	const numChanges = 25
+	var changeIDs []string
+	for i := 0; i < numChanges; i++ {
+		changeIDs = append(changeIDs, callerThroughCI(t, r, fmt.Sprintf("feature/no-notice-%d", i)))
+	}
+	r.g.dispatchStepTasks(context.Background())
+	r.g.flushStepTaskBatches()
+
+	for _, cid := range changeIDs[:numChanges-1] {
+		reportCallerRelease(t, r, cid)
+	}
+	// The expiry that the last release report causes, before that report.
+	if _, err := r.s.db.Exec(`UPDATE messages SET state='expired' WHERE recipient=? AND idem_key GLOB 'step_*'`, r.caller); err != nil {
+		t.Fatal(err)
+	}
+	r.g.dispatchStepTasks(context.Background())
+	reportCallerRelease(t, r, changeIDs[numChanges-1])
+	r.g.dispatchStepTasks(context.Background())
+	r.g.flushStepTaskBatches()
+
+	var verifyMessages int
+	if err := r.s.db.QueryRow(`SELECT count(DISTINCT message_id) FROM `+stepNoticesSQL+` WHERE session_id=? AND step='verify'`, r.caller).Scan(&verifyMessages); err != nil {
+		t.Fatal(err)
+	}
+	if verifyMessages != 2 {
+		t.Fatalf("expected the 24 tasks the pass saw and the last one in 2 verify messages, got %d", verifyMessages)
 	}
 }
 
