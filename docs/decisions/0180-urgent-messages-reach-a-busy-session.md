@@ -137,9 +137,7 @@ beside the transcript (`<session>/subagents/agent-<id>.meta.json`). It is not
 documented. Without it the message waits, as for a foreground subagent.
 
 Checked with Claude Code 2.1.348, where a subagent runs in the background
-unless the call says otherwise:
-`scripts/claude-subagent-delivery-proof.sh <scenario>` runs the real program
-against a scripted model API.
+unless the call says otherwise.
 
 A message that is not urgent is held until the session is not busy, so it
 still waits for a background subagent to end.
