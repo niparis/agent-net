@@ -637,22 +637,27 @@ func changesDetail(detail, sid string) (string, error) {
 }
 
 // conciseChangeView is a list row of agent_changes_find: what picks the next
-// step. It keeps the change's own fields and the steps that are ready or
-// running, with their owners. A running step keeps its claimer in its note.
-// It drops the done checklist, the origin details, the next list, the
-// handback check, and every step that is not ready or running (waiting,
-// skipped, passed, failed and so on), with its evidence. detail full keeps all
-// of it.
+// step. It keeps the change's own fields and the steps that are ready, running
+// or failed, with their owners. A running step keeps its claimer in its note.
+// A failed step stays so the row shows what failed and who has to act; its
+// evidence and note stay with the full read. It drops the done checklist, the
+// origin details, the next list, the handback check, and every other step
+// (waiting, skipped, passed, closed and so on). detail full keeps all of it.
 func conciseChangeView(v protocol.ChangeView) protocol.ChangeView {
 	c := v.Change
 	c.Done = nil
 	c.Origin = protocol.ChangeOrigin{Kind: c.Origin.Kind}
 	out := protocol.ChangeView{Change: c, Steps: []protocol.StepStatus{}}
 	for _, st := range v.Steps {
-		if st.State != protocol.StepStateReady && st.State != protocol.StepStateRunning {
+		switch st.State {
+		case protocol.StepStateReady, protocol.StepStateRunning, protocol.StepStateFailed:
+		default:
 			continue
 		}
 		st.Missing, st.Evidence = nil, nil
+		if st.State == protocol.StepStateFailed {
+			st.Note = ""
+		}
 		out.Steps = append(out.Steps, st)
 	}
 	return out

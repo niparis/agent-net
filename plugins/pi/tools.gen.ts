@@ -98,7 +98,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_changes_find",
-    "description": "Find delivery changes: their revision, branch and head commit, and the steps that are ready or running, with their owners. detail full adds the done checklist, every step and the evidence. Give change to read one change in full with its revisions and evidence.",
+    "description": "Find delivery changes: their revision, branch and head commit, and the steps that are ready, running or failed, with their owners. detail full adds the done checklist, every step and the evidence. Give change to read one change in full with its revisions and evidence.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -150,7 +150,7 @@ export const TOOL_CATALOG = [
             "full"
           ],
           "default": "concise",
-          "description": "concise rows keep the change's fields and its ready or running steps. full adds the done checklist, every step and the evidence. Reading one change with change is always full."
+          "description": "concise rows keep the change's fields and its ready, running or failed steps. full adds the done checklist, every step and the evidence. Reading one change with change is always full."
         }
       },
       "required": [],
