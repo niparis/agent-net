@@ -93,10 +93,14 @@ func (r *liveReader) Read(ctx context.Context) (usage.Snapshot, error) {
 	}, nil
 }
 
+// liveReaderKey is a throwaway key with a longer tail than fakeOCKey. It is
+// split so the file holds no key-shaped literal.
+const liveReaderKey = "sk-" + "abcdefghijklmnopqrstuvwxyz0123456789"
+
 func (r *liveReader) Args(ctx context.Context, pids []int) map[int]string {
 	out := map[int]string{}
 	for _, p := range pids {
-		out[p] = fmt.Sprintf("proc%d run --token sk-abcdefghijklmnopqrstuvwxyz0123456789", p)
+		out[p] = fmt.Sprintf("proc%d run --token %s", p, liveReaderKey)
 	}
 	return out
 }
@@ -417,7 +421,7 @@ func TestSessionTextFromAPluginIsMaskedCutAndLimited(t *testing.T) {
 	long := strings.Repeat("z", 5000)
 	_, sid := dialFakePlugin(t, n.sock, "pi", "p1", func(q map[string]any) map[string]any {
 		var es []map[string]any
-		es = append(es, ent("c1", "user", "my key is sk-abcdefghijklmnopqrstuvwxyz0123456789 ok"))
+		es = append(es, ent("c1", "user", "my key is "+liveReaderKey+" ok"))
 		es = append(es, ent("c2", "assistant", "Authorization: Bearer abcdef0123456789abcdef"))
 		es = append(es, ent("c3", "tool_result", long))
 		es = append(es, ent("c4", "system", "a role that does not exist"))

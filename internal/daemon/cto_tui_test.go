@@ -157,14 +157,14 @@ func TestOwnerSendReachesCTOAsTheOwnersWords(t *testing.T) {
 func TestCTOSessionTextMasksSecrets(t *testing.T) {
 	f := startCTOFixture(t)
 	f.writeMessages(t, []map[string]any{
-		{"type": "user", "text": "use sk-abcdefghijklmnopqrstuvwxyz123456 now", "time": map[string]any{"created": 1000}},
+		{"type": "user", "text": "use " + fakeOCKey + " now", "time": map[string]any{"created": 1000}},
 	})
 	var page protocol.TextPage
 	if err := json.Unmarshal(f.cli.mustCall("session_text", protocol.TextQuery{SessionID: f.n.d.ctoSessionID(), Limit: 50}), &page); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range page.Entries {
-		if strings.Contains(e.Text, "sk-abcdefghijklmnopqrstuvwxyz123456") {
+		if strings.Contains(e.Text, fakeOCKey) {
 			t.Fatalf("secret not masked: %q", e.Text)
 		}
 	}

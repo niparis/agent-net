@@ -80,7 +80,7 @@ func ownerFixture(end time.Time) *scriptReader {
 	}
 	return &scriptReader{snaps: []usage.Snapshot{mk(1), mk(6)}, args: map[int]string{
 		101: "go test ./... " + strings.Repeat("-run=Slow ", 40),
-		500: "stress --cpu 4 --token sk-abcdefghijklmnopqrstuvwxyz0123",
+		500: "stress --cpu 4 --token sk-" + "abcdefghijklmnopqrstuvwxyz0123",
 		400: "/usr/local/bin/agent-net gateway --listen :9",
 	}}
 }
