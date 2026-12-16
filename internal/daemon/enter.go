@@ -269,15 +269,6 @@ func (d *Daemon) localEnter(ctx context.Context, q protocol.EnterRequest, viaGat
 	if focused != nil && *focused != "" {
 		// localEnterBase already found the pane. Do not walk the same herdr
 		// server a second time.
-		ls := d.sessionByID(q.SessionID)
-		info := d.infoOf(ls)
-		name := firstNonEmpty(info.Name, info.NativeID)
-		if info.Worker != nil {
-			if a, err := d.agentView(ctx, q.SessionID); err == nil && a.Profile.Name != "" {
-				name = a.Profile.Name
-			}
-		}
-		base.Name = name
 		return base, nil
 	}
 	ls := d.sessionByID(q.SessionID)
@@ -292,11 +283,6 @@ func (d *Daemon) localEnter(ctx context.Context, q protocol.EnterRequest, viaGat
 		return base, nil
 	}
 	name := firstNonEmpty(base.Name, info.Name, info.NativeID)
-	if info.Worker != nil {
-		if a, err := d.agentView(ctx, q.SessionID); err == nil && a.Profile.Name != "" {
-			name = a.Profile.Name
-		}
-	}
 	return d.sessionView(q, name, true, base), nil
 }
 
@@ -355,14 +341,14 @@ func (d *Daemon) localEnterBase(ctx context.Context, q protocol.EnterRequest, vi
 		return protocol.EnterPlan{}, errors.New("no such session on this machine")
 	}
 	info := d.infoOf(ls)
-	plan := protocol.EnterPlan{Host: d.hostName()}
-	name := firstNonEmpty(info.Name, info.NativeID)
+	name := d.sessionNameOr(ctx, q.SessionID, firstNonEmpty(info.Name, info.NativeID))
+	plan := protocol.EnterPlan{Host: d.hostName(), Name: name}
 	if st, err := os.Stat(info.Cwd); err == nil && st.IsDir() {
 		plan.Dir = info.Cwd
 	}
 	w := d.workerBySession(q.SessionID)
 	no := func(format string, a ...any) (protocol.EnterPlan, error) {
-		return protocol.EnterPlan{Host: plan.Host, Note: fmt.Sprintf(format, a...)}, nil
+		return protocol.EnterPlan{Host: plan.Host, Name: plan.Name, Note: fmt.Sprintf(format, a...)}, nil
 	}
 	switch info.Harness {
 	case protocol.OwnerHarness:
@@ -485,12 +471,6 @@ func (d *Daemon) localEnterBase(ctx context.Context, q protocol.EnterRequest, vi
 		if w == nil {
 			// A thread of the shared app server (codex_peers.go): `codex resume`
 			// joins that server, so the owner gets the same thread in a window.
-			// Its thread name is a title, not its network name (decision 0024),
-			// so the gateway is asked what the owner calls it.
-			if a, err := d.agentView(ctx, q.SessionID); err == nil && a.Profile.Name != "" {
-				name = a.Profile.Name
-			}
-			plan.Name = name
 			bin, err := d.harnessBinary("codex")
 			if err != nil {
 				return no("%v", err)
@@ -548,5 +528,5 @@ func (d *Daemon) terminalPlan(info protocol.SessionInfo, q protocol.EnterRequest
 	if p, ok := d.herdrPlan(info, q, plan, name); ok {
 		return p, nil
 	}
-	return protocol.EnterPlan{Host: plan.Host, Note: fmt.Sprintf("%s is not in a herdr pane agent-net can reach (no herdr variables and no herdr server above the process): open its window on %s", name, firstNonEmpty(plan.Host, "its machine"))}, nil
+	return protocol.EnterPlan{Host: plan.Host, Name: plan.Name, Note: fmt.Sprintf("%s is not in a herdr pane agent-net can reach (no herdr variables and no herdr server above the process): open its window on %s", name, firstNonEmpty(plan.Host, "its machine"))}, nil
 }

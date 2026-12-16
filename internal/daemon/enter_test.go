@@ -134,6 +134,34 @@ func TestEnterWithoutAWayGivesANote(t *testing.T) {
 	}
 }
 
+// A session entered from another machine is named by its current agent-net
+// name. The daemon that holds it knows only the harness title it discovered,
+// and that title stays behind a rename.
+func TestEnterFromAnotherMachineUsesTheCurrentName(t *testing.T) {
+	hideRealHerdr()
+	g := startGateway(t, t.TempDir(), "")
+	fa := &fakeAdapter{harness: "pi"}
+	remote := startNode(t, g, nodeOpts{adapter: fa})
+	local := startNode(t, g, nodeOpts{})
+	fa.setSessions(protocol.SessionInfo{Harness: "pi", NativeID: "remote-test", PID: 1, Name: "remote garden", Status: "idle"})
+	var id string
+	eventually(t, "remote session", func() bool {
+		for _, s := range remote.d.Sessions() {
+			if s.NativeID == "remote-test" && s.SessionID != "" {
+				id = s.SessionID
+				return true
+			}
+		}
+		return false
+	})
+	cliClient(t, remote).mustCall(protocol.OpSessionRename, protocol.SessionRenameRequest{SessionID: id, Name: "agent-net lead"})
+	plan := enterOf(t, local, id, "")
+	if !strings.Contains(plan.Note, "agent-net lead") || strings.Contains(plan.Note, "remote garden") {
+		t.Fatalf("the plan names the session: %+v", plan)
+	}
+	t.Logf("enter plan note: %s", plan.Note)
+}
+
 func TestEnterOpenCodeSessionAndWorker(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
@@ -394,6 +422,9 @@ func TestCTOEnterPlanIsACodingClaudePlan(t *testing.T) {
 		t.Fatalf("folders: CTO %q coding %q", cto.Dir, coding.Dir)
 	}
 	cto.Dir = coding.Dir
+	// Each plan carries the name of its own session, and the note says it, so
+	// compare the rest.
+	cto.Name, cto.Note = coding.Name, coding.Note
 	if !reflect.DeepEqual(cto, coding) {
 		t.Fatalf("the CTO's plan differs from a coding Claude session's:\nCTO    %+v\ncoding %+v", cto, coding)
 	}

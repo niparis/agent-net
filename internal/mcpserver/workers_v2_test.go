@@ -164,6 +164,39 @@ func TestAgentWorkerStartFillsTheCaller(t *testing.T) {
 	}
 }
 
+// A start whose worker the gateway has not listed yet names its caller from
+// the agent list. The local daemon still remembers the harness title of a
+// session the owner renamed, so that title must not name the caller.
+func TestAgentWorkerStartNamesTheCallerByItsCurrentName(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "n_me")
+	agents, _ := json.Marshal(protocol.AgentsResult{Agents: []protocol.AgentView{{
+		SessionID: "s_me", Harness: "claude", Online: true, Profile: protocol.Profile{Name: "agent-net lead"},
+	}}})
+	cs := connect(t, func(_ context.Context, method string, _ any) (json.RawMessage, error) {
+		switch method {
+		case "worker_start":
+			return json.RawMessage(`{"status":"starting","session_id":"s_w1","harness":"opencode","model":"fake/m1","project":"shop","hostname":"research"}`), nil
+		case "info":
+			return json.RawMessage(`{"sessions":[{"session_id":"s_me","harness":"claude","native_id":"n_me","name":"agent-net-v0.5.32-readiness"}]}`), nil
+		case "list":
+			return agents, nil
+		}
+		return json.RawMessage(`{}`), nil
+	})
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "agent_worker_start",
+		Arguments: map[string]any{"task": "do it"}})
+	if err != nil || res.IsError {
+		t.Fatalf("agent_worker_start: %v %+v", err, res)
+	}
+	out, _ := res.StructuredContent.(map[string]any)
+	got, _ := out["worker"].(map[string]any)
+	caller, _ := got["caller"].(map[string]any)
+	if caller["id"] != "s_me" || caller["name"] != "agent-net lead" {
+		t.Fatalf("caller: %+v", caller)
+	}
+	t.Logf("worker.caller = %s (%s), the current agent-net name", caller["name"], caller["id"])
+}
+
 // owner_words and reason reach the daemon, which checks them; a held start is
 // answered as accepted with the selection path.
 func TestAgentWorkerStartPassesOwnerWordsAndReason(t *testing.T) {

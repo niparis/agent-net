@@ -908,7 +908,11 @@ func TestEnterHerdrRemotePrivateWorkerKeepsCredentialsLocal(t *testing.T) {
 		t.Fatalf("plan %+v, want argv %v", p, want)
 	}
 	requireHerdrRemoteEnv(t, p)
-	requireHerdrOpened(t, remoteLog, "worker", "--server", "--session", "ses_private")
+	view, err := remote.d.agentView(context.Background(), id)
+	if err != nil || view.Profile.Name == "" {
+		t.Fatalf("the worker's name: %+v %v", view, err)
+	}
+	requireHerdrOpened(t, remoteLog, view.Profile.Name, "--server", "--session", "ses_private")
 	remoteCalls, _ := os.ReadFile(remoteLog)
 	localCalls, _ := os.ReadFile(localLog)
 	raw, _ := json.Marshal(p)
@@ -942,7 +946,11 @@ func TestEnterHerdrRemotePrivateCodexKeepsTokenLocal(t *testing.T) {
 		t.Fatalf("plan %+v, want argv %v", p, want)
 	}
 	requireHerdrRemoteEnv(t, p)
-	requireHerdrOpened(t, remoteLog, "worker", "resume", "thread_1", "--remote-auth-token-env")
+	view, err := remote.d.agentView(context.Background(), id)
+	if err != nil || view.Profile.Name == "" {
+		t.Fatalf("the thread's name: %+v %v", view, err)
+	}
+	requireHerdrOpened(t, remoteLog, view.Profile.Name, "resume", "thread_1", "--remote-auth-token-env")
 	remoteCalls, _ := os.ReadFile(remoteLog)
 	localCalls, _ := os.ReadFile(localLog)
 	raw, _ := json.Marshal(p)

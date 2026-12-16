@@ -93,6 +93,19 @@ func (d *Daemon) agentView(ctx context.Context, id string) (protocol.AgentView, 
 	return result.Agent, err
 }
 
+// sessionNameOr is the session's agent-net name, with a fallback for a session
+// the gateway cannot name. The gateway owns names (decision 0024): this daemon
+// knows only the harness title it discovered, and that title stays behind a
+// rename.
+func (d *Daemon) sessionNameOr(ctx context.Context, id, fallback string) string {
+	if id != "" {
+		if view, err := d.agentView(ctx, id); err == nil && view.Profile.Name != "" {
+			return view.Profile.Name
+		}
+	}
+	return fallback
+}
+
 // sessionStartMachine picks the machine that runs the start. Empty means this
 // machine. An explicit NodeID is trusted; the target checks the project.
 func (d *Daemon) sessionStartMachine(ctx context.Context, p protocol.SessionStartRequest) (string, error) {
