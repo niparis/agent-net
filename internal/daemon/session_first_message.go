@@ -25,11 +25,14 @@ type startFirstMessage struct {
 	// cross the wire.
 	Writer    string
 	WriterCTO bool
+	// ID is the message ID that such a prompt names. The message is then
+	// recorded under it, not delivered.
+	ID string
 }
 
 func firstMessageOf(p protocol.SessionStartRequest) startFirstMessage {
 	return startFirstMessage{Text: p.FirstMessage, ByOwner: p.FirstMessageByOwner, From: p.FirstMessageFrom,
-		Writer: p.FirstMessageWriter, WriterCTO: p.FirstMessageWriterCTO}
+		Writer: p.FirstMessageWriter, WriterCTO: p.FirstMessageWriterCTO, ID: p.FirstMessageID}
 }
 
 // firstMessageIsPrompt says the start passes its first message to the harness
@@ -72,7 +75,7 @@ func (d *Daemon) sendFirstMessage(ctx context.Context, to string, m startFirstMe
 	}
 	sender, err := d.firstMessageSender(m)
 	if err == nil {
-		_, err = d.send(ctx, protocol.MsgSend{Sender: sender, Recipient: to, Type: protocol.TypeRequest, Body: m.Text})
+		_, err = d.send(ctx, protocol.MsgSend{Sender: sender, Recipient: to, Type: protocol.TypeRequest, Body: m.Text, PromptID: m.ID})
 	}
 	if err != nil {
 		return fmt.Errorf("the first message was not sent to %s: %w", to, err)
@@ -136,8 +139,13 @@ func (d *Daemon) sendRelayedFirstMessage(start protocol.StartedSession, node str
 			}
 		}
 		if err != nil {
-			// The writer still has its text; the notice tells it to send again.
 			d.Logf("session start %s: %v", id, err)
+			// A prompt start already gave the session the text: the writer must
+			// not be told to send it again.
+			if m.ID != "" {
+				return
+			}
+			// The writer still has its text; the notice tells it to send again.
 			r.ID, r.Error = id, err.Error()
 			d.notifyRequesterStartFailed(m.From, r)
 		}

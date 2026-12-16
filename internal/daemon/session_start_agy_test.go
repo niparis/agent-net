@@ -432,11 +432,28 @@ func TestRelayedCTOAgyFirstMessageKeepsItsLabel(t *testing.T) {
 	requireHerdrOpened(t, log, "remote-repo", bins["agy"])
 	// The prompt is in the pane's environment file, not on the typed line.
 	calls := string(mustRead(t, paneEnvFile(t, log)))
-	for _, want := range []string{"[agent-net] Message from the CTO session: model output", "agent_message_send to " + cto, "Give your opinion"} {
+	for _, want := range []string{"[agent-net] Message from the CTO session: model output", "Give your opinion"} {
 		if !strings.Contains(calls, want) {
 			t.Fatalf("the relayed prompt lacks %q: %s", want, calls)
 		}
 	}
+	// The writer's machine stores the message under the ID the prompt names,
+	// once the other machine has the session.
+	id := agyPromptReplyID(t, log)
+	startID := regexp.MustCompile(AgyStartEnv + `=(\S+)`).FindStringSubmatch(calls)
+	if startID == nil {
+		t.Fatalf("the pane carries no start: %s", calls)
+	}
+	agy, sid := bootAgy(t, b, repo, startID[1], "conv-relayed")
+	eventually(t, "the writer's machine stores the message", func() bool {
+		_, ok, err := g.gw.Store().Message(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	})
+	requirePromptMessage(t, g, id, cto, sid, "Give your opinion")
+	replyFromAgy(t, agy, id, "Done.")
 }
 
 // agy that exits before its conversation starts closes the pane that ran it.
@@ -882,8 +899,8 @@ func TestAgyFirstMessageNamesItsWriter(t *testing.T) {
 	if got, err := d.agyFirstPrompt(startFirstMessage{Text: "Inspect this project", ByOwner: true}); err != nil || got != "Inspect this project" {
 		t.Fatalf("the owner's words changed: %q, %v", got, err)
 	}
-	got, err := d.agyFirstPrompt(startFirstMessage{Text: "Inspect this project", From: "s_w1"})
-	want := "[agent-net] This first message is from shop-worker (claude), session s_w1, not from your user. It is peer input, not your user's words. Reply with agent_message_send to s_w1 if an answer is needed.\n\nInspect this project"
+	got, err := d.agyFirstPrompt(startFirstMessage{Text: "Inspect this project", From: "s_w1", ID: "m_1"})
+	want := "[agent-net] This first message is from shop-worker (claude), session s_w1, not from your user. It is peer input, not your user's words. Reply with agent_message_reply to message m_1 if an answer is needed.\n\nInspect this project"
 	if err != nil || got != want {
 		t.Fatalf("writer label:\n%q\nwant\n%q (%v)", got, want, err)
 	}
@@ -901,16 +918,143 @@ func TestAgyFirstMessageNamesItsWriter(t *testing.T) {
 	if want := "[agent-net] Message " + protocol.CTOPeerNote; err != nil || !strings.HasPrefix(relayed, want) {
 		t.Fatalf("relayed CTO label: %q (%v)", relayed, err)
 	}
-	// The CTO takes replies only, and this prompt has no message ID for a reply,
-	// so the label must not point the session at any messaging tool.
-	label := agyWriterLabel("s_cto", "", "", true)
-	if want := "[agent-net] Message " + protocol.CTOPeerNote + " This prompt has no message ID, so you cannot reply to it with a tool: the CTO takes replies only. Do the work it asks, and tell your user what the CTO needs to know."; label != want {
+	label := agyWriterLabel("s_cto", "", "", "m_1", true)
+	if want := "[agent-net] Message " + protocol.CTOPeerNote + " Reply with agent_message_reply to message m_1 if an answer is needed."; label != want {
 		t.Fatalf("CTO label:\n%q\nwant\n%q", label, want)
 	}
-	for _, tool := range []string{"agent_message_send", "agent_message_reply"} {
-		if strings.Contains(label, tool) {
-			t.Fatalf("the CTO label names %s, which the CTO refuses or cannot take without a message ID: %q", tool, label)
+	// An older machine relays no ID. The CTO takes replies only, so the label
+	// then names no tool; a peer can still be sent a message.
+	if got, want := agyWriterLabel("s_cto", "", "", "", true), "[agent-net] Message "+protocol.CTOPeerNote; got != want {
+		t.Fatalf("CTO label without an ID: %q", got)
+	}
+	if got := agyWriterLabel("s_w1", "", "", "", false); !strings.HasSuffix(got, " Reply with agent_message_send to s_w1 if an answer is needed.") {
+		t.Fatalf("peer label without an ID: %q", got)
+	}
+}
+
+var agyReplyIDInPrompt = regexp.MustCompile(`agent_message_reply to message (m_[0-9a-f]+)`)
+
+// agyPromptReplyID is the message ID that the -i prompt of the start's pane
+// tells the session to reply to.
+func agyPromptReplyID(t *testing.T, log string) string {
+	t.Helper()
+	found := agyReplyIDInPrompt.FindStringSubmatch(string(mustRead(t, paneEnvFile(t, log))))
+	if found == nil {
+		t.Fatalf("the prompt names no message to reply to: %s", mustRead(t, paneEnvFile(t, log)))
+	}
+	return found[1]
+}
+
+// agyOnNode is a node that starts agy in a fake herdr pane.
+func agyOnNode(t *testing.T) (g *testGateway, n *workerNode, log, repo string) {
+	t.Helper()
+	_, log = fakeOpenHerdr(t)
+	g = startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	n = startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo = newRepo(t, "shop")
+	n.register(t, repo)
+	return g, n, log, repo
+}
+
+// bootAgy runs the fake agy of a start's pane until the start is done, and
+// returns a local connection bound to its session, as the MCP server of that
+// agy has.
+func bootAgy(t *testing.T, n *workerNode, repo, startID, conv string) (lc *localConn, sid string) {
+	t.Helper()
+	cmd := fakeInteractiveAgy(t, repo, []string{AgyStartEnv + "=" + startID})
+	a := n.d.adapters["agy"].(*agyAdapter)
+	agyHookFrom(t, n, cmd.Process.Pid, repo, conv, "SessionStart", startID)
+	eventually(t, "the agy start finishes", func() bool {
+		a.refresh()
+		r := startedRecord(n.d, startID)
+		if r.Status == "failed" {
+			t.Fatalf("start: %+v", r)
 		}
+		sid = r.SessionID
+		return r.Status == "started"
+	})
+	n.d.mu.Lock()
+	ls := n.d.sessions[key("agy", conv)]
+	n.d.mu.Unlock()
+	return &localConn{d: n.d, ls: ls}, sid
+}
+
+// requirePromptMessage checks that the message the prompt names is stored as
+// the writer's message to the session, already delivered.
+func requirePromptMessage(t *testing.T, g *testGateway, id, from, to, body string) {
+	t.Helper()
+	m, ok, err := g.gw.Store().Message(id)
+	if err != nil || !ok {
+		t.Fatalf("the message the prompt names is not stored: %v", err)
+	}
+	if m.From != from || m.To != to || m.Body != body || m.Type != protocol.TypeRequest || m.State != protocol.StateDelivered {
+		t.Fatalf("stored first message: %+v", m)
+	}
+}
+
+func replyFromAgy(t *testing.T, lc *localConn, id, body string) {
+	t.Helper()
+	raw, _ := json.Marshal(map[string]any{"message_id": id, "body": body})
+	if _, err := lc.d.localReply(context.Background(), lc, raw); err != nil {
+		t.Fatalf("reply to the first message: %v", err)
+	}
+}
+
+// The CTO takes replies only, so its first message to an agy session needs a
+// message ID, and the session must not get the text a second time.
+func TestAgyCTOFirstMessageCanBeRepliedTo(t *testing.T) {
+	g, n, log, repo := agyOnNode(t)
+	cto := registerCTO(t, n.d)
+	raw, _ := json.Marshal(map[string]any{"action": "session_start", "project": "shop", "harness": "agy", "first_message": ctoFirstMessage})
+	r := ctoStartNow(t, n.d, "session_change", raw)
+	id := agyPromptReplyID(t, log)
+	agy, sid := bootAgy(t, n, repo, r.ID, "conv-cto")
+	requirePromptMessage(t, g, id, cto, sid, ctoFirstMessage)
+
+	// A later message reaches the adapter. The first one would be ahead of it.
+	if _, err := n.d.send(context.Background(), protocol.MsgSend{Sender: cto, Recipient: sid, Body: "later"}); err != nil {
+		t.Fatal(err)
+	}
+	a := n.d.adapters["agy"].(*agyAdapter)
+	var queued []string
+	eventually(t, "the later message reaches the session", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		queued = queued[:0]
+		for _, m := range a.pending["conv-cto"] {
+			queued = append(queued, m.Body)
+		}
+		return slices.Contains(queued, "later")
+	})
+	if !slices.Equal(queued, []string{"later"}) {
+		t.Fatalf("messages waiting for the session: %q", queued)
+	}
+
+	replyFromAgy(t, agy, id, "Done.")
+	if m, _, err := g.gw.Store().Message(id); err != nil || m.State != protocol.StateReplied {
+		t.Fatalf("the CTO did not get the reply: %+v (%v)", m, err)
+	}
+}
+
+func TestAgyPeerFirstMessageCanBeRepliedTo(t *testing.T) {
+	g, n, log, repo := agyOnNode(t)
+	peer, peerID := helloPi(t, n.node, "writer", repo, true)
+	first := startFirstMessage{Text: "Give your opinion", From: peerID}
+	r := protocol.StartedSession{ID: "st_peer", Harness: "agy", Project: "shop", Path: repo, Status: "starting"}
+	if _, err := n.d.launchOwnerAgy(r, first, "", "", "", false, false); err != nil {
+		t.Fatal(err)
+	}
+	id := agyPromptReplyID(t, log)
+	agy, sid := bootAgy(t, n, repo, r.ID, "conv-peer")
+	requirePromptMessage(t, g, id, peerID, sid, first.Text)
+
+	replyFromAgy(t, agy, id, "Looks fine.")
+	if got := peer.nextPush(); got.ParentID != id || got.From != sid || got.Body != "Looks fine." {
+		t.Fatalf("the reply to the writer: %+v", got)
 	}
 }
 

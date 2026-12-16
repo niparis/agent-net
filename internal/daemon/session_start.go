@@ -44,7 +44,7 @@ func (d *Daemon) sessionStart(ctx context.Context, p protocol.SessionStartReques
 	// Every start here that does not carry the owner's words comes from the
 	// CTO: its tools, an approved proposal, or a role agent-net starts for it
 	// (a merger). That text goes out from the CTO's session.
-	p.FirstMessageFrom, p.FirstMessageWriter, p.FirstMessageWriterCTO = "", "", false
+	p.FirstMessageFrom, p.FirstMessageWriter, p.FirstMessageWriterCTO, p.FirstMessageID = "", "", false, ""
 	if p.FirstMessage != "" && !p.FirstMessageByOwner {
 		p.FirstMessageFrom = d.ctoSessionID()
 	}
@@ -351,6 +351,12 @@ func (d *Daemon) relaySessionStart(ctx context.Context, p protocol.SessionStartR
 		if firstMessageIsPrompt(p) {
 			// The machine that runs the start labels the prompt with its writer.
 			p.FirstMessageWriter, p.FirstMessageWriterCTO = p.FirstMessageFrom, p.FirstMessageFrom == d.ctoSessionID()
+			// agy's prompt names a message ID to reply to, and only this
+			// machine can store a message from the writer.
+			if p.Harness == "agy" {
+				p.FirstMessageID = protocol.NewID("m")
+				later = firstMessageOf(p)
+			}
 		} else {
 			later, p.FirstMessage = firstMessageOf(p), ""
 		}

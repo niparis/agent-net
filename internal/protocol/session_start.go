@@ -141,10 +141,14 @@ type SessionStartRequest struct {
 	FirstMessageWriter string `json:"first_message_writer,omitempty"`
 	// FirstMessageWriterCTO says that writer is the CTO session, which the
 	// label then marks as model output.
-	FirstMessageWriterCTO bool   `json:"first_message_writer_cto,omitempty"`
-	NodeID                string `json:"node_id,omitempty"`
-	Folder                string `json:"folder,omitempty"`
-	Branch                string `json:"branch,omitempty"`
+	FirstMessageWriterCTO bool `json:"first_message_writer_cto,omitempty"`
+	// FirstMessageID is the message ID that a relayed prompt start names, so
+	// the started session can reply. The daemon that holds the writer picks it
+	// and stores the message under it once the session is up.
+	FirstMessageID string `json:"first_message_id,omitempty"`
+	NodeID         string `json:"node_id,omitempty"`
+	Folder         string `json:"folder,omitempty"`
+	Branch         string `json:"branch,omitempty"`
 	// Path is a folder typed in the Project field. It must be absolute or
 	// start with ~, and it is checked on the machine that runs the start.
 	// Project is empty for a path start.
@@ -382,3 +386,8 @@ type RepoStartResult struct {
 	Error           string          `json:"error,omitempty"`
 	SuggestedChange *SettingsChange `json:"suggested_change,omitempty"`
 }
+
+// FrameMessagePrompt records a message that is already in the recipient's first
+// prompt (MsgSend.PromptID). A separate frame makes an older gateway refuse it,
+// not deliver the text a second time.
+const FrameMessagePrompt = "msg.record_prompt"
