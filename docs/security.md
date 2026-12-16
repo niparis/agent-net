@@ -1580,7 +1580,7 @@ Only `purpose` can be written; accepts, refuses, rules, feature_requests, escala
 
 ## Standing orders (removed)
 
-The owner's standing orders are gone: they live in charters now, and migration 273 deleted the rows. No tool saves or removes an order, so the CTO cannot be made to keep a false one. The unused `standing_orders` tables remain for compatibility. A Claude CTO gets its current charter on its next prompt after a change, and again after a compaction. When the gateway cannot answer, nothing is sent: a failed read never looks like a removed charter.
+The owner's standing orders are gone: they live in charters now, and migration 273 deleted the rows. No tool saves or removes an order, so the CTO cannot be made to keep a false one. Migration 280 dropped the `standing_orders` tables. A Claude CTO gets its current charter on its next prompt after a change, and again after a compaction. When the gateway cannot answer, nothing is sent: a failed read never looks like a removed charter.
 
 Topic subscriptions on the daemon socket use the owner gate: agent clients and
 commands in an agent session's process tree are refused. The gateway accepts

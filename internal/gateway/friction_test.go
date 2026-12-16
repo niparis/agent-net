@@ -143,11 +143,9 @@ func TestFrictionDoesNotChangePickerOrWorkerCounts(t *testing.T) {
 	}
 }
 
-// The weekly digest reads the friction table and takes rows whose digest_id is
-// empty. The standalone tool sends this same request through ReportFriction, so
-// its report is a row the next digest carries, with the group and new status
-// the digest uses.
-func TestFrictionReportIsReadyForTheDigest(t *testing.T) {
+// The standalone tool sends this same request through ReportFriction, so its
+// report is a row with the group and new status the friction find reads.
+func TestFrictionReportHasGroupAndNewStatus(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	const text = "the sandbox cannot bind a local port"
@@ -157,13 +155,6 @@ func TestFrictionReportIsReadyForTheDigest(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var digest string
-	if err := s.db.QueryRow(`SELECT digest_id FROM friction`).Scan(&digest); err != nil {
-		t.Fatal(err)
-	}
-	if digest != "" {
-		t.Fatalf("digest_id = %q, want empty so the next digest carries the report", digest)
-	}
 	got, err := s.FrictionFind(protocol.FrictionQuery{})
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +163,7 @@ func TestFrictionReportIsReadyForTheDigest(t *testing.T) {
 		t.Fatalf("rows: %+v", got.Entries)
 	}
 	if e := got.Entries[0]; e.Group != protocol.FrictionGroup(protocol.FrictionEnvironment, text) || e.Status != protocol.FrictionNew {
-		t.Fatalf("digest fields: group %q, status %q", e.Group, e.Status)
+		t.Fatalf("group and status: group %q, status %q", e.Group, e.Status)
 	}
 }
 

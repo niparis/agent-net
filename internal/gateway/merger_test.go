@@ -307,13 +307,6 @@ func TestMergerConfiguredStopWithoutRegistration(t *testing.T) {
 	if owner != "/caller" {
 		t.Fatalf("test task owner=%q, want /caller after the stop", owner)
 	}
-	var history int
-	if err := r.s.db.QueryRow(`SELECT count(*) FROM graph_history WHERE node='/delivery/merger' AND attr='tests'`).Scan(&history); err != nil {
-		t.Fatal(err)
-	}
-	if history != 0 {
-		t.Fatal("stopping without a registration recorded graph history")
-	}
 }
 
 // A repo has one merger. Registering a session on another machine replaces

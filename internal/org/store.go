@@ -574,10 +574,11 @@ func ActorAllowed(actor, kind string) bool {
 	return actor == "owner" || actor == "cto" || actor == protocol.CTOOwnerWordsActor || kind == "advice"
 }
 
-// The first bump starts after the last revision in the retired history table.
+// The first bump of a file that never had one starts at 1. Migration 280 copied
+// the last revision of the retired history table into the row.
 func BumpSettingsRevision(tx *sql.Tx) error {
 	_, err := tx.Exec(`INSERT INTO gateway_state(key,value,updated_at)
-        VALUES('settings_revision', CAST(COALESCE((SELECT CAST(value AS INTEGER) FROM gateway_state WHERE key='settings_revision'), (SELECT COALESCE(MAX(revision),0) FROM setting_history))+1 AS TEXT), ?)
+        VALUES('settings_revision', CAST(COALESCE((SELECT CAST(value AS INTEGER) FROM gateway_state WHERE key='settings_revision'),0)+1 AS TEXT), ?)
         ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`, time.Now().UnixNano())
 	return err
 }
@@ -585,7 +586,7 @@ func BumpSettingsRevision(tx *sql.Tx) error {
 func SettingsRevision(q RowQuerier) (rev int64, err error) {
 	err = q.QueryRow(`SELECT CAST(value AS INTEGER) FROM gateway_state WHERE key='settings_revision'`).Scan(&rev)
 	if err == sql.ErrNoRows {
-		err = q.QueryRow(`SELECT COALESCE(MAX(revision),0) FROM setting_history`).Scan(&rev)
+		return 0, nil
 	}
 	return rev, err
 }

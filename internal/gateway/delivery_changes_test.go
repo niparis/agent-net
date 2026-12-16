@@ -761,29 +761,6 @@ func TestDeliveryEvidenceIsAppendOnly(t *testing.T) {
 	}
 }
 
-// B5 keeps the risk and sensitive_path columns in delivery_changes. A value an
-// older gateway wrote there no longer requires a review: Wave 4A-2a removed
-// the heuristic, and the columns stay unused.
-func TestLegacyRiskColumnsDoNotRequireReview(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	c := r.submit(r.a, r.workerSubmit("feat/legacy", commitA)).Change.Change
-	before, err := r.s.GetChange(c.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.s.db.Exec(`UPDATE delivery_changes SET risk=4, sensitive_path='migrations' WHERE id=?`, c.ID); err != nil {
-		t.Fatal(err)
-	}
-	view, err := r.s.GetChange(c.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(view.Steps) != len(before.Steps) {
-		t.Fatalf("legacy risk columns changed steps: %+v vs %+v", view.Steps, before.Steps)
-	}
-}
-
 func TestChangeListBranchIncludesRevisions(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)

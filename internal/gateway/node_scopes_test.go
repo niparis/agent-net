@@ -71,8 +71,4 @@ func TestScopeSetAndRemoveReturnRows(t *testing.T) {
 	if err != nil || len(left) != 0 {
 		t.Fatalf("after remove: %+v %v", left, err)
 	}
-	var history int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM graph_history WHERE type='scope' AND node='demo'`).Scan(&history); err != nil || history != 0 {
-		t.Fatalf("graph history rows: %d %v", history, err)
-	}
 }
