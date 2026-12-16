@@ -467,7 +467,7 @@ One row per request to start a worker, with the machine, project, harness, sessi
 - **Written by:** `gateway/brief_check.go`, `gateway/session_replace.go`, `gateway/store.go`, `gateway/worker_starts.go`
 - **Read by:** `gateway/brief_check.go`, `gateway/context_resolver.go`, `gateway/graph_lifecycle.go`, `gateway/track.go`, `gateway/worker_starts.go`
 - **Shown in:** tool `agent_worker_start`, tool `agent_workers_find`
-- **Kept:** Closed starts are deleted after 30 days, when the next start is recorded. A start that holds the owner's choice is kept while its worker session exists.
+- **Kept:** Closed starts are deleted after 30 days, when the next start is recorded. A start that holds the owner's choice is kept while its worker session exists. An open start whose machine never reports it is ended by the gateway's minute loop: at once when its worker has ended, or after an hour when the session it is bound to is not online. It is then a not-started row with the reason, and is deleted 30 days later like the others.
 - **Note:** Also holds refused briefs (state refused), counted by the third-attempt rule.
 
 ## Delivery

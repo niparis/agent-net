@@ -383,10 +383,33 @@ ON CONFLICT(ref) DO UPDATE SET state='not_started', closed_at=excluded.closed_at
 WHERE worker_starts.state<>'closed';
 
 -- A start whose launch named a session and has not ended: its worktree is
--- being checked out, or its task is on the way.
+-- being checked out, or its task is on the way. Two starts that name one
+-- session are listed once, the newer one.
 -- name: StartingStarts :many
-SELECT ref, owner, session_id, project, harness, title, created_at FROM worker_starts
-WHERE state IN ('open', 'starting') AND session_id<>'' ORDER BY created_at, ref;
+SELECT ref, owner, session_id, project, harness, title, created_at FROM (
+ SELECT ref, owner, session_id, project, harness, title, created_at,
+  ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY created_at DESC, rowid DESC) AS rn
+ FROM worker_starts WHERE state IN ('open', 'starting') AND session_id<>'')
+WHERE rn=1 ORDER BY created_at, ref;
+
+-- A start whose worker ended after the start was made. If the task had reached
+-- the gateway, the start would be closed, so this start never finished. A run
+-- that ended before the start was made, such as the run a continue follows, does
+-- not count. worker_runs keeps seconds and worker_starts keeps nanoseconds.
+-- name: EndStartsOfEndedWorkers :execrows
+UPDATE worker_starts SET state='not_started', closed_at=sqlc.arg(closed_at), reason=sqlc.arg(reason)
+WHERE worker_starts.state IN ('open', 'starting') AND worker_starts.session_id<>'' AND EXISTS(
+ SELECT 1 FROM worker_runs r WHERE r.session_id=worker_starts.session_id AND r.ended_at*1000000000>=worker_starts.created_at);
+
+-- An open start older than the limit whose bound session is not online: its
+-- machine is gone, and no live worker waits on it. A start with no session yet
+-- may be queued by an older machine, so it is left alone. A starting start is
+-- inside a relay call that ends within the relay wait, so only open starts are
+-- taken.
+-- name: EndStaleStarts :execrows
+UPDATE worker_starts SET state='not_started', closed_at=sqlc.arg(closed_at), reason=sqlc.arg(reason)
+WHERE worker_starts.state='open' AND worker_starts.session_id<>'' AND worker_starts.created_at<sqlc.arg(before) AND NOT EXISTS(
+ SELECT 1 FROM sessions s WHERE s.id=worker_starts.session_id AND s.online=1);
 
 -- name: FailedStarts :many
 SELECT ref, owner, session_id, project, harness, title, reason, closed_at FROM worker_starts

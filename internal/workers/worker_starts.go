@@ -16,10 +16,11 @@ import (
 // names one of its own tracked starts, and the owner, project and harness of
 // the notice come from this record, never from the report.
 //
-// A start is open until one of two things ends it, once:
+// A start is open until one of these ends it, once:
 //   - closed: the worker is running and its task was sent. The machine can no
 //     longer say it never started.
-//   - not_started: the machine said it never became a worker.
+//   - not_started: the machine said it never became a worker, or the gateway
+//     ended it because the machine never reported it (ExpireStarts).
 //   - refused: the brief check refused the start, so no machine ever held it. It
 //     is closed when made, and counts the retries of one task (brief_check.go).
 type WorkerStart struct {
@@ -27,9 +28,23 @@ type WorkerStart struct {
 }
 
 // closedStartKeep is how long a closed start stays, counted from the day it
-// closed. An open start is never removed: it may still be reported. A start
-// that holds the owner's choice stays as long as its worker session.
+// closed. An open start is not pruned: it may still be reported, and ExpireStarts
+// ends it when it can no longer be. A start that holds the owner's choice stays
+// as long as its worker session.
 const closedStartKeep = 30 * 24 * time.Hour
+
+// startLimit is how long an open start may wait for its machine to report it
+// while no live worker holds it. A launch gives up after the machine's background
+// start timeout, 10 minutes by default. The limit is well above that, so the
+// gateway does not end a launch that the machine is still allowed to make.
+const startLimit = time.Hour
+
+// Why the gateway ends a start that its machine never reported. The owner reads
+// these in agent_workers_find.
+const (
+	reasonWorkerEnded    = "the worker ended, and its machine never confirmed the start"
+	reasonNeverConfirmed = "the machine never confirmed the start"
+)
 
 // TrackWorkerStart records a start that the gateway handed to a machine.
 func (s *Store) TrackWorkerStart(ref, nodeID, owner, project, harness, permissions string) error {
@@ -308,8 +323,9 @@ func (s *Store) AuthorizeWorkerTask(senderNode string, p protocol.MsgSend) (bool
 
 const defaultUnknownStartTimeout = 10 * time.Minute
 
-// ExpireStarts closes unknown launches (timed out or disconnected) that have
-// been open past the timeout, with one not-started notice each.
+// ExpireStarts ends the starts that their machine will not report. It closes
+// unknown launches (timed out or disconnected) that have been open past the
+// timeout, with one not-started notice each. Then endLostStarts ends the rest.
 func (s *Store) ExpireStarts(unknownTimeout time.Duration) ([]protocol.Message, error) {
 	if unknownTimeout <= 0 {
 		unknownTimeout = defaultUnknownStartTimeout
@@ -329,8 +345,27 @@ func (s *Store) ExpireStarts(unknownTimeout time.Duration) ([]protocol.Message, 
 			notices = append(notices, n)
 		}
 	}
+	if err := s.endLostStarts(now); err != nil {
+		return notices, err
+	}
 
 	return notices, nil
+}
+
+// endLostStarts ends the starts that no report will close. A machine that dies
+// in the middle of a launch never reports its start, and the end of the worker
+// is the only trace left. The gateway ends such a start as not started, with the
+// reason: the task never reached it. It also ends an open start that is past
+// startLimit and whose bound session is not online, since no live worker waits on
+// it. A start with no session is left alone: an older machine may be queuing it.
+// No notice goes out for these: the owner would hear of a start that ended long
+// ago.
+func (s *Store) endLostStarts(now time.Time) error {
+	if _, err := dbworkers.EndStartsOfEndedWorkers(s.db, now.UnixNano(), reasonWorkerEnded); err != nil {
+		return err
+	}
+	_, err := dbworkers.EndStaleStarts(s.db, now.Add(-startLimit).UnixNano(), now.UnixNano(), reasonNeverConfirmed)
+	return err
 }
 
 // resetStartingStarts resets any starts left in 'starting' state back to 'open'
