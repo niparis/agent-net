@@ -196,9 +196,7 @@ func (d StoodDown) Reason() string {
 // RedirectReceipt is the sender's line for a message that dispatch moved
 // from a stood-down session, or empty when it did not move.
 func (s *Store) RedirectReceipt(m protocol.Message) (string, error) {
-	var to string
-	var moved bool
-	err := s.db.QueryRow(`SELECT recipient, redirect_note<>'' FROM messages WHERE id=?`, m.ID).Scan(&to, &moved)
+	to, moved, err := dbmessages.RedirectState(s.db, m.ID)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (!moved || to == m.To) {
 		return "", nil
 	}
@@ -229,12 +227,8 @@ func (s *Store) RedirectStoodDown(m protocol.Message) (protocol.Message, bool, e
 	if err != nil || target == "" || target == m.To || target == m.From {
 		return m, false, err
 	}
-	res, err := s.db.Exec(`UPDATE messages SET recipient=?, redirect_note=? WHERE id=? AND recipient=? AND state IN `+UndeliveredStates,
-		target, note, m.ID, m.To)
-	if err != nil {
-		return m, false, err
-	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
+	n, err := dbmessages.RedirectUndeliveredWithNote(s.db, m.ID, m.To, target, note)
+	if err != nil || n != 1 {
 		return m, false, err
 	}
 	m.To = target
@@ -243,8 +237,7 @@ func (s *Store) RedirectStoodDown(m protocol.Message) (protocol.Message, bool, e
 
 // RedirectNoteOf is the stored redirect note of a message, or empty.
 func (s *Store) RedirectNoteOf(id string) (string, error) {
-	var note string
-	err := s.db.QueryRow(`SELECT redirect_note FROM messages WHERE id=?`, id).Scan(&note)
+	note, err := dbmessages.RedirectNote(s.db, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

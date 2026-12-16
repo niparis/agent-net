@@ -150,3 +150,20 @@ UPDATE messages SET state=?, withdrawn_at=?, batch_json='' WHERE id=?;
 -- name: BatchCarrier :one
 SELECT batch_json<>'' FROM messages WHERE id=?;
 
+-- A session that is replaced hands its undelivered messages to the new session.
+-- A message the old session has already been given stays where it is.
+
+-- name: MoveUndeliveredRecipient :exec
+UPDATE messages SET recipient=sqlc.arg(new_recipient)
+WHERE recipient=sqlc.arg(old_recipient) AND state IN ('held','stored','dispatched','failed');
+
+-- A wake keeps the queued messages of a session until the wake has had time to
+-- register it. Only messages that are still undelivered and not yet expired move.
+
+-- name: ExtendWakeExpiry :exec
+UPDATE messages SET expires_at=MAX(expires_at,CAST(sqlc.arg(until) AS INTEGER))
+WHERE recipient=sqlc.arg(recipient) AND state IN ('stored','dispatched','failed') AND expires_at>sqlc.arg(now);
+
+-- name: StoredSenders :many
+SELECT DISTINCT sender FROM messages WHERE recipient=sqlc.arg(recipient) AND state='stored' AND expires_at>sqlc.arg(now);
+

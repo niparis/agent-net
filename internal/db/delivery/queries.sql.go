@@ -817,6 +817,47 @@ func (q *Queries) MergerOnline(ctx context.Context, project string) (bool, error
 	return exists, err
 }
 
+const moveChangeCaller = `-- name: MoveChangeCaller :execrows
+
+UPDATE delivery_changes SET caller=?1, updated_at=?2
+WHERE caller=?3 AND state IN ('open','merged')
+`
+
+type MoveChangeCallerParams struct {
+	NewCaller string
+	Now       int64
+	OldCaller string
+}
+
+// A session that is replaced hands its open and merged changes, and the steps
+// it has claimed on them, to the new session. Done and stopped changes keep
+// their history under the old session.
+func (q *Queries) MoveChangeCaller(ctx context.Context, arg MoveChangeCallerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, moveChangeCaller, arg.NewCaller, arg.Now, arg.OldCaller)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const moveStepClaims = `-- name: MoveStepClaims :execrows
+UPDATE delivery_step_tasks SET claimed_by=?1
+WHERE claimed_by=?2 AND change_id IN (SELECT id FROM delivery_changes WHERE state IN ('open','merged'))
+`
+
+type MoveStepClaimsParams struct {
+	NewSession string
+	OldSession string
+}
+
+func (q *Queries) MoveStepClaims(ctx context.Context, arg MoveStepClaimsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, moveStepClaims, arg.NewSession, arg.OldSession)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const nameReviewerTask = `-- name: NameReviewerTask :execresult
 UPDATE delivery_step_tasks SET claimed_by=?1
 WHERE change_id=?2 AND revision=?3 AND step=?4 AND for_step=?5 AND after_merge=?6 AND owner_node=?7

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
@@ -51,8 +52,7 @@ func (s *Store) ClaimWake(session string) (bool, error) {
 	}
 	// Keep all already queued messages available while the daemon is starting,
 	// and allow time for normal registration and dispatch after it answers.
-	_, err = tx.Exec(`UPDATE messages SET expires_at=MAX(expires_at,?) WHERE recipient=?
- AND state IN ('stored','dispatched','failed') AND expires_at>?`, now.Add(WakeTimeout+time.Minute).UnixNano(), session, now.UnixNano())
+	err = dbmessages.New(tx).ExtendWakeExpiry(stmtCtx, dbmessages.ExtendWakeExpiryParams{Until: now.Add(WakeTimeout + time.Minute).UnixNano(), Recipient: session, Now: now.UnixNano()})
 	if err != nil {
 		return false, err
 	}
@@ -90,8 +90,7 @@ func IsStepMessage(m protocol.Message) bool {
 // sessions (decision 0171). The CTO is not here: the daemon keeps it running
 // and delivers to it directly. A lookup error is false.
 func (s *Store) RoleSession(id string) bool {
-	var held bool
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE merger_session=?)`, id).Scan(&held)
+	held, err := dborg.RunsMerger(s.db, id)
 	return err == nil && held
 }
 

@@ -1201,6 +1201,20 @@ func (q *Queries) ModelAuthRows(ctx context.Context, arg ModelAuthRowsParams) ([
 	return items, nil
 }
 
+const moveWorkerRunCaller = `-- name: MoveWorkerRunCaller :exec
+UPDATE worker_runs SET caller_session_id=?1 WHERE caller_session_id=?2
+`
+
+type MoveWorkerRunCallerParams struct {
+	NewSession string
+	OldSession string
+}
+
+func (q *Queries) MoveWorkerRunCaller(ctx context.Context, arg MoveWorkerRunCallerParams) error {
+	_, err := q.db.ExecContext(ctx, moveWorkerRunCaller, arg.NewSession, arg.OldSession)
+	return err
+}
+
 const nextQueuedStart = `-- name: NextQueuedStart :one
 SELECT id, caller, owner, request, created_at, seq FROM gateway_worker_queue
 WHERE seq>?1 ORDER BY seq LIMIT 1

@@ -1,10 +1,9 @@
 package sessions
 
 import (
-	"database/sql"
-	"errors"
-
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
+	dbsettings "github.com/niparis/agent-net/internal/db/settings"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -16,14 +15,7 @@ const ctoSessionKey = "cto_session"
 func (s *Store) CTOSessionID() (string, error) { return CTOSessionQ(s.db) }
 
 // CTOSessionQ is CTOSessionID inside db, which may be a transaction.
-func CTOSessionQ(q AskDB) (string, error) {
-	var id string
-	err := q.QueryRow(`SELECT value FROM gateway_state WHERE key=?`, ctoSessionKey).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return id, err
-}
+func CTOSessionQ(q AskDB) (string, error) { return dbsettings.CTOSessionID(q) }
 
 // RegisterCTOSession moves the one network identity to the owner's current
 // machine. Native harness conversations do not determine its identity.
@@ -33,9 +25,8 @@ func (s *Store) RegisterCTOSession(node string) (string, error) {
 		return "", err
 	}
 	defer tx.Rollback()
-	var id string
-	err = tx.QueryRow(`SELECT value FROM gateway_state WHERE key='cto_session'`).Scan(&id)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	id, err := dbsettings.CTOSessionID(tx)
+	if err != nil {
 		return "", err
 	}
 	if id == "" {
@@ -48,7 +39,7 @@ func (s *Store) RegisterCTOSession(node string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err = tx.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES('cto_session',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, id, s.now().UnixNano()); err != nil {
+	if err = dborg.PutState(tx, ctoSessionKey, id, s.now().UnixNano()); err != nil {
 		return "", err
 	}
 	if err = dbsessions.On(tx).ResetCTOProfile(stmtCtx, id); err != nil {
@@ -72,7 +63,7 @@ func (s *Store) RoleNetwork() (protocol.RoleNetwork, error) {
 	if out.CTOSession, err = s.CTOSessionID(); err != nil {
 		return out, err
 	}
-	err = s.db.QueryRow(`SELECT COUNT(*) FROM repos WHERE merger_session<>''`).Scan(&out.Mergers)
+	out.Mergers, err = dborg.RegisteredMergers(s.db)
 	return out, err
 }
 

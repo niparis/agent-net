@@ -428,3 +428,6 @@ SELECT session_id FROM worker_runs WHERE ended_at>=? AND caller_session_id=? ORD
 -- name: BindOwnerStartSession :exec
 UPDATE worker_starts SET session_id=sqlc.arg(session_id)
 WHERE ref=sqlc.arg(ref) AND node_id=sqlc.arg(node_id) AND owner=sqlc.arg(owner) AND session_id='';
+
+-- name: MoveWorkerRunCaller :exec
+UPDATE worker_runs SET caller_session_id=sqlc.arg(new_session) WHERE caller_session_id=sqlc.arg(old_session);

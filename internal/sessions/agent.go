@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -45,19 +46,14 @@ func (s *Store) SessionAgentOptions(node, owner string) (protocol.SessionAgentOp
 	if err := SessionAgentOwner(s.db, node, owner); err != nil {
 		return out, err
 	}
-	rows, err := s.db.Query(`SELECT id,display_name,role FROM agents WHERE tombstone=0 AND role NOT IN ('cto','bot') ORDER BY display_name,id`)
+	agents, err := dborg.AssignableAgents(s.db)
 	if err != nil {
 		return out, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var a protocol.SessionAgentOption
-		if err := rows.Scan(&a.ID, &a.Name, &a.Role); err != nil {
-			return out, err
-		}
-		out.Agents = append(out.Agents, a)
+	for _, a := range agents {
+		out.Agents = append(out.Agents, protocol.SessionAgentOption{ID: a.ID, Name: a.DisplayName, Role: a.Role})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // SetSessionAgent gives a lasting session another agent.
@@ -89,8 +85,8 @@ func (s *Store) SetSessionAgent(node string, p protocol.SessionAgentSetRequest) 
 	if state.Online == 0 {
 		return res, reject("session is offline")
 	}
-	var exists bool
-	if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0 AND role NOT IN ('cto','bot'))`, p.Agent).Scan(&exists); err != nil {
+	exists, err := dborg.New(tx).AssignableAgentExists(stmtCtx, p.Agent)
+	if err != nil {
 		return res, err
 	}
 	if !exists {

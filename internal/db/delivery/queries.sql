@@ -275,3 +275,15 @@ WHERE pm.id IN (SELECT value FROM json_each(sqlc.arg(projects)));
 -- name: SetGatewayState :exec
 INSERT INTO gateway_state(key,value,updated_at) VALUES(sqlc.arg(key),sqlc.arg(value),sqlc.arg(updated_at))
 ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at;
+
+-- A session that is replaced hands its open and merged changes, and the steps
+-- it has claimed on them, to the new session. Done and stopped changes keep
+-- their history under the old session.
+
+-- name: MoveChangeCaller :execrows
+UPDATE delivery_changes SET caller=sqlc.arg(new_caller), updated_at=sqlc.arg(now)
+WHERE caller=sqlc.arg(old_caller) AND state IN ('open','merged');
+
+-- name: MoveStepClaims :execrows
+UPDATE delivery_step_tasks SET claimed_by=sqlc.arg(new_session)
+WHERE claimed_by=sqlc.arg(old_session) AND change_id IN (SELECT id FROM delivery_changes WHERE state IN ('open','merged'));

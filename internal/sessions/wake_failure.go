@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -88,21 +89,7 @@ func (s *Store) FailWake(session, attempt, reason string) ([]protocol.Message, e
 	if err := dbsessions.On(tx).RecordWakeFailure(stmtCtx, dbsessions.RecordWakeFailureParams{WakeFailedAt: now.UnixNano(), WakeFailedReason: reason, ID: session}); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(`SELECT DISTINCT sender FROM messages WHERE recipient=? AND state='stored' AND expires_at>?`, session, now.UnixNano())
-	if err != nil {
-		return nil, err
-	}
-	var senders []string
-	for rows.Next() {
-		var sender string
-		if err := rows.Scan(&sender); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		senders = append(senders, sender)
-	}
-	err = rows.Err()
-	rows.Close()
+	senders, err := dbmessages.New(tx).StoredSenders(stmtCtx, dbmessages.StoredSendersParams{Recipient: session, Now: now.UnixNano()})
 	if err != nil {
 		return nil, err
 	}
@@ -151,14 +138,12 @@ func (s *Store) wakeFailureNotice(tx *sql.Tx, to, session, attempt, reason strin
 		From: "agent-net", FromName: "agent-net", FromHarness: "agent-net", To: to, Type: protocol.TypeNotification,
 		Body: body, IdempotencyKey: WakeFailedKeyPrefix + attempt + ":" + to,
 		CreatedAt: now.UTC(), ExpiresAt: now.Add(protocol.DefaultTTL).UTC(), State: protocol.StateStored}
-	res, err := tx.Exec(`INSERT OR IGNORE INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
-		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, n.ID, n.ConversationID, n.ParentID, n.From, n.To, n.Type, n.Body,
-		n.IdempotencyKey, n.CreatedAt.UnixNano(), n.ExpiresAt.UnixNano(), n.State)
+	stored, err := dbmessages.InsertNotificationIgnore(tx, n)
 	if err != nil {
 		return none, false, err
 	}
-	if c, err := res.RowsAffected(); err != nil || c == 0 {
-		return none, false, err
+	if !stored {
+		return none, false, nil
 	}
 	s.eventTx(tx, "msg.stored", "", n.From, n.ID, "type=notification by=agent-net wake_failed="+session)
 	return n, true, nil

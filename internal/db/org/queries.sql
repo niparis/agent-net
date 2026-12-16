@@ -371,3 +371,16 @@ INSERT INTO graph_edges(source,target,kind,mode,rule,source_kind,target_kind) VA
 INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone)
 VALUES(sqlc.arg(id), sqlc.arg(display_name), 'bot', sqlc.arg(created_at), sqlc.arg(updated_at),0)
 ON CONFLICT(id) DO NOTHING;
+
+-- A session that replaces another takes its merger and lead seats. The merger
+-- seat moves only when the replacer merges no other repo.
+
+-- name: AssignableAgentExists :one
+SELECT EXISTS(SELECT 1 FROM agents WHERE id=sqlc.arg(id) AND tombstone=0 AND role NOT IN ('cto','bot')) AS assignable;
+
+-- name: MoveRepoMerger :exec
+UPDATE repos SET merger_session=sqlc.arg(new_session)
+WHERE repos.merger_session=sqlc.arg(old_session) AND NOT EXISTS (SELECT 1 FROM repos other WHERE other.merger_session=sqlc.arg(new_session));
+
+-- name: MoveAgentLeads :execrows
+UPDATE agents SET lead_session=sqlc.arg(new_session) WHERE lead_session=sqlc.arg(old_session);
