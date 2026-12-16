@@ -142,6 +142,114 @@ func TestDeliverySubmitUsesTheNewerDefaultBranch(t *testing.T) {
 	}
 }
 
+// A continuation whose change base is no longer an ancestor of its head
+// still gets a diff stat. The previous change landed on main as a squash
+// commit and the branch was rebased onto main, so the base is outside the
+// branch's history. The stat is measured from the merge-base with main.
+func TestDeliverySubmitRebasedContinuationDiffStat(t *testing.T) {
+	t.Parallel()
+	n, f := startDeliveryNode(t)
+	repo := newRepo(t, "demo")
+	wt := filepath.Join(filepath.Dir(repo), "demo-rebased")
+	gitIn(t, repo, "worktree", "add", "-q", "-b", "feat/x", wt)
+	if err := os.WriteFile(filepath.Join(wt, "prev.txt"), []byte("previous change\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, wt, "add", "prev.txt")
+	gitIn(t, wt, "commit", "-q", "-m", "previous change")
+	prev := gitHead(t, wt, "HEAD")
+	// main moves on before the previous change lands, so the landed commit
+	// is new and prev stays outside main's history.
+	if err := os.WriteFile(filepath.Join(repo, "main.txt"), []byte("main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "add", "main.txt")
+	gitIn(t, repo, "commit", "-q", "-m", "main moves on")
+	gitIn(t, repo, "cherry-pick", prev)
+	if err := os.WriteFile(filepath.Join(wt, "a.txt"), []byte("a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, wt, "add", "a.txt")
+	gitIn(t, wt, "commit", "-q", "-m", "next change")
+	gitIn(t, wt, "rebase", "-q", "main")
+	head := gitHead(t, wt, "HEAD")
+	if exec.Command("git", "-C", wt, "merge-base", "--is-ancestor", prev, head).Run() == nil {
+		t.Fatal("the scenario must leave the previous change outside the branch's history")
+	}
+
+	f.answer(protocol.FrameChangeGet, func(raw json.RawMessage) (any, error) {
+		var q protocol.ChangeGetRequest
+		_ = json.Unmarshal(raw, &q)
+		return protocol.ChangeView{Change: protocol.Change{ID: q.ChangeID, Project: "demo", Branch: "feat/x",
+			BaseCommit: prev, HeadCommit: prev, Revision: 1, State: protocol.ChangeOpen}}, nil
+	})
+	lc, _ := helloDelivery(t, n, "np-rebased", wt, "claude-opus-5-5")
+	lc.mustCall(protocol.OpChangeSubmit, protocol.ChangeSubmitArgs{Branch: "feat/x", Change: "ch_prev"})
+	frames := f.frames(protocol.FrameChangeSubmit)
+	var q protocol.ChangeSubmitRequest
+	if len(frames) == 0 || json.Unmarshal(frames[len(frames)-1], &q) != nil {
+		t.Fatalf("no change.submit frame: %s", frames)
+	}
+	if q.ChangeID != "ch_prev" || q.HeadCommit != head {
+		t.Fatalf("submit of the rebased continuation: %s", deliveryJSON(q))
+	}
+	if !strings.Contains(q.DiffStat, "a.txt") {
+		t.Errorf("the rebased continuation sent no diff stat: %q", q.DiffStat)
+	}
+}
+
+// A submit that names neither a change nor a target branch, or a target
+// branch this folder does not hold, still gets a diff stat. It is measured
+// from the merge-base with the default branch.
+func TestDeliverySubmitWithoutABaseDiffStat(t *testing.T) {
+	t.Parallel()
+	for name, args := range map[string]protocol.ChangeSubmitArgs{
+		"no target branch":          {Branch: "feat/x"},
+		"target branch not in repo": {Branch: "feat/x", TargetBranch: "origin/main"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n, f := startDeliveryNode(t)
+			_, wt := deliveryWorktree(t)
+			lc, _ := helloDelivery(t, n, "np-nobase", wt, "claude-opus-5-5")
+			lc.mustCall(protocol.OpChangeSubmit, args)
+			frames := f.frames(protocol.FrameChangeSubmit)
+			var q protocol.ChangeSubmitRequest
+			if len(frames) != 1 || json.Unmarshal(frames[0], &q) != nil {
+				t.Fatalf("change.submit frames: %s", frames)
+			}
+			if !strings.Contains(q.DiffStat, "a.txt") {
+				t.Errorf("the submit sent no diff stat: %q", q.DiffStat)
+			}
+		})
+	}
+}
+
+// A continuation whose recorded base commit is not in this folder (it was
+// made in another clone, or its objects are gone) still gets a diff stat from
+// the merge-base with the default branch.
+func TestDeliverySubmitContinueWithABaseUnknownToTheFolderDiffStat(t *testing.T) {
+	t.Parallel()
+	n, f := startDeliveryNode(t)
+	_, wt := deliveryWorktree(t)
+	unknown := "0123456789abcdef0123456789abcdef01234567"
+	f.answer(protocol.FrameChangeGet, func(raw json.RawMessage) (any, error) {
+		var q protocol.ChangeGetRequest
+		_ = json.Unmarshal(raw, &q)
+		return protocol.ChangeView{Change: protocol.Change{ID: q.ChangeID, Project: "demo", Branch: "feat/x",
+			BaseCommit: unknown, HeadCommit: unknown, Revision: 1, State: protocol.ChangeOpen}}, nil
+	})
+	lc, _ := helloDelivery(t, n, "np-unknown-base", wt, "claude-opus-5-5")
+	lc.mustCall(protocol.OpChangeSubmit, protocol.ChangeSubmitArgs{Branch: "feat/x", Change: "ch_prev"})
+	frames := f.frames(protocol.FrameChangeSubmit)
+	var q protocol.ChangeSubmitRequest
+	if len(frames) == 0 || json.Unmarshal(frames[len(frames)-1], &q) != nil {
+		t.Fatalf("no change.submit frame: %s", frames)
+	}
+	if !strings.Contains(q.DiffStat, "a.txt") {
+		t.Errorf("the submit sent no diff stat: %q", q.DiffStat)
+	}
+}
+
 func TestDeliveryDirectOwnerReportRoutes(t *testing.T) {
 	n, f := startDeliveryNode(t)
 	_, wt := deliveryWorktree(t)
@@ -247,6 +355,12 @@ func TestChangeSubmitFromWorktreeSession(t *testing.T) {
 	}
 	var q protocol.ChangeSubmitRequest
 	_ = json.Unmarshal(sent[0], &q)
+	// A new change with no target branch is measured from the default
+	// branch, so it carries a stat of its own file.
+	if !strings.Contains(q.DiffStat, "a.txt") {
+		t.Fatalf("the new change sent no diff stat: %s", deliveryJSON(q))
+	}
+	q.DiffStat = ""
 	want := protocol.ChangeSubmitRequest{SessionID: sid, Project: "demo", Branch: "feat/x", HeadCommit: head, Title: "Add a",
 		Origin: protocol.ChangeOrigin{Kind: protocol.OriginSession, SessionID: sid, Model: "claude-opus-5-5", ModelFamily: "anthropic"}}
 	if deliveryJSON(q) != deliveryJSON(want) {
