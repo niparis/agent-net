@@ -542,6 +542,9 @@ run_check
 if grep -q -- '-race' "$work/go.log"; then
   fail "an unrelated gateway file ran the race migration set: $(cat "$work/go.log")"
 fi
+if grep -Eq "FrictionFind|^test -count=1 -timeout [0-9]+s \./(internal/(org|sessions|workers|tui|daemon|setup)|cmd/agent-net)\$" "$work/go.log"; then
+  fail "an unrelated gateway file ran the schema consumers: $(cat "$work/go.log")"
+fi
 
 # A gateway file that holds migrations runs the migration set, without -race.
 reset_tree
@@ -622,6 +625,44 @@ run_check
 [ "$status" = 0 ] || fail "a migrations list change exited $status: $(cat "$work/out")"
 grep -Fq -- 'Migrat|Baseline|Replay|Upgrade|Cutover' "$work/go.log" ||
   fail "a migrations list change did not run the migration set: $(cat "$work/go.log")"
+
+# A schema change runs each package that opens a gateway store or reads
+# schema.sql, in full: a migration that drops a column broke the fixtures of
+# internal/tui and the loaders of internal/org, internal/workers and
+# internal/sessions (ch_d954a4382ff746e6, ch_9543651a571d6b94). It also runs the
+# gateway tests that read query plans or the schema catalog, without -race.
+reset_tree
+mkdir -p internal/gateway
+printf 'CREATE TABLE demo (id TEXT);\n' >internal/gateway/schema.sql
+run_check
+[ "$status" = 0 ] || fail "a schema.sql change exited $status: $(cat "$work/out")"
+# A whole-package run has no -run filter. The contract runs also name internal/daemon
+# and internal/gateway, but with a filter, so they do not count here.
+for pkg in internal/org internal/sessions internal/workers internal/tui internal/setup cmd/agent-net; do
+  grep -Eq "^test -count=1 -timeout [0-9]+s \./$pkg\$" "$work/go.log" ||
+    fail "a schema.sql change did not run $pkg in full: $(cat "$work/go.log")"
+done
+# daemon stays with CI: most of its tests start a gateway, so a full run is too slow here.
+if grep -Eq "^test -count=1 -timeout [0-9]+s \./internal/daemon\$" "$work/go.log"; then
+  fail "a schema.sql change ran internal/daemon in full: $(cat "$work/go.log")"
+fi
+grep -Fq -- 'FrictionFind' "$work/go.log" ||
+  fail "a schema.sql change did not run the gateway plan tests: $(cat "$work/go.log")"
+grep -Fq -- 'Migrat|Baseline|Replay|Upgrade|Cutover' "$work/go.log" ||
+  fail "a schema.sql change did not run the migration set: $(cat "$work/go.log")"
+if grep -q -- '-race' "$work/go.log"; then
+  fail "a schema.sql change ran with -race: $(cat "$work/go.log")"
+fi
+
+# A testdata SQL fixture of the gateway database is part of its schema too, so
+# it runs the same packages. A fixture under internal/tui already runs tui.
+reset_tree
+mkdir -p internal/gateway/testdata
+printf 'CREATE TABLE demo (id TEXT);\n' >internal/gateway/testdata/scrubbed.sql
+run_check
+[ "$status" = 0 ] || fail "a gateway fixture change exited $status: $(cat "$work/out")"
+grep -Eq '^test -count=1 -timeout [0-9]+s \./internal/org$' "$work/go.log" ||
+  fail "a gateway testdata fixture did not run internal/org in full: $(cat "$work/go.log")"
 
 # The settings group is a plain run too.
 reset_tree

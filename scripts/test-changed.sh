@@ -15,9 +15,13 @@
 # cross-package dependency shows up in a failed hand-back.
 #
 #   migration  migrations*.go, *_migration.go, testdata/migrations.lock, the
-#              baseline schema.sql and its testdata, or a store.go diff that
-#              touches the migrations list or a const whose name ends in Migration
-#              -> gateway migration, baseline, replay, upgrade and cutover tests
+#              baseline schema.sql and its testdata, any testdata/*.sql fixture,
+#              or a store.go diff that touches the migrations list or a const
+#              whose name ends in Migration
+#              -> gateway migration, baseline, replay, upgrade and cutover tests,
+#                 the gateway tests that read query plans or the schema catalog,
+#                 and in full org, sessions, workers, tui, setup and cmd/agent-net,
+#                 which open a gateway store or read schema.sql
 #   test file  any *_test.go -> only the tests whose bodies changed or were added
 #   tui        internal/tui/* -> the whole tui package, because any test that
 #              compares a golden can see a view change, not only the tests named
@@ -376,7 +380,7 @@ rule_of() {
       echo docs ;;
     plugins/opencode/*|plugins/pi/*)
       echo plugin ;;
-    internal/gateway/migrations*.go|internal/gateway/*_migration.go|internal/gateway/testdata/migrations.lock|internal/gateway/schema.sql|internal/gateway/testdata/schema.lock|internal/gateway/testdata/schema_v261.golden)
+    internal/gateway/migrations*.go|internal/gateway/*_migration.go|internal/gateway/testdata/migrations.lock|internal/gateway/schema.sql|internal/gateway/testdata/schema.lock|internal/gateway/testdata/schema_v261.golden|*/testdata/*.sql)
       echo migration ;;
     *_test.go)
       echo test ;;
@@ -403,6 +407,20 @@ runs_for_rule() {
   case $1 in
     migration)
       printf 'plain %s %s migration\n' "$module/internal/gateway" 'Migrat|Baseline|Replay|Upgrade|Cutover'
+      # Gateway tests that read query plans or the schema catalog. A migration
+      # that drops an index or a column breaks them without a name above. Keep
+      # this list in step with the tests that run EXPLAIN QUERY PLAN or read
+      # sqlite_master or pragma_table_info in internal/gateway.
+      printf 'plain %s %s migration\n' "$module/internal/gateway" 'FrictionFind|ApplyPendingUsesRequestsDueIndex|CachedReadTableSetsNameRealTables|ConversationsPageUsesThePairGIDIndex|DispatchPassReadsOpenWorkNotHistory|MessagesPageSessionScope|OwnerWordsFoundInAnySessionWithinTheWindow|PlanCheckFlagsTheOldStatements|RequestPromptStampColumnsRemoved|SchemaHasNoWritesTheConnectorMisses|SessionLeadQQueryCountAndPlan|SessionNameQueryScansOnlyForForegroundPi|StallAndCountQueriesUseSelectiveIndexes|WriteStatementsDoNotScanMessages'
+      # Packages whose tests open a gateway store or read schema.sql. A schema
+      # change broke the fixtures and loaders of these packages in CI before
+      # (ch_d954a4382ff746e6, ch_9543651a571d6b94), so each runs in full. Found
+      # with: git grep -l 'schema\.sql\|gateway\.OpenStore\|gateway\.New(' -- '*_test.go'
+      # daemon is left to CI because most of its tests start a gateway.
+      for name in org sessions workers tui setup; do
+        printf 'plain %s all migration\n' "$module/internal/$name"
+      done
+      printf 'plain %s all migration\n' "$module/cmd/agent-net"
       ;;
     tui)
       # Any test in the package can compare a golden, not only the ones named
