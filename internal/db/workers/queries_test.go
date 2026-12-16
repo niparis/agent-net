@@ -31,8 +31,10 @@ func openTestDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	if _, err := db.Exec(storedb.Baseline()); err != nil {
-		t.Fatal(err)
+	for _, step := range append([]string{storedb.Baseline()}, storedb.Migrations()...) {
+		if _, err := db.Exec(step); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return db
 }
@@ -520,10 +522,10 @@ func TestNotStartedEndsOnlyAnOpenStart(t *testing.T) {
 	if n, err := OpenStartCount(db); err != nil || n != 2 {
 		t.Fatalf("open count = %d, %v, want 2", n, err)
 	}
-	if err := DeclareStartNotStarted(db, "r_starting", 5); err != nil {
+	if err := DeclareStartNotStarted(db, "r_starting", 5, "why"); err != nil {
 		t.Fatal(err)
 	}
-	if err := DeclareStartNotStarted(db, "r_closed", 5); err != nil {
+	if err := DeclareStartNotStarted(db, "r_closed", 5, "why"); err != nil {
 		t.Fatal(err)
 	}
 	if state, err := StartState(db, "r_starting"); err != nil || state.State != "not_started" {

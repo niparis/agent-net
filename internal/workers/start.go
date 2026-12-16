@@ -593,6 +593,7 @@ func (c *Coordinator) Start(ctx context.Context, nodeID string, p protocol.Worke
 	if err := c.store.TrackWorkerStartDone(startRef, pick.NodeID, p.Owner, pick.Name, p.Harness, perms, p.Done); err != nil {
 		return none, err
 	}
+	c.setStartTitle(startRef, startTitle(p))
 	// A machine that cannot run an automatic pick sends the start back to the
 	// queue, so what was asked is kept.
 	if automatic {

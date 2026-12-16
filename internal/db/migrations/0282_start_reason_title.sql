@@ -1,0 +1,2 @@
+ALTER TABLE worker_starts ADD COLUMN title TEXT NOT NULL DEFAULT '';
+ALTER TABLE worker_starts ADD COLUMN reason TEXT NOT NULL DEFAULT '';

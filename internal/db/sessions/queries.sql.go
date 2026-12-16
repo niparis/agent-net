@@ -1189,7 +1189,7 @@ func (q *Queries) MoveWorkerCaller(ctx context.Context, arg MoveWorkerCallerPara
 }
 
 const moveWorkerStarts = `-- name: MoveWorkerStarts :exec
-UPDATE worker_starts SET owner=?1, caller_agent_id=(SELECT agent_id FROM sessions WHERE sessions.id=?1) WHERE owner=?2 AND state IN ('open','starting')
+UPDATE worker_starts SET owner=?1, caller_agent_id=(SELECT agent_id FROM sessions WHERE sessions.id=?1) WHERE owner=?2 AND state IN ('open','starting','not_started')
 `
 
 type MoveWorkerStartsParams struct {

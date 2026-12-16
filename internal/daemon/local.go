@@ -1354,7 +1354,7 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 		return lc.urgentTakeCall(ctx, client, ls, raw)
 	}
 	readOnly := map[string]bool{"info": true, "list": true, "get": true, "messages": true, "message_status": true,
-		"nodes": true, "restart": true, "projects": true, "events": true, protocol.OpWorkers: true, "pick_quota": true,
+		"nodes": true, "restart": true, "projects": true, "events": true, protocol.OpWorkers: true, "pick_quota": true, protocol.MethodPendingStarts: true,
 		// agent-net prices reads the prices view of machines_find.
 		"machines_find": true}
 	if client == "cli" && !readOnly[method] && !strings.HasPrefix(method, "mcp_") &&
@@ -1654,6 +1654,9 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 
 	case "pick_quota":
 		return callOptionalJSON[protocol.QueryPickQuota](ctx, d, "query.pick_quota", raw, "bad pick_quota params")
+
+	case protocol.MethodPendingStarts:
+		return d.pendingStarts(ctx)
 
 	case "projects":
 		return callOptionalJSON[protocol.QueryProjects](ctx, d, "query.projects", raw, "bad projects params")

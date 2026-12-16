@@ -338,17 +338,18 @@ func (q *Queries) CountStartBound(ctx context.Context, arg CountStartBoundParams
 }
 
 const declareStartNotStarted = `-- name: DeclareStartNotStarted :exec
-UPDATE worker_starts SET state='not_started', closed_at=?1
-WHERE ref=?2 AND state IN ('open', 'starting')
+UPDATE worker_starts SET state='not_started', closed_at=?1, reason=?2
+WHERE ref=?3 AND state IN ('open', 'starting')
 `
 
 type DeclareStartNotStartedParams struct {
 	ClosedAt int64
+	Reason   string
 	Ref      string
 }
 
 func (q *Queries) DeclareStartNotStarted(ctx context.Context, arg DeclareStartNotStartedParams) error {
-	_, err := q.db.ExecContext(ctx, declareStartNotStarted, arg.ClosedAt, arg.Ref)
+	_, err := q.db.ExecContext(ctx, declareStartNotStarted, arg.ClosedAt, arg.Reason, arg.Ref)
 	return err
 }
 
@@ -574,6 +575,54 @@ func (q *Queries) FailedRunModels(ctx context.Context, arg FailedRunModelsParams
 			return nil, err
 		}
 		items = append(items, model)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const failedStarts = `-- name: FailedStarts :many
+SELECT ref, owner, session_id, project, harness, title, reason, closed_at FROM worker_starts
+WHERE state='not_started' AND reason<>'' ORDER BY closed_at, ref
+`
+
+type FailedStartsRow struct {
+	Ref       string
+	Owner     string
+	SessionID string
+	Project   string
+	Harness   string
+	Title     string
+	Reason    string
+	ClosedAt  int64
+}
+
+func (q *Queries) FailedStarts(ctx context.Context) ([]FailedStartsRow, error) {
+	rows, err := q.db.QueryContext(ctx, failedStarts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FailedStartsRow
+	for rows.Next() {
+		var i FailedStartsRow
+		if err := rows.Scan(
+			&i.Ref,
+			&i.Owner,
+			&i.SessionID,
+			&i.Project,
+			&i.Harness,
+			&i.Title,
+			&i.Reason,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1801,6 +1850,41 @@ func (q *Queries) RecipientWorkerNode(ctx context.Context, id string) (Recipient
 	return i, err
 }
 
+const recordFailedStart = `-- name: RecordFailedStart :exec
+INSERT INTO worker_starts(ref,node_id,owner,project,harness,state,created_at,closed_at,caller_agent_id,title,reason)
+VALUES(?1,?2,?3,?4,?5,'not_started',?6,?6,(SELECT agent_id FROM sessions WHERE id=?3),?7,?8)
+ON CONFLICT(ref) DO UPDATE SET state='not_started', closed_at=excluded.closed_at, reason=excluded.reason,
+ title=CASE WHEN excluded.title='' THEN worker_starts.title ELSE excluded.title END
+WHERE worker_starts.state<>'closed'
+`
+
+type RecordFailedStartParams struct {
+	Ref     string
+	NodeID  string
+	Owner   string
+	Project string
+	Harness string
+	At      int64
+	Title   string
+	Reason  string
+}
+
+// A start that failed before or without a machine has no row yet. A closed
+// start has a running worker, so it did not fail.
+func (q *Queries) RecordFailedStart(ctx context.Context, arg RecordFailedStartParams) error {
+	_, err := q.db.ExecContext(ctx, recordFailedStart,
+		arg.Ref,
+		arg.NodeID,
+		arg.Owner,
+		arg.Project,
+		arg.Harness,
+		arg.At,
+		arg.Title,
+		arg.Reason,
+	)
+	return err
+}
+
 const recordModelAuthFailure = `-- name: RecordModelAuthFailure :exec
 INSERT INTO model_failures (node_id, harness, model, at, auth_at) VALUES (?, ?, ?, 0, ?)
 ON CONFLICT (node_id, harness, model) DO UPDATE SET auth_at = MAX(model_failures.auth_at, excluded.auth_at)
@@ -2079,6 +2163,20 @@ func (q *Queries) SetStartRequest(ctx context.Context, arg SetStartRequestParams
 	return err
 }
 
+const setStartTitle = `-- name: SetStartTitle :exec
+UPDATE worker_starts SET title=?1 WHERE ref=?2
+`
+
+type SetStartTitleParams struct {
+	Title string
+	Ref   string
+}
+
+func (q *Queries) SetStartTitle(ctx context.Context, arg SetStartTitleParams) error {
+	_, err := q.db.ExecContext(ctx, setStartTitle, arg.Title, arg.Ref)
+	return err
+}
+
 const startDone = `-- name: StartDone :one
 SELECT done FROM worker_starts WHERE session_id=?1
 ORDER BY created_at DESC LIMIT 1
@@ -2179,6 +2277,54 @@ func (q *Queries) StartState(ctx context.Context, ref string) (StartStateRow, er
 		&i.State,
 	)
 	return i, err
+}
+
+const startingStarts = `-- name: StartingStarts :many
+SELECT ref, owner, session_id, project, harness, title, created_at FROM worker_starts
+WHERE state IN ('open', 'starting') AND session_id<>'' ORDER BY created_at, ref
+`
+
+type StartingStartsRow struct {
+	Ref       string
+	Owner     string
+	SessionID string
+	Project   string
+	Harness   string
+	Title     string
+	CreatedAt int64
+}
+
+// A start whose launch named a session and has not ended: its worktree is
+// being checked out, or its task is on the way.
+func (q *Queries) StartingStarts(ctx context.Context) ([]StartingStartsRow, error) {
+	rows, err := q.db.QueryContext(ctx, startingStarts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StartingStartsRow
+	for rows.Next() {
+		var i StartingStartsRow
+		if err := rows.Scan(
+			&i.Ref,
+			&i.Owner,
+			&i.SessionID,
+			&i.Project,
+			&i.Harness,
+			&i.Title,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const stopWorkerSession = `-- name: StopWorkerSession :exec

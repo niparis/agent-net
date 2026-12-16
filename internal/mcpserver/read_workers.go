@@ -43,7 +43,11 @@ type roWorkerRow struct {
 	Branch     string                     `json:"branch,omitempty"`
 	// Cause is why the latest run failed or needed rework, shown by detail
 	// full only. Empty when none is known.
-	Cause      string `json:"cause,omitempty"`
+	Cause string `json:"cause,omitempty"`
+	// Position is the place of a queued start in the queue. Reason says why a
+	// start waits or why it failed.
+	Position   int    `json:"position,omitempty"`
+	Reason     string `json:"reason,omitempty"`
 	PickerNote string `json:"picker_note,omitempty"`
 	// QuotaRead says in plain words what the worker's pick read of the quota
 	// windows and what its run used (decision 0191). Detail full only.
@@ -111,11 +115,25 @@ func roFindWorkers(ctx context.Context, call Caller, in roWorkersFindIn) (roWork
 		return roWorkersFindOut{}, err
 	}
 
+	pending, err := roPendingStarts(ctx, call)
+	if err != nil {
+		return roWorkersFindOut{}, err
+	}
+	// A worker whose start failed is one row: the worker, marked failed.
+	failed := map[string]protocol.PendingStart{}
+	for _, s := range pending {
+		if s.State == protocol.StartFailed && s.SessionID != "" {
+			failed[s.SessionID] = s
+		}
+	}
+
 	rows := make([]roWorkerRow, 0, len(agents))
+	workers := map[string]bool{}
 	for _, agent := range agents {
 		if agent.Worker == nil {
 			continue
 		}
+		workers[agent.SessionID] = true
 		if startedBy == "me" && agent.Worker.Owner != caller.SessionID {
 			continue
 		}
@@ -133,7 +151,25 @@ func roFindWorkers(ctx context.Context, call Caller, in roWorkersFindIn) (roWork
 			continue
 		}
 		row, _ := roWorkerRowOf(agent, names, full)
+		if s, ok := failed[agent.SessionID]; ok && !agent.Online {
+			row.State, row.Reason = protocol.StartFailed, s.Reason
+			delete(failed, agent.SessionID)
+		}
 		rows = append(rows, row)
+	}
+	for _, s := range pending {
+		// A start with a worker record is that worker's row above.
+		if s.State == protocol.StartStarting && workers[s.SessionID] ||
+			s.State == protocol.StartFailed && s.SessionID != "" && failed[s.SessionID].ID != s.ID {
+			continue
+		}
+		// A start row names no machine, so a machine filter drops it.
+		if startedBy == "me" && s.Owner != caller.SessionID || in.Machine != "" ||
+			state == "running" && s.State == protocol.StartFailed || state == "ended" && s.State != protocol.StartFailed ||
+			in.Project != "" && !strings.EqualFold(s.Project, in.Project) {
+			continue
+		}
+		rows = append(rows, roPendingRow(s, names, full))
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].key > rows[j].key })
 	page, next := roWindow(rows, limit, after, true, func(row roWorkerRow) string { return row.key })
@@ -146,6 +182,36 @@ func roFindWorkers(ctx context.Context, call Caller, in roWorkersFindIn) (roWork
 		out.Note = roPageNote("workers")
 	}
 	return out, nil
+}
+
+// roPendingStarts reads the starts that have no worker yet.
+func roPendingStarts(ctx context.Context, call Caller) ([]protocol.PendingStart, error) {
+	raw, err := call(ctx, protocol.MethodPendingStarts, struct{}{})
+	if err != nil {
+		return nil, err
+	}
+	var result protocol.PendingStarts
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return result.Starts, nil
+}
+
+func roPendingRow(s protocol.PendingStart, names map[string]string, full bool) roWorkerRow {
+	name := s.Title
+	if name == "" {
+		name = s.ID
+	}
+	row := roWorkerRow{
+		ID: s.ID, Name: name, Title: name, Project: s.Project, Harness: s.Harness, Model: s.Model,
+		Caller: roSessionRef(s.Owner, roName(names, s.Owner, s.Owner)),
+		State:  s.State, Position: s.Position, Reason: s.Reason,
+		key: fmt.Sprintf("%020d|%s", s.At, s.ID),
+	}
+	if full {
+		row.Started = roUnixText(s.At)
+	}
+	return row
 }
 
 // roWorkerRowOf builds one worker row from an agent record, the same way

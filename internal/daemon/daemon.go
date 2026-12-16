@@ -468,6 +468,7 @@ type Daemon struct {
 	ownerPromptClock    func() time.Time             // test hook
 	acceptedMu          sync.Mutex
 	accepted            map[string]*acceptedStart // start id -> an accepted start, guarded by acceptedMu
+	cancelledSessions   map[string]bool           // worker sessions that get no task, guarded by acceptedMu
 	openCodeRoutes      opencodeapi.Cache
 	startedAt           time.Time
 	cloneProject        func(context.Context, string, string) error // test hook

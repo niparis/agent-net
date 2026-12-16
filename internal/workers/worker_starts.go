@@ -58,6 +58,19 @@ func (s *Store) TrackWorkerStartDone(ref, nodeID, owner, project, harness, permi
 		Project: project, Harness: harness, Permissions: permissions, CreatedAt: s.now().UnixNano(), Done: list})
 }
 
+// SetStartTitle names a tracked start, so a failure can be listed by it.
+func (s *Store) SetStartTitle(ref, title string) error {
+	return dbworkers.SetStartTitle(s.db, ref, title)
+}
+
+// RecordFailedStart keeps a start that will never be a worker, with why, so
+// agent_workers_find can show it. It lasts as long as a closed start.
+func (s *Store) RecordFailedStart(nodeID, ref, owner, project, harness, title, reason string) error {
+	now := s.now().UnixNano()
+	return dbworkers.RecordFailedStart(s.db, dbworkers.RecordFailedStartParams{Ref: ref, NodeID: nodeID, Owner: owner,
+		Project: project, Harness: harness, Title: title, Reason: notStartedReasonText(reason), At: now})
+}
+
 // startDoneForSession reads the done list of the start that became a worker
 // session. An older start, or one from a caller that did not use the
 // structured brief, has none.
@@ -244,7 +257,11 @@ func (s *Store) DeclareNotStarted(nodeID, ref, host, reason string) (rec WorkerS
 	case "closed":
 		return rec, notice, false, false, reject("the worker of start %s is running, so it did start", ref)
 	}
-	if err = dbworkers.DeclareStartNotStarted(tx, ref, s.now().UnixNano()); err != nil {
+	why := notStartedReasonText(reason)
+	if why == "" {
+		why = "the machine gave no reason"
+	}
+	if err = dbworkers.DeclareStartNotStarted(tx, ref, s.now().UnixNano(), why); err != nil {
 		return
 	}
 	notice, noticed, err = s.notStartedNotice(tx, rec, host, reason)

@@ -37,7 +37,7 @@ var parallelFrames = map[string]bool{
 	"query.events": true, "query.worker_log": true, "query.pick_quota": true,
 	"query.conversations": true, "query.conversation_messages": true,
 	"query.messages": true, "query.message": true,
-	"query.usage": true, "query.counts": true, "query.machine_get": true,
+	"query.usage": true, "query.counts": true, protocol.FrameQueryStarts: true, "query.machine_get": true,
 	"hidden.get": true, "settings.snapshot": true, "node.settings.get": true,
 	"change.list": true, "change.get": true,
 	protocol.OpRoleNetwork: true,

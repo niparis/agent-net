@@ -385,6 +385,8 @@ type (
 		Body string `json:"body,omitempty"`
 		// ID is the start id the caller was given; it makes the notice unique.
 		ID string `json:"start_id"`
+		// Title names a not-started report's start in the workers list.
+		Title string `json:"title,omitempty"`
 	}
 	// WorkerStartAnswer is the gateway's answer to "worker.start".
 	WorkerStartAnswer struct {

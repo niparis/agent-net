@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -260,12 +261,20 @@ func (lc *localConn) dispatchActions(ctx context.Context, client, method string,
 
 // stopWorkerCall stops a worker for requester. The owner and the CTO both use it.
 func (d *Daemon) stopWorkerCall(ctx context.Context, requester, session string) (any, error) {
+	if protocol.IsStartID(session) {
+		if res, handled, err := d.cancelStart(requester, session); handled {
+			return res, err
+		}
+	}
 	target, err := d.startTarget(session)
 	if err != nil {
 		return nil, err
 	}
 	raw, err := d.call(withCallWait(ctx, 30*time.Second), "worker.stop", protocol.WorkerStopFrame{Session: target, Requester: requester})
 	if err != nil {
+		if res, ok := d.cancelStartingWorker(ctx, requester, session, target); ok {
+			return res, nil
+		}
 		return nil, err
 	}
 	return workerStopResult(session, raw), nil
@@ -424,6 +433,9 @@ func (d *Daemon) runWorkerStartCall(ctx context.Context, caller string, p protoc
 		linkWait = d.cfg.testWorkerStartLinkWait
 	}
 	linkDeadline := time.Now().Add(linkWait)
+	if !d.beginLaunch(frame.NoticeID) {
+		return nil, errStartCancelled
+	}
 	var data json.RawMessage
 	var err error
 	for {
@@ -448,12 +460,20 @@ func (d *Daemon) runWorkerStartCall(ctx context.Context, caller string, p protoc
 			return nil, err
 		}
 	}
+	var ans protocol.WorkerStartAnswer
+	if err == nil {
+		if e := json.Unmarshal(data, &ans); e != nil || (ans.SessionID == "" && !ans.Queued) {
+			err = errors.New("the gateway answered without a worker session")
+		}
+	}
+	if d.landStart(frame.NoticeID, ans.QueueID, ans.SessionID) {
+		if target := cmp.Or(ans.QueueID, ans.SessionID); target != "" {
+			d.takeBackStart(ctx, caller, target)
+		}
+		return nil, errStartCancelled
+	}
 	if err != nil {
 		return nil, err
-	}
-	var ans protocol.WorkerStartAnswer
-	if err := json.Unmarshal(data, &ans); err != nil || (ans.SessionID == "" && !ans.Queued) {
-		return nil, errors.New("the gateway answered without a worker session")
 	}
 	ph.note("gateway", ans.Phases)
 	selected := protocol.ParseModelSelection(ans.Harness, ans.Provider, ans.Model, ans.Effort)

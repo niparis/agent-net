@@ -354,6 +354,10 @@ func (g *Gateway) handleUsage(nc *nodeConn, typ string, raw []byte) (data any, o
 		out.Queue, err = g.queuedStarts()
 		return out, true, err
 
+	case protocol.FrameQueryStarts:
+		starts, err := g.workers().PendingStarts()
+		return protocol.PendingStarts{Starts: starts}, true, err
+
 	case "query.counts":
 		c, err := g.store.SessionCounts(24 * time.Hour)
 		g.mu.Lock()

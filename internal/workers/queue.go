@@ -148,7 +148,7 @@ func (c *Coordinator) DrainQueue(parent context.Context) {
 		if err = json.Unmarshal([]byte(raw), &p); err != nil {
 			// One bad row must not stop the starts behind it at every wake.
 			c.logf("error", "where", "worker queue decode", "queue", a.id, "err", err)
-			if err := c.dropQueuedStart(parent, a.id, owner, "", "", "the gateway could not read the stored start. Start it again"); err != nil {
+			if err := c.dropQueuedStart(parent, a.id, owner, "", "", "", "the gateway could not read the stored start. Start it again"); err != nil {
 				c.logf("error", "where", "worker queue remove", "err", err)
 				return
 			}
@@ -228,6 +228,7 @@ func (c *Coordinator) runQueuedStart(parent context.Context, a *workerQueueAttem
 	if err == nil {
 		return
 	}
+	c.recordFailedStart(nodeID, a.id, p.Owner, p.Project, p.Harness, startTitle(p), err.Error())
 	msg, created, nerr := c.store.startReportNotice(p.Owner, "gateway-queue:"+a.id, "[agent-net worker notice]\nstatus: not started\nnote: "+err.Error())
 	if nerr != nil {
 		c.logf("error", "where", "worker queue notice", "err", nerr)
@@ -487,17 +488,18 @@ func (c *Coordinator) expireGatewayQueuedStart(ctx context.Context, a workerQueu
 	if reason == "" {
 		return false, nil
 	}
-	return true, c.dropQueuedStart(ctx, a.id, p.Owner, project, p.Harness, reason)
+	return true, c.dropQueuedStart(ctx, a.id, p.Owner, project, p.Harness, startTitle(p), reason)
 }
 
 // dropQueuedStart ends a wait that will not become a worker, and tells the
 // owner when there is a session to tell: not the person at the command line, a
 // bot, or a session that is gone.
-func (c *Coordinator) dropQueuedStart(ctx context.Context, id, owner, project, harness, reason string) error {
+func (c *Coordinator) dropQueuedStart(ctx context.Context, id, owner, project, harness, title, reason string) error {
 	removed, err := c.DeleteQueuedStart(id)
 	if err != nil || !removed {
 		return err
 	}
+	c.recordFailedStart("", id, owner, project, harness, title, reason)
 	c.event("worker.not_started", "", owner, "", "queue="+id+" project="+project+" reason="+reason)
 	var kind string
 	kind, err = dbworkers.SessionHarness(c.store.db, owner)
@@ -515,4 +517,56 @@ func (c *Coordinator) dropQueuedStart(ctx context.Context, id, owner, project, h
 		c.dispatch(ctx, notice)
 	}
 	return nil
+}
+
+// PendingStarts lists the queued starts, first in line first, then the ones a
+// machine is still starting, then the failed ones.
+func (c *Coordinator) PendingStarts() ([]protocol.PendingStart, error) {
+	queued, err := dbworkers.QueuedStarts(c.store.db)
+	if err != nil {
+		return nil, err
+	}
+	out := []protocol.PendingStart{}
+	for _, row := range queued {
+		var p protocol.WorkerStartFrame
+		_ = json.Unmarshal([]byte(row.Request), &p) // an unreadable row can still be cancelled
+		out = append(out, protocol.PendingStart{ID: row.ID, StartID: p.NoticeID, State: protocol.StartQueued, Owner: row.Owner,
+			Project: p.Project, Harness: p.Harness, Model: p.Model, Title: startTitle(p),
+			Position: len(out) + 1, Reason: queueReason, At: row.CreatedAt / int64(time.Second)})
+	}
+	starting, err := dbworkers.StartingStarts(c.store.db)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range starting {
+		out = append(out, protocol.PendingStart{ID: row.Ref, SessionID: row.SessionID, State: protocol.StartStarting, Owner: row.Owner,
+			Project: row.Project, Harness: row.Harness, Title: row.Title, At: row.CreatedAt / int64(time.Second)})
+	}
+	failed, err := dbworkers.FailedStarts(c.store.db)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range failed {
+		out = append(out, protocol.PendingStart{ID: row.Ref, SessionID: row.SessionID, State: protocol.StartFailed, Owner: row.Owner,
+			Project: row.Project, Harness: row.Harness, Title: row.Title, Reason: row.Reason, At: row.ClosedAt / int64(time.Second)})
+	}
+	return out, nil
+}
+
+func startTitle(p protocol.WorkerStartFrame) string {
+	return protocol.WorkerTitle(p.Title, p.BriefText(), "")
+}
+
+// recordFailedStart only logs a storage error: the owner's notice still tells
+// of the failure.
+func (c *Coordinator) recordFailedStart(nodeID, ref, owner, project, harness, title, reason string) {
+	if err := c.store.RecordFailedStart(nodeID, ref, owner, project, harness, title, reason); err != nil {
+		c.logf("error", "where", "record failed start", "err", err)
+	}
+}
+
+func (c *Coordinator) setStartTitle(ref, title string) {
+	if err := c.store.SetStartTitle(ref, title); err != nil {
+		c.logf("error", "where", "set start title", "err", err)
+	}
 }

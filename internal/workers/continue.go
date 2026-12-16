@@ -262,6 +262,7 @@ func (c *Coordinator) workerContinue(ctx context.Context, nodeID string, p proto
 	if err := c.store.TrackWorkerStartDone(startRef, old.NodeID, p.Owner, old.Worker.Project, p.Harness, old.Worker.Permissions, done); err != nil {
 		return none, err
 	}
+	c.setStartTitle(startRef, protocol.WorkerTitle(p.Title, old.Worker.Title, startTitle(p)))
 	defer c.launching(ctx, old.NodeID)()
 	raw, err := target(cctx, "worker.continue", protocol.WorkerContinue{StartRef: startRef, Session: old.SessionID, Requester: p.Owner, FromCTO: p.FromCTO, TaskID: taskID,
 		Harness: p.Harness, Model: p.Model, Task: p.BriefText(), Title: p.Title, Brief: continueBrief(p),
