@@ -2,7 +2,6 @@ package org
 
 import (
 	"context"
-	"strconv"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -54,23 +53,9 @@ func (s *Store) graphView(project string, all bool) (protocol.GraphView, error) 
 	return out, nil
 }
 
-// VisibleTables are the tables VisibleGraph reads: the graph, the nodes it
-// keeps, the sessions that keep a project visible (whole rows: their online flag
-// and last_seen are read), the CTO session (gateway_state) and the agent rows
-// that GraphContext adds (agentListTables). Keep it equal to those queries (see
-// readThrough).
-var VisibleTables = TableUnion(GraphTables, agentListTables, []string{"sessions"})
-
-// VisibleGraph hides inactive implicit nodes from owner-facing graph reads. The
-// read is kept until one of VisibleTables is written, and never past the second
-// it was read in: the sessions that keep a project visible are seen for seven
-// days. Each caller gets a copy.
+// VisibleGraph hides inactive implicit nodes from owner-facing graph reads.
 func (s *Store) VisibleGraph(all bool) (protocol.Graph, error) {
-	v, err := s.readThrough("visible|"+strconv.FormatBool(all), VisibleTables, true, func() (any, error) { return s.VisibleGraphRead(all) })
-	if err != nil {
-		return protocol.Graph{}, err
-	}
-	return CopyOf(v.(protocol.Graph)), nil
+	return s.VisibleGraphRead(all)
 }
 
 func (s *Store) VisibleGraphRead(all bool) (protocol.Graph, error) {

@@ -50,11 +50,7 @@ func (s *Store) workers() *workers.Store {
 			SetOwnerTx: func(tx *sql.Tx, key string, v any, actor string) (bool, error) {
 				return s.setOwnerTxWorkers(tx, key, v, actor)
 			},
-			SettingsNotify: s.settingsNotify,
-			ReadThrough: func(key string, tables []string, timed bool, load func() (any, error)) (any, error) {
-				return s.readThrough(key, tables, timed, load)
-			},
-			WorkerLogTables: tableUnion(workers.WorkerLogOwnTables, agentListTables),
+			SettingsNotify:  s.settingsNotify,
 			Agents:          s.Agents,
 			AgentsBase:      s.agentsBase,
 			OpenChangeDiffs: s.openChangeDiffs,

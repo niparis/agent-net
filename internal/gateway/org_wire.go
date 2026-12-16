@@ -32,7 +32,6 @@ var (
 	shortAgentChartersTables = org.ShortAgentChartersTables
 	graphNodesTables         = org.GraphNodesTables
 	graphTables              = org.GraphTables
-	visibleTables            = org.VisibleTables
 )
 
 // toOrgErr maps a gateway refusal to the org store's own refusal type, so code

@@ -36,9 +36,6 @@ func readCases() []readCase {
 		{"agents online", agentsTables, func(s *Store) {
 			s.Agents(protocol.QueryAgents{OnlineOnly: true, IncludeOwners: true, Project: "cogforge", Text: "a"})
 		}},
-		{"worker log", workerLogTables, func(s *Store) { s.WorkerLog(200) }},
-		{"agent", agentOneTables, func(s *Store) { s.Agent(richAgentID) }},
-		{"visible graph", visibleTables, func(s *Store) { s.visibleGraph(false) }},
 	}
 }
 
@@ -376,6 +373,25 @@ func statements(s *Store, f func()) int {
 	defer s.connector.SetObserver(nil)
 	f()
 	return n
+}
+
+// The reads that did not pay for a cache run their statements on every call.
+func TestRareReadsAreNotKept(t *testing.T) {
+	t.Parallel()
+	s := richReadStore(t)
+	for name, run := range map[string]func(){
+		"visible graph": func() { s.visibleGraph(false) },
+		"agent":         func() { s.Agent(richAgentID) },
+		"worker log":    func() { s.WorkerLog(200) },
+	} {
+		s.rc = readCache{}
+		run()
+		for key := range s.rc.m {
+			if kind, _, _ := strings.Cut(key, "|"); kind == "visible" || kind == "agent" || kind == "worker_log" {
+				t.Errorf("%s kept %q", name, key)
+			}
+		}
+	}
 }
 
 func TestCachedReadsAreInvalidatedByEveryDeclaredTable(t *testing.T) {
