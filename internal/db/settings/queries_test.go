@@ -88,3 +88,16 @@ func TestNetworkOwnerValueIsNoRowsWhenUnset(t *testing.T) {
 		t.Fatalf("want sql.ErrNoRows for an owner value never set, got %v", err)
 	}
 }
+
+func TestCTOSessionIDIsEmptyUntilOneIsRegistered(t *testing.T) {
+	db := newTestDB(t)
+	if id, err := CTOSessionID(db); err != nil || id != "" {
+		t.Fatalf("unset = %q, %v; want empty", id, err)
+	}
+	if _, err := db.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES('cto_session','s_cto',0)`); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := CTOSessionID(db); err != nil || id != "s_cto" {
+		t.Fatalf("set = %q, %v; want s_cto", id, err)
+	}
+}

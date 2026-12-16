@@ -453,6 +453,15 @@ func (q *Queries) ClearRepoLeadsOfAgent(ctx context.Context, agent string) error
 	return err
 }
 
+const clearRepoMerger = `-- name: ClearRepoMerger :exec
+UPDATE repos SET merger_session='',merger_node='' WHERE id = ?1
+`
+
+func (q *Queries) ClearRepoMerger(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, clearRepoMerger, id)
+	return err
+}
+
 const createAgent = `-- name: CreateAgent :exec
 INSERT INTO agents(id,display_name,role,created_at,updated_at)
 VALUES(?1, ?2, ?3, ?4, ?5)
@@ -550,6 +559,16 @@ func (q *Queries) DeleteLegacyCharterValues(ctx context.Context, arg DeleteLegac
 	return err
 }
 
+const deleteMergerRoutingEdges = `-- name: DeleteMergerRoutingEdges :exec
+DELETE FROM graph_edges
+WHERE target = ?1 AND source IN ('/delivery/merger','/delivery/caller') AND kind<>'accepts'
+`
+
+func (q *Queries) DeleteMergerRoutingEdges(ctx context.Context, target string) error {
+	_, err := q.db.ExecContext(ctx, deleteMergerRoutingEdges, target)
+	return err
+}
+
 const deleteRepoCharterValues = `-- name: DeleteRepoCharterValues :exec
 DELETE FROM charter_values WHERE level='repo' AND scope = ?1
 `
@@ -572,6 +591,20 @@ type DeleteScopeParams struct {
 
 func (q *Queries) DeleteScope(ctx context.Context, arg DeleteScopeParams) error {
 	_, err := q.db.ExecContext(ctx, deleteScope, arg.Node, arg.Kind, arg.OverRef)
+	return err
+}
+
+const deleteTargetEdges = `-- name: DeleteTargetEdges :exec
+DELETE FROM graph_edges WHERE target = ?1 AND kind = ?2
+`
+
+type DeleteTargetEdgesParams struct {
+	Target string
+	Kind   string
+}
+
+func (q *Queries) DeleteTargetEdges(ctx context.Context, arg DeleteTargetEdgesParams) error {
+	_, err := q.db.ExecContext(ctx, deleteTargetEdges, arg.Target, arg.Kind)
 	return err
 }
 
@@ -721,6 +754,31 @@ func (q *Queries) GraphEdgesAll(ctx context.Context) ([]GraphEdgesAllRow, error)
 		return nil, err
 	}
 	return items, nil
+}
+
+const insertBotAgent = `-- name: InsertBotAgent :exec
+
+INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone)
+VALUES(?1, ?2, 'bot', ?3, ?4,0)
+ON CONFLICT(id) DO NOTHING
+`
+
+type InsertBotAgentParams struct {
+	ID          string
+	DisplayName string
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
+// A named bot app's node. Its name is the first one it was made with.
+func (q *Queries) InsertBotAgent(ctx context.Context, arg InsertBotAgentParams) error {
+	_, err := q.db.ExecContext(ctx, insertBotAgent,
+		arg.ID,
+		arg.DisplayName,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	return err
 }
 
 const legacySettingValue = `-- name: LegacySettingValue :one
@@ -1022,6 +1080,82 @@ func (q *Queries) LifecycleRepoWorkerRefs(ctx context.Context, id string) ([]str
 	return items, nil
 }
 
+const mergerRoutingEdges = `-- name: MergerRoutingEdges :many
+SELECT source,target,kind,mode,rule,source_kind,target_kind FROM graph_edges
+WHERE target = ?1 AND source IN ('/delivery/merger','/delivery/caller') AND kind<>'accepts'
+`
+
+func (q *Queries) MergerRoutingEdges(ctx context.Context, target string) ([]GraphEdge, error) {
+	rows, err := q.db.QueryContext(ctx, mergerRoutingEdges, target)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GraphEdge
+	for rows.Next() {
+		var i GraphEdge
+		if err := rows.Scan(
+			&i.Source,
+			&i.Target,
+			&i.Kind,
+			&i.Mode,
+			&i.Rule,
+			&i.SourceKind,
+			&i.TargetKind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mergerStepEdges = `-- name: MergerStepEdges :many
+SELECT source,kind,mode,rule FROM graph_edges
+WHERE target = ?1 AND source='/delivery/merger' AND kind<>'accepts'
+`
+
+type MergerStepEdgesRow struct {
+	Source string
+	Kind   string
+	Mode   string
+	Rule   string
+}
+
+func (q *Queries) MergerStepEdges(ctx context.Context, target string) ([]MergerStepEdgesRow, error) {
+	rows, err := q.db.QueryContext(ctx, mergerStepEdges, target)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MergerStepEdgesRow
+	for rows.Next() {
+		var i MergerStepEdgesRow
+		if err := rows.Scan(
+			&i.Source,
+			&i.Kind,
+			&i.Mode,
+			&i.Rule,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const newestSessionOfAgent = `-- name: NewestSessionOfAgent :one
 SELECT s.id FROM sessions s
 WHERE s.agent_id = CAST(?1 AS TEXT) AND s.worker='' AND s.archived_at=0 AND s.replaced_by=''
@@ -1071,6 +1205,39 @@ func (q *Queries) NodeScopes(ctx context.Context, node string) ([]NodeScope, err
 			&i.SetBy,
 			&i.SetAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const projectMergers = `-- name: ProjectMergers :many
+SELECT id,merger_node,merger_session FROM repos WHERE id = ?1 AND merger_session<>''
+`
+
+type ProjectMergersRow struct {
+	ID            string
+	MergerNode    string
+	MergerSession string
+}
+
+func (q *Queries) ProjectMergers(ctx context.Context, id string) ([]ProjectMergersRow, error) {
+	rows, err := q.db.QueryContext(ctx, projectMergers, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectMergersRow
+	for rows.Next() {
+		var i ProjectMergersRow
+		if err := rows.Scan(&i.ID, &i.MergerNode, &i.MergerSession); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1192,6 +1359,44 @@ func (q *Queries) ReassignStepTasks(ctx context.Context, arg ReassignStepTasksPa
 	return err
 }
 
+const registerRepoMerger = `-- name: RegisterRepoMerger :exec
+INSERT INTO repos(id,display_name,created_at,updated_at,merger_node,merger_session)
+VALUES(?1, ?2, ?3, ?4, ?5, ?6)
+ON CONFLICT(id) DO UPDATE SET merger_node=excluded.merger_node,merger_session=excluded.merger_session
+`
+
+type RegisterRepoMergerParams struct {
+	ID            string
+	DisplayName   string
+	CreatedAt     int64
+	UpdatedAt     int64
+	MergerNode    string
+	MergerSession string
+}
+
+func (q *Queries) RegisterRepoMerger(ctx context.Context, arg RegisterRepoMergerParams) error {
+	_, err := q.db.ExecContext(ctx, registerRepoMerger,
+		arg.ID,
+		arg.DisplayName,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.MergerNode,
+		arg.MergerSession,
+	)
+	return err
+}
+
+const registeredMergerCount = `-- name: RegisteredMergerCount :one
+SELECT COUNT(*) FROM repos WHERE merger_session<>''
+`
+
+func (q *Queries) RegisteredMergerCount(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, registeredMergerCount)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const repoAgentCount = `-- name: RepoAgentCount :one
 SELECT COUNT(*) FROM sessions s
 WHERE s.repo_id = CAST(?1 AS TEXT) AND s.online=1 AND s.worker=''
@@ -1291,6 +1496,19 @@ func (q *Queries) RepoMemberNames(ctx context.Context, arg RepoMemberNamesParams
 	return items, nil
 }
 
+const repoMergerSession = `-- name: RepoMergerSession :one
+
+SELECT merger_session FROM repos WHERE id = ?1
+`
+
+// A Repo's merger registration and the routing edges it owns.
+func (q *Queries) RepoMergerSession(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, repoMergerSession, id)
+	var merger_session string
+	err := row.Scan(&merger_session)
+	return merger_session, err
+}
+
 const repos = `-- name: Repos :many
 SELECT id, display_name, lead_agent_id, created_at, updated_at, archived<>0 AS archived
 FROM repos ORDER BY id
@@ -1333,6 +1551,34 @@ func (q *Queries) Repos(ctx context.Context) ([]ReposRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const restoreEdge = `-- name: RestoreEdge :exec
+INSERT INTO graph_edges(source,target,kind,mode,rule,source_kind,target_kind) VALUES(
+  ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+`
+
+type RestoreEdgeParams struct {
+	Source     string
+	Target     string
+	Kind       string
+	Mode       string
+	Rule       string
+	SourceKind string
+	TargetKind string
+}
+
+func (q *Queries) RestoreEdge(ctx context.Context, arg RestoreEdgeParams) error {
+	_, err := q.db.ExecContext(ctx, restoreEdge,
+		arg.Source,
+		arg.Target,
+		arg.Kind,
+		arg.Mode,
+		arg.Rule,
+		arg.SourceKind,
+		arg.TargetKind,
+	)
+	return err
 }
 
 const scopeNote = `-- name: ScopeNote :one
@@ -1512,6 +1758,17 @@ func (q *Queries) SessionPeerTrust(ctx context.Context, id string) (int64, error
 	return peer_trust, err
 }
 
+const sessionRunsMerger = `-- name: SessionRunsMerger :one
+SELECT EXISTS(SELECT 1 FROM repos WHERE merger_session = ?1) AS merger
+`
+
+func (q *Queries) SessionRunsMerger(ctx context.Context, session string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, sessionRunsMerger, session)
+	var merger bool
+	err := row.Scan(&merger)
+	return merger, err
+}
+
 const sessionWorker = `-- name: SessionWorker :one
 SELECT worker<>'' AS worker FROM sessions WHERE id = ?1
 `
@@ -1598,6 +1855,21 @@ type SetNodeGraphRefsParams struct {
 
 func (q *Queries) SetNodeGraphRefs(ctx context.Context, arg SetNodeGraphRefsParams) error {
 	_, err := q.db.ExecContext(ctx, setNodeGraphRefs, arg.Supported, arg.ID)
+	return err
+}
+
+const setRepoMerger = `-- name: SetRepoMerger :exec
+UPDATE repos SET merger_node = ?1, merger_session = ?2 WHERE id = ?3
+`
+
+type SetRepoMergerParams struct {
+	MergerNode    string
+	MergerSession string
+	ID            string
+}
+
+func (q *Queries) SetRepoMerger(ctx context.Context, arg SetRepoMergerParams) error {
+	_, err := q.db.ExecContext(ctx, setRepoMerger, arg.MergerNode, arg.MergerSession, arg.ID)
 	return err
 }
 

@@ -216,3 +216,96 @@ func TestSessionNameFallsBackToID(t *testing.T) {
 		t.Fatalf("missing session error = %v; want sql.ErrNoRows", err)
 	}
 }
+
+func TestRepoMergerRegistrationIsReadCountedAndCleared(t *testing.T) {
+	q, _ := newTestQueries(t)
+	ctx := context.Background()
+	if _, err := q.RepoMergerSession(ctx, "r"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("unknown repo error = %v; want sql.ErrNoRows", err)
+	}
+	for _, session := range []string{"old", "new"} {
+		if err := q.RegisterRepoMerger(ctx, RegisterRepoMergerParams{ID: "r", DisplayName: "r", MergerNode: "n", MergerSession: session}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	previous, err := q.RepoMergerSession(ctx, "r")
+	if err != nil || previous != "new" {
+		t.Fatalf("merger = %q, %v", previous, err)
+	}
+	read := func() string {
+		t.Helper()
+		rows, err := q.ProjectMergers(ctx, "r")
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs, err := q.SessionRunsMerger(ctx, "new")
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := q.RegisteredMergerCount(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(rows, runs, n)
+	}
+	if got := read(); got != "[{r n new}] true 1" {
+		t.Fatalf("registered = %s", got)
+	}
+	if err := q.ClearRepoMerger(ctx, "r"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != "[] false 0" {
+		t.Fatalf("cleared = %s", got)
+	}
+	if err := q.SetRepoMerger(ctx, SetRepoMergerParams{ID: "r", MergerNode: "n2", MergerSession: "new"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != "[{r n2 new}] true 1" {
+		t.Fatalf("restored = %s", got)
+	}
+}
+
+func TestMergerEdgesLeaveAcceptanceAndOtherOwnersAlone(t *testing.T) {
+	q, db := newTestQueries(t)
+	ctx := context.Background()
+	exec(t, db, `INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES
+		('/delivery/merger','r','merges','m','rule'),('/delivery/caller','r','tests','',''),
+		('/delivery/merger','r','accepts','',''),('someone','r','reviews','',''),('/delivery/merger','other','merges','','')`)
+
+	steps, err := q.MergerStepEdges(ctx, "r")
+	if err != nil || len(steps) != 1 || steps[0] != (MergerStepEdgesRow{Source: "/delivery/merger", Kind: "merges", Mode: "m", Rule: "rule"}) {
+		t.Fatalf("merger steps = %+v, %v", steps, err)
+	}
+	routing, err := q.MergerRoutingEdges(ctx, "r")
+	if err != nil || len(routing) != 2 {
+		t.Fatalf("routing = %+v, %v", routing, err)
+	}
+	if err := q.DeleteMergerRoutingEdges(ctx, "r"); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range routing {
+		if err := q.RestoreEdge(ctx, RestoreEdgeParams(e)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := q.DeleteTargetEdges(ctx, DeleteTargetEdgesParams{Target: "r", Kind: "merges"}); err != nil {
+		t.Fatal(err)
+	}
+	left, err := Value(db, `SELECT group_concat(target||':'||kind) FROM (SELECT target,kind FROM graph_edges ORDER BY target,kind)`)
+	if err != nil || left != "other:merges,r:accepts,r:reviews,r:tests" {
+		t.Fatalf("left = %q, %v", left, err)
+	}
+}
+
+func TestInsertBotAgentKeepsAnExistingAgent(t *testing.T) {
+	q, db := newTestQueries(t)
+	for _, name := range []string{"first", "second"} {
+		if err := q.InsertBotAgent(context.Background(), InsertBotAgentParams{ID: "app/as", DisplayName: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := Value(db, `SELECT display_name||'|'||role||'|'||tombstone FROM agents WHERE id='app/as'`)
+	if err != nil || got != "first|bot|0" {
+		t.Fatalf("agent = %q, %v", got, err)
+	}
+}

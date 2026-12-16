@@ -10,6 +10,7 @@ import (
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/temppath"
 )
@@ -339,15 +340,6 @@ func (r PruneResult) Any() bool {
 func (s *Store) Prune(r Retention) (PruneResult, error) {
 	var res PruneResult
 	now := s.now()
-	del := func(dst *int, query string, args ...any) error {
-		out, err := s.db.Exec(query, args...)
-		if err != nil {
-			return err
-		}
-		n, _ := out.RowsAffected()
-		*dst += int(n)
-		return nil
-	}
 	if r.Messages > 0 {
 		cut := now.Add(-r.Messages).UnixNano()
 		n, err := dbmessages.PruneDeliveries(s.db, cut)
@@ -399,10 +391,11 @@ func (s *Store) Prune(r Retention) (PruneResult, error) {
 		res.Events += int(n)
 	}
 	if r.WorkerRuns > 0 {
-		if err := del(&res.WorkerRuns, `DELETE FROM worker_runs WHERE ended_at < ?`,
-			now.Add(-r.WorkerRuns).Unix()); err != nil {
+		n, err := dbworkers.New(s.db).DeleteRunsEndedBefore(stmtCtx, now.Add(-r.WorkerRuns).Unix())
+		if err != nil {
 			return res, err
 		}
+		res.WorkerRuns += int(n)
 	}
 	if res.WorkerRuns > 0 {
 		if err := s.refreshPicker(); err != nil {
@@ -461,17 +454,14 @@ func (s *Store) RecordModelFailure(nodeID, harness, model string, failure ...str
 			authAt = s.now().UnixNano()
 		}
 	}
-	_, err := s.db.Exec(`INSERT INTO model_failures (node_id, harness, model, at, auth_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (node_id, harness, model) DO UPDATE SET at = excluded.at, auth_at = MAX(model_failures.auth_at, excluded.auth_at)`,
-		nodeID, harness, model, s.now().UnixNano(), authAt)
-	return err
+	return dbworkers.New(s.db).RecordModelFailure(stmtCtx, dbworkers.RecordModelFailureParams{
+		NodeID: nodeID, Harness: harness, Model: model, At: s.now().UnixNano(), AuthAt: authAt})
 }
 
 // RecordModelAuthFailure preserves sign-in blocking without a model failure penalty.
 func (s *Store) RecordModelAuthFailure(nodeID, harness, model string) error {
-	_, err := s.db.Exec(`INSERT INTO model_failures (node_id, harness, model, at, auth_at) VALUES (?, ?, ?, 0, ?)
-  ON CONFLICT (node_id, harness, model) DO UPDATE SET auth_at = MAX(model_failures.auth_at, excluded.auth_at)`, nodeID, harness, model, s.now().UnixNano())
-	return err
+	return dbworkers.New(s.db).RecordModelAuthFailure(stmtCtx, dbworkers.RecordModelAuthFailureParams{
+		NodeID: nodeID, Harness: harness, Model: model, AuthAt: s.now().UnixNano()})
 }
 
 // RecordQuotaBlock notes that a worker run on a node reported a window of a
@@ -481,52 +471,38 @@ func (s *Store) RecordQuotaBlock(nodeID string, b protocol.QuotaBlock, detail st
 	if len(detail) > 300 {
 		detail = detail[:300]
 	}
-	_, err := s.db.Exec(`INSERT INTO quota_blocks (node_id, provider, window_id, window_label, resets_at, detail, at) VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (node_id, provider, window_id) DO UPDATE SET window_label = excluded.window_label, resets_at = excluded.resets_at,
-		detail = excluded.detail, at = excluded.at`,
-		nodeID, b.Provider, b.WindowID, b.WindowLabel, b.Until.Unix(), detail, s.now().Unix())
-	return err
+	return dbworkers.New(s.db).RecordQuotaBlock(stmtCtx, dbworkers.RecordQuotaBlockParams{
+		NodeID: nodeID, Provider: b.Provider, WindowID: b.WindowID, WindowLabel: b.WindowLabel,
+		ResetsAt: b.Until.Unix(), Detail: detail, At: s.now().Unix()})
 }
 
 // QuotaBlocks returns the quota blocks of a node that are in force now.
 func (s *Store) QuotaBlocks(nodeID string) ([]protocol.QuotaBlock, error) {
-	rows, err := s.db.Query(`SELECT provider, window_id, window_label, resets_at, at FROM quota_blocks WHERE node_id = ? AND resets_at > ?`, nodeID, s.now().Unix())
+	rows, err := dbworkers.New(s.db).NodeQuotaBlocks(stmtCtx, dbworkers.NodeQuotaBlocksParams{NodeID: nodeID, ResetsAt: s.now().Unix()})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []protocol.QuotaBlock
-	for rows.Next() {
-		var b protocol.QuotaBlock
-		var until, at int64
-		if err := rows.Scan(&b.Provider, &b.WindowID, &b.WindowLabel, &until, &at); err != nil {
-			return nil, err
-		}
-		b.Until, b.Recorded = time.Unix(until, 0), time.Unix(at, 0)
-		out = append(out, b)
+	for _, r := range rows {
+		out = append(out, protocol.QuotaBlock{Provider: r.Provider, WindowID: r.WindowID, WindowLabel: r.WindowLabel,
+			Until: time.Unix(r.ResetsAt, 0), Recorded: time.Unix(r.At, 0)})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // FailedModels returns the models of a harness on a node that failed a worker
 // within protocol.ModelFailureHours, and when each last failed.
 func (s *Store) FailedModels(nodeID, harness string) (map[string]time.Time, error) {
-	rows, err := s.db.Query(`SELECT model, at FROM model_failures WHERE node_id = ? AND harness = ? AND at >= ?`,
-		nodeID, harness, s.now().Add(-protocol.ModelFailureHours*time.Hour).UnixNano())
+	rows, err := dbworkers.New(s.db).FailedModelTimes(stmtCtx, dbworkers.FailedModelTimesParams{
+		NodeID: nodeID, Harness: harness, At: s.now().Add(-protocol.ModelFailureHours * time.Hour).UnixNano()})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]time.Time{}
-	for rows.Next() {
-		var m string
-		var at int64
-		if err := rows.Scan(&m, &at); err != nil {
-			return nil, err
-		}
-		out[m] = time.Unix(0, at)
+	for _, r := range rows {
+		out[r.Model] = time.Unix(0, r.At)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // RecordModelSuccess notes that a worker on a node finished successfully
@@ -536,32 +512,24 @@ func (s *Store) RecordModelSuccess(nodeID, harness, model string) error {
 	if model == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`INSERT INTO model_failures (node_id, harness, model, at, success_at) VALUES (?, ?, ?, 0, ?)
-		ON CONFLICT (node_id, harness, model) DO UPDATE SET success_at = excluded.success_at`,
-		nodeID, harness, model, s.now().UnixNano())
-	return err
+	return dbworkers.New(s.db).RecordModelSuccess(stmtCtx, dbworkers.RecordModelSuccessParams{
+		NodeID: nodeID, Harness: harness, Model: model, SuccessAt: s.now().UnixNano()})
 }
 
 // SucceededModels returns the models of a harness on a node that finished a
 // worker successfully within protocol.ModelSuccessDays, and when each last
 // did.
 func (s *Store) SucceededModels(nodeID, harness string) (map[string]time.Time, error) {
-	rows, err := s.db.Query(`SELECT model, success_at FROM model_failures WHERE node_id = ? AND harness = ? AND success_at > 0 AND success_at >= ?`,
-		nodeID, harness, s.now().Add(-protocol.ModelSuccessDays*24*time.Hour).UnixNano())
+	rows, err := dbworkers.New(s.db).SucceededModelTimes(stmtCtx, dbworkers.SucceededModelTimesParams{
+		NodeID: nodeID, Harness: harness, SuccessAt: s.now().Add(-protocol.ModelSuccessDays * 24 * time.Hour).UnixNano()})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]time.Time{}
-	for rows.Next() {
-		var m string
-		var at int64
-		if err := rows.Scan(&m, &at); err != nil {
-			return nil, err
-		}
-		out[m] = time.Unix(0, at)
+	for _, r := range rows {
+		out[r.Model] = time.Unix(0, r.SuccessAt)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // failedSet is the model IDs of a FailedModels result, as the ranked
@@ -593,26 +561,20 @@ type authIndex struct {
 
 func (s *Store) modelAuthIndex(nodeID, harness string) (authIndex, error) {
 	idx := authIndex{harness: harness, failed: map[string]int64{}, succeeded: map[string]int64{}}
-	rows, err := s.db.Query(`SELECT model, auth_at, success_at FROM model_failures WHERE node_id=? AND harness=? AND (auth_at>0 OR success_at>0)`, nodeID, harness)
+	rows, err := dbworkers.New(s.db).ModelAuthRows(stmtCtx, dbworkers.ModelAuthRowsParams{NodeID: nodeID, Harness: harness})
 	if err != nil {
 		return idx, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var m string
-		var failedAt, succeededAt int64
-		if err := rows.Scan(&m, &failedAt, &succeededAt); err != nil {
-			return idx, err
+	for _, r := range rows {
+		provider := protocol.ProfileProvider(harness, r.Model)
+		if r.SuccessAt > idx.succeeded[provider] {
+			idx.succeeded[provider] = r.SuccessAt
 		}
-		provider := protocol.ProfileProvider(harness, m)
-		if succeededAt > idx.succeeded[provider] {
-			idx.succeeded[provider] = succeededAt
-		}
-		if failedAt > idx.failed[provider] {
-			idx.failed[provider] = failedAt
+		if r.AuthAt > idx.failed[provider] {
+			idx.failed[provider] = r.AuthAt
 		}
 	}
-	return idx, rows.Err()
+	return idx, nil
 }
 
 func (a authIndex) blocked(model string) bool {

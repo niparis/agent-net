@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	dbtransfer "github.com/niparis/agent-net/internal/db/transfer"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -160,7 +161,7 @@ func (s *Service) beginTransfer(sender string, p protocol.TransferBegin, now tim
 	defer tx.Rollback()
 	q := dbtransfer.On(tx)
 	var enrolled int64
-	if enrolled, err = q.EnrolledNodeCount(stmtCtx, p.Receiver); err != nil {
+	if enrolled, err = dbnodes.On(tx).EnrolledNodeCount(stmtCtx, p.Receiver); err != nil {
 		return transferRow{}, err
 	}
 	if enrolled == 0 {

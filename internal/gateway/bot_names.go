@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	dbapps "github.com/niparis/agent-net/internal/db/apps"
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -107,7 +108,7 @@ func (s *Store) touchBotNamed(app App, raw string) (string, error) {
 	}
 	agent := app.ID + "/" + key
 	display := name + " (" + appName + ")"
-	if _, err = tx.Exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES(?,?,'bot',?,?,0) ON CONFLICT(id) DO NOTHING`, agent, display, now, now); err != nil {
+	if err = dborg.New(tx).InsertBotAgent(stmtCtx, dborg.InsertBotAgentParams{ID: agent, DisplayName: display, CreatedAt: now, UpdatedAt: now}); err != nil {
 		return "", err
 	}
 	id := protocol.NewID("s")

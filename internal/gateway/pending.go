@@ -33,30 +33,23 @@ func (s *Store) applyPending(agents []protocol.AgentView) error {
 			}
 		}
 	}
-	rows, err := s.db.Query(dbmessages.PendingQuery(scope), args...)
+	requests, err := dbmessages.PendingRequests(s.db, scope, args...)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
 	byID := make(map[string]int, len(agents))
 	for i := range agents {
 		byID[agents[i].SessionID] = i
 	}
-	for rows.Next() {
-		var id, from, to, fromName, toName string
-		var at int64
-		var waiting bool
-		if err := rows.Scan(&id, &from, &to, &at, &fromName, &toName, &waiting); err != nil {
-			return err
+	for _, r := range requests {
+		if i, ok := byID[r.From]; ok && r.Waiting {
+			agents[i].Pending = append(agents[i].Pending, protocol.PendingRequest{MessageID: r.ID, PeerID: r.To, PeerName: r.ToName, Since: r.At / int64(time.Second), Outgoing: true})
 		}
-		if i, ok := byID[from]; ok && waiting {
-			agents[i].Pending = append(agents[i].Pending, protocol.PendingRequest{MessageID: id, PeerID: to, PeerName: toName, Since: at / int64(time.Second), Outgoing: true})
-		}
-		if i, ok := byID[to]; ok {
-			agents[i].Pending = append(agents[i].Pending, protocol.PendingRequest{MessageID: id, PeerID: from, PeerName: fromName, Since: at / int64(time.Second)})
+		if i, ok := byID[r.To]; ok {
+			agents[i].Pending = append(agents[i].Pending, protocol.PendingRequest{MessageID: r.ID, PeerID: r.From, PeerName: r.FromName, Since: r.At / int64(time.Second)})
 		}
 	}
-	return rows.Err()
+	return nil
 }
 
 // pendingQuery derives the open requests of the agents, over an optional agent

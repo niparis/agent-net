@@ -7,6 +7,7 @@ import (
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
+	dbsettings "github.com/niparis/agent-net/internal/db/settings"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -115,8 +116,8 @@ func (s *Store) mayWithdrawAny(q interface {
 	if protocol.IsOwner(harness) {
 		return true, nil
 	}
-	var cto string
-	if err := q.QueryRow(`SELECT value FROM gateway_state WHERE key='cto_session'`).Scan(&cto); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	cto, err := dbsettings.CTOSessionID(q)
+	if err != nil {
 		return false, err
 	}
 	return cto != "" && actor == cto, nil

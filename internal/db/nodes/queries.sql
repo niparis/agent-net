@@ -229,3 +229,14 @@ SELECT detail FROM events WHERE kind = ? ORDER BY id;
 
 -- name: DeleteEventsBefore :execrows
 DELETE FROM events WHERE at < ?;
+
+-- sqlc leaves sqlc.arg as typed inside ORDER BY, so that one names the
+-- parameter by number.
+-- name: NodeNameByHostname :one
+SELECT CAST(COALESCE(NULLIF(display_name, ''), NULLIF(reported_hostname, ''), hostname) AS TEXT) AS name
+FROM nodes WHERE lower(reported_hostname) = lower(sqlc.arg(host)) OR lower(hostname) = lower(sqlc.arg(host))
+ORDER BY CASE WHEN lower(reported_hostname) = lower(?1) THEN 0 ELSE 1 END LIMIT 1;
+
+-- The receiver of a file upload must be an enrolled machine.
+-- name: EnrolledNodeCount :one
+SELECT COUNT(*) FROM nodes WHERE id = ? AND removed = 0 AND state = 'enrolled';

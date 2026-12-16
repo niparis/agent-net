@@ -5,7 +5,7 @@
 // queries.sql.go.
 //
 // The page reads, the counts and the picks by filter build their WHERE clause
-// at run time. sqlc cannot type that, so they stay in internal/gateway/friction.go.
+// at run time. sqlc cannot type that, so they are in dynamic.go.
 package friction
 
 //go:generate sh ../../../scripts/sqlc.sh generate

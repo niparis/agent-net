@@ -19,7 +19,10 @@ import (
 	storedb "github.com/niparis/agent-net/internal/db"
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
+	dbsettings "github.com/niparis/agent-net/internal/db/settings"
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
@@ -570,7 +573,7 @@ func (s *Store) upsertSession(q interface {
 	}
 	// A new progress report clears the stall mark without waiting for the
 	// minute sweep. A pending delivery keeps it until its ack.
-	_, err = q.Exec(sqlStalledReset, id, id, id)
+	err = dbsessions.ResetStalled(q, id)
 	if err != nil {
 		return "", false, err
 	}
@@ -643,8 +646,8 @@ func (s *Store) upsertSession(q interface {
 		s.event(q, "session.new", nodeID, id, "", sessionDetail(in, name))
 	}
 	if in.Worker != nil && in.Worker.StartRef != "" {
-		_, _ = q.Exec(`UPDATE worker_starts SET session_id=? WHERE ref=? AND node_id=? AND owner=? AND session_id=''`,
-			id, in.Worker.StartRef, nodeID, in.Worker.Owner)
+		_ = dbworkers.New(askDBX{q}).BindOwnerStartSession(stmtCtx, dbworkers.BindOwnerStartSessionParams{
+			SessionID: id, Ref: in.Worker.StartRef, NodeID: nodeID, Owner: in.Worker.Owner})
 	}
 	return id, fresh, nil
 }
@@ -722,32 +725,23 @@ func chooseSessionName(q interface {
 	base, worker := sessionBaseName(in), in.Worker != nil
 	used := map[string]bool{"CTO": true}
 	query, args := sessionNameQuery(nodeID, sessionID, in)
-	rows, err := q.Query(query, args...)
+	rows, err := dbsessions.NameRows(q, query, args...)
 	if err != nil {
 		return "", err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var name, node, harness, mode, workerJSON string
-		var online, pid int
-		if err := rows.Scan(&name, &online, &node, &harness, &mode, &pid, &workerJSON); err != nil {
-			return "", err
-		}
+	for _, r := range rows {
 		// Before the first TUI report there may be no foreground row to join.
 		// Ignore its SDK helpers, and repair a suffix they previously caused.
 		if in.Harness == "pi" && in.Mode == protocol.ModeForeground && in.PID > 0 &&
-			node == nodeID && harness == "pi" && mode == protocol.ModeBackground && pid == in.PID && workerJSON == "" {
-			if name == base {
+			r.NodeID == nodeID && r.Harness == "pi" && r.Mode == protocol.ModeBackground && r.PID == in.PID && r.Worker == "" {
+			if r.Name == base {
 				current = ""
 			}
 			continue
 		}
-		if online == 1 && name != "" {
-			used[name] = true
+		if r.Online == 1 && r.Name != "" {
+			used[r.Name] = true
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return "", err
 	}
 	if current != "" && !used[current] && (replaced || isAutomaticName(current, base, worker)) {
 		return current, nil
@@ -815,12 +809,12 @@ func (s *Store) SyncSessions(nodeID string, in []protocol.SessionInfo) ([]protoc
 		}
 		keep[id] = true
 		si.SessionID = id
-		var merger int
-		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE merger_session=?)`, id).Scan(&merger); err != nil {
+		merger, err := dborg.New(tx).SessionRunsMerger(stmtCtx, id)
+		if err != nil {
 			return nil, err
 		}
 		explicit := ""
-		if merger != 0 {
+		if merger {
 			explicit = "merger"
 		}
 		si.Type = protocol.SessionType(si.Harness, si.Worker, explicit)
@@ -1478,8 +1472,7 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 	if err != nil {
 		return msg, false, err
 	}
-	var ctoID string
-	err = tx.QueryRow(`SELECT COALESCE((SELECT value FROM gateway_state WHERE key = 'cto_session'), '')`).Scan(&ctoID)
+	ctoID, err := dbsettings.CTOSessionID(tx)
 	if err != nil {
 		return msg, false, err
 	}

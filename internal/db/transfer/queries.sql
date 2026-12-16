@@ -30,7 +30,3 @@ SELECT id, sender, receiver, name, size, sha256, part_size, parts, created_at, e
 SELECT id, sender, receiver, name, size, sha256, part_size, parts, created_at, expires_at, finished_at FROM transfers
 	WHERE receiver = ? AND finished_at <> 0 AND name IN (sqlc.slice(names)) ORDER BY created_at;
 
--- The receiver of an upload must be an enrolled machine. nodes has no domain
--- package yet, so this read lives here.
--- name: EnrolledNodeCount :one
-SELECT COUNT(*) FROM nodes WHERE id = ? AND removed = 0 AND state = 'enrolled';

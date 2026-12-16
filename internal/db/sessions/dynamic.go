@@ -639,3 +639,39 @@ func StallCandidates(q Querier) ([]StallCandidate, error) {
 	}
 	return out, rows.Err()
 }
+
+// ResetStalled runs StalledResetSQL for session id.
+func ResetStalled(q interface {
+	Exec(string, ...any) (sql.Result, error)
+}, id string) error {
+	_, err := q.Exec(StalledResetSQL, id, id, id)
+	return err
+}
+
+// NameRow is one row of a NameQuery.
+type NameRow struct {
+	Name          string
+	Online        int
+	NodeID        string
+	Harness, Mode string
+	PID           int
+	Worker        string
+}
+
+// NameRows reads the rows of a statement that NameQuery built.
+func NameRows(q Querier, query string, args ...any) ([]NameRow, error) {
+	rows, err := q.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []NameRow
+	for rows.Next() {
+		var r NameRow
+		if err := rows.Scan(&r.Name, &r.Online, &r.NodeID, &r.Harness, &r.Mode, &r.PID, &r.Worker); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

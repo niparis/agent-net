@@ -175,17 +175,8 @@ func (s *Store) storeOwnerNotice(db askDB, from, to, typ, ref, body string) (pro
 // dispatchOwnerItems dispatches stored owner items written inside a store
 // transaction.
 func (g *Gateway) dispatchOwnerItems(ctx context.Context) {
-	rows, err := g.store.db.Query(msgSelect+` WHERE m.state=? AND m.idem_key LIKE ?`, protocol.StateStored, ownerItemKeyPrefix+"%")
-	if err != nil {
-		return
-	}
-	var msgs []protocol.Message
-	for rows.Next() {
-		if m, err := scanMessage(rows); err == nil {
-			msgs = append(msgs, m)
-		}
-	}
-	rows.Close()
+	// What could be read goes out; the next call tries the rest.
+	msgs, _ := dbmessages.StoredByKeyPrefix(g.store.db, ownerItemKeyPrefix)
 	for _, m := range msgs {
 		g.dispatch(ctx, m)
 	}

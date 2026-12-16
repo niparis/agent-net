@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	dbfriction "github.com/niparis/agent-net/internal/db/friction"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -188,7 +189,7 @@ func TestFrictionFindWalksIndexInIDOrder(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			where, args := frictionFilter(tc.project, tc.area, tc.status, "", 0, 0)
-			q := `EXPLAIN QUERY PLAN SELECT ` + frictionCols + frictionFrom + where + ` ORDER BY f.id DESC LIMIT ?`
+			q := `EXPLAIN QUERY PLAN ` + dbfriction.PageSQL(where)
 			rows, err := s.db.Query(q, append(args, frictionDefaultLimit+1)...)
 			if err != nil {
 				t.Fatal(err)

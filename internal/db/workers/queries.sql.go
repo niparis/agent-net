@@ -27,6 +27,28 @@ func (q *Queries) AbandonStart(ctx context.Context, arg AbandonStartParams) erro
 	return err
 }
 
+const bindOwnerStartSession = `-- name: BindOwnerStartSession :exec
+UPDATE worker_starts SET session_id=?1
+WHERE ref=?2 AND node_id=?3 AND owner=?4 AND session_id=''
+`
+
+type BindOwnerStartSessionParams struct {
+	SessionID string
+	Ref       string
+	NodeID    string
+	Owner     string
+}
+
+func (q *Queries) BindOwnerStartSession(ctx context.Context, arg BindOwnerStartSessionParams) error {
+	_, err := q.db.ExecContext(ctx, bindOwnerStartSession,
+		arg.SessionID,
+		arg.Ref,
+		arg.NodeID,
+		arg.Owner,
+	)
+	return err
+}
+
 const bindStartSession = `-- name: BindStartSession :exec
 UPDATE worker_starts SET session_id=?1
 WHERE ref=?2 AND node_id=?3 AND session_id=''
@@ -124,6 +146,38 @@ func (q *Queries) BurnRuns(ctx context.Context, endedAt int64) ([]BurnRunsRow, e
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const callerHandbackSessions = `-- name: CallerHandbackSessions :many
+SELECT session_id FROM worker_runs WHERE ended_at>=? AND caller_session_id=? ORDER BY ended_at
+`
+
+type CallerHandbackSessionsParams struct {
+	EndedAt         int64
+	CallerSessionID string
+}
+
+func (q *Queries) CallerHandbackSessions(ctx context.Context, arg CallerHandbackSessionsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, callerHandbackSessions, arg.EndedAt, arg.CallerSessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var session_id string
+		if err := rows.Scan(&session_id); err != nil {
+			return nil, err
+		}
+		items = append(items, session_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -363,6 +417,18 @@ func (q *Queries) DeleteQueuedStart(ctx context.Context, id string) (sql.Result,
 	return q.db.ExecContext(ctx, deleteQueuedStart, id)
 }
 
+const deleteRunsEndedBefore = `-- name: DeleteRunsEndedBefore :execrows
+DELETE FROM worker_runs WHERE ended_at < ?
+`
+
+func (q *Queries) DeleteRunsEndedBefore(ctx context.Context, endedAt int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteRunsEndedBefore, endedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const dropQueuedStartsAfter = `-- name: DropQueuedStartsAfter :execresult
 DELETE FROM gateway_worker_queue
 WHERE CASE WHEN json_valid(request) THEN json_extract(request,'$.after') END=?1
@@ -437,6 +503,44 @@ func (q *Queries) EnqueueQueuedStart(ctx context.Context, arg EnqueueQueuedStart
 		arg.Request,
 		arg.CreatedAt,
 	)
+}
+
+const failedModelTimes = `-- name: FailedModelTimes :many
+SELECT model, at FROM model_failures WHERE node_id = ? AND harness = ? AND at >= ?
+`
+
+type FailedModelTimesParams struct {
+	NodeID  string
+	Harness string
+	At      int64
+}
+
+type FailedModelTimesRow struct {
+	Model string
+	At    int64
+}
+
+func (q *Queries) FailedModelTimes(ctx context.Context, arg FailedModelTimesParams) ([]FailedModelTimesRow, error) {
+	rows, err := q.db.QueryContext(ctx, failedModelTimes, arg.NodeID, arg.Harness, arg.At)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FailedModelTimesRow
+	for rows.Next() {
+		var i FailedModelTimesRow
+		if err := rows.Scan(&i.Model, &i.At); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const failedRunModels = `-- name: FailedRunModels :many
@@ -1059,6 +1163,44 @@ func (q *Queries) MarkStartUnknown(ctx context.Context, arg MarkStartUnknownPara
 	return err
 }
 
+const modelAuthRows = `-- name: ModelAuthRows :many
+SELECT model, auth_at, success_at FROM model_failures WHERE node_id=? AND harness=? AND (auth_at>0 OR success_at>0)
+`
+
+type ModelAuthRowsParams struct {
+	NodeID  string
+	Harness string
+}
+
+type ModelAuthRowsRow struct {
+	Model     string
+	AuthAt    int64
+	SuccessAt int64
+}
+
+func (q *Queries) ModelAuthRows(ctx context.Context, arg ModelAuthRowsParams) ([]ModelAuthRowsRow, error) {
+	rows, err := q.db.QueryContext(ctx, modelAuthRows, arg.NodeID, arg.Harness)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ModelAuthRowsRow
+	for rows.Next() {
+		var i ModelAuthRowsRow
+		if err := rows.Scan(&i.Model, &i.AuthAt, &i.SuccessAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nextQueuedStart = `-- name: NextQueuedStart :one
 SELECT id, caller, owner, request, created_at, seq FROM gateway_worker_queue
 WHERE seq>?1 ORDER BY seq LIMIT 1
@@ -1085,6 +1227,52 @@ func (q *Queries) NextQueuedStart(ctx context.Context, after int64) (NextQueuedS
 		&i.Seq,
 	)
 	return i, err
+}
+
+const nodeQuotaBlocks = `-- name: NodeQuotaBlocks :many
+SELECT provider, window_id, window_label, resets_at, at FROM quota_blocks WHERE node_id = ? AND resets_at > ?
+`
+
+type NodeQuotaBlocksParams struct {
+	NodeID   string
+	ResetsAt int64
+}
+
+type NodeQuotaBlocksRow struct {
+	Provider    string
+	WindowID    string
+	WindowLabel string
+	ResetsAt    int64
+	At          int64
+}
+
+func (q *Queries) NodeQuotaBlocks(ctx context.Context, arg NodeQuotaBlocksParams) ([]NodeQuotaBlocksRow, error) {
+	rows, err := q.db.QueryContext(ctx, nodeQuotaBlocks, arg.NodeID, arg.ResetsAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NodeQuotaBlocksRow
+	for rows.Next() {
+		var i NodeQuotaBlocksRow
+		if err := rows.Scan(
+			&i.Provider,
+			&i.WindowID,
+			&i.WindowLabel,
+			&i.ResetsAt,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const noticeBodiesForWorker = `-- name: NoticeBodiesForWorker :many
@@ -1599,6 +1787,105 @@ func (q *Queries) RecipientWorkerNode(ctx context.Context, id string) (Recipient
 	return i, err
 }
 
+const recordModelAuthFailure = `-- name: RecordModelAuthFailure :exec
+INSERT INTO model_failures (node_id, harness, model, at, auth_at) VALUES (?, ?, ?, 0, ?)
+ON CONFLICT (node_id, harness, model) DO UPDATE SET auth_at = MAX(model_failures.auth_at, excluded.auth_at)
+`
+
+type RecordModelAuthFailureParams struct {
+	NodeID  string
+	Harness string
+	Model   string
+	AuthAt  int64
+}
+
+func (q *Queries) RecordModelAuthFailure(ctx context.Context, arg RecordModelAuthFailureParams) error {
+	_, err := q.db.ExecContext(ctx, recordModelAuthFailure,
+		arg.NodeID,
+		arg.Harness,
+		arg.Model,
+		arg.AuthAt,
+	)
+	return err
+}
+
+const recordModelFailure = `-- name: RecordModelFailure :exec
+
+INSERT INTO model_failures (node_id, harness, model, at, auth_at) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (node_id, harness, model) DO UPDATE SET at = excluded.at, auth_at = MAX(model_failures.auth_at, excluded.auth_at)
+`
+
+type RecordModelFailureParams struct {
+	NodeID  string
+	Harness string
+	Model   string
+	At      int64
+	AuthAt  int64
+}
+
+// What the workers of a machine said about its models and quota.
+func (q *Queries) RecordModelFailure(ctx context.Context, arg RecordModelFailureParams) error {
+	_, err := q.db.ExecContext(ctx, recordModelFailure,
+		arg.NodeID,
+		arg.Harness,
+		arg.Model,
+		arg.At,
+		arg.AuthAt,
+	)
+	return err
+}
+
+const recordModelSuccess = `-- name: RecordModelSuccess :exec
+INSERT INTO model_failures (node_id, harness, model, at, success_at) VALUES (?, ?, ?, 0, ?)
+ON CONFLICT (node_id, harness, model) DO UPDATE SET success_at = excluded.success_at
+`
+
+type RecordModelSuccessParams struct {
+	NodeID    string
+	Harness   string
+	Model     string
+	SuccessAt int64
+}
+
+func (q *Queries) RecordModelSuccess(ctx context.Context, arg RecordModelSuccessParams) error {
+	_, err := q.db.ExecContext(ctx, recordModelSuccess,
+		arg.NodeID,
+		arg.Harness,
+		arg.Model,
+		arg.SuccessAt,
+	)
+	return err
+}
+
+const recordQuotaBlock = `-- name: RecordQuotaBlock :exec
+INSERT INTO quota_blocks (node_id, provider, window_id, window_label, resets_at, detail, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (node_id, provider, window_id) DO UPDATE SET window_label = excluded.window_label, resets_at = excluded.resets_at,
+detail = excluded.detail, at = excluded.at
+`
+
+type RecordQuotaBlockParams struct {
+	NodeID      string
+	Provider    string
+	WindowID    string
+	WindowLabel string
+	ResetsAt    int64
+	Detail      string
+	At          int64
+}
+
+func (q *Queries) RecordQuotaBlock(ctx context.Context, arg RecordQuotaBlockParams) error {
+	_, err := q.db.ExecContext(ctx, recordQuotaBlock,
+		arg.NodeID,
+		arg.Provider,
+		arg.WindowID,
+		arg.WindowLabel,
+		arg.ResetsAt,
+		arg.Detail,
+		arg.At,
+	)
+	return err
+}
+
 const resetStartingStarts = `-- name: ResetStartingStarts :exec
 UPDATE worker_starts SET state='open' WHERE state='starting'
 `
@@ -1926,6 +2213,44 @@ func (q *Queries) StoredPrices(ctx context.Context) ([]ModelPrice, error) {
 			&i.CacheWrite,
 			&i.UpdatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const succeededModelTimes = `-- name: SucceededModelTimes :many
+SELECT model, success_at FROM model_failures WHERE node_id = ? AND harness = ? AND success_at > 0 AND success_at >= ?
+`
+
+type SucceededModelTimesParams struct {
+	NodeID    string
+	Harness   string
+	SuccessAt int64
+}
+
+type SucceededModelTimesRow struct {
+	Model     string
+	SuccessAt int64
+}
+
+func (q *Queries) SucceededModelTimes(ctx context.Context, arg SucceededModelTimesParams) ([]SucceededModelTimesRow, error) {
+	rows, err := q.db.QueryContext(ctx, succeededModelTimes, arg.NodeID, arg.Harness, arg.SuccessAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SucceededModelTimesRow
+	for rows.Next() {
+		var i SucceededModelTimesRow
+		if err := rows.Scan(&i.Model, &i.SuccessAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

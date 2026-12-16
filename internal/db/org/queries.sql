@@ -320,3 +320,54 @@ DELETE FROM charter_values WHERE level='repo' AND scope = sqlc.arg(scope);
 
 -- name: TombstoneAgent :exec
 UPDATE agents SET tombstone=1, updated_at = sqlc.arg(updated_at) WHERE id = sqlc.arg(id);
+
+-- A Repo's merger registration and the routing edges it owns.
+
+-- name: RepoMergerSession :one
+SELECT merger_session FROM repos WHERE id = sqlc.arg(id);
+
+-- name: RegisterRepoMerger :exec
+INSERT INTO repos(id,display_name,created_at,updated_at,merger_node,merger_session)
+VALUES(sqlc.arg(id), sqlc.arg(display_name), sqlc.arg(created_at), sqlc.arg(updated_at), sqlc.arg(merger_node), sqlc.arg(merger_session))
+ON CONFLICT(id) DO UPDATE SET merger_node=excluded.merger_node,merger_session=excluded.merger_session;
+
+-- name: SetRepoMerger :exec
+UPDATE repos SET merger_node = sqlc.arg(merger_node), merger_session = sqlc.arg(merger_session) WHERE id = sqlc.arg(id);
+
+-- name: ClearRepoMerger :exec
+UPDATE repos SET merger_session='',merger_node='' WHERE id = sqlc.arg(id);
+
+-- name: RegisteredMergerCount :one
+SELECT COUNT(*) FROM repos WHERE merger_session<>'';
+
+-- name: ProjectMergers :many
+SELECT id,merger_node,merger_session FROM repos WHERE id = sqlc.arg(id) AND merger_session<>'';
+
+-- name: SessionRunsMerger :one
+SELECT EXISTS(SELECT 1 FROM repos WHERE merger_session = sqlc.arg(session)) AS merger;
+
+-- name: DeleteTargetEdges :exec
+DELETE FROM graph_edges WHERE target = sqlc.arg(target) AND kind = sqlc.arg(kind);
+
+-- name: MergerStepEdges :many
+SELECT source,kind,mode,rule FROM graph_edges
+WHERE target = sqlc.arg(target) AND source='/delivery/merger' AND kind<>'accepts';
+
+-- name: MergerRoutingEdges :many
+SELECT source,target,kind,mode,rule,source_kind,target_kind FROM graph_edges
+WHERE target = sqlc.arg(target) AND source IN ('/delivery/merger','/delivery/caller') AND kind<>'accepts';
+
+-- name: DeleteMergerRoutingEdges :exec
+DELETE FROM graph_edges
+WHERE target = sqlc.arg(target) AND source IN ('/delivery/merger','/delivery/caller') AND kind<>'accepts';
+
+-- name: RestoreEdge :exec
+INSERT INTO graph_edges(source,target,kind,mode,rule,source_kind,target_kind) VALUES(
+  sqlc.arg(source), sqlc.arg(target), sqlc.arg(kind), sqlc.arg(mode), sqlc.arg(rule), sqlc.arg(source_kind), sqlc.arg(target_kind));
+
+-- A named bot app's node. Its name is the first one it was made with.
+
+-- name: InsertBotAgent :exec
+INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone)
+VALUES(sqlc.arg(id), sqlc.arg(display_name), 'bot', sqlc.arg(created_at), sqlc.arg(updated_at),0)
+ON CONFLICT(id) DO NOTHING;
