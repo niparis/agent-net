@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strings"
 
+	storedb "github.com/niparis/agent-net/internal/db"
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
@@ -24,29 +25,6 @@ type askDB interface {
 	Exec(string, ...any) (sql.Result, error)
 	Query(string, ...any) (*sql.Rows, error)
 	QueryRow(string, ...any) *sql.Row
-}
-
-// askDBX is an askDB seen through the context-first handle the messages domain
-// takes. A session store callback hands the plain interface (AskDB), and the
-// statements of internal/db/messages take the context one.
-type askDBX struct{ db askDB }
-
-func (a askDBX) ExecContext(_ context.Context, query string, args ...any) (sql.Result, error) {
-	return a.db.Exec(query, args...)
-}
-
-func (a askDBX) QueryContext(_ context.Context, query string, args ...any) (*sql.Rows, error) {
-	return a.db.Query(query, args...)
-}
-
-func (a askDBX) QueryRowContext(_ context.Context, query string, args ...any) *sql.Row {
-	return a.db.QueryRow(query, args...)
-}
-
-// PrepareContext is part of the generated handle interface and no messages
-// statement prepares. It never runs.
-func (a askDBX) PrepareContext(context.Context, string) (*sql.Stmt, error) {
-	return nil, errors.New("the messages domain does not prepare statements")
 }
 
 // agentNetSender is the reserved sender of gateway-generated messages.
@@ -146,7 +124,7 @@ func (s *Store) storeOwnerNotice(db askDB, from, to, typ, ref, body string) (pro
 	if ref != "" {
 		sum := sha256.Sum256([]byte(protocol.NormalizeAskText(body)))
 		key = ownerItemKeyPrefix + ref + ":" + hex.EncodeToString(sum[:6])
-		sent, err := dbmessages.NoticeByKey(askDBX{db}, from, key)
+		sent, err := dbmessages.NoticeByKey(storedb.On(db), from, key)
 		if err == nil {
 			return protocol.Message{ID: sent, From: from, To: to, Type: typ}, false, nil
 		}
@@ -163,7 +141,7 @@ func (s *Store) storeOwnerNotice(db askDB, from, to, typ, ref, body string) (pro
 		From: from, To: to, Type: typ, Body: body, IdempotencyKey: key,
 		CreatedAt: now, ExpiresAt: now.Add(protocol.DefaultTTL), State: protocol.StateStored,
 	}
-	if err := dbmessages.InsertNotification(askDBX{db}, m); err != nil {
+	if err := dbmessages.InsertNotification(storedb.On(db), m); err != nil {
 		return protocol.Message{}, false, err
 	}
 	if s.logf != nil {

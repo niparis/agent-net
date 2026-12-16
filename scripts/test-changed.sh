@@ -79,12 +79,14 @@
 # The default /var/folders path makes a unix socket path longer than the 104-byte
 # limit. A worker's sandbox blocks /private/tmp, so its own TMPDIR stays.
 #
-# The rule checker (tools/rulecheck, its own Go module) checks three rules on the
+# The rule checker (tools/rulecheck, its own Go module) checks four rules on the
 # changed packages: no test sleeps over 2 seconds (B4), no em dash in production
-# strings (B9), and no lock held across a gateway call beyond lockcall.baseline
-# (B12). It also checks the Markdown under docs/ when a file there changed. A
-# repository without tools/rulecheck has no rule checks. Its own tests run in CI,
-# with go -C tools/rulecheck test, so a change there is not run here.
+# strings (B9), no lock held across a gateway call beyond lockcall.baseline
+# (B12), and no raw SQL outside internal/db, internal/daemon and
+# internal/sqlitecache (B13, no allowlist). It also checks the Markdown under
+# docs/ when a file there changed. A repository without tools/rulecheck has no
+# rule checks. Its own tests run in CI, with go -C tools/rulecheck test, so a
+# change there is not run here.
 
 set -u
 
