@@ -34,20 +34,6 @@ func newTestStore(t *testing.T) (*Store, *testClock) {
 	if _, err := db.Exec(string(schema)); err != nil {
 		t.Fatal(err)
 	}
-	// The baseline schema stops at version 261. Apply the later migrations whose
-	// columns and tables the moved session SQL reads.
-	for _, ddl := range []string{
-		`ALTER TABLE sessions ADD COLUMN warning TEXT NOT NULL DEFAULT ''`,
-		`CREATE TABLE gateway_worker_queue (
- seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, caller TEXT NOT NULL, owner TEXT NOT NULL,
- request TEXT NOT NULL, created_at INTEGER NOT NULL
-)`,
-		`ALTER TABLE worker_starts ADD COLUMN request TEXT NOT NULL DEFAULT ''`,
-	} {
-		if _, err := db.Exec(ddl); err != nil {
-			t.Fatal(err)
-		}
-	}
 	c := &testClock{t: time.Unix(1_700_000_000, 0)}
 	return NewStore(db, StoreDeps{Now: c.Now}), c
 }

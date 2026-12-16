@@ -235,17 +235,11 @@ func TestScopesLifecycle(t *testing.T) {
 	}
 }
 
-func addFolderGoneColumn(t *testing.T, s *Store) {
-	t.Helper()
-	execSQL(t, s, `ALTER TABLE sessions ADD COLUMN folder_gone_at INTEGER NOT NULL DEFAULT 0`)
-}
-
 func TestKeepLeadAndFolderGone(t *testing.T) {
 	var logs []string
 	s := newTestStore(t, StoreDeps{Logf: func(event string, kv ...any) {
 		logs = append(logs, logLine(event, kv...))
 	}})
-	addFolderGoneColumn(t, s)
 	execSQL(t, s, `INSERT INTO agents(id,display_name,role,created_at,updated_at) VALUES('p','Project','',0,0),('m','Member','',0,0)`)
 	addRepo(t, s, "p", "p", "")
 	addSession(t, s, "s_old", "claude", "p", "p", "", true, 10)

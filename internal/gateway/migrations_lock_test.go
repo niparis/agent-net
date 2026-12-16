@@ -28,8 +28,8 @@ const (
 // wrong migration N+1 (v0.4.46 inserted one in the middle and the gateway
 // failed with "duplicate column name"). New migrations go at the end only.
 // testdata/migrations.lock holds one hash per migration, in order. Its first
-// 261 lines are the history that v0.6 squashed into schema.sql (decision
-// 0202); they stay as they are, and migrations[i] is locked at line 262+i.
+// 280 lines are the history that v0.6 squashed into schema.sql (decisions 0202
+// and 0232); they stay as they are, and migrations[i] is locked at line 281+i.
 func TestMigrationsAreAppendOnly(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile(migrationsLockPath)

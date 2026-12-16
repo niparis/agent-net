@@ -48,22 +48,22 @@ func openRawDB(t *testing.T, path string) *sql.DB {
 	return db
 }
 
-// testdata/schema_v261.golden is the listing of a new database made by the 261
-// historical migrations of v0.5.185 (commit 0d663c8bf). A new database made
+// testdata/schema_v280.golden is the listing of a new database made by the 280
+// historical migrations of v0.6.81 (commit 91d3250539). A new database made
 // from schema.sql must match it entry for entry.
-func TestBaselineSchemaMatchesTheMigratedV261Schema(t *testing.T) {
+func TestBaselineSchemaMatchesTheMigratedV280Schema(t *testing.T) {
 	t.Parallel()
 	s, err := openStoreWith(filepath.Join(t.TempDir(), "gateway.db"), storeOpen{migrations: []string{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	want, err := os.ReadFile("testdata/schema_v261.golden")
+	want, err := os.ReadFile("testdata/schema_v280.golden")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := schemaListing(t, s.db.w); got != string(want) {
-		t.Fatalf("the baseline schema differs from the migrated v261 schema:\n%s", firstDiff(got, string(want)))
+		t.Fatalf("the baseline schema differs from the migrated v280 schema:\n%s", firstDiff(got, string(want)))
 	}
 	if v, err := s.SchemaVersion(); err != nil || v != baselineSchemaVersion {
 		t.Fatalf("schema version = %d, %v; want %d", v, err, baselineSchemaVersion)
@@ -120,11 +120,16 @@ func TestBaselineSeedsTheCTOAndTheStateMarkers(t *testing.T) {
 		state[k] = v
 	}
 	rows.Close()
-	for k, v := range map[string]string{
+	want := map[string]string{
 		"graph_cutover_version": "", "graph_cutover_upgraded_at": "0", "graph_ref_gate": "0",
 		"cto_default_charter_v1": "accepts,refuses,escalate,rules", "cto_legacy_route_start": "",
 		"front_door_flush_v1": "0", "node_scopes_seeded": "1", "org_tree_built": "1", "worker_runs_version": "0",
-	} {
+		"settings_revision": "0",
+	}
+	if len(state) != len(want) {
+		t.Errorf("gateway_state holds %d keys, want the %d seeded ones: %v", len(state), len(want), state)
+	}
+	for k, v := range want {
 		if got, ok := state[k]; !ok || got != v {
 			t.Errorf("gateway_state %s = %q (present %t), want %q", k, got, ok, v)
 		}
@@ -132,6 +137,10 @@ func TestBaselineSeedsTheCTOAndTheStateMarkers(t *testing.T) {
 	// Migration 280 deletes the token of the dropped settings_token columns.
 	if _, ok := state["settings_network_token"]; ok {
 		t.Errorf("gateway_state still holds settings_network_token")
+	}
+	var agents int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM agents`).Scan(&agents); err != nil || agents != 1 {
+		t.Fatalf("agents rows = %d, %v; want only the CTO", agents, err)
 	}
 }
 
@@ -149,7 +158,7 @@ func TestBaselineSchemaIsLocked(t *testing.T) {
 	}
 }
 
-// A file already at version 261, as every v0.5.185 gateway left it, takes the
+// A file already at version 280, as every v0.6.81 gateway left it, takes the
 // steps after the baseline once and keeps its rows.
 func TestStoreAtBaselineOpensUnchanged(t *testing.T) {
 	t.Parallel()
@@ -192,6 +201,59 @@ func TestStoreAtBaselineOpensUnchanged(t *testing.T) {
 	}
 }
 
+// An empty file gets the v280 baseline, recorded as its one schema_version row.
+func TestEmptyFileGetsTheV280Baseline(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "gateway.db")
+	s, err := openStoreWith(path, storeOpen{migrations: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if v, err := s.SchemaVersion(); err != nil || v != 280 {
+		t.Fatalf("schema version = %d, %v; want 280", v, err)
+	}
+	var steps int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM schema_version`).Scan(&steps); err != nil || steps != 1 {
+		t.Fatalf("schema_version rows = %d, %v; want the one baseline row", steps, err)
+	}
+}
+
+// A file at version 280, as every v0.6.81 gateway left it, opens as itself:
+// the baseline is the newest version, so it needs no step and no backup.
+func TestStoreAtV280OpensAsItselfWithoutABackup(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := baselineDataDir(t, root)
+	s, err := openStoreWith(path, storeOpen{upgradeBackup: true, version: "v0.6.81", migrations: []string{}})
+	if err != nil {
+		t.Fatalf("a file at 280 did not open: %v", err)
+	}
+	defer s.Close()
+	if v, err := s.SchemaVersion(); err != nil || v != 280 {
+		t.Fatalf("schema version = %d, %v; want 280 unchanged", v, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "gateway-backups")); err == nil {
+		t.Fatal("a file already at the baseline got an upgrade backup")
+	}
+	want := baselineListing(t)
+	if got := schemaListing(t, s.db.w); got != want {
+		t.Fatalf("opening a 280 file changed its schema:\n%s", firstDiff(got, want))
+	}
+}
+
+// baselineListing is the schema listing a store at the current baseline has.
+func baselineListing(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "gateway.db")
+	s, err := openStoreWith(path, storeOpen{migrations: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	return schemaListing(t, s.db.w)
+}
+
 // writeSchemaVersion makes a file that claims version v and holds nothing else.
 func writeSchemaVersion(t *testing.T, path string, v int) {
 	t.Helper()
@@ -204,11 +266,11 @@ func writeSchemaVersion(t *testing.T, path string, v int) {
 	}
 }
 
-// The steps before the baseline are gone. A file from before v0.5.185 is
+// The steps before the baseline are gone. A file from before v0.6.81 is
 // refused untouched, and the error names the release that can upgrade it.
 func TestStoreOlderThanBaselineIsRefused(t *testing.T) {
 	t.Parallel()
-	for _, v := range []int{1, baselineSchemaVersion - 2, baselineSchemaVersion - 1} {
+	for _, v := range []int{1, 261, 279} {
 		path := filepath.Join(t.TempDir(), "gateway.db")
 		writeSchemaVersion(t, path, v)
 		s, err := openStore(path, nil)
@@ -216,8 +278,8 @@ func TestStoreOlderThanBaselineIsRefused(t *testing.T) {
 			s.Close()
 			t.Fatalf("version %d opened; want it refused", v)
 		}
-		if !strings.Contains(err.Error(), fmt.Sprintf("schema version %d is older", v)) || !strings.Contains(err.Error(), "install agent-net v0.5.185") {
-			t.Fatalf("version %d: error %q does not name the version and v0.5.185", v, err)
+		if !strings.Contains(err.Error(), fmt.Sprintf("schema version %d is older", v)) || !strings.Contains(err.Error(), "install agent-net v0.6.81") {
+			t.Fatalf("version %d: error %q does not name the version and v0.6.81", v, err)
 		}
 		var tables, top int
 		db := openRawDB(t, path)

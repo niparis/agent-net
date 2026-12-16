@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -88,33 +87,6 @@ func TestWave3RevisionContinuesFromTheStoredRevision(t *testing.T) {
 	result, err = s.WriteSettings([]SettingsChange{change}, "owner", "unchanged")
 	if err != nil || result.Revision != 43 {
 		t.Fatalf("no-op revision: %+v %v", result, err)
-	}
-}
-
-func TestWave3MigrationPreservesSettingsRows(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "gateway.db")
-	old, err := openStoreWith(path, storeOpen{migrations: migrations[:len(migrations)-1]})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := old.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('legacy','repo','alpha','slot','["old"]',17)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-	upgraded, err := OpenStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer upgraded.Close()
-	var value string
-	var revision int
-	if err := upgraded.db.QueryRow(`SELECT value,revision FROM setting_values WHERE key='legacy' AND level='repo' AND scope='alpha' AND item='slot'`).Scan(&value, &revision); err != nil || value != `["old"]` || revision != 17 {
-		t.Fatalf("legacy row: %s %d %v", value, revision, err)
-	}
-	if _, err := upgraded.db.Exec(`INSERT INTO setting_values(key,level,scope,value,revision) VALUES('machines.reserved','machine','node-a','true',18)`); err != nil {
-		t.Fatal(err)
 	}
 }
 

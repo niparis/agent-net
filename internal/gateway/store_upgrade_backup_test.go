@@ -69,8 +69,8 @@ func TestGatewayOpenWithoutPendingMigrationsWritesNoBackup(t *testing.T) {
 	}
 }
 
-// syntheticStep stands in for migration 262, the first step after the
-// baseline. No release has one yet.
+// syntheticStep stands in for migration 281, the first step after the
+// version 280 baseline. No release has one yet.
 var syntheticStep = []string{`CREATE TABLE synthetic_step (id INTEGER PRIMARY KEY);`}
 
 // baselineDataDir makes a gateway data folder whose store is at the baseline,

@@ -19,8 +19,8 @@ func TestVacuumRunsOnlyAboveTheFreePageThreshold(t *testing.T) {
 	}
 	defer s.Close()
 
-	// Migrations that drop tables leave free pages in a new store. Compact it
-	// first so the test starts from a database with none.
+	// Compact the file first so the test starts from a database with no free
+	// pages.
 	if _, err := s.db.Exec(`VACUUM`); err != nil {
 		t.Fatal(err)
 	}

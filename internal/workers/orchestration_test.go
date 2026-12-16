@@ -72,12 +72,6 @@ func openOrchestration(t *testing.T) *orchestration {
 	o := &orchestration{agents: map[string]protocol.AgentView{}, offline: map[string]bool{}}
 	base := openTestStore(t, nil)
 	o.db = base.db.(*sql.DB)
-	// The queue is a gateway migration, so the baseline schema lacks it.
-	if _, err := o.db.Exec(`CREATE TABLE gateway_worker_queue (
-		seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, caller TEXT NOT NULL, owner TEXT NOT NULL,
-		request TEXT NOT NULL, created_at INTEGER NOT NULL)`); err != nil {
-		t.Fatal(err)
-	}
 	storeDeps := base.deps
 	storeDeps.Agents = func(protocol.QueryAgents) ([]protocol.AgentView, error) { return nil, nil }
 	storeDeps.Settings = func() (settings.Snapshot, error) {
