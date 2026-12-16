@@ -302,11 +302,11 @@ Owner settings and their history.
 
 ### graph_outcomes
 
-- **Holds:** How one request between two nodes ended: a reply with an outcome (accept, reject, escalate or redirect), the reason and recommendation, whether the owner resolved it, and whether it was overruled (`overruled`, `overrule_message_id`).
-- **Written by:** `gateway/store.go`, `gateway/store_outcome.go`
-- **Read by:** `gateway/bot_tools.go`, `gateway/owner_answers.go`, `gateway/signal.go`, `gateway/store.go`, `gateway/store_outcome.go`, `gateway/store_record.go`
-- **Shown in:** TUI; tool `agent_message_reply`; CTO op `outcome_inbox`; CTO op `outcome_overrule`
-- **Kept:** Forever (messages are kept forever by default, so their outcomes are too).
+- **Holds:** The id of each message that the owner overruled (`overrule_message_id`), one row each. Migration 281 dropped every other column and the rows with no overrule id ([decision 0232](decisions/0232-v06-schema-baseline-at-280.md)).
+- **Written by:** none. No code writes the table after migration 281.
+- **Read by:** `gateway/message_owner_words.go`, `gateway/owner_words.go`
+- **Shown in:** none. The owner-words check uses the rows to leave an overruled message out of the owner's words.
+- **Kept:** Forever. No code deletes its rows.
 
 ### node_scopes
 

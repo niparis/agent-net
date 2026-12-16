@@ -158,7 +158,25 @@ var baselineSchema string
 // migrations are applied in order after the baseline: migrations[0] makes
 // version 281. Never edit one that has shipped; testdata/migrations.lock holds
 // one hash per migration, after the 280 lines of the squashed history.
-var migrations = []string{}
+var migrations = []string{
+	// 281: drops friction.digest_id and the three wide covering indexes that
+	// held it (decision 0231), and adds a slim index for each filter the page
+	// reads. Then rebuilds graph_outcomes down to overrule_message_id, the only
+	// column the owner-words check reads (decision 0232). The overrule rows are
+	// kept. The other rows have no reader, and they cannot share the one key.
+	`DROP INDEX friction_read;
+DROP INDEX friction_project_id;
+DROP INDEX friction_area_id;
+ALTER TABLE friction DROP COLUMN digest_id;
+CREATE INDEX friction_project_id ON friction(project, id DESC);
+CREATE INDEX friction_area_id ON friction(area, id DESC);
+CREATE INDEX friction_status_id ON friction(status, id DESC);
+CREATE TABLE graph_outcomes_new (overrule_message_id TEXT NOT NULL PRIMARY KEY);
+INSERT OR IGNORE INTO graph_outcomes_new(overrule_message_id)
+ SELECT overrule_message_id FROM graph_outcomes WHERE overrule_message_id<>'';
+DROP TABLE graph_outcomes;
+ALTER TABLE graph_outcomes_new RENAME TO graph_outcomes;`,
+}
 
 // stmtCacheSize is how many prepared statements the connection keeps. The
 // gateway runs a few hundred different statements.

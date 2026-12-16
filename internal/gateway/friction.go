@@ -114,8 +114,9 @@ func insertFrictionTx(tx *sql.Tx, q protocol.FrictionReportRequest, at int64) er
 
 // frictionFilter is the WHERE clause that a read, its counts and a mark share.
 // It filters on the current status, and an empty status filter matches all.
-// f.id>0 is always true for rowid rows and lets SQLite walk a covering index
-// on friction in id DESC order instead of scanning the table.
+// f.id>0 is always true. It lets every filter append with AND, so the page,
+// the counts and a mark share one clause. The index on a filter, not this
+// term, is what keeps the page read off the whole table.
 func frictionFilter(project, area, status, text string, since, id int64) (string, []any) {
 	where := " WHERE f.id>0"
 	var args []any

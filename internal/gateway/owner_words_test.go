@@ -212,7 +212,7 @@ func TestLegacyOverruleDoesNotBecomeOwnerWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.db.Exec(`INSERT INTO graph_outcomes(source,target,message_id,reply_id,outcome,reason,recommendation,at,resolution,overrule_message_id) VALUES('a','b','old-request','old-reply','reject','no','',?,'overrule',?)`, s.now().UnixNano(), m.ID)
+	_, err = s.db.Exec(`INSERT INTO graph_outcomes(overrule_message_id) VALUES(?)`, m.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
