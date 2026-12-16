@@ -202,3 +202,27 @@ func findCatalogTool(name string) *toolcatalog.Tool {
 	}
 	return nil
 }
+
+// requires is what keeps a worker off a machine without the tag, so both start
+// tools must hand it to the daemon.
+func TestAgentWorkerStartPassesRequires(t *testing.T) {
+	var got protocol.WorkerStartRequest
+	cs := connect(t, func(_ context.Context, method string, params any) (json.RawMessage, error) {
+		if method == "worker_start" {
+			got, _ = params.(protocol.WorkerStartRequest)
+			return json.RawMessage(`{"status":"accepted","start_id":"a_1","note":"starting"}`), nil
+		}
+		return json.RawMessage(`{}`), nil
+	})
+	for _, name := range []string{"agent_worker_start", "agent_worker_start_override"} {
+		got = protocol.WorkerStartRequest{}
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name,
+			Arguments: map[string]any{"task": "do it", "requires": []string{"godot"}}})
+		if err != nil || res.IsError {
+			t.Fatalf("%s: %v %+v", name, err, res)
+		}
+		if !reflect.DeepEqual(got.Requires, []string{"godot"}) {
+			t.Errorf("%s requires = %q, want [godot]", name, got.Requires)
+		}
+	}
+}

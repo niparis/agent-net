@@ -166,3 +166,24 @@ func TestQueuedStartLeavesTheQueueWhenItsMachinesAreReserved(t *testing.T) {
 		t.Fatalf("notice does not say why: %q", body)
 	}
 }
+
+// A start that waits is placed again from its stored request, so the tags it
+// asked for must be in that row.
+func TestQueuedStartKeepsRequiredTags(t *testing.T) {
+	t.Parallel()
+	r := openTagRig(t, map[string]int{})
+	r.machineSettings(t, map[string][]string{"n2": {"gpu"}})
+	r.c.deps.NodeLoads = func(time.Time) map[string]NodeLoad { return nil }
+	ans, err := r.start(t, protocol.WorkerStartFrame{WorkerStartRequest: protocol.WorkerStartRequest{Requires: []string{"gpu"}}})
+	if err != nil || !ans.Queued {
+		t.Fatalf("start with no room = %+v, %v", ans, err)
+	}
+	var raw string
+	if err := r.db.QueryRow(`SELECT request FROM gateway_worker_queue WHERE id=?`, ans.QueueID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var stored protocol.WorkerStartFrame
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil || len(stored.Requires) != 1 || stored.Requires[0] != "gpu" {
+		t.Fatalf("queued requires = %q, %v", stored.Requires, err)
+	}
+}
