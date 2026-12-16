@@ -150,3 +150,173 @@ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_
 
 -- name: SettingsRevision :one
 SELECT CAST(value AS INTEGER) AS revision FROM gateway_state WHERE key='settings_revision';
+
+-- Lifecycle writes. A repo is archived, an agent is tombstoned, and neither
+-- row is ever deleted (decision 0160).
+
+-- name: CreateRepo :exec
+INSERT INTO repos(id,display_name,created_at,updated_at)
+VALUES(sqlc.arg(id), sqlc.arg(display_name), sqlc.arg(created_at), sqlc.arg(updated_at));
+
+-- name: CreateAgent :exec
+INSERT INTO agents(id,display_name,role,created_at,updated_at)
+VALUES(sqlc.arg(id), sqlc.arg(display_name), sqlc.arg(role), sqlc.arg(created_at), sqlc.arg(updated_at));
+
+-- name: RepoArchived :one
+SELECT archived<>0 FROM repos WHERE id = sqlc.arg(id);
+
+-- name: AgentTombstoned :one
+SELECT tombstone<>0 FROM agents WHERE id = sqlc.arg(id);
+
+-- name: AgentIsBot :one
+SELECT EXISTS(SELECT 1 FROM agents WHERE id = sqlc.arg(id) AND role='bot');
+
+-- name: ArchiveRepo :exec
+UPDATE repos SET archived=1 WHERE id = sqlc.arg(id);
+
+-- name: UnarchiveRepo :exec
+UPDATE repos SET archived=0 WHERE id = sqlc.arg(id);
+
+-- name: SetAgentTombstone :exec
+UPDATE agents SET tombstone = sqlc.arg(tombstone), updated_at = sqlc.arg(updated_at)
+WHERE id = sqlc.arg(id);
+
+-- name: LifecycleEdgeRefs :many
+SELECT CAST(source || ' -> ' || target || ' (' || kind || ')' AS TEXT) AS ref
+FROM graph_edges
+WHERE (source_kind = sqlc.arg(kind) AND source = sqlc.arg(id))
+   OR (target_kind = sqlc.arg(kind) AND target = sqlc.arg(id))
+ORDER BY source,target,kind;
+
+-- name: LifecycleRepoSessionRefs :many
+SELECT id FROM sessions WHERE repo_id = CAST(sqlc.arg(id) AS TEXT) AND online=1 ORDER BY id;
+
+-- name: LifecycleRepoCheckoutRefs :many
+SELECT node_id FROM projects WHERE name = sqlc.arg(id) ORDER BY node_id,path;
+
+-- name: LifecycleRepoChangeRefs :many
+SELECT id FROM delivery_changes WHERE project = sqlc.arg(id) AND state IN ('open','merged') ORDER BY id;
+
+-- name: LifecycleRepoMergerRefs :many
+SELECT CAST(merger_node || ':' || merger_session AS TEXT) AS ref
+FROM repos WHERE id = sqlc.arg(id) AND merger_session<>'';
+
+-- name: LifecycleRepoWorkerRefs :many
+SELECT ref FROM worker_starts WHERE project = sqlc.arg(id) AND state='open' ORDER BY ref;
+
+-- name: LifecycleRepoLeadRefs :many
+SELECT id FROM repos WHERE lead_agent_id = CAST(sqlc.arg(id) AS TEXT) ORDER BY id;
+
+-- name: LifecycleAgentSessionRefs :many
+SELECT id FROM sessions WHERE agent_id = CAST(sqlc.arg(id) AS TEXT) AND online=1 ORDER BY id;
+
+-- name: LifecycleAgentTaskRefs :many
+SELECT CAST(change_id || ':' || step AS TEXT) AS ref
+FROM delivery_step_tasks WHERE owner_node = sqlc.arg(id) ORDER BY change_id,step;
+
+-- name: LifecycleAgentWorkerRefs :many
+SELECT ref FROM worker_starts WHERE caller_agent_id = CAST(sqlc.arg(id) AS TEXT) AND state='open' ORDER BY ref;
+
+-- name: RepoLive :one
+SELECT EXISTS(SELECT 1 FROM repos WHERE id = sqlc.arg(id) AND archived=0);
+
+-- name: SetNodeGraphRefs :exec
+UPDATE nodes SET graph_refs_supported = sqlc.arg(supported) WHERE id = sqlc.arg(id);
+
+-- name: AgentLeadSessions :many
+SELECT id, COALESCE(lead_session,'') AS lead_session FROM agents ORDER BY id;
+
+-- name: CharterValuesByLevel :many
+SELECT scope, attr, value FROM charter_values WHERE level = sqlc.arg(level);
+
+-- name: TypedEdges :many
+SELECT source, target, kind, mode, rule, source_kind, target_kind
+FROM graph_edges WHERE kind<>'reports_to'
+ORDER BY source_kind,source,target_kind,target,kind;
+
+-- name: GraphEdgesAll :many
+SELECT source, target, kind, mode, rule FROM graph_edges
+WHERE kind<>'reports_to' ORDER BY source,target,kind;
+
+-- name: EdgeModeRule :one
+SELECT mode, rule FROM graph_edges
+WHERE source = sqlc.arg(source) AND target = sqlc.arg(target) AND kind = sqlc.arg(kind);
+
+-- name: PutEdge :exec
+INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES(
+  sqlc.arg(source), sqlc.arg(target), sqlc.arg(kind), sqlc.arg(mode), sqlc.arg(rule))
+ON CONFLICT(source,target,kind) DO UPDATE SET mode=excluded.mode,rule=excluded.rule;
+
+-- name: DeleteEdge :exec
+DELETE FROM graph_edges
+WHERE source = sqlc.arg(source) AND target = sqlc.arg(target) AND kind = sqlc.arg(kind);
+
+-- name: EdgesToTarget :many
+SELECT source, mode, rule FROM graph_edges
+WHERE target = sqlc.arg(target) AND kind = sqlc.arg(kind) ORDER BY source;
+
+-- name: EdgeOwnerCount :one
+SELECT COUNT(*) FROM graph_edges
+WHERE target = sqlc.arg(target) AND kind = sqlc.arg(kind) AND source <> sqlc.arg(source);
+
+-- name: NodeEdgeCount :one
+SELECT COUNT(*) FROM graph_edges
+WHERE (source = sqlc.arg(name) OR target = sqlc.arg(name)) AND kind<>'reports_to';
+
+-- name: ExpireStepNotices :exec
+UPDATE messages SET state='expired' WHERE state IN ('stored','dispatched') AND id IN
+  (SELECT d.value FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id
+   JOIN json_each(t.notices) d
+   WHERE c.project = sqlc.arg(project) AND t.step = sqlc.arg(step)
+     AND t.for_step = sqlc.arg(for_step) AND t.after_merge = sqlc.arg(after_merge)
+     AND t.claimed_by='');
+
+-- name: ReassignStepTasks :exec
+UPDATE delivery_step_tasks SET owner_node = sqlc.arg(owner_node), urgent=1
+WHERE claimed_by='' AND step = sqlc.arg(step) AND for_step = sqlc.arg(for_step)
+  AND after_merge = sqlc.arg(after_merge)
+  AND change_id IN (SELECT id FROM delivery_changes WHERE project = sqlc.arg(project));
+
+-- name: LegacySettingValue :one
+SELECT value FROM setting_values
+WHERE key = sqlc.arg(key) AND level = sqlc.arg(level) AND scope = sqlc.arg(scope) AND item='';
+
+-- name: SessionNodeHarnessWorker :one
+SELECT node_id, harness, worker FROM sessions WHERE id = sqlc.arg(id);
+
+-- name: ArchiveSubagent :exec
+UPDATE sessions SET online=0, harness_lost=0,
+  archived_at=CASE WHEN archived_at=0 THEN sqlc.arg(archived_at) ELSE archived_at END
+WHERE id = sqlc.arg(id);
+
+-- name: SessionAgentAndRepo :one
+SELECT COALESCE(agent_id,'') AS agent_id, COALESCE(repo_id,'') AS repo_id
+FROM sessions WHERE id = sqlc.arg(id);
+
+-- name: SetSessionAgent :exec
+UPDATE sessions SET agent_id = sqlc.arg(agent_id) WHERE id = sqlc.arg(id);
+
+-- name: ClaimSessionAgent :exec
+UPDATE sessions SET agent_id = sqlc.arg(agent_id) WHERE id = sqlc.arg(id) AND agent_id IS NULL;
+
+-- name: UpsertLiveAgent :exec
+INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone)
+VALUES(sqlc.arg(id), sqlc.arg(display_name), sqlc.arg(role), sqlc.arg(created_at), sqlc.arg(updated_at),0)
+ON CONFLICT(id) DO UPDATE SET tombstone=0, updated_at=excluded.updated_at;
+
+-- name: UpsertMergerAgent :exec
+INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone)
+VALUES(sqlc.arg(id), sqlc.arg(display_name), 'merger', sqlc.arg(created_at), sqlc.arg(updated_at),0)
+ON CONFLICT(id) DO UPDATE SET role='merger',tombstone=0,updated_at=excluded.updated_at;
+
+-- name: AgentLeadSessionLive :one
+SELECT lead_session FROM agents WHERE id = sqlc.arg(id) AND tombstone=0;
+
+-- name: ClearRepoLeadsOfAgent :exec
+UPDATE repos SET lead_agent_id=NULL WHERE lead_agent_id = CAST(sqlc.arg(agent) AS TEXT);
+
+-- name: DeleteRepoCharterValues :exec
+DELETE FROM charter_values WHERE level='repo' AND scope = sqlc.arg(scope);
+
+-- name: TombstoneAgent :exec
+UPDATE agents SET tombstone=1, updated_at = sqlc.arg(updated_at) WHERE id = sqlc.arg(id);

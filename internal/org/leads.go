@@ -1,7 +1,10 @@
 package org
 
 import (
+	"context"
 	"database/sql"
+
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -37,14 +40,14 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 	if q.Lead != nil {
 		switch q.Lead.Kind {
 		case "session":
-			var agent, repo string
-			err = tx.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,'') FROM sessions WHERE id=?`, q.Lead.ID).Scan(&agent, &repo)
-			if err == sql.ErrNoRows || agent == "" {
+			row, err := dborg.New(tx).SessionAgentAndRepo(context.Background(), q.Lead.ID)
+			if err == sql.ErrNoRows || row.AgentID == "" {
 				return reject("session has no Agent")
 			}
 			if err != nil {
 				return err
 			}
+			agent, repo := row.AgentID, row.RepoID
 			if q.Ref.Kind == "repo" && repo != q.Ref.ID {
 				return reject("session is not in this Repo")
 			}
@@ -70,16 +73,18 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 	}
 	switch q.Ref.Kind {
 	case "repo":
-		err = tx.QueryRow(`SELECT `+repoTopAgentExpr+` FROM repos WHERE id=? AND archived=0`, q.Ref.ID).Scan(&old)
+		var top string
+		top, err = dborg.RepoTopAgentLive(tx, q.Ref.ID)
 		if err == sql.ErrNoRows {
 			return reject("unknown or archived Repo")
 		}
 		if err != nil {
 			return err
 		}
+		old = sql.NullString{String: top, Valid: true}
 		if q.Lead != nil {
 			var belongs bool
-			err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE id=? AND lead_agent_id=? UNION ALL SELECT 1 FROM sessions WHERE repo_id=? AND agent_id=?)`, q.Ref.ID, lead, q.Ref.ID, lead).Scan(&belongs)
+			belongs, err = dborg.LeadBelongsInRepo(tx, q.Ref.ID, lead)
 			if err != nil {
 				return err
 			}
@@ -87,9 +92,9 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 				return reject("lead Agent has no session in this Repo")
 			}
 		}
-		_, err = tx.Exec(`UPDATE repos SET lead_agent_id=? WHERE id=?`, StoredLead(lead), q.Ref.ID)
+		err = dborg.SetRepoLead(tx, q.Ref.ID, StoredLead(lead))
 	case "agent":
-		err = tx.QueryRow(`SELECT lead_session FROM agents WHERE id=? AND tombstone=0`, q.Ref.ID).Scan(&old)
+		old, err = dborg.New(tx).AgentLeadSessionLive(context.Background(), q.Ref.ID)
 		if err == sql.ErrNoRows {
 			return reject("unknown or inactive Agent")
 		}
@@ -118,8 +123,8 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 	// once it leads no other one; the pin would name a session from the place
 	// it just left.
 	if q.Ref.Kind != "agent" && old.String != "" && old.String != newLead {
-		var before, after string
-		if err = tx.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, old.String).Scan(&before); err != nil && err != sql.ErrNoRows {
+		before, err := dborg.AgentLeadPinValue(tx, old.String)
+		if err != nil && err != sql.ErrNoRows {
 			return err
 		}
 		if err = s.KeepLeadTx(tx, old.String); err != nil {
@@ -127,13 +132,14 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 		}
 		// A lead session that lost its place is stood down for the new
 		// lead's session, so its late messages reach the new lead.
-		if err = tx.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, old.String).Scan(&after); err != nil && err != sql.ErrNoRows {
+		after, err := dborg.AgentLeadPinValue(tx, old.String)
+		if err != nil && err != sql.ErrNoRows {
 			return err
 		}
 		if before != "" && after == "" {
 			successor := ""
 			if newLead != "" {
-				if err = tx.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, newLead).Scan(&successor); err != nil && err != sql.ErrNoRows {
+				if successor, err = dborg.AgentLeadPinValue(tx, newLead); err != nil && err != sql.ErrNoRows {
 					return err
 				}
 			}
@@ -157,9 +163,8 @@ func (s *Store) memberTakesLeadAgentTx(tx *sql.Tx, ref protocol.GraphRef, sessio
 	if ref.Kind != "repo" || (agent != ref.ID+"-agent" && agent != ref.ID) {
 		return agent, nil
 	}
-	var place sql.NullString
-	err := tx.QueryRow(`SELECT `+repoTopAgentExpr+` FROM repos WHERE id=? AND archived=0`, ref.ID).Scan(&place)
-	if err == sql.ErrNoRows || place.String == "" || place.String == agent {
+	place, err := dborg.RepoTopAgentLive(tx, ref.ID)
+	if err == sql.ErrNoRows || place == "" || place == agent {
 		return agent, nil
 	}
 	if err != nil {
@@ -169,8 +174,8 @@ func (s *Store) memberTakesLeadAgentTx(tx *sql.Tx, ref protocol.GraphRef, sessio
 	if err != nil || leads {
 		return agent, err
 	}
-	if _, err = tx.Exec(`UPDATE sessions SET agent_id=? WHERE id=?`, place.String, session); err != nil {
+	if err = dborg.New(tx).SetSessionAgent(context.Background(), dborg.SetSessionAgentParams{AgentID: sql.NullString{String: place, Valid: true}, ID: session}); err != nil {
 		return agent, err
 	}
-	return place.String, nil
+	return place, nil
 }

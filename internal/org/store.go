@@ -1,7 +1,8 @@
-// Package org holds the org graph, charter, lifecycle and agent-scope SQL
-// store: the records, their charters, the edges between them and the history of
-// each write. The store owns the SQL; the gateway supplies the calls that reach
-// past it, such as the settings store and the graph's read cache.
+// Package org holds the org graph, charter, lifecycle and agent-scope store:
+// the records, their charters, the edges between them and the history of each
+// write. The statements live in internal/db/org; the gateway supplies the calls
+// that reach past the store, such as the settings store and the graph's read
+// cache.
 package org
 
 import (
@@ -384,9 +385,6 @@ const (
 	graphRefGateKey = "graph_ref_gate"
 )
 
-// graphRefGateSQL is a scalar subquery for SQL that tests the gate: '1' when on.
-const graphRefGateSQL = `(SELECT value FROM gateway_state WHERE key='` + graphRefGateKey + `')`
-
 // StateGet returns the value of key, and false when it is not set.
 func StateGet(q dborg.RowQueryer, key string) (string, bool, error) {
 	return dborg.StateValue(q, key)
@@ -486,10 +484,8 @@ func orgPairs(q Querier, query string, args ...any) (map[string]string, error) {
 // lead_agent_id follows the owner; an empty string is a cleared lead; any other
 // value is the lead.
 func RepoTopAgentOfSQL(repo string) string {
-	return `COALESCE((SELECT lead_agent_id FROM repos lr WHERE lr.id=` + repo + `),'')`
+	return dborg.RepoTopAgentOfSQL(repo)
 }
-
-var repoTopAgentExpr = RepoTopAgentOfSQL("repos.id")
 
 // StoredLead is the lead_agent_id value of a lead write. A cleared lead (nil)
 // is stored as NULL.

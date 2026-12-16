@@ -11,6 +11,60 @@ import (
 	"strings"
 )
 
+const agentIsBot = `-- name: AgentIsBot :one
+SELECT EXISTS(SELECT 1 FROM agents WHERE id = ?1 AND role='bot')
+`
+
+func (q *Queries) AgentIsBot(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, agentIsBot, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const agentLeadSessionLive = `-- name: AgentLeadSessionLive :one
+SELECT lead_session FROM agents WHERE id = ?1 AND tombstone=0
+`
+
+func (q *Queries) AgentLeadSessionLive(ctx context.Context, id string) (sql.NullString, error) {
+	row := q.db.QueryRowContext(ctx, agentLeadSessionLive, id)
+	var lead_session sql.NullString
+	err := row.Scan(&lead_session)
+	return lead_session, err
+}
+
+const agentLeadSessions = `-- name: AgentLeadSessions :many
+SELECT id, COALESCE(lead_session,'') AS lead_session FROM agents ORDER BY id
+`
+
+type AgentLeadSessionsRow struct {
+	ID          string
+	LeadSession string
+}
+
+func (q *Queries) AgentLeadSessions(ctx context.Context) ([]AgentLeadSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, agentLeadSessions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AgentLeadSessionsRow
+	for rows.Next() {
+		var i AgentLeadSessionsRow
+		if err := rows.Scan(&i.ID, &i.LeadSession); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const agentLive = `-- name: AgentLive :one
 
 SELECT EXISTS(SELECT 1 FROM agents WHERE id = ?1 AND tombstone=0) AS live
@@ -98,6 +152,17 @@ func (q *Queries) AgentSoleLedRepo(ctx context.Context, agent string) (string, e
 	return repo, err
 }
 
+const agentTombstoned = `-- name: AgentTombstoned :one
+SELECT tombstone<>0 FROM agents WHERE id = ?1
+`
+
+func (q *Queries) AgentTombstoned(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, agentTombstoned, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const agents = `-- name: Agents :many
 SELECT id, display_name, role, created_at, updated_at, tombstone
 FROM agents ORDER BY id
@@ -177,6 +242,31 @@ func (q *Queries) AllScopes(ctx context.Context) ([]NodeScope, error) {
 	return items, nil
 }
 
+const archiveRepo = `-- name: ArchiveRepo :exec
+UPDATE repos SET archived=1 WHERE id = ?1
+`
+
+func (q *Queries) ArchiveRepo(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, archiveRepo, id)
+	return err
+}
+
+const archiveSubagent = `-- name: ArchiveSubagent :exec
+UPDATE sessions SET online=0, harness_lost=0,
+  archived_at=CASE WHEN archived_at=0 THEN ?1 ELSE archived_at END
+WHERE id = ?2
+`
+
+type ArchiveSubagentParams struct {
+	ArchivedAt int64
+	ID         string
+}
+
+func (q *Queries) ArchiveSubagent(ctx context.Context, arg ArchiveSubagentParams) error {
+	_, err := q.db.ExecContext(ctx, archiveSubagent, arg.ArchivedAt, arg.ID)
+	return err
+}
+
 const botOrMergerRole = `-- name: BotOrMergerRole :one
 SELECT CAST(COALESCE((SELECT role FROM agents WHERE id = ?1 AND role IN ('bot','merger')),'') AS TEXT) AS role
 `
@@ -215,6 +305,39 @@ func (q *Queries) CharterValue(ctx context.Context, arg CharterValueParams) (str
 	var value string
 	err := row.Scan(&value)
 	return value, err
+}
+
+const charterValuesByLevel = `-- name: CharterValuesByLevel :many
+SELECT scope, attr, value FROM charter_values WHERE level = ?1
+`
+
+type CharterValuesByLevelRow struct {
+	Scope string
+	Attr  string
+	Value string
+}
+
+func (q *Queries) CharterValuesByLevel(ctx context.Context, level string) ([]CharterValuesByLevelRow, error) {
+	rows, err := q.db.QueryContext(ctx, charterValuesByLevel, level)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CharterValuesByLevelRow
+	for rows.Next() {
+		var i CharterValuesByLevelRow
+		if err := rows.Scan(&i.Scope, &i.Attr, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const charterValuesByScope = `-- name: CharterValuesByScope :many
@@ -307,6 +430,78 @@ func (q *Queries) CharterValuesInScopes(ctx context.Context, arg CharterValuesIn
 	return items, nil
 }
 
+const claimSessionAgent = `-- name: ClaimSessionAgent :exec
+UPDATE sessions SET agent_id = ?1 WHERE id = ?2 AND agent_id IS NULL
+`
+
+type ClaimSessionAgentParams struct {
+	AgentID sql.NullString
+	ID      string
+}
+
+func (q *Queries) ClaimSessionAgent(ctx context.Context, arg ClaimSessionAgentParams) error {
+	_, err := q.db.ExecContext(ctx, claimSessionAgent, arg.AgentID, arg.ID)
+	return err
+}
+
+const clearRepoLeadsOfAgent = `-- name: ClearRepoLeadsOfAgent :exec
+UPDATE repos SET lead_agent_id=NULL WHERE lead_agent_id = CAST(?1 AS TEXT)
+`
+
+func (q *Queries) ClearRepoLeadsOfAgent(ctx context.Context, agent string) error {
+	_, err := q.db.ExecContext(ctx, clearRepoLeadsOfAgent, agent)
+	return err
+}
+
+const createAgent = `-- name: CreateAgent :exec
+INSERT INTO agents(id,display_name,role,created_at,updated_at)
+VALUES(?1, ?2, ?3, ?4, ?5)
+`
+
+type CreateAgentParams struct {
+	ID          string
+	DisplayName string
+	Role        string
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
+func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) error {
+	_, err := q.db.ExecContext(ctx, createAgent,
+		arg.ID,
+		arg.DisplayName,
+		arg.Role,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const createRepo = `-- name: CreateRepo :exec
+
+INSERT INTO repos(id,display_name,created_at,updated_at)
+VALUES(?1, ?2, ?3, ?4)
+`
+
+type CreateRepoParams struct {
+	ID          string
+	DisplayName string
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
+// Lifecycle writes. A repo is archived, an agent is tombstoned, and neither
+// row is ever deleted (decision 0160).
+func (q *Queries) CreateRepo(ctx context.Context, arg CreateRepoParams) error {
+	_, err := q.db.ExecContext(ctx, createRepo,
+		arg.ID,
+		arg.DisplayName,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
 const deleteCharterValue = `-- name: DeleteCharterValue :exec
 DELETE FROM charter_values
 WHERE level = ?1 AND scope = ?2 AND attr = ?3
@@ -320,6 +515,22 @@ type DeleteCharterValueParams struct {
 
 func (q *Queries) DeleteCharterValue(ctx context.Context, arg DeleteCharterValueParams) error {
 	_, err := q.db.ExecContext(ctx, deleteCharterValue, arg.Level, arg.Scope, arg.Attr)
+	return err
+}
+
+const deleteEdge = `-- name: DeleteEdge :exec
+DELETE FROM graph_edges
+WHERE source = ?1 AND target = ?2 AND kind = ?3
+`
+
+type DeleteEdgeParams struct {
+	Source string
+	Target string
+	Kind   string
+}
+
+func (q *Queries) DeleteEdge(ctx context.Context, arg DeleteEdgeParams) error {
+	_, err := q.db.ExecContext(ctx, deleteEdge, arg.Source, arg.Target, arg.Kind)
 	return err
 }
 
@@ -339,6 +550,15 @@ func (q *Queries) DeleteLegacyCharterValues(ctx context.Context, arg DeleteLegac
 	return err
 }
 
+const deleteRepoCharterValues = `-- name: DeleteRepoCharterValues :exec
+DELETE FROM charter_values WHERE level='repo' AND scope = ?1
+`
+
+func (q *Queries) DeleteRepoCharterValues(ctx context.Context, scope string) error {
+	_, err := q.db.ExecContext(ctx, deleteRepoCharterValues, scope)
+	return err
+}
+
 const deleteScope = `-- name: DeleteScope :exec
 DELETE FROM node_scopes
 WHERE node = ?1 AND kind = ?2 AND over_ref = ?3
@@ -355,6 +575,453 @@ func (q *Queries) DeleteScope(ctx context.Context, arg DeleteScopeParams) error 
 	return err
 }
 
+const edgeModeRule = `-- name: EdgeModeRule :one
+SELECT mode, rule FROM graph_edges
+WHERE source = ?1 AND target = ?2 AND kind = ?3
+`
+
+type EdgeModeRuleParams struct {
+	Source string
+	Target string
+	Kind   string
+}
+
+type EdgeModeRuleRow struct {
+	Mode string
+	Rule string
+}
+
+func (q *Queries) EdgeModeRule(ctx context.Context, arg EdgeModeRuleParams) (EdgeModeRuleRow, error) {
+	row := q.db.QueryRowContext(ctx, edgeModeRule, arg.Source, arg.Target, arg.Kind)
+	var i EdgeModeRuleRow
+	err := row.Scan(&i.Mode, &i.Rule)
+	return i, err
+}
+
+const edgeOwnerCount = `-- name: EdgeOwnerCount :one
+SELECT COUNT(*) FROM graph_edges
+WHERE target = ?1 AND kind = ?2 AND source <> ?3
+`
+
+type EdgeOwnerCountParams struct {
+	Target string
+	Kind   string
+	Source string
+}
+
+func (q *Queries) EdgeOwnerCount(ctx context.Context, arg EdgeOwnerCountParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, edgeOwnerCount, arg.Target, arg.Kind, arg.Source)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const edgesToTarget = `-- name: EdgesToTarget :many
+SELECT source, mode, rule FROM graph_edges
+WHERE target = ?1 AND kind = ?2 ORDER BY source
+`
+
+type EdgesToTargetParams struct {
+	Target string
+	Kind   string
+}
+
+type EdgesToTargetRow struct {
+	Source string
+	Mode   string
+	Rule   string
+}
+
+func (q *Queries) EdgesToTarget(ctx context.Context, arg EdgesToTargetParams) ([]EdgesToTargetRow, error) {
+	rows, err := q.db.QueryContext(ctx, edgesToTarget, arg.Target, arg.Kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EdgesToTargetRow
+	for rows.Next() {
+		var i EdgesToTargetRow
+		if err := rows.Scan(&i.Source, &i.Mode, &i.Rule); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const expireStepNotices = `-- name: ExpireStepNotices :exec
+UPDATE messages SET state='expired' WHERE state IN ('stored','dispatched') AND id IN
+  (SELECT d.value FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id
+   JOIN json_each(t.notices) d
+   WHERE c.project = ?1 AND t.step = ?2
+     AND t.for_step = ?3 AND t.after_merge = ?4
+     AND t.claimed_by='')
+`
+
+type ExpireStepNoticesParams struct {
+	Project    string
+	Step       string
+	ForStep    string
+	AfterMerge int64
+}
+
+func (q *Queries) ExpireStepNotices(ctx context.Context, arg ExpireStepNoticesParams) error {
+	_, err := q.db.ExecContext(ctx, expireStepNotices,
+		arg.Project,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+	)
+	return err
+}
+
+const graphEdgesAll = `-- name: GraphEdgesAll :many
+SELECT source, target, kind, mode, rule FROM graph_edges
+WHERE kind<>'reports_to' ORDER BY source,target,kind
+`
+
+type GraphEdgesAllRow struct {
+	Source string
+	Target string
+	Kind   string
+	Mode   string
+	Rule   string
+}
+
+func (q *Queries) GraphEdgesAll(ctx context.Context) ([]GraphEdgesAllRow, error) {
+	rows, err := q.db.QueryContext(ctx, graphEdgesAll)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GraphEdgesAllRow
+	for rows.Next() {
+		var i GraphEdgesAllRow
+		if err := rows.Scan(
+			&i.Source,
+			&i.Target,
+			&i.Kind,
+			&i.Mode,
+			&i.Rule,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const legacySettingValue = `-- name: LegacySettingValue :one
+SELECT value FROM setting_values
+WHERE key = ?1 AND level = ?2 AND scope = ?3 AND item=''
+`
+
+type LegacySettingValueParams struct {
+	Key   string
+	Level string
+	Scope string
+}
+
+func (q *Queries) LegacySettingValue(ctx context.Context, arg LegacySettingValueParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, legacySettingValue, arg.Key, arg.Level, arg.Scope)
+	var value string
+	err := row.Scan(&value)
+	return value, err
+}
+
+const lifecycleAgentSessionRefs = `-- name: LifecycleAgentSessionRefs :many
+SELECT id FROM sessions WHERE agent_id = CAST(?1 AS TEXT) AND online=1 ORDER BY id
+`
+
+func (q *Queries) LifecycleAgentSessionRefs(ctx context.Context, id string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, lifecycleAgentSessionRefs, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lifecycleAgentTaskRefs = `-- name: LifecycleAgentTaskRefs :many
+SELECT CAST(change_id || ':' || step AS TEXT) AS ref
+FROM delivery_step_tasks WHERE owner_node = ?1 ORDER BY change_id,step
+`
+
+func (q *Queries) LifecycleAgentTaskRefs(ctx context.Context, id string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, lifecycleAgentTaskRefs, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		items = append(items, ref)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lifecycleAgentWorkerRefs = `-- name: LifecycleAgentWorkerRefs :many
+SELECT ref FROM worker_starts WHERE caller_agent_id = CAST(?1 AS TEXT) AND state='open' ORDER BY ref
+`
+
+func (q *Queries) LifecycleAgentWorkerRefs(ctx context.Context, id string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, lifecycleAgentWorkerRefs, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		items = append(items, ref)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lifecycleEdgeRefs = `-- name: LifecycleEdgeRefs :many
+SELECT CAST(source || ' -> ' || target || ' (' || kind || ')' AS TEXT) AS ref
+FROM graph_edges
+WHERE (source_kind = ?1 AND source = ?2)
+   OR (target_kind = ?1 AND target = ?2)
+ORDER BY source,target,kind
+`
+
+type LifecycleEdgeRefsParams struct {
+	Kind string
+	ID   string
+}
+
+func (q *Queries) LifecycleEdgeRefs(ctx context.Context, arg LifecycleEdgeRefsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, lifecycleEdgeRefs, arg.Kind, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		items = append(items, ref)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lifecycleRepoChangeRefs = `-- name: LifecycleRepoChangeRefs :many
+SELECT id FROM delivery_changes WHERE project = ?1 AND state IN ('open','merged') ORDER BY id
+`
+
+func (q *Queries) LifecycleRepoChangeRefs(ctx context.Context, id string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, lifecycleRepoChangeRefs, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lifecycleRepoCheckoutRefs = `-- name: LifecycleRepoCheckoutRefs :many
+SELECT node_id FROM projects WHERE name = ?1 ORDER BY node_id,path
+`
+
+func (q *Queries) LifecycleRepoCheckoutRefs(ctx context.Context, id string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, lifecycleRepoCheckoutRefs, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var node_id string
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lifecycleRepoLeadRefs = `-- name: LifecycleRepoLeadRefs :many
+SELECT id FROM repos WHERE lead_agent_id = CAST(?1 AS TEXT) ORDER BY id
+`
+
+func (q *Queries) LifecycleRepoLeadRefs(ctx context.Context, id string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, lifecycleRepoLeadRefs, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lifecycleRepoMergerRefs = `-- name: LifecycleRepoMergerRefs :many
+SELECT CAST(merger_node || ':' || merger_session AS TEXT) AS ref
+FROM repos WHERE id = ?1 AND merger_session<>''
+`
+
+func (q *Queries) LifecycleRepoMergerRefs(ctx context.Context, id string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, lifecycleRepoMergerRefs, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		items = append(items, ref)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lifecycleRepoSessionRefs = `-- name: LifecycleRepoSessionRefs :many
+SELECT id FROM sessions WHERE repo_id = CAST(?1 AS TEXT) AND online=1 ORDER BY id
+`
+
+func (q *Queries) LifecycleRepoSessionRefs(ctx context.Context, id string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, lifecycleRepoSessionRefs, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lifecycleRepoWorkerRefs = `-- name: LifecycleRepoWorkerRefs :many
+SELECT ref FROM worker_starts WHERE project = ?1 AND state='open' ORDER BY ref
+`
+
+func (q *Queries) LifecycleRepoWorkerRefs(ctx context.Context, id string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, lifecycleRepoWorkerRefs, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		items = append(items, ref)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const newestSessionOfAgent = `-- name: NewestSessionOfAgent :one
 SELECT s.id FROM sessions s
 WHERE s.agent_id = CAST(?1 AS TEXT) AND s.worker='' AND s.archived_at=0 AND s.replaced_by=''
@@ -367,6 +1034,18 @@ func (q *Queries) NewestSessionOfAgent(ctx context.Context, agent string) (strin
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const nodeEdgeCount = `-- name: NodeEdgeCount :one
+SELECT COUNT(*) FROM graph_edges
+WHERE (source = ?1 OR target = ?1) AND kind<>'reports_to'
+`
+
+func (q *Queries) NodeEdgeCount(ctx context.Context, name string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, nodeEdgeCount, name)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const nodeScopes = `-- name: NodeScopes :many
@@ -434,6 +1113,31 @@ func (q *Queries) PutCharterValue(ctx context.Context, arg PutCharterValueParams
 	return err
 }
 
+const putEdge = `-- name: PutEdge :exec
+INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES(
+  ?1, ?2, ?3, ?4, ?5)
+ON CONFLICT(source,target,kind) DO UPDATE SET mode=excluded.mode,rule=excluded.rule
+`
+
+type PutEdgeParams struct {
+	Source string
+	Target string
+	Kind   string
+	Mode   string
+	Rule   string
+}
+
+func (q *Queries) PutEdge(ctx context.Context, arg PutEdgeParams) error {
+	_, err := q.db.ExecContext(ctx, putEdge,
+		arg.Source,
+		arg.Target,
+		arg.Kind,
+		arg.Mode,
+		arg.Rule,
+	)
+	return err
+}
+
 const putScope = `-- name: PutScope :exec
 INSERT INTO node_scopes(node,kind,over_ref,note,set_by,set_at)
 VALUES(?1, ?2, ?3, ?4, ?5, ?6)
@@ -462,6 +1166,32 @@ func (q *Queries) PutScope(ctx context.Context, arg PutScopeParams) error {
 	return err
 }
 
+const reassignStepTasks = `-- name: ReassignStepTasks :exec
+UPDATE delivery_step_tasks SET owner_node = ?1, urgent=1
+WHERE claimed_by='' AND step = ?2 AND for_step = ?3
+  AND after_merge = ?4
+  AND change_id IN (SELECT id FROM delivery_changes WHERE project = ?5)
+`
+
+type ReassignStepTasksParams struct {
+	OwnerNode  string
+	Step       string
+	ForStep    string
+	AfterMerge int64
+	Project    string
+}
+
+func (q *Queries) ReassignStepTasks(ctx context.Context, arg ReassignStepTasksParams) error {
+	_, err := q.db.ExecContext(ctx, reassignStepTasks,
+		arg.OwnerNode,
+		arg.Step,
+		arg.ForStep,
+		arg.AfterMerge,
+		arg.Project,
+	)
+	return err
+}
+
 const repoAgentCount = `-- name: RepoAgentCount :one
 SELECT COUNT(*) FROM sessions s
 WHERE s.repo_id = CAST(?1 AS TEXT) AND s.online=1 AND s.worker=''
@@ -475,6 +1205,17 @@ func (q *Queries) RepoAgentCount(ctx context.Context, repoID string) (int64, err
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const repoArchived = `-- name: RepoArchived :one
+SELECT archived<>0 FROM repos WHERE id = ?1
+`
+
+func (q *Queries) RepoArchived(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, repoArchived, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const repoLedByAgent = `-- name: RepoLedByAgent :many
@@ -502,6 +1243,17 @@ func (q *Queries) RepoLedByAgent(ctx context.Context, agent string) ([]string, e
 		return nil, err
 	}
 	return items, nil
+}
+
+const repoLive = `-- name: RepoLive :one
+SELECT EXISTS(SELECT 1 FROM repos WHERE id = ?1 AND archived=0)
+`
+
+func (q *Queries) RepoLive(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, repoLive, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const repoMemberNames = `-- name: RepoMemberNames :many
@@ -604,6 +1356,23 @@ func (q *Queries) ScopeNote(ctx context.Context, arg ScopeNoteParams) (ScopeNote
 	row := q.db.QueryRowContext(ctx, scopeNote, arg.Node, arg.Kind, arg.OverRef)
 	var i ScopeNoteRow
 	err := row.Scan(&i.Note, &i.SetBy, &i.SetAt)
+	return i, err
+}
+
+const sessionAgentAndRepo = `-- name: SessionAgentAndRepo :one
+SELECT COALESCE(agent_id,'') AS agent_id, COALESCE(repo_id,'') AS repo_id
+FROM sessions WHERE id = ?1
+`
+
+type SessionAgentAndRepoRow struct {
+	AgentID string
+	RepoID  string
+}
+
+func (q *Queries) SessionAgentAndRepo(ctx context.Context, id string) (SessionAgentAndRepoRow, error) {
+	row := q.db.QueryRowContext(ctx, sessionAgentAndRepo, id)
+	var i SessionAgentAndRepoRow
+	err := row.Scan(&i.AgentID, &i.RepoID)
 	return i, err
 }
 
@@ -715,6 +1484,23 @@ func (q *Queries) SessionLimit(ctx context.Context, id string) (SessionLimitRow,
 	return i, err
 }
 
+const sessionNodeHarnessWorker = `-- name: SessionNodeHarnessWorker :one
+SELECT node_id, harness, worker FROM sessions WHERE id = ?1
+`
+
+type SessionNodeHarnessWorkerRow struct {
+	NodeID  string
+	Harness string
+	Worker  string
+}
+
+func (q *Queries) SessionNodeHarnessWorker(ctx context.Context, id string) (SessionNodeHarnessWorkerRow, error) {
+	row := q.db.QueryRowContext(ctx, sessionNodeHarnessWorker, id)
+	var i SessionNodeHarnessWorkerRow
+	err := row.Scan(&i.NodeID, &i.Harness, &i.Worker)
+	return i, err
+}
+
 const sessionPeerTrust = `-- name: SessionPeerTrust :one
 SELECT peer_trust FROM sessions WHERE id = ?1
 `
@@ -785,6 +1571,50 @@ func (q *Queries) SessionsNamed(ctx context.Context, name string) ([]SessionsNam
 	return items, nil
 }
 
+const setAgentTombstone = `-- name: SetAgentTombstone :exec
+UPDATE agents SET tombstone = ?1, updated_at = ?2
+WHERE id = ?3
+`
+
+type SetAgentTombstoneParams struct {
+	Tombstone int64
+	UpdatedAt int64
+	ID        string
+}
+
+func (q *Queries) SetAgentTombstone(ctx context.Context, arg SetAgentTombstoneParams) error {
+	_, err := q.db.ExecContext(ctx, setAgentTombstone, arg.Tombstone, arg.UpdatedAt, arg.ID)
+	return err
+}
+
+const setNodeGraphRefs = `-- name: SetNodeGraphRefs :exec
+UPDATE nodes SET graph_refs_supported = ?1 WHERE id = ?2
+`
+
+type SetNodeGraphRefsParams struct {
+	Supported int64
+	ID        string
+}
+
+func (q *Queries) SetNodeGraphRefs(ctx context.Context, arg SetNodeGraphRefsParams) error {
+	_, err := q.db.ExecContext(ctx, setNodeGraphRefs, arg.Supported, arg.ID)
+	return err
+}
+
+const setSessionAgent = `-- name: SetSessionAgent :exec
+UPDATE sessions SET agent_id = ?1 WHERE id = ?2
+`
+
+type SetSessionAgentParams struct {
+	AgentID sql.NullString
+	ID      string
+}
+
+func (q *Queries) SetSessionAgent(ctx context.Context, arg SetSessionAgentParams) error {
+	_, err := q.db.ExecContext(ctx, setSessionAgent, arg.AgentID, arg.ID)
+	return err
+}
+
 const settingsRevision = `-- name: SettingsRevision :one
 SELECT CAST(value AS INTEGER) AS revision FROM gateway_state WHERE key='settings_revision'
 `
@@ -794,6 +1624,114 @@ func (q *Queries) SettingsRevision(ctx context.Context) (int64, error) {
 	var revision int64
 	err := row.Scan(&revision)
 	return revision, err
+}
+
+const tombstoneAgent = `-- name: TombstoneAgent :exec
+UPDATE agents SET tombstone=1, updated_at = ?1 WHERE id = ?2
+`
+
+type TombstoneAgentParams struct {
+	UpdatedAt int64
+	ID        string
+}
+
+func (q *Queries) TombstoneAgent(ctx context.Context, arg TombstoneAgentParams) error {
+	_, err := q.db.ExecContext(ctx, tombstoneAgent, arg.UpdatedAt, arg.ID)
+	return err
+}
+
+const typedEdges = `-- name: TypedEdges :many
+SELECT source, target, kind, mode, rule, source_kind, target_kind
+FROM graph_edges WHERE kind<>'reports_to'
+ORDER BY source_kind,source,target_kind,target,kind
+`
+
+func (q *Queries) TypedEdges(ctx context.Context) ([]GraphEdge, error) {
+	rows, err := q.db.QueryContext(ctx, typedEdges)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GraphEdge
+	for rows.Next() {
+		var i GraphEdge
+		if err := rows.Scan(
+			&i.Source,
+			&i.Target,
+			&i.Kind,
+			&i.Mode,
+			&i.Rule,
+			&i.SourceKind,
+			&i.TargetKind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const unarchiveRepo = `-- name: UnarchiveRepo :exec
+UPDATE repos SET archived=0 WHERE id = ?1
+`
+
+func (q *Queries) UnarchiveRepo(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, unarchiveRepo, id)
+	return err
+}
+
+const upsertLiveAgent = `-- name: UpsertLiveAgent :exec
+INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone)
+VALUES(?1, ?2, ?3, ?4, ?5,0)
+ON CONFLICT(id) DO UPDATE SET tombstone=0, updated_at=excluded.updated_at
+`
+
+type UpsertLiveAgentParams struct {
+	ID          string
+	DisplayName string
+	Role        string
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
+func (q *Queries) UpsertLiveAgent(ctx context.Context, arg UpsertLiveAgentParams) error {
+	_, err := q.db.ExecContext(ctx, upsertLiveAgent,
+		arg.ID,
+		arg.DisplayName,
+		arg.Role,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const upsertMergerAgent = `-- name: UpsertMergerAgent :exec
+INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone)
+VALUES(?1, ?2, 'merger', ?3, ?4,0)
+ON CONFLICT(id) DO UPDATE SET role='merger',tombstone=0,updated_at=excluded.updated_at
+`
+
+type UpsertMergerAgentParams struct {
+	ID          string
+	DisplayName string
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
+func (q *Queries) UpsertMergerAgent(ctx context.Context, arg UpsertMergerAgentParams) error {
+	_, err := q.db.ExecContext(ctx, upsertMergerAgent,
+		arg.ID,
+		arg.DisplayName,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	return err
 }
 
 const visibleProjects = `-- name: VisibleProjects :many

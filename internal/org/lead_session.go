@@ -1,9 +1,11 @@
 package org
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -17,16 +19,14 @@ import (
 // be the lead session of the Agent given as its one argument: a lasting
 // session of that Agent, not archived or replaced, not the owner, the CTO, a
 // bot or a merger.
-var LeadCandidateSQL = LeadCandidateOfSQL("?")
+var LeadCandidateSQL = dborg.LeadCandidateSQL
 
 // LeadCandidateOfSQL is LeadCandidateSQL for the Agent the SQL expression
 // agent names, so the tree self-check reads the same condition in a join.
 // The test that merger_session is not empty lets SQLite use the partial
 // index repos_merger_session instead of scanning repos for each session.
 func LeadCandidateOfSQL(agent string) string {
-	return `s.agent_id=` + agent + ` AND s.worker='' AND s.archived_at=0 AND s.replaced_by=''
-	AND s.harness NOT IN ('owner','cto','bot')
-	AND NOT EXISTS(SELECT 1 FROM repos pm WHERE pm.merger_session=s.id AND pm.merger_session<>'')`
+	return dborg.LeadCandidateOfSQL(agent)
 }
 
 // keepLeadTx holds I1 for one Agent. An Agent that leads nothing has no lead
@@ -42,10 +42,7 @@ func (s *Store) KeepLeadTx(q ReadWriter, agent string) error {
 	if agent == "" || agent == "cto" {
 		return nil
 	}
-	var pin string
-	var gone bool
-	err := q.QueryRow(`SELECT COALESCE(a.lead_session,''), COALESCE(p.folder_gone_at<>0 AND p.online=0,0)
-		FROM agents a LEFT JOIN sessions p ON p.id=a.lead_session WHERE a.id=?`, agent).Scan(&pin, &gone)
+	pin, gone, err := dborg.AgentLeadPin(q, agent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -60,13 +57,9 @@ func (s *Store) KeepLeadTx(q ReadWriter, agent string) error {
 		if pin == "" {
 			return nil
 		}
-		_, err = q.Exec(`UPDATE agents SET lead_session=NULL WHERE id=?`, agent)
-		return err
+		return dborg.ClearAgentLeadSession(q, agent)
 	}
-	var next string
-	err = q.QueryRow(`SELECT s.id FROM sessions s WHERE `+LeadCandidateSQL+` AND s.online=1 AND s.stood_down=''
-		ORDER BY s.id=? DESC, s.id=COALESCE((SELECT replaced_by FROM sessions WHERE id=?),'') DESC,
-		s.owner_used_at DESC, s.created_at, s.id LIMIT 1`, agent, pin, pin).Scan(&next)
+	next, err := dborg.LeadCandidateSession(q, agent, pin)
 	if errors.Is(err, sql.ErrNoRows) && gone {
 		next, err = AdoptMemberSessionTx(q, agent)
 	}
@@ -74,12 +67,11 @@ func (s *Store) KeepLeadTx(q ReadWriter, agent string) error {
 		if pin == "" {
 			return nil
 		}
-		var kept bool
-		if err = q.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=? AND `+LeadCandidateSQL+`)`, pin, agent).Scan(&kept); err != nil || kept {
+		kept, err := dborg.LeadSessionStillCandidate(q, pin, agent)
+		if err != nil || kept {
 			return err
 		}
-		_, err = q.Exec(`UPDATE agents SET lead_session=NULL WHERE id=?`, agent)
-		return err
+		return dborg.ClearAgentLeadSession(q, agent)
 	}
 	if err != nil || next == pin {
 		return err
@@ -97,26 +89,18 @@ func (s *Store) KeepLeadTx(q ReadWriter, agent string) error {
 // into that Agent, so it can lead: the one the owner used last, else the
 // oldest. It returns sql.ErrNoRows when there is none.
 func AdoptMemberSessionTx(q ReadWriter, lead string) (string, error) {
-	var id string
-	err := q.QueryRow(`SELECT s.id FROM sessions s JOIN agents a ON a.id=s.agent_id
-		WHERE s.repo_id IN (SELECT id FROM repos WHERE archived=0 AND `+repoTopAgentExpr+`=?)
-		AND `+LeadCandidateOfSQL("a.id")+` AND s.online=1 AND s.stood_down=''
-		AND a.tombstone=0 AND a.role NOT IN ('cto','bot','merger') AND a.id NOT IN (`+LeadingAgentsSQL+`)
-		ORDER BY s.owner_used_at DESC, s.created_at, s.id LIMIT 1`, lead).Scan(&id)
+	id, err := dborg.MemberSessionToAdopt(q, lead)
 	if err != nil {
 		return "", err
 	}
-	_, err = q.Exec(`UPDATE sessions SET agent_id=? WHERE id=?`, lead, id)
+	err = dborg.AssignSessionAgent(q, id, lead)
 	return id, err
 }
 
 // takeGoneLeadTx runs for a session that just came online: it may be the first
 // one able to follow a lead whose folder is gone.
 func (s *Store) TakeGoneLeadTx(q ReadWriter, session string) error {
-	agents, err := AgentIDsQ(q, `SELECT a.id FROM sessions s
-		JOIN agents a ON a.id=s.agent_id OR a.id=(SELECT lead_agent_id FROM repos WHERE id=s.repo_id)
-		JOIN sessions p ON p.id=a.lead_session
-		WHERE s.id=? AND p.folder_gone_at<>0 AND p.online=0`, session)
+	agents, err := dborg.AgentsFollowingGoneLead(q, session)
 	if err != nil {
 		return err
 	}
@@ -128,43 +112,18 @@ func (s *Store) TakeGoneLeadTx(q ReadWriter, session string) error {
 	return nil
 }
 
-// AgentIDsQ reads a one-column list. It closes the rows before it returns, so
-// the caller may write in the same transaction.
-func AgentIDsQ(q ReadWriter, query string, args ...any) ([]string, error) {
-	rows, err := q.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
 // OfflineLeads lists the offline lead sessions of one machine, which only that
 // machine can check for a folder.
 func (s *Store) OfflineLeads(nodeID string) ([]protocol.OfflineLead, error) {
-	rows, err := s.db.Query(`SELECT DISTINCT p.id, p.cwd, p.folder_gone_at<>0 FROM agents a JOIN sessions p ON p.id=a.lead_session
-		WHERE a.id<>'cto' AND p.node_id=? AND p.online=0 AND p.cwd<>'' AND p.archived_at=0 AND p.replaced_by=''`, nodeID)
+	found, err := dborg.OfflineLeads(s.db, nodeID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []protocol.OfflineLead
-	for rows.Next() {
-		var l protocol.OfflineLead
-		if err := rows.Scan(&l.SessionID, &l.Cwd, &l.FolderGone); err != nil {
-			return nil, err
-		}
-		out = append(out, l)
+	for _, l := range found {
+		out = append(out, protocol.OfflineLead{SessionID: l.SessionID, Cwd: l.Cwd, FolderGone: l.FolderGone})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // ReportLeadFolders records what a machine found about the folders of its
@@ -183,19 +142,14 @@ func (s *Store) ReportLeadFolders(nodeID string, gone map[string]bool) error {
 		if isGone {
 			at = s.now().UnixNano()
 		}
-		res, err := tx.Exec(`UPDATE sessions SET folder_gone_at=? WHERE id=? AND node_id=? AND online=0 AND (folder_gone_at<>0)<>?
-			AND EXISTS(SELECT 1 FROM agents WHERE lead_session=sessions.id)`, at, session, nodeID, isGone)
+		changed, err := dborg.SetLeadFolderGone(tx, session, nodeID, isGone, at)
 		if err != nil {
 			return err
 		}
-		changed, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if changed == 0 || !isGone {
+		if !changed || !isGone {
 			continue
 		}
-		agents, err := AgentIDsQ(tx, `SELECT id FROM agents WHERE lead_session=?`, session)
+		agents, err := dborg.AgentsPinnedTo(tx, session)
 		if err != nil {
 			return err
 		}
@@ -210,8 +164,7 @@ func (s *Store) ReportLeadFolders(nodeID string, gone map[string]bool) error {
 
 // keepLeadOfSessionTx runs keepLeadTx for the Agent a session holds now.
 func (s *Store) KeepLeadOfSessionTx(q ReadWriter, session string) error {
-	var agent string
-	err := q.QueryRow(`SELECT COALESCE(agent_id,'') FROM sessions WHERE id=?`, session).Scan(&agent)
+	agent, err := dborg.SessionAgent(q, session)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -224,15 +177,11 @@ func (s *Store) KeepLeadOfSessionTx(q ReadWriter, session string) error {
 // LeadingAgentsSQL lists the Agents that lead something: the lead of a live
 // Repo (decision 0205). Only such an Agent gets a lead session pinned, and the
 // session tree (sessionParent) reads the same list.
-var LeadingAgentsSQL = `SELECT agent FROM (
-	SELECT ` + RepoTopAgentOfSQL("r.id") + ` AS agent FROM repos r WHERE r.archived=0)
-	WHERE agent IS NOT NULL AND agent<>''`
+var LeadingAgentsSQL = dborg.LeadingAgentsSQL
 
 // AgentLeadsAnythingQ says whether an Agent is in LeadingAgentsSQL.
 func AgentLeadsAnythingQ(q Querier, agent string) (bool, error) {
-	var leads bool
-	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM (`+LeadingAgentsSQL+`) WHERE agent=?)`, agent).Scan(&leads)
-	return leads, err
+	return dborg.AgentLeadsAnything(q, agent)
 }
 
 // LeadHeldQ says whether a lead Agent has a lead session that a new session
@@ -240,11 +189,7 @@ func AgentLeadsAnythingQ(q Querier, agent string) (bool, error) {
 // stopped or without its folder. An offline lead still counts, so a session started while the
 // lead is away joins as a member and does not take the lead (I2).
 func LeadHeldQ(q Querier, agent, excludeSession string) (bool, error) {
-	var held bool
-	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents a JOIN sessions s ON s.id=a.lead_session
-		WHERE a.id=? AND s.id<>? AND s.agent_id=a.id AND s.archived_at=0 AND s.replaced_by='' AND s.stood_down='' AND s.folder_gone_at=0)`,
-		agent, excludeSession).Scan(&held)
-	return held, err
+	return dborg.LeadHeld(q, agent, excludeSession)
 }
 
 // memberAgentTx returns the member Agent of a Repo (I2): the one it has
@@ -256,29 +201,23 @@ func (s *Store) MemberAgentTx(q ReadWriter, repoID, leadAgentID string) (string,
 		return existing, err
 	}
 	member := repoID + "-agent"
-	now := s.now().UnixNano()
-	_, err = q.Exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES(?,?,'',?,?,0)
-		ON CONFLICT(id) DO UPDATE SET tombstone=0,updated_at=excluded.updated_at`, member, member, now, now)
-	return member, err
+	return member, dborg.UpsertMemberAgent(q, member, s.now().UnixNano())
 }
 
 // MemberAgentQ is the member Agent a Repo already has: the Agent named like
 // the Repo, or "<repo>-agent", or another Agent already working in the Repo, as
 // long as it leads nothing. Empty when it has none.
 func MemberAgentQ(q Querier, repoID, leadAgentID string) (string, error) {
-	isMember := `a.tombstone=0 AND a.role NOT IN ('cto','bot','merger') AND a.id<>? AND a.id NOT IN (` + LeadingAgentsSQL + `)`
 	for _, cand := range []string{repoID, repoID + "-agent"} {
-		var ok bool
-		if err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents a WHERE a.id=? AND `+isMember+`)`, cand, leadAgentID).Scan(&ok); err != nil {
+		ok, err := dborg.MemberAgentExists(q, cand, leadAgentID)
+		if err != nil {
 			return "", err
 		}
 		if ok {
 			return cand, nil
 		}
 	}
-	var existing string
-	err := q.QueryRow(`SELECT a.id FROM agents a JOIN sessions s ON s.agent_id=a.id
-		WHERE s.repo_id=? AND s.worker='' AND `+isMember+` ORDER BY a.id LIMIT 1`, repoID, leadAgentID).Scan(&existing)
+	existing, err := dborg.MemberAgentOfRepo(q, repoID, leadAgentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -287,7 +226,7 @@ func MemberAgentQ(q Querier, repoID, leadAgentID string) (string, error) {
 
 // RepoLeadQ is the Repo's lead Agent and whether it already has a lead session.
 func RepoLeadQ(q Querier, repoID, excludeSession string) (lead string, held bool, err error) {
-	err = q.QueryRow(`SELECT COALESCE(lead_agent_id,'') FROM repos WHERE id=?`, repoID).Scan(&lead)
+	lead, err = dborg.RepoLeadAgent(q, repoID)
 	if errors.Is(err, sql.ErrNoRows) || lead == "" {
 		return "", false, nil
 	}
@@ -326,34 +265,19 @@ func (s *Store) NewSessionAgent(repoID string) (string, error) {
 // assignDefaultSessionAgentsQ gives the matching sessions with no Agent their
 // default Agent, and keeps I1 for each Agent it hands out.
 func (s *Store) AssignDefaultSessionAgentsQ(q ReadWriter, where string, args ...any) error {
-	rows, err := q.Query(`SELECT id, repo_id FROM sessions WHERE worker='' AND agent_id IS NULL AND repo_id IS NOT NULL AND repo_id<>'' AND `+where, args...)
+	targets, err := dborg.UnassignedSessions(q, where, args...)
 	if err != nil {
 		return err
 	}
-	type pair struct{ id, repo string }
-	var targets []pair
-	for rows.Next() {
-		var p pair
-		if err := rows.Scan(&p.id, &p.repo); err != nil {
-			rows.Close()
-			return err
-		}
-		targets = append(targets, p)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	rows.Close()
 	for _, t := range targets {
-		agent, err := s.DefaultSessionAgentQ(q, t.repo, t.id)
+		agent, err := s.DefaultSessionAgentQ(q, t.Repo, t.ID)
 		if err != nil {
 			return err
 		}
 		if agent == "" {
 			continue
 		}
-		if _, err := q.Exec(`UPDATE sessions SET agent_id=? WHERE id=? AND agent_id IS NULL`, agent, t.id); err != nil {
+		if err := dborg.AssignUnassignedSessionAgent(q, t.ID, agent); err != nil {
 			return err
 		}
 		if err := s.KeepLeadTx(q, agent); err != nil {
@@ -374,21 +298,21 @@ func (s *Store) ArchiveSubagentSession(nodeID, session string) error {
 		return err
 	}
 	defer tx.Rollback()
-	var node, harness, worker string
-	err = tx.QueryRow(`SELECT node_id,harness,worker FROM sessions WHERE id=?`, session).Scan(&node, &harness, &worker)
+	row, err := dborg.New(tx).SessionNodeHarnessWorker(context.Background(), session)
 	if errors.Is(err, sql.ErrNoRows) {
 		return reject("unknown session %s", session)
 	}
 	if err != nil {
 		return err
 	}
+	node, harness, worker := row.NodeID, row.Harness, row.Worker
 	if node != nodeID {
 		return reject("only the machine that holds a session can archive it as a subagent")
 	}
 	if harness != "agy" || worker != "" {
 		return reject("only an agy main conversation is archived as a subagent")
 	}
-	if _, err = tx.Exec(`UPDATE sessions SET online=0, harness_lost=0, archived_at=CASE WHEN archived_at=0 THEN ? ELSE archived_at END WHERE id=?`, s.now().UnixNano(), session); err != nil {
+	if err = dborg.New(tx).ArchiveSubagent(context.Background(), dborg.ArchiveSubagentParams{ArchivedAt: s.now().UnixNano(), ID: session}); err != nil {
 		return err
 	}
 	if err = s.KeepLeadOfSessionTx(tx, session); err != nil {
