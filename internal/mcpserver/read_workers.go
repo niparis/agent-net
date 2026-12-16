@@ -121,7 +121,7 @@ func roFindWorkers(ctx context.Context, call Caller, in roWorkersFindIn) (roWork
 	}
 	// A worker whose start failed is one row: the worker, marked failed.
 	failed := map[string]protocol.PendingStart{}
-	for _, s := range pending {
+	for _, s := range pending.Starts {
 		if s.State == protocol.StartFailed && s.SessionID != "" {
 			failed[s.SessionID] = s
 		}
@@ -157,7 +157,7 @@ func roFindWorkers(ctx context.Context, call Caller, in roWorkersFindIn) (roWork
 		}
 		rows = append(rows, row)
 	}
-	for _, s := range pending {
+	for _, s := range pending.Starts {
 		// A start with a worker record is that worker's row above.
 		if s.State == protocol.StartStarting && workers[s.SessionID] ||
 			s.State == protocol.StartFailed && s.SessionID != "" && failed[s.SessionID].ID != s.ID {
@@ -181,20 +181,22 @@ func roFindWorkers(ctx context.Context, call Caller, in roWorkersFindIn) (roWork
 		out.NextCursor = roEncodeCursor(roCursor{Tool: "agent_workers_find", Caller: caller.SessionID, Filters: filters, After: next})
 		out.Note = roPageNote("workers")
 	}
+	if pending.Unread != "" {
+		out.Note = strings.TrimSpace(out.Note + " Queued, starting and failed starts could not be read from the gateway (" +
+			pending.Unread + "), so this list may miss some.")
+	}
 	return out, nil
 }
 
 // roPendingStarts reads the starts that have no worker yet.
-func roPendingStarts(ctx context.Context, call Caller) ([]protocol.PendingStart, error) {
+func roPendingStarts(ctx context.Context, call Caller) (protocol.PendingStarts, error) {
+	var result protocol.PendingStarts
 	raw, err := call(ctx, protocol.MethodPendingStarts, struct{}{})
 	if err != nil {
-		return nil, err
+		return result, err
 	}
-	var result protocol.PendingStarts
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return nil, err
-	}
-	return result.Starts, nil
+	err = json.Unmarshal(raw, &result)
+	return result, err
 }
 
 func roPendingRow(s protocol.PendingStart, names map[string]string, full bool) roWorkerRow {

@@ -315,3 +315,34 @@ func TestWorkersFindShowsAQueuedStartThatFailed(t *testing.T) {
 		return row.State == "failed" && row.Title == "fix the till" && strings.Contains(row.Reason, "is not there")
 	})
 }
+
+// Without the gateway's starts the list still shows the workers and the starts
+// this machine knows, and says what may be missing.
+func TestWorkersFindListsWorkersWhenTheStartsCannotBeRead(t *testing.T) {
+	t.Parallel()
+	var gates taskGates
+	var reads atomic.Int32
+	_, pi, _, _ := startFindNode(t, gates.config, gatewayHook("query.starts", func(context.Context, int32) (json.RawMessage, bool, error) {
+		return nil, true, errNotConnected
+	}, &reads))
+	startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
+	judging := acceptedStartFor(t, pi, "first", "fix the till")
+
+	eventually(t, "the worker and the judging start are listed with a note", func() bool {
+		var out struct {
+			Items []foundStart `json:"items"`
+			Note  string       `json:"note"`
+		}
+		raw := pi.mustCall(protocol.MethodWorkersFind, map[string]any{})
+		t.Logf("agent_workers_find: %s", raw)
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		states := map[string]string{}
+		for _, row := range out.Items {
+			states[row.State] = row.ID
+		}
+		return len(out.Items) == 2 && states["running"] != "" && states["judging"] == judging &&
+			strings.Contains(out.Note, "could not be read") && strings.Contains(out.Note, "not connected to the gateway")
+	})
+}

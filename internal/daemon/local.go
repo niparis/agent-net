@@ -1656,7 +1656,7 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 		return callOptionalJSON[protocol.QueryPickQuota](ctx, d, "query.pick_quota", raw, "bad pick_quota params")
 
 	case protocol.MethodPendingStarts:
-		return d.pendingStarts(ctx)
+		return d.pendingStarts(ctx), nil
 
 	case "projects":
 		return callOptionalJSON[protocol.QueryProjects](ctx, d, "query.projects", raw, "bad projects params")

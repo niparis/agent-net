@@ -48,4 +48,7 @@ type PendingStart struct {
 // PendingStarts answers MethodPendingStarts and FrameQueryStarts.
 type PendingStarts struct {
 	Starts []PendingStart `json:"starts"`
+	// Unread says why the daemon could not read the gateway's starts. Starts
+	// then holds only what the daemon knows itself.
+	Unread string `json:"unread,omitempty"`
 }

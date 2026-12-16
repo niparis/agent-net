@@ -444,16 +444,18 @@ func (d *Daemon) startTarget(id string) (string, error) {
 }
 
 // pendingStarts lists the starts without a worker: the ones this daemon is
-// judging or saw fail, and the queued and failed ones the gateway holds.
-func (d *Daemon) pendingStarts(ctx context.Context) (protocol.PendingStarts, error) {
+// judging or saw fail, and the queued and failed ones the gateway holds. A
+// gateway that cannot be asked does not fail the call: the list of workers
+// must not depend on this read.
+func (d *Daemon) pendingStarts(ctx context.Context) protocol.PendingStarts {
 	held, err := decodeReply[protocol.PendingStarts](d.call(ctx, protocol.FrameQueryStarts, struct{}{}))
+	out := protocol.PendingStarts{Starts: []protocol.PendingStart{}}
 	// A gateway that does not know the frame holds nothing to add.
 	if err != nil && !strings.Contains(err.Error(), "unknown frame type") {
-		return protocol.PendingStarts{}, err
+		out.Unread, held.Starts = err.Error(), nil
 	}
 	d.acceptedMu.Lock()
 	defer d.acceptedMu.Unlock()
-	out := protocol.PendingStarts{Starts: []protocol.PendingStart{}}
 	seen := map[string]bool{}
 	for _, s := range held.Starts {
 		if d.cancelledSessions[s.SessionID] {
@@ -487,7 +489,7 @@ func (d *Daemon) pendingStarts(ctx context.Context) (protocol.PendingStarts, err
 		}
 		out.Starts = append(out.Starts, s)
 	}
-	return out, nil
+	return out
 }
 
 // startOfLocked finds the accepted start a gateway record is about. The caller
