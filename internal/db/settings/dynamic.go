@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 // RowQueryer is a caller that reads one row. The org package passes the gateway
@@ -38,4 +39,13 @@ func RepoLeadsBy(ctx context.Context, q DBTX, lead string) (map[string]string, e
 		out[repo] = agent
 	}
 	return out, rows.Err()
+}
+
+// CTOSessionID returns the registered CTO session, or "" when there is none.
+func CTOSessionID(q RowQueryer) (string, error) {
+	id, err := GatewayStateValue(q, "cto_session")
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
 }

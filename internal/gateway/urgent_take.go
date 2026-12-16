@@ -13,23 +13,17 @@ import (
 // files only with a normal delivery (decision 0054), so it waits for the turn
 // end like any held message.
 func (s *Store) heldUrgentFor(sessionID string) ([]protocol.Message, error) {
-	rows, err := s.db.Query(msgSelect+` WHERE m.recipient=? AND m.held_for_busy=1 AND m.urgent=1 AND m.state='stored'
-		AND m.batch_id='' AND m.expires_at>? ORDER BY m.created_at ASC, m.rowid ASC`, sessionID, s.now().UnixNano())
+	held, err := dbmessages.HeldUrgent(s.db, sessionID, s.now().UnixNano())
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []protocol.Message
-	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
-			return nil, err
-		}
+	for _, m := range held {
 		if len(m.Files) == 0 {
 			out = append(out, m)
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // claimHeld takes a message out of the busy hold. It is true for exactly one

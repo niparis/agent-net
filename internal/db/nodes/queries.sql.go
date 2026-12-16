@@ -174,6 +174,18 @@ func (q *Queries) DeleteProject(ctx context.Context, arg DeleteProjectParams) er
 	return err
 }
 
+const enrolledNodeCount = `-- name: EnrolledNodeCount :one
+SELECT COUNT(*) FROM nodes WHERE id = ? AND removed = 0 AND state = 'enrolled'
+`
+
+// The receiver of a file upload must be an enrolled machine.
+func (q *Queries) EnrolledNodeCount(ctx context.Context, id string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, enrolledNodeCount, id)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const eventDetails = `-- name: EventDetails :many
 SELECT detail FROM events WHERE kind = ? ORDER BY id
 `
@@ -708,6 +720,21 @@ func (q *Queries) NodeIDsByIDOrHostname(ctx context.Context, name string) ([]str
 		return nil, err
 	}
 	return items, nil
+}
+
+const nodeNameByHostname = `-- name: NodeNameByHostname :one
+SELECT CAST(COALESCE(NULLIF(display_name, ''), NULLIF(reported_hostname, ''), hostname) AS TEXT) AS name
+FROM nodes WHERE lower(reported_hostname) = lower(?1) OR lower(hostname) = lower(?1)
+ORDER BY CASE WHEN lower(reported_hostname) = lower(?1) THEN 0 ELSE 1 END LIMIT 1
+`
+
+// sqlc leaves sqlc.arg as typed inside ORDER BY, so that one names the
+// parameter by number.
+func (q *Queries) NodeNameByHostname(ctx context.Context, host string) (string, error) {
+	row := q.db.QueryRowContext(ctx, nodeNameByHostname, host)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const nodeRemoved = `-- name: NodeRemoved :one

@@ -1031,15 +1031,6 @@ func ExpireOriginals(q DBTX, id string) error {
 	return err
 }
 
-// ExpireStepNotices expires the queued step notices the WHERE clause picks.
-// The clause names delivery_step_tasks and delivery_changes, so it is built by
-// the delivery slice and passed in.
-func ExpireStepNotices(q DBTX, where string, args ...any) error {
-	_, err := q.ExecContext(context.Background(), `UPDATE messages SET state='expired' WHERE state IN ('stored','dispatched','failed') AND id IN
- (SELECT d.value FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id JOIN json_each(t.notices) d WHERE `+where+`)`, args...)
-	return err
-}
-
 // PruneDeliveries deletes the delivery rows older than cut, and the rows of the
 // messages older than it. sqlc reads created_at as ambiguous inside this
 // DELETE, and the text is unchanged, so it is here.
@@ -1059,4 +1050,50 @@ func PruneMessages(q DBTX, cut int64) (int64, error) {
 		return 0, err
 	}
 	return res.RowsAffected()
+}
+
+// StoredByKeyPrefix lists the stored messages whose idempotency key starts with
+// prefix. It reads through SelectSQL. A row that does not scan is left out, so
+// one bad row does not hold back the rest.
+func StoredByKeyPrefix(q rowsQuerier, prefix string) ([]protocol.Message, error) {
+	rows, err := q.Query(SelectSQL+` WHERE m.state=? AND m.idem_key LIKE ?`, protocol.StateStored, prefix+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []protocol.Message
+	for rows.Next() {
+		if m, err := ScanMessage(rows); err == nil {
+			out = append(out, m)
+		}
+	}
+	return out, rows.Err()
+}
+
+// PendingRequest is one row of PendingQuery. Waiting says the sender has done
+// nothing since it asked.
+type PendingRequest struct {
+	ID, From, To     string
+	At               int64
+	FromName, ToName string
+	Waiting          bool
+}
+
+// PendingRequests runs PendingQuery. args fill its two time bounds and then the
+// scope.
+func PendingRequests(q rowsQuerier, scope string, args ...any) ([]PendingRequest, error) {
+	rows, err := q.Query(PendingQuery(scope), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PendingRequest
+	for rows.Next() {
+		var r PendingRequest
+		if err := rows.Scan(&r.ID, &r.From, &r.To, &r.At, &r.FromName, &r.ToName, &r.Waiting); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }

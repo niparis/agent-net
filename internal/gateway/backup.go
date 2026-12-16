@@ -1,13 +1,14 @@
 package gateway
 
 import (
-	"database/sql"
 	"errors"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	storedb "github.com/niparis/agent-net/internal/db"
 )
 
 // Backup writes a consistent SQLite snapshot and the gateway keys. The
@@ -24,13 +25,7 @@ func (g *Gateway) Backup(dest string) (err error) {
 // backupStore keeps manual snapshots compact and safe while writes continue.
 func backupStore(dest, dataDir, dbPath string) error {
 	return backupStoreWithSnapshot(dest, dataDir, func(dst string) error {
-		snapshotDB, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=busy_timeout(5000)")
-		if err != nil {
-			return err
-		}
-		defer snapshotDB.Close()
-		_, err = snapshotDB.Exec(`VACUUM INTO ?`, dst)
-		return err
+		return storedb.VacuumInto(dbPath, dst)
 	})
 }
 
@@ -226,8 +221,7 @@ func RestoreBackup(backup, dest string) error {
 	return nil
 }
 func validateBackup(db *Store) error {
-	var result string
-	if err := db.db.QueryRow(`PRAGMA integrity_check`).Scan(&result); err != nil || result != "ok" {
+	if err := db.db.IntegrityCheck(); err != nil {
 		return errors.New("backup database integrity check failed")
 	}
 	return nil

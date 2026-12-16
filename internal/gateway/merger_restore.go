@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -30,38 +31,24 @@ func (s *Store) RestoreMergerRegistrations(project string, saved []protocol.Merg
 	}
 	// The shipped deletion trigger resets merger routing. Preserve those
 	// edges inside this transaction so their own guarded undo can run next.
-	type edge struct{ source, target, kind, mode, rule, sourceKind, targetKind string }
-	rows, err := tx.Query(`SELECT source,target,kind,mode,rule,source_kind,target_kind FROM graph_edges WHERE target=? AND source IN ('/delivery/merger','/delivery/caller') AND kind<>'accepts'`, project)
+	org := dborg.New(tx)
+	edges, err := org.MergerRoutingEdges(stmtCtx, project)
 	if err != nil {
 		return err
 	}
-	var edges []edge
-	for rows.Next() {
-		var e edge
-		if err := rows.Scan(&e.source, &e.target, &e.kind, &e.mode, &e.rule, &e.sourceKind, &e.targetKind); err != nil {
-			rows.Close()
-			return err
-		}
-		edges = append(edges, e)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
+	if err := org.ClearRepoMerger(stmtCtx, project); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE repos SET merger_session='',merger_node='' WHERE id=?`, project); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM graph_edges WHERE target=? AND source IN ('/delivery/merger','/delivery/caller') AND kind<>'accepts'`, project); err != nil {
+	if err := org.DeleteMergerRoutingEdges(stmtCtx, project); err != nil {
 		return err
 	}
 	for _, e := range edges {
-		if _, err := tx.Exec(`INSERT INTO graph_edges(source,target,kind,mode,rule,source_kind,target_kind) VALUES(?,?,?,?,?,?,?)`, e.source, e.target, e.kind, e.mode, e.rule, e.sourceKind, e.targetKind); err != nil {
+		if err := org.RestoreEdge(stmtCtx, dborg.RestoreEdgeParams(e)); err != nil {
 			return err
 		}
 	}
 	for _, q := range saved {
-		if _, err := tx.Exec(`UPDATE repos SET merger_node=?,merger_session=? WHERE id=?`, q.NodeID, q.SessionID, project); err != nil {
+		if err := org.SetRepoMerger(stmtCtx, dborg.SetRepoMergerParams{MergerNode: q.NodeID, MergerSession: q.SessionID, ID: project}); err != nil {
 			return err
 		}
 		// A restored merger gets the Agent and edge a started merger has.

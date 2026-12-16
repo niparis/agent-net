@@ -24,6 +24,7 @@ import (
 	dbapps "github.com/niparis/agent-net/internal/db/apps"
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/funnel"
@@ -1482,20 +1483,15 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if json.Unmarshal(raw, &p) != nil || !g.validToolOwner(nc, p.Owner) || p.Project == "" {
 			return nil, reject("owner and project required")
 		}
-		rows, err := st.db.Query(`SELECT id,merger_node,merger_session FROM repos WHERE id=? AND merger_session<>''`, p.Project)
+		rows, err := dborg.New(st.db).ProjectMergers(stmtCtx, p.Project)
 		if err != nil {
 			return nil, err
 		}
-		defer rows.Close()
 		out := []protocol.MergerSetRequest{}
-		for rows.Next() {
-			var q protocol.MergerSetRequest
-			if err := rows.Scan(&q.Project, &q.NodeID, &q.SessionID); err != nil {
-				return nil, err
-			}
-			out = append(out, q)
+		for _, r := range rows {
+			out = append(out, protocol.MergerSetRequest{Project: r.ID, NodeID: r.MergerNode, SessionID: r.MergerSession})
 		}
-		return out, rows.Err()
+		return out, nil
 	case "merger.set":
 		p, err := decodeOperator[protocol.MergerSetRequest](raw)
 		if err != nil {

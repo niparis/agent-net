@@ -1,9 +1,11 @@
 package workers
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -680,5 +682,91 @@ func TestWorkerRunLookupsMatchEachEntry(t *testing.T) {
 	if !lookups[2].Assessment.Valid || !strings.Contains(lookups[2].Assessment.String, "run_2 label") ||
 		!lookups[2].Notice.Valid || !strings.Contains(lookups[2].Notice.String, "second") {
 		t.Fatalf("third lookup = %+v", lookups[2])
+	}
+}
+
+func TestModelRecordsKeepTheNewestAuthFailureAndSuccessPerModel(t *testing.T) {
+	t.Parallel()
+	q, ctx := New(openTestDB(t)), context.Background()
+	for _, err := range []error{
+		q.RecordModelFailure(ctx, RecordModelFailureParams{NodeID: "n", Harness: "h", Model: "m", At: 10, AuthAt: 10}),
+		q.RecordModelFailure(ctx, RecordModelFailureParams{NodeID: "n", Harness: "h", Model: "m", At: 20}),
+		q.RecordModelAuthFailure(ctx, RecordModelAuthFailureParams{NodeID: "n", Harness: "h", Model: "m", AuthAt: 5}),
+		q.RecordModelSuccess(ctx, RecordModelSuccessParams{NodeID: "n", Harness: "h", Model: "m", SuccessAt: 30}),
+		q.RecordModelAuthFailure(ctx, RecordModelAuthFailureParams{NodeID: "n", Harness: "h", Model: "signin", AuthAt: 40}),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	failed, err := q.FailedModelTimes(ctx, FailedModelTimesParams{NodeID: "n", Harness: "h", At: 1})
+	if err != nil || len(failed) != 1 || failed[0].Model != "m" || failed[0].At != 20 {
+		t.Fatalf("failed = %+v, %v", failed, err)
+	}
+	succeeded, err := q.SucceededModelTimes(ctx, SucceededModelTimesParams{NodeID: "n", Harness: "h", SuccessAt: 1})
+	if err != nil || len(succeeded) != 1 || succeeded[0].SuccessAt != 30 {
+		t.Fatalf("succeeded = %+v, %v", succeeded, err)
+	}
+	auth, err := q.ModelAuthRows(ctx, ModelAuthRowsParams{NodeID: "n", Harness: "h"})
+	slices.SortFunc(auth, func(a, b ModelAuthRowsRow) int { return strings.Compare(a.Model, b.Model) })
+	if want := []ModelAuthRowsRow{{Model: "m", AuthAt: 10, SuccessAt: 30}, {Model: "signin", AuthAt: 40}}; err != nil || !slices.Equal(auth, want) {
+		t.Fatalf("auth = %+v, %v; want %+v", auth, err, want)
+	}
+}
+
+func TestQuotaBlockIsReplacedAndEndsAtItsReset(t *testing.T) {
+	t.Parallel()
+	q, ctx := New(openTestDB(t)), context.Background()
+	for _, label := range []string{"old", "weekly"} {
+		if err := q.RecordQuotaBlock(ctx, RecordQuotaBlockParams{NodeID: "n", Provider: "p", WindowID: "w", WindowLabel: label, ResetsAt: 100, At: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := q.NodeQuotaBlocks(ctx, NodeQuotaBlocksParams{NodeID: "n", ResetsAt: 99})
+	if err != nil || len(got) != 1 || got[0].WindowLabel != "weekly" || got[0].ResetsAt != 100 {
+		t.Fatalf("blocks = %+v, %v", got, err)
+	}
+	if got, err = q.NodeQuotaBlocks(ctx, NodeQuotaBlocksParams{NodeID: "n", ResetsAt: 100}); err != nil || len(got) != 0 {
+		t.Fatalf("after the reset = %+v, %v", got, err)
+	}
+}
+
+func TestOldRunsArePrunedAndTheRestAreHandedBackToTheirCaller(t *testing.T) {
+	t.Parallel()
+	db := openTestDB(t)
+	q, ctx := New(db), context.Background()
+	if _, err := db.Exec(`INSERT INTO worker_runs(node_id,session_id,harness,outcome,ended_at,caller_session_id) VALUES
+		('n','old','h','done',1,'c'),('n','late','h','done',30,'c'),('n','early','h','done',20,'c'),('n','other','h','done',20,'x')`); err != nil {
+		t.Fatal(err)
+	}
+	n, err := q.DeleteRunsEndedBefore(ctx, 10)
+	if err != nil || n != 1 {
+		t.Fatalf("pruned %d, %v", n, err)
+	}
+	got, err := q.CallerHandbackSessions(ctx, CallerHandbackSessionsParams{EndedAt: 0, CallerSessionID: "c"})
+	if err != nil || !slices.Equal(got, []string{"early", "late"}) {
+		t.Fatalf("hand-backs = %v, %v", got, err)
+	}
+}
+
+func TestBindOwnerStartSessionBindsOnlyTheOwnersUnboundStart(t *testing.T) {
+	t.Parallel()
+	db := openTestDB(t)
+	q, ctx := New(db), context.Background()
+	if _, err := db.Exec(`INSERT INTO worker_starts(ref,node_id,owner,created_at) VALUES('r','n','o',0)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []BindOwnerStartSessionParams{
+		{SessionID: "wrong", Ref: "r", NodeID: "n", Owner: "someone"},
+		{SessionID: "first", Ref: "r", NodeID: "n", Owner: "o"},
+		{SessionID: "second", Ref: "r", NodeID: "n", Owner: "o"},
+	} {
+		if err := q.BindOwnerStartSession(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var session string
+	if err := db.QueryRow(`SELECT session_id FROM worker_starts WHERE ref='r'`).Scan(&session); err != nil || session != "first" {
+		t.Fatalf("session = %q, %v", session, err)
 	}
 }

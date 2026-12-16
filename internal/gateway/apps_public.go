@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	"github.com/niparis/agent-net/internal/funnel"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -303,10 +304,7 @@ func (g *Gateway) gatewayMachineName() string {
 	if err != nil || strings.TrimSpace(host) == "" {
 		return "the gateway host"
 	}
-	var name string
-	err = g.store.db.QueryRow(`SELECT COALESCE(NULLIF(display_name, ''), NULLIF(reported_hostname, ''), hostname)
-		FROM nodes WHERE lower(reported_hostname) = lower(?) OR lower(hostname) = lower(?)
-		ORDER BY CASE WHEN lower(reported_hostname) = lower(?) THEN 0 ELSE 1 END LIMIT 1`, host, host, host).Scan(&name)
+	name, err := dbnodes.On(g.store.db).NodeNameByHostname(stmtCtx, host)
 	if err == nil && strings.TrimSpace(name) != "" {
 		return name
 	}

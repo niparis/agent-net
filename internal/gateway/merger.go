@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -31,7 +32,8 @@ func (s *Store) replaceMerger(q protocol.MergerSetRequest, actor string) (previo
 	defer tx.Rollback()
 	// The session that held the role is stood down: its messages go to the
 	// new merger, or to the project lead when the role ends.
-	if err = tx.QueryRow(`SELECT merger_session FROM repos WHERE id=?`, q.Project).Scan(&previous); err != nil && err != sql.ErrNoRows {
+	org := dborg.New(tx)
+	if previous, err = org.RepoMergerSession(stmtCtx, q.Project); err != nil && err != sql.ErrNoRows {
 		return "", err
 	}
 	if previous != q.SessionID {
@@ -55,8 +57,8 @@ func (s *Store) replaceMerger(q protocol.MergerSetRequest, actor string) (previo
 		}
 		// A repo has one merger: a new registration replaces the old one.
 		now := s.now().UnixNano()
-		_, err = tx.Exec(`INSERT INTO repos(id,display_name,created_at,updated_at,merger_node,merger_session) VALUES(?,?,?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET merger_node=excluded.merger_node,merger_session=excluded.merger_session`, q.Project, q.Project, now, now, q.NodeID, q.SessionID)
+		err = org.RegisterRepoMerger(stmtCtx, dborg.RegisterRepoMergerParams{ID: q.Project, DisplayName: q.Project,
+			CreatedAt: now, UpdatedAt: now, MergerNode: q.NodeID, MergerSession: q.SessionID})
 		if err == nil {
 			err = bindMergerAgentTx(tx, q.Project, q.SessionID, s.now().UnixNano())
 		}
@@ -79,7 +81,7 @@ func (s *Store) replaceMerger(q protocol.MergerSetRequest, actor string) (previo
 			if kind == "accepts" {
 				source = "/delivery/caller"
 			}
-			if _, err = tx.Exec(`DELETE FROM graph_edges WHERE target=? AND kind=?`, q.Project, kind); err != nil {
+			if err = org.DeleteTargetEdges(stmtCtx, dborg.DeleteTargetEdgesParams{Target: q.Project, Kind: kind}); err != nil {
 				return "", err
 			}
 			if err := setEdgeTx(tx, protocol.Edge{From: source, To: q.Project, Kind: kind}, actor, s.now().UnixNano()); err != nil {
@@ -103,27 +105,13 @@ func (s *Store) replaceMerger(q protocol.MergerSetRequest, actor string) (previo
 // notices follow, and every machine's registration is removed: a registration
 // without routing would leave its session a merger that receives nothing.
 func (s *Store) stopMergerTx(tx *sql.Tx, project, actor string) error {
-	rows, err := tx.Query(`SELECT source,kind,mode,rule FROM graph_edges
- WHERE target=? AND source='/delivery/merger' AND kind<>'accepts'`, project)
-	if err != nil {
-		return err
-	}
-	var previous []protocol.Edge
-	for rows.Next() {
-		e := protocol.Edge{To: project}
-		if err := rows.Scan(&e.From, &e.Kind, &e.Mode, &e.Rule); err != nil {
-			rows.Close()
-			return err
-		}
-		previous = append(previous, e)
-	}
-	err = rows.Err()
-	rows.Close()
+	org := dborg.New(tx)
+	previous, err := org.MergerStepEdges(stmtCtx, project)
 	if err != nil {
 		return err
 	}
 	for _, e := range previous {
-		if _, err := tx.Exec(`DELETE FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind); err != nil {
+		if err := org.DeleteEdge(stmtCtx, dborg.DeleteEdgeParams{Source: e.Source, Target: project, Kind: e.Kind}); err != nil {
 			return err
 		}
 		if err := setEdgeTx(tx, protocol.Edge{From: "/delivery/caller", To: project, Kind: e.Kind}, actor, s.now().UnixNano()); err != nil {
@@ -133,15 +121,14 @@ func (s *Store) stopMergerTx(tx *sql.Tx, project, actor string) error {
 	if err := resetStoppedMergerTasks(tx, project); err != nil {
 		return err
 	}
-	_, err = tx.Exec(`UPDATE repos SET merger_session='',merger_node='' WHERE id=?`, project)
-	return err
+	return org.ClearRepoMerger(stmtCtx, project)
 }
 
 // A shipped session-delete trigger changes merger routing. Count registrations
 // around a deletion so the new settings revision follows that trigger too.
-func mergerRegistrations(tx *sql.Tx) (count int, err error) {
-	err = tx.QueryRow(`SELECT COUNT(*) FROM repos WHERE merger_session<>''`).Scan(&count)
-	return count, err
+func mergerRegistrations(tx *sql.Tx) (int, error) {
+	count, err := dborg.New(tx).RegisteredMergerCount(stmtCtx)
+	return int(count), err
 }
 
 func bumpRemovedMerger(tx *sql.Tx, before int) (bool, error) {

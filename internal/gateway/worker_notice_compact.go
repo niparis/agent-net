@@ -107,8 +107,8 @@ func (s *Store) combineWorkerHandback(ms []protocol.Message) (protocol.Message, 
 	if available, err = dbmessages.CountStoredPair(tx, step.ID, notice.ID); err != nil || !available {
 		return protocol.Message{}, false, err
 	}
-	stored, err := scanMessage(tx.QueryRow(msgSelect+` WHERE m.id=?`, notice.ID))
-	if err != nil {
+	stored, found, err := dbmessages.ByID(tx, notice.ID)
+	if err != nil || !found {
 		return protocol.Message{}, false, err
 	}
 	// The notice snapshot preserves reply matching and lets a queued

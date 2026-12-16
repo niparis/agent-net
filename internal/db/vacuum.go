@@ -1,6 +1,9 @@
 package db
 
 import (
+	"database/sql"
+	"errors"
+	"fmt"
 	"os"
 	"time"
 )
@@ -53,4 +56,29 @@ func fileSize(path string) int64 {
 		return 0
 	}
 	return info.Size()
+}
+
+// VacuumInto writes a compact, consistent copy of the store file at path to
+// dst, which must not exist. It uses a connection of its own, so writes go on
+// while it runs.
+func VacuumInto(path, dst string) error {
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec(`VACUUM INTO ?`, dst)
+	return err
+}
+
+// IntegrityCheck fails unless SQLite finds the file whole.
+func (d *DB) IntegrityCheck() error {
+	var result string
+	if err := d.QueryRow(`PRAGMA integrity_check`).Scan(&result); err != nil {
+		return fmt.Errorf("integrity check: %w", err)
+	}
+	if result != "ok" {
+		return errors.New("integrity check: " + result)
+	}
+	return nil
 }

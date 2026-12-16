@@ -11,7 +11,9 @@ import (
 	"time"
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -341,8 +343,7 @@ func (s *Store) loopOne(r loopRow, agents []protocol.AgentView, graph protocol.G
 	var target protocol.AgentView
 	var ok bool
 	if r.level == "agent" {
-		var leadSession sql.NullString
-		err := s.db.QueryRow(`SELECT lead_session FROM agents WHERE id=? AND tombstone=0`, r.node).Scan(&leadSession)
+		leadSession, err := dborg.New(s.db).AgentLeadSessionLive(stmtCtx, r.node)
 		if err != nil && err != sql.ErrNoRows {
 			return res, err
 		}
@@ -432,7 +433,8 @@ func (s *Store) loopOne(r loopRow, agents []protocol.AgentView, graph protocol.G
 		}
 	}
 	if purpose == "" {
-		_ = s.db.QueryRow(`SELECT value FROM charter_values WHERE level='agent' AND scope=? AND attr='purpose'`, r.node).Scan(&purpose)
+		// An Agent with no stored purpose gets a prompt without one.
+		purpose, _ = dborg.New(s.db).CharterValue(stmtCtx, dborg.CharterValueParams{Level: "agent", Scope: r.node, Attr: "purpose"})
 	}
 	open, msgs, err := s.loopMarkers(target.SessionID)
 	if err != nil {
@@ -613,23 +615,6 @@ func (c loopChanges) countsNone() bool {
 
 const loopChangeIDs = 5
 
-func (s *Store) loopIDs(query string, args ...any) ([]string, error) {
-	rows, err := s.db.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
 func (s *Store) loopChanges(session string, sinceUnix int64) (loopChanges, error) {
 	var c loopChanges
 	nano := sinceUnix * int64(time.Second)
@@ -640,7 +625,7 @@ func (s *Store) loopChanges(session string, sinceUnix int64) (loopChanges, error
 	if c.steps, err = dbmessages.LoopStepIDs(s.db, session, nano); err != nil {
 		return c, err
 	}
-	if c.handbacks, err = s.loopIDs(`SELECT session_id FROM worker_runs WHERE ended_at>=? AND caller_session_id=? ORDER BY ended_at`, sinceUnix, session); err != nil {
+	if c.handbacks, err = dbworkers.New(s.db).CallerHandbackSessions(stmtCtx, dbworkers.CallerHandbackSessionsParams{EndedAt: sinceUnix, CallerSessionID: session}); err != nil {
 		return c, err
 	}
 	return c, nil

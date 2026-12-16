@@ -387,3 +387,44 @@ WHERE state='open' AND launch_state='unknown' AND created_at < sqlc.arg(before);
 
 -- name: ResetStartingStarts :exec
 UPDATE worker_starts SET state='open' WHERE state='starting';
+
+-- What the workers of a machine said about its models and quota.
+
+-- name: RecordModelFailure :exec
+INSERT INTO model_failures (node_id, harness, model, at, auth_at) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (node_id, harness, model) DO UPDATE SET at = excluded.at, auth_at = MAX(model_failures.auth_at, excluded.auth_at);
+
+-- name: RecordModelAuthFailure :exec
+INSERT INTO model_failures (node_id, harness, model, at, auth_at) VALUES (?, ?, ?, 0, ?)
+ON CONFLICT (node_id, harness, model) DO UPDATE SET auth_at = MAX(model_failures.auth_at, excluded.auth_at);
+
+-- name: RecordModelSuccess :exec
+INSERT INTO model_failures (node_id, harness, model, at, success_at) VALUES (?, ?, ?, 0, ?)
+ON CONFLICT (node_id, harness, model) DO UPDATE SET success_at = excluded.success_at;
+
+-- name: FailedModelTimes :many
+SELECT model, at FROM model_failures WHERE node_id = ? AND harness = ? AND at >= ?;
+
+-- name: SucceededModelTimes :many
+SELECT model, success_at FROM model_failures WHERE node_id = ? AND harness = ? AND success_at > 0 AND success_at >= ?;
+
+-- name: ModelAuthRows :many
+SELECT model, auth_at, success_at FROM model_failures WHERE node_id=? AND harness=? AND (auth_at>0 OR success_at>0);
+
+-- name: RecordQuotaBlock :exec
+INSERT INTO quota_blocks (node_id, provider, window_id, window_label, resets_at, detail, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (node_id, provider, window_id) DO UPDATE SET window_label = excluded.window_label, resets_at = excluded.resets_at,
+detail = excluded.detail, at = excluded.at;
+
+-- name: NodeQuotaBlocks :many
+SELECT provider, window_id, window_label, resets_at, at FROM quota_blocks WHERE node_id = ? AND resets_at > ?;
+
+-- name: DeleteRunsEndedBefore :execrows
+DELETE FROM worker_runs WHERE ended_at < ?;
+
+-- name: CallerHandbackSessions :many
+SELECT session_id FROM worker_runs WHERE ended_at>=? AND caller_session_id=? ORDER BY ended_at;
+
+-- name: BindOwnerStartSession :exec
+UPDATE worker_starts SET session_id=sqlc.arg(session_id)
+WHERE ref=sqlc.arg(ref) AND node_id=sqlc.arg(node_id) AND owner=sqlc.arg(owner) AND session_id='';

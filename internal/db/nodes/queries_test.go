@@ -188,3 +188,31 @@ func TestWorkerProjectCandidatesReadsTheFolderSources(t *testing.T) {
 	}
 	checkRows(t, got, []string{"charted|true||2", "p|false|/p|2"})
 }
+
+func TestNodeNameByHostnamePrefersTheReportedHostname(t *testing.T) {
+	db := newTestDB(t)
+	addNode(t, db, "a", "box")
+	addNode(t, db, "b", "other")
+	exec(t, db, `UPDATE nodes SET reported_hostname='Box', display_name='Desk' WHERE id='b'`)
+	if name, err := On(db).NodeNameByHostname(ctx, "box"); err != nil || name != "Desk" {
+		t.Fatalf("name = %q, %v; want Desk", name, err)
+	}
+	if _, err := On(db).NodeNameByHostname(ctx, "none"); err != sql.ErrNoRows {
+		t.Fatalf("unknown host error = %v", err)
+	}
+}
+
+func TestEnrolledNodeCountLeavesOutInvitedAndRemovedMachines(t *testing.T) {
+	db := newTestDB(t)
+	for _, id := range []string{"in", "invited", "gone"} {
+		addNode(t, db, id, id)
+	}
+	exec(t, db, `UPDATE nodes SET state='invited' WHERE id='invited'`)
+	exec(t, db, `UPDATE nodes SET removed=1 WHERE id='gone'`)
+	var got []string
+	for _, id := range []string{"in", "invited", "gone"} {
+		n, err := On(db).EnrolledNodeCount(ctx, id)
+		got = append(got, fmt.Sprintf("%s|%d|%v", id, n, err))
+	}
+	checkRows(t, got, []string{"in|1|<nil>", "invited|0|<nil>", "gone|0|<nil>"})
+}

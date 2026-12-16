@@ -13,6 +13,7 @@ import (
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
+	dbsettings "github.com/niparis/agent-net/internal/db/settings"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
@@ -159,8 +160,9 @@ func wakeBody(line string) string {
 }
 
 func (s *Store) ctoSessionID() string {
-	var id string
-	if err := s.db.QueryRow(`SELECT value FROM gateway_state WHERE key='cto_session'`).Scan(&id); err != nil {
+	// A store that cannot be read has no CTO to leave out.
+	id, err := dbsettings.CTOSessionID(s.db)
+	if err != nil {
 		return ""
 	}
 	return id

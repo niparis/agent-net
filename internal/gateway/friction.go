@@ -29,14 +29,6 @@ const frictionDefaultLimit = 20
 // frictionSampleLimit bounds the ids a mark reply names. The count is exact.
 const frictionSampleLimit = 20
 
-// frictionFrom is the table a read walks. The status of a report is on its own
-// row (decision 0175).
-const frictionFrom = " FROM friction f"
-
-// frictionCols are the columns a read returns, in the order it scans them.
-const frictionCols = "f.id,f.project,f.session,f.change_id,f.harness,f.model,f.area,f.text,f.created_at," +
-	"f.status,f.status_by,f.status_at,f.status_link,f.status_note"
-
 // handleFriction answers the friction frames from a daemon.
 func (g *Gateway) handleFriction(nc *nodeConn, typ string, raw []byte) (data any, ok bool, err error) {
 	switch typ {
@@ -166,23 +158,9 @@ func frictionIn(n int) string {
 // clause holds, oldest first. A group is computed from the text, so the rows are
 // read and compared here; only the ids are kept.
 func (s *Store) frictionIDsInGroup(where string, args []any, group string) ([]int64, error) {
-	rows, err := s.db.Query(`SELECT f.id,f.area,f.text FROM friction f`+where+` ORDER BY f.id`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		var area, text string
-		if err := rows.Scan(&id, &area, &text); err != nil {
-			return nil, err
-		}
-		if protocol.FrictionGroup(area, text) == group {
-			ids = append(ids, id)
-		}
-	}
-	return ids, rows.Err()
+	return dbfriction.IDsMatching(s.db, where, args, func(area, text string) bool {
+		return protocol.FrictionGroup(area, text) == group
+	})
 }
 
 // FrictionFind reads the stored reports, newest first, one page at a time. The
@@ -235,32 +213,14 @@ func (s *Store) FrictionFind(q protocol.FrictionQuery) (protocol.FrictionFindRes
 		page += " AND f.id<?"
 		pageArgs = append(pageArgs, cursor)
 	}
-	// One row more than the page tells whether another page follows.
-	rows, err := s.db.Query(`SELECT `+frictionCols+frictionFrom+page+` ORDER BY f.id DESC LIMIT ?`, append(pageArgs, limit+1)...)
+	rows, more, err := dbfriction.Page(s.db, page, pageArgs, limit)
 	if err != nil {
 		return out, err
 	}
-	more := false
-	for rows.Next() {
-		if len(out.Entries) == limit {
-			more = true
-			break
-		}
-		var v protocol.FrictionView
-		var text string
-		if err := rows.Scan(&v.ID, &v.Project, &v.Session, &v.Change, &v.Harness, &v.Model, &v.Area, &text, &v.CreatedAt,
-			&v.Status, &v.ChangedBy, &v.ChangedAt, &v.Link, &v.Note); err != nil {
-			rows.Close()
-			return out, err
-		}
-		v.Group = protocol.FrictionGroup(v.Area, text)
-		v.Text = strconv.Quote(text)
+	for _, v := range rows {
+		v.Group = protocol.FrictionGroup(v.Area, v.Text)
+		v.Text = strconv.Quote(v.Text)
 		out.Entries = append(out.Entries, v)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return out, err
 	}
 	if more {
 		out.NextCursor = strconv.FormatInt(out.Entries[len(out.Entries)-1].ID, 10)
@@ -269,34 +229,17 @@ func (s *Store) FrictionFind(q protocol.FrictionQuery) (protocol.FrictionFindRes
 }
 
 // frictionCounts fills the totals and the per-project counts of the WHERE
-// clause. It reads no page, so a reader can count without paging. When status
-// is already fixed by where, unread follows from the count without a per-row
-// check.
+// clause. It reads no page, so a reader can count without paging. status is the
+// one where already fixes, or empty.
 func (s *Store) frictionCounts(out *protocol.FrictionFindResult, where string, args []any, status string) error {
-	unreadExpr := `SUM(CASE WHEN f.status='new' THEN 1 ELSE 0 END)`
-	if status == protocol.FrictionNew {
-		unreadExpr = `COUNT(*)`
-	} else if status != "" {
-		unreadExpr = `0`
-	}
-	rows, err := s.db.Query(`SELECT f.project,COUNT(*),`+unreadExpr+` FROM friction f`+where+` GROUP BY f.project`, args...)
+	counts, err := dbfriction.Counts(s.db, where, args, status)
 	if err != nil {
 		return err
 	}
-	for rows.Next() {
-		var c protocol.FrictionProjectCount
-		if err := rows.Scan(&c.Project, &c.Count, &c.Unread); err != nil {
-			rows.Close()
-			return err
-		}
+	for _, c := range counts {
 		out.Counts = append(out.Counts, c)
 		out.Total += c.Count
 		out.Unread += c.Unread
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
 	}
 	sort.Slice(out.Counts, func(i, j int) bool {
 		if out.Counts[i].Count != out.Counts[j].Count {
@@ -391,24 +334,6 @@ func (s *Store) frictionMarkIDs(q protocol.FrictionMarkRequest) ([]int64, error)
 		return s.frictionIDsInGroup(" WHERE 1=1", nil, q.Group)
 	default:
 		where, args := frictionFilter(q.Project, q.Area, "", q.Text, 0, 0)
-		return s.frictionIDRows(where, args)
+		return dbfriction.IDs(s.db, where, args)
 	}
-}
-
-// frictionIDRows returns the ids of the reports the WHERE clause holds.
-func (s *Store) frictionIDRows(where string, args []any) ([]int64, error) {
-	rows, err := s.db.Query(`SELECT f.id FROM friction f`+where+` ORDER BY f.id`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
 }
