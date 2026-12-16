@@ -22,6 +22,8 @@ const (
 	// longer log means fewer fsyncs there.
 	CheckpointPages   = 4000
 	walCheckpointPoll = time.Second
+	// checkpointWait is how long Checkpoint waits for a busy database.
+	checkpointWait = 5 * time.Second
 )
 
 type checkpointer struct {
@@ -31,8 +33,9 @@ type checkpointer struct {
 	once sync.Once
 }
 
-// startCheckpointer opens dsn and checkpoints it until close.
-func startCheckpointer(dsn string, logf func(event string, kv ...any)) (*checkpointer, error) {
+// startCheckpointer opens dsn and checkpoints it until close. A nil ticks
+// means a pass every walCheckpointPoll.
+func startCheckpointer(dsn string, ticks <-chan chan struct{}, logf func(event string, kv ...any)) (*checkpointer, error) {
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -44,7 +47,7 @@ func startCheckpointer(dsn string, logf func(event string, kv ...any)) (*checkpo
 		db.Close()
 		return nil, err
 	}
-	go c.run(logf)
+	go c.run(ticks, logf)
 	return c, nil
 }
 
@@ -56,16 +59,22 @@ func (c *checkpointer) walCheckpoint(mode string) (frames, folded int, err error
 	return frames, folded, err
 }
 
-func (c *checkpointer) run(logf func(event string, kv ...any)) {
+func (c *checkpointer) run(ticks <-chan chan struct{}, logf func(event string, kv ...any)) {
 	defer close(c.done)
-	tick := time.NewTicker(walCheckpointPoll)
-	defer tick.Stop()
+	var clock <-chan time.Time
+	if ticks == nil {
+		tick := time.NewTicker(walCheckpointPoll)
+		defer tick.Stop()
+		clock = tick.C
+	}
 	var failure string // the last one logged, so a lasting fault is one line
 	for {
+		var passed chan struct{}
 		select {
 		case <-c.stop:
 			return
-		case <-tick.C:
+		case <-clock:
+		case passed = <-ticks:
 		}
 		err := c.pass(logf)
 		if err == nil {
@@ -73,6 +82,9 @@ func (c *checkpointer) run(logf func(event string, kv ...any)) {
 		} else if failure != err.Error() {
 			failure = err.Error()
 			logf("error", "where", "wal checkpoint", "err", err)
+		}
+		if passed != nil {
+			close(passed)
 		}
 	}
 }
@@ -117,13 +129,17 @@ func (d *DB) TruncateWAL() (busy bool, err error) {
 // best effort: a database that stays busy keeps its log. It waits for a running
 // background checkpoint, which SQLite answers with busy and no wait of its own.
 func (d *DB) Checkpoint() {
-	deadline := time.Now().Add(5 * time.Second)
+	giveUp := d.ckptLimit()
 	for {
 		busy, err := d.TruncateWAL()
-		if err != nil || !busy || time.Now().After(deadline) {
+		if err != nil || !busy {
 			return
 		}
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case <-giveUp:
+			return
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 }
 

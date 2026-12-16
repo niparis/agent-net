@@ -64,6 +64,9 @@ type DB struct {
 	// ckpt checkpoints the write-ahead log (checkpoint.go). Nil until Start,
 	// and for a snapshot.
 	ckpt *checkpointer
+	// ckptTicks and ckptLimit are Options.CheckpointTicks and CheckpointLimit.
+	ckptTicks <-chan chan struct{}
+	ckptLimit func() <-chan time.Time
 	// vacuumMu guards the weekly schedule of the vacuum.
 	vacuumMu   sync.Mutex
 	lastVacuum time.Time
@@ -77,6 +80,14 @@ type Options struct {
 	// VFS names the SQLite VFS of the connections that write to disk. Empty is
 	// the default; a test passes one with a slow fsync.
 	VFS string
+	// CheckpointTicks replaces the checkpointer's clock: each value runs one
+	// pass, and the channel received is closed when the pass has ended. A test
+	// chooses with it where a checkpoint falls between its writes. It is nil in
+	// every release.
+	CheckpointTicks <-chan chan struct{}
+	// CheckpointLimit replaces the clock of Checkpoint: it gives up when the
+	// channel fires. It is nil in every release.
+	CheckpointLimit func() <-chan time.Time
 }
 
 // Open opens the store file at path, or creates it, with the writer alone. Call
@@ -101,6 +112,10 @@ func Open(path string, o Options) (*DB, error) {
 		return nil, err
 	}
 	d.checkpointDSN = dsn
+	d.ckptTicks = o.CheckpointTicks
+	if o.CheckpointLimit != nil {
+		d.ckptLimit = o.CheckpointLimit
+	}
 	return d, nil
 }
 
@@ -122,7 +137,8 @@ func openWriter(path, dsn string) (*DB, error) {
 	// One connection keeps writes serialized and avoids lock errors. Reads run
 	// on a pool of read-only connections that opens in Start.
 	w.SetMaxOpenConns(1)
-	return &DB{path: path, connector: connector, w: w}, nil
+	limit := func() <-chan time.Time { return time.After(checkpointWait) }
+	return &DB{path: path, connector: connector, w: w, ckptLimit: limit}, nil
 }
 
 // Start ends the start-up: it opens a pool of readers read connections and the
@@ -138,7 +154,7 @@ func (d *DB) Start(readers int, logf func(event string, kv ...any)) error {
 		return err
 	}
 	// Last, so no earlier failure has a goroutine to stop.
-	ckpt, err := startCheckpointer(d.checkpointDSN, logf)
+	ckpt, err := startCheckpointer(d.checkpointDSN, d.ckptTicks, logf)
 	if err != nil {
 		return fmt.Errorf("checkpointer: %w", err)
 	}

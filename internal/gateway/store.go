@@ -166,8 +166,11 @@ type storeOpen struct {
 	// migrations replaces the engine's steps. It is nil in every release; a
 	// test passes a synthetic step after the baseline.
 	migrations []string
-	// vfs is storedb.Options.VFS.
-	vfs string
+	// vfs, checkpointTicks and checkpointLimit are the storedb.Options of the
+	// same names.
+	vfs             string
+	checkpointTicks <-chan chan struct{}
+	checkpointLimit func() <-chan time.Time
 }
 
 func openStoreWith(path string, o storeOpen) (*Store, error) {
@@ -180,7 +183,12 @@ func openStoreWith(path string, o storeOpen) (*Store, error) {
 	if o.logf == nil {
 		o.logf = func(string, ...any) {}
 	}
-	db, err := storedb.Open(path, storedb.Options{Seed: o.seed, VFS: o.vfs})
+	db, err := storedb.Open(path, storedb.Options{
+		Seed:            o.seed,
+		VFS:             o.vfs,
+		CheckpointTicks: o.checkpointTicks,
+		CheckpointLimit: o.checkpointLimit,
+	})
 	if err != nil {
 		return nil, err
 	}
