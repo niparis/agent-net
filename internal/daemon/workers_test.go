@@ -40,9 +40,8 @@ func TestWorkerStartChecksTheTitle(t *testing.T) {
 
 type workerNode struct {
 	*node
-	cli          *localClient
-	logs         *logBuf
-	startElapsed time.Duration
+	cli  *localClient
+	logs *logBuf
 }
 
 // fakeInventory is the harness list of a machine that has OpenCode, which the
@@ -96,16 +95,12 @@ func startWorkerNodeSampled(t *testing.T, g *testGateway, set WorkerSettings, cf
 		}})
 	t.Cleanup(func() { killAllWorkers(t, n.d) })
 	w := &workerNode{node: n, cli: cliClient(t, n), logs: logs}
-	t0 := time.Now()
 	eventually(t, "the gateway has the inventory and the owner session", func() bool {
 		return inventoryOf(t, w.cli, n) && w.ownerID() != ""
 	})
-	t.Logf("TIMING inventory=%s", time.Since(t0))
-	t0 = time.Now()
 	if _, err := w.d.call(t.Context(), "node.usage", protocol.UsageReport{Workers: w.d.workerLoad()}); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("TIMING usage=%s", time.Since(t0))
 	return w
 }
 
@@ -226,8 +221,6 @@ func (w *workerNode) startDefault(req protocol.WorkerStartRequest) (protocol.Wor
 	// 20 s this wait used to allow on a loaded machine. The wait ends as soon
 	// as the task is sent, so a longer bound only costs failing tests time.
 	deadline := time.Now().Add(scaled(60 * time.Second))
-	began := time.Now()
-	defer func() { w.startElapsed = time.Since(began) }()
 	for time.Now().Before(deadline) {
 		for _, m := range w.messagesOf(w.t, w.ownerID()) {
 			if m.To == res.SessionID && m.Type == protocol.TypeRequest {
