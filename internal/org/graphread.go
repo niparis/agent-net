@@ -1,10 +1,12 @@
 package org
 
 import (
+	"context"
 	"database/sql"
 	"strings"
 	"time"
 
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -89,19 +91,18 @@ func (s *Store) RelationFor(fromSession, toSession string) (string, error) {
 	return protocol.RelationText(protocol.Graph{}, from.Repo, to.Repo), nil
 }
 
-// sessionRepoSQL is the repo a session speaks for, resolved the same way every
-// graph reader resolves it.
-const sessionRepoSQL = `COALESCE(s.repo_id,NULLIF(s.repo_project,''),s.announced_project)`
-
-func sessionIdentityQuery(q interface{ QueryRow(string, ...any) *sql.Row }, session string) (project, agent, harness string, worker bool, err error) {
-	var w string
-	err = q.QueryRow(`SELECT `+sessionRepoSQL+`,COALESCE(s.agent_id,''),s.harness,s.worker FROM sessions s WHERE s.id=?`, session).Scan(&project, &agent, &harness, &w)
-	return project, agent, harness, w != "", err
+func sessionIdentityQuery(q dborg.DBTX, session string) (project, agent, harness string, worker bool, err error) {
+	row, err := dborg.New(q).SessionIdentity(context.Background(), session)
+	if err != nil {
+		return "", "", "", false, err
+	}
+	return row.Repo, row.Agent, row.Harness, row.Worker != "", nil
 }
 
 type GraphIdentity struct{ Repo, Agent string }
 
-type IdentityQuerier interface{ QueryRow(string, ...any) *sql.Row }
+// IdentityQuerier is a store or a transaction that reads a session's identity.
+type IdentityQuerier interface{ dborg.DBTX }
 
 func GraphIdentityQuery(q IdentityQuerier, session string) (GraphIdentity, bool, error) {
 	project, agent, harness, worker, err := sessionIdentityQuery(q, session)
@@ -122,9 +123,8 @@ func GraphIdentityQuery(q IdentityQuerier, session string) (GraphIdentity, bool,
 	if harness == "bot" {
 		agent = project
 	}
-	var trust bool
-	err = q.QueryRow(`SELECT peer_trust FROM sessions WHERE id=?`, session).Scan(&trust)
-	return GraphIdentity{project, agent}, trust, err
+	trust, err := dborg.New(q).SessionPeerTrust(context.Background(), session)
+	return GraphIdentity{project, agent}, trust != 0, err
 }
 
 func (s *Store) GraphIdentity(session string) (GraphIdentity, bool, error) {

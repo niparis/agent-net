@@ -1,10 +1,12 @@
 package org
 
 import (
+	"context"
 	"database/sql"
 	"sort"
 	"strings"
 
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -100,28 +102,18 @@ func (s *Store) PlaceText(session string) (string, error) {
 // repoMemberNames lists the other agents that have sessions in a repo. A
 // merger has its own Agent but is not crew the lead answers for (decision 0160).
 func (s *Store) RepoMemberNames(repo, ownAgent string) ([]string, error) {
-	rows, err := s.db.Query(`SELECT DISTINCT a.display_name FROM sessions x JOIN agents a ON a.id=x.agent_id
-		WHERE x.repo_id=? AND x.agent_id<>? AND a.role<>'merger' AND x.worker='' AND x.archived_at=0 AND x.harness NOT IN ('owner','cto')`, repo, ownAgent)
+	names, err := s.q().RepoMemberNames(context.Background(), dborg.RepoMemberNamesParams{RepoID: repo, OwnAgent: ownAgent})
 	if err != nil {
 		return nil, err
 	}
-	return sortedNames(rows)
-}
-
-func sortedNames(rows *sql.Rows) ([]string, error) {
-	defer rows.Close()
-	var names []string
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			return nil, err
-		}
+	out := names[:0]
+	for _, n := range names {
 		if n != "" {
-			names = append(names, n)
+			out = append(out, n)
 		}
 	}
-	sort.Strings(names)
-	return names, rows.Err()
+	sort.Strings(out)
+	return out, nil
 }
 
 // contextText is what context.get sends: the node charter, then the place.
@@ -202,9 +194,9 @@ func (s *Store) WithNewSessionCharter(g protocol.Graph, project, agent string) (
 }
 
 // SessionLabel is the name a session goes by in text, or its ID.
-func SessionLabel(q interface{ QueryRow(string, ...any) *sql.Row }, id string) string {
-	var name string
-	if q.QueryRow(`SELECT COALESCE(NULLIF(s.name,''),s.id) FROM sessions s WHERE s.id=?`, id).Scan(&name) != nil || name == "" {
+func SessionLabel(q dborg.RowQueryer, id string) string {
+	name, err := dborg.SessionName(q, id)
+	if err != nil || name == "" {
 		return id
 	}
 	return name
@@ -212,8 +204,7 @@ func SessionLabel(q interface{ QueryRow(string, ...any) *sql.Row }, id string) s
 
 // isWorkerSession says whether a session is an agent-net worker.
 func (s *Store) IsWorkerSession(session string) (bool, error) {
-	var worker bool
-	err := s.db.QueryRow(`SELECT worker<>'' FROM sessions WHERE id=?`, session).Scan(&worker)
+	worker, err := s.q().SessionWorker(context.Background(), session)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}

@@ -1,7 +1,11 @@
 package org
 
 import (
+	"context"
 	"database/sql"
+	"errors"
+
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -18,22 +22,21 @@ func (s *Store) SetReportCharter(nodeID, session string, q protocol.CharterSetRe
 		return err
 	}
 	defer tx.Rollback()
-	var agent, worker string
-	err = tx.QueryRow(`SELECT COALESCE(agent_id,''),worker FROM sessions WHERE id=? AND node_id=? AND archived_at=0`, session, nodeID).Scan(&agent, &worker)
-	if err == sql.ErrNoRows {
+	row, err := dborg.New(tx).SessionAgentAndWorker(context.Background(), dborg.SessionAgentAndWorkerParams{ID: session, NodeID: nodeID})
+	if errors.Is(err, sql.ErrNoRows) {
 		return reject("session does not belong to this node")
 	}
 	if err != nil {
 		return err
 	}
-	if agent == "" || worker != "" {
+	if row.AgentID == "" || row.Worker != "" {
 		return reject("an agent session is required")
 	}
 	parents, err := AgentParentsQ(tx)
 	if err != nil {
 		return err
 	}
-	if parents[q.Node] != agent {
+	if parents[q.Node] != row.AgentID {
 		return reject("only the direct lead may change this charter")
 	}
 	if !protocol.CharterAttributeAtLevel("agent", q.Attr) {

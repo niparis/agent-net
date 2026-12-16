@@ -1,9 +1,10 @@
 package org
 
 import (
-	"database/sql"
+	"context"
 	"strings"
 
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -46,7 +47,7 @@ func (r *charterResolver) repoCharter(repo string) ([]charterValue, error) {
 	if r.repoValuesReady {
 		return nil, nil
 	}
-	values, err := r.scanValues(`SELECT attr,value FROM charter_values WHERE level='repo' AND scope=? ORDER BY attr`, repo)
+	values, err := r.scopeValues("repo", repo)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +62,7 @@ func (r *charterResolver) agentCharter(agent string) ([]charterValue, error) {
 	if r.agentValuesReady {
 		return nil, nil
 	}
-	values, err := r.scanValues(`SELECT attr,value FROM charter_values WHERE level='agent' AND scope=? ORDER BY attr`, agent)
+	values, err := r.scopeValues("agent", agent)
 	if err != nil {
 		return nil, err
 	}
@@ -69,22 +70,14 @@ func (r *charterResolver) agentCharter(agent string) ([]charterValue, error) {
 	return values, nil
 }
 
-func (r *charterResolver) scanValues(query string, args ...any) ([]charterValue, error) {
-	rows, err := r.store.db.Query(query, args...)
+func (r *charterResolver) scopeValues(level, scope string) ([]charterValue, error) {
+	rows, err := r.store.q().CharterValuesByScope(context.Background(), dborg.CharterValuesByScopeParams{Level: level, Scope: scope})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var values []charterValue
-	for rows.Next() {
-		var v charterValue
-		if err := rows.Scan(&v.attr, &v.value); err != nil {
-			return nil, err
-		}
-		values = append(values, v)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	values := make([]charterValue, 0, len(rows))
+	for _, row := range rows {
+		values = append(values, charterValue{attr: row.Attr, value: row.Value})
 	}
 	return values, nil
 }
@@ -92,21 +85,12 @@ func (r *charterResolver) scanValues(query string, args ...any) ([]charterValue,
 // preloadRepos reads the given Repos' charters in one query.
 func (r *charterResolver) preloadRepos(repos []string) error {
 	repos = uniqueNonEmpty(repos)
-	rows, err := queryIn(r.store.db, `SELECT scope,attr,value FROM charter_values WHERE level='repo' AND scope IN (%s) ORDER BY scope,attr`, repos)
+	rows, err := r.store.q().CharterValuesInScopes(context.Background(), dborg.CharterValuesInScopesParams{Level: "repo", Scopes: repos})
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var node string
-		var v charterValue
-		if err := rows.Scan(&node, &v.attr, &v.value); err != nil {
-			return err
-		}
-		r.repoValues[node] = append(r.repoValues[node], v)
-	}
-	if err := rows.Err(); err != nil {
-		return err
+	for _, row := range rows {
+		r.repoValues[row.Scope] = append(r.repoValues[row.Scope], charterValue{attr: row.Attr, value: row.Value})
 	}
 	r.repoValuesReady = true
 	return nil
@@ -115,21 +99,12 @@ func (r *charterResolver) preloadRepos(repos []string) error {
 // preloadAgents reads the given Agents' charters in one query.
 func (r *charterResolver) preloadAgents(agents []string) error {
 	agents = uniqueNonEmpty(agents)
-	rows, err := queryIn(r.store.db, `SELECT scope,attr,value FROM charter_values WHERE level='agent' AND scope IN (%s) ORDER BY scope,attr`, agents)
+	rows, err := r.store.q().CharterValuesInScopes(context.Background(), dborg.CharterValuesInScopesParams{Level: "agent", Scopes: agents})
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var v charterValue
-		if err := rows.Scan(&id, &v.attr, &v.value); err != nil {
-			return err
-		}
-		r.agentValues[id] = append(r.agentValues[id], v)
-	}
-	if err := rows.Err(); err != nil {
-		return err
+	for _, row := range rows {
+		r.agentValues[row.Scope] = append(r.agentValues[row.Scope], charterValue{attr: row.Attr, value: row.Value})
 	}
 	r.agentValuesReady = true
 	return nil
@@ -146,21 +121,6 @@ func uniqueNonEmpty(values []string) []string {
 		out = append(out, v)
 	}
 	return out
-}
-
-func queryIn(db interface {
-	Query(query string, args ...any) (*sql.Rows, error)
-}, format string, values []string) (*sql.Rows, error) {
-	if len(values) == 0 {
-		// No row names the level: read nothing without a round trip.
-		return db.Query(`SELECT NULL,NULL,NULL WHERE 0`)
-	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(values)), ",")
-	args := make([]any, len(values))
-	for i, v := range values {
-		args[i] = v
-	}
-	return db.Query(strings.Replace(format, "%s", placeholders, 1), args...)
 }
 
 // flattenCharterValues joins a scope's stored rows into one plain-text purpose.

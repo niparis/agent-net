@@ -1,9 +1,11 @@
 package org
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -48,8 +50,8 @@ func setAgentCharterIn(tx *sql.Tx, layout CharterLayout, agent, attr, value, act
 	if err != nil {
 		return err
 	}
-	var exists bool
-	if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, agent).Scan(&exists); err != nil {
+	exists, err := dborg.New(tx).AgentLive(context.Background(), agent)
+	if err != nil {
 		return err
 	}
 	if !exists {

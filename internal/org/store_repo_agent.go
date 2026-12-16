@@ -1,5 +1,9 @@
 package org
 
+import (
+	"context"
+)
+
 // RepoRecord and AgentRecord expose the additive identities without changing Graph.
 type RepoRecord struct {
 	ID, DisplayName      string
@@ -16,36 +20,29 @@ type AgentRecord struct {
 
 // RepoAgents returns all repos and agents, including tombstones.
 func (s *Store) RepoAgents() ([]RepoRecord, []AgentRecord, error) {
-	rows, err := s.db.Query(`SELECT id,display_name,lead_agent_id,created_at,updated_at,archived<>0 FROM repos ORDER BY id`)
+	repos, err := s.q().Repos(context.Background())
 	if err != nil {
 		return nil, nil, err
 	}
-	var repos []RepoRecord
-	for rows.Next() {
-		var r RepoRecord
-		if err = rows.Scan(&r.ID, &r.DisplayName, &r.OwnerAgentID, &r.CreatedAt, &r.UpdatedAt, &r.Archived); err != nil {
-			rows.Close()
-			return nil, nil, err
+	var outRepos []RepoRecord
+	for _, row := range repos {
+		r := RepoRecord{ID: row.ID, DisplayName: row.DisplayName, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, Archived: row.Archived}
+		if row.LeadAgentID.Valid {
+			lead := row.LeadAgentID.String
+			r.OwnerAgentID = &lead
 		}
-		repos = append(repos, r)
+		outRepos = append(outRepos, r)
 	}
-	err = rows.Err()
-	rows.Close()
+	agents, err := s.q().Agents(context.Background())
 	if err != nil {
 		return nil, nil, err
 	}
-	rows, err = s.db.Query(`SELECT id,display_name,role,created_at,updated_at,tombstone FROM agents ORDER BY id`)
-	if err != nil {
-		return nil, nil, err
+	var outAgents []AgentRecord
+	for _, row := range agents {
+		outAgents = append(outAgents, AgentRecord{
+			ID: row.ID, DisplayName: row.DisplayName, Role: row.Role,
+			CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, Tombstone: row.Tombstone != 0,
+		})
 	}
-	defer rows.Close()
-	var agents []AgentRecord
-	for rows.Next() {
-		var a AgentRecord
-		if err = rows.Scan(&a.ID, &a.DisplayName, &a.Role, &a.CreatedAt, &a.UpdatedAt, &a.Tombstone); err != nil {
-			return nil, nil, err
-		}
-		agents = append(agents, a)
-	}
-	return repos, agents, rows.Err()
+	return outRepos, outAgents, nil
 }

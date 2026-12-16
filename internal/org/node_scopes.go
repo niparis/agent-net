@@ -1,10 +1,12 @@
 package org
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strings"
 
+	dborg "github.com/niparis/agent-net/internal/db/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -59,8 +61,8 @@ func validateScopeTx(tx *sql.Tx, node, kind, over string) error {
 	if !protocol.ValidScopeKind(kind) {
 		return reject("unknown scope kind %q; kinds are %s", kind, strings.Join(protocol.ScopeKinds, ", "))
 	}
-	var ok bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, node).Scan(&ok); err != nil {
+	ok, err := dborg.New(tx).AgentLive(context.Background(), node)
+	if err != nil {
 		return err
 	}
 	if !ok {
@@ -76,9 +78,9 @@ func validateScopeTx(tx *sql.Tx, node, kind, over string) error {
 		if rs, err = RepoSchemaOf(tx); err != nil {
 			return err
 		}
-		err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE id=? AND `+rs.Live()+`)`, id).Scan(&ok)
+		ok, err = dborg.RepoExists(tx, id, rs.Live())
 	case "agent":
-		err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, id).Scan(&ok)
+		ok, err = dborg.New(tx).AgentLive(context.Background(), id)
 	}
 	if err != nil {
 		return err
@@ -91,13 +93,14 @@ func validateScopeTx(tx *sql.Tx, node, kind, over string) error {
 
 func scopeRowTx(tx *sql.Tx, node, kind, over string) (*protocol.Scope, error) {
 	row := protocol.Scope{Node: node, Kind: kind, Over: over}
-	err := tx.QueryRow(`SELECT note,set_by,set_at FROM node_scopes WHERE node=? AND kind=? AND over_ref=?`, node, kind, over).Scan(&row.Note, &row.SetBy, &row.SetAt)
+	got, err := dborg.New(tx).ScopeNote(context.Background(), dborg.ScopeNoteParams{Node: node, Kind: kind, OverRef: over})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	row.Note, row.SetBy, row.SetAt = got.Note, got.SetBy, got.SetAt
 	return &row, nil
 }
 
@@ -108,8 +111,9 @@ func writeScopeTx(tx *sql.Tx, old, want *protocol.Scope, actor string, now int64
 	if ref == nil {
 		ref = old
 	}
+	q := dborg.New(tx)
 	if want == nil {
-		if _, err := tx.Exec(`DELETE FROM node_scopes WHERE node=? AND kind=? AND over_ref=?`, ref.Node, ref.Kind, ref.Over); err != nil {
+		if err := q.DeleteScope(context.Background(), dborg.DeleteScopeParams{Node: ref.Node, Kind: ref.Kind, OverRef: ref.Over}); err != nil {
 			return protocol.Scope{}, err
 		}
 	} else {
@@ -117,9 +121,10 @@ func writeScopeTx(tx *sql.Tx, old, want *protocol.Scope, actor string, now int64
 			return *old, nil
 		}
 		want.SetBy, want.SetAt = actor, now
-		if _, err := tx.Exec(`INSERT INTO node_scopes(node,kind,over_ref,note,set_by,set_at) VALUES(?,?,?,?,?,?)
- ON CONFLICT(node,kind,over_ref) DO UPDATE SET note=excluded.note,set_by=excluded.set_by,set_at=excluded.set_at`,
-			want.Node, want.Kind, want.Over, want.Note, actor, now); err != nil {
+		if err := q.PutScope(context.Background(), dborg.PutScopeParams{
+			Node: want.Node, Kind: want.Kind, OverRef: want.Over,
+			Note: want.Note, SetBy: actor, SetAt: now,
+		}); err != nil {
 			return protocol.Scope{}, err
 		}
 	}
@@ -128,12 +133,28 @@ func writeScopeTx(tx *sql.Tx, old, want *protocol.Scope, actor string, now int64
 
 // NodeScopes returns the scopes of one node.
 func (s *Store) NodeScopes(node string) ([]protocol.Scope, error) {
-	return s.scopes(`WHERE node=?`, node)
+	rows, err := s.q().NodeScopes(context.Background(), node)
+	if err != nil {
+		return nil, err
+	}
+	return scopeRows(rows), nil
 }
 
 // AllScopes returns the scopes of every node.
 func (s *Store) AllScopes() ([]protocol.Scope, error) {
-	return s.scopes(``)
+	rows, err := s.q().AllScopes(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return scopeRows(rows), nil
+}
+
+func scopeRows(rows []dborg.NodeScope) []protocol.Scope {
+	out := []protocol.Scope{}
+	for _, row := range rows {
+		out = append(out, protocol.Scope{Node: row.Node, Kind: row.Kind, Over: row.OverRef, Note: row.Note, SetBy: row.SetBy, SetAt: row.SetAt})
+	}
+	return out
 }
 
 // ScopesWithRepos returns the scopes of one node and, for each agent scope, the
@@ -151,8 +172,7 @@ func (s *Store) ScopesWithRepos(node string) ([]protocol.Scope, map[string][]str
 		if err != nil || repos[sc.Over] != nil {
 			continue
 		}
-		var query string
-		var args []any
+		var list []string
 		switch kind {
 		case "agent":
 			rs, err := s.RepoLayout()
@@ -160,51 +180,17 @@ func (s *Store) ScopesWithRepos(node string) ([]protocol.Scope, map[string][]str
 				return nil, nil, err
 			}
 			if rs.Unified {
-				query = `SELECT id FROM repos WHERE lead_agent_id=?`
-				args = []any{id}
+				list, err = s.q().RepoLedByAgent(context.Background(), id)
 			} else {
-				query = `SELECT id FROM repos WHERE owner_agent_id=? UNION ` + rs.ExplicitLeads()
-				args = []any{id, id}
+				list, err = dborg.ReposOwnedOrLedLegacy(s.db, id, rs.ExplicitLeads())
+			}
+			if err != nil {
+				return nil, nil, err
 			}
 		default:
 			continue
 		}
-		rows, err := s.db.Query(query, args...)
-		if err != nil {
-			return nil, nil, err
-		}
-		list := []string{}
-		for rows.Next() {
-			var repo string
-			if err := rows.Scan(&repo); err != nil {
-				rows.Close()
-				return nil, nil, err
-			}
-			list = append(list, repo)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, nil, err
-		}
 		repos[sc.Over] = list
 	}
 	return scopes, repos, nil
-}
-
-func (s *Store) scopes(where string, args ...any) ([]protocol.Scope, error) {
-	rows, err := s.db.Query(`SELECT node,kind,over_ref,note,set_by,set_at FROM node_scopes `+where+` ORDER BY node,kind,over_ref`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []protocol.Scope{}
-	for rows.Next() {
-		var row protocol.Scope
-		if err := rows.Scan(&row.Node, &row.Kind, &row.Over, &row.Note, &row.SetBy, &row.SetAt); err != nil {
-			return nil, err
-		}
-		out = append(out, row)
-	}
-	return out, rows.Err()
 }
