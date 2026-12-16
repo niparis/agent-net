@@ -7,6 +7,9 @@
 //   - B12: no call that waits on the gateway or another process while a mutex
 //     of internal/daemon or internal/gateway is held. Sites that already exist
 //     are listed in lockcall.baseline. The list may only shrink.
+//   - B13: no raw SQL outside internal/db, internal/daemon and
+//     internal/sqlitecache: no sql.Open, and no Query, Exec or Prepare call
+//     that returns a database/sql type. There is no allowlist.
 //
 // Usage. The checker is its own module, so build it from here and run the binary
 // from the repository root, where the package patterns and the baseline path are
@@ -120,7 +123,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // analyzers are the checks that run on Go packages.
-var analyzers = []*analysis.Analyzer{SleepAnalyzer, EmDashAnalyzer, LockAnalyzer}
+var analyzers = []*analysis.Analyzer{SleepAnalyzer, EmDashAnalyzer, LockAnalyzer, RawSQLAnalyzer}
 
 // packageResult holds what the analyzers found in the loaded packages.
 type packageResult struct {

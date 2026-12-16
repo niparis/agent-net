@@ -654,7 +654,7 @@ func (s *Store) upsertSession(q interface {
 		s.event(q, "session.new", nodeID, id, "", sessionDetail(in, name))
 	}
 	if in.Worker != nil && in.Worker.StartRef != "" {
-		_ = dbworkers.New(askDBX{q}).BindOwnerStartSession(stmtCtx, dbworkers.BindOwnerStartSessionParams{
+		_ = dbworkers.New(storedb.On(q)).BindOwnerStartSession(stmtCtx, dbworkers.BindOwnerStartSessionParams{
 			SessionID: id, Ref: in.Worker.StartRef, NodeID: nodeID, Owner: in.Worker.Owner})
 	}
 	return id, fresh, nil
