@@ -832,6 +832,52 @@ await test("a sub-agent session does not rename its root session", async () => {
   stop();
 });
 
+// OpenCode 2.5 runs a sub-agent in the background, so its run can start and end
+// while the root's own turn runs (and the other way round). Only the root's own
+// events may set the root's status.
+await test("a sub-agent's run does not change the status of its root session", async () => {
+  freshHub();
+  const sessions = new Map([
+    ["ses_st_root", session("ses_st_root", "/work/st")],
+    ["ses_st_kid", session("ses_st_kid", "/work/st", 0, { parentID: "ses_st_root" })],
+  ]);
+  const st = makeContext("/work/st", sessions);
+  const stop = await plugin.setup(st.ctx);
+  await until("hello for ses_st_root", () => registered("ses_st_root"));
+  st.emit({ type: "session.execution.started", data: { sessionID: "ses_st_kid" } });
+  await settle();
+  if (lastStatus("ses_st_root") === "busy") throw new Error("a sub-agent's start made its idle root busy");
+  st.emit({ type: "session.execution.started", data: { sessionID: "ses_st_root" } });
+  await until("root busy", () => lastStatus("ses_st_root") === "busy");
+  st.emit({ type: "session.execution.succeeded", data: { sessionID: "ses_st_kid" } });
+  await settle();
+  if (lastStatus("ses_st_root") !== "busy") throw new Error("a sub-agent's end made its running root " + lastStatus("ses_st_root"));
+  st.emit({ type: "session.execution.succeeded", data: { sessionID: "ses_st_root" } });
+  await until("root idle after its own turn", () => lastStatus("ses_st_root") === "idle");
+  stop();
+});
+
+await test("a sub-agent's run does not clear a permission its root is waiting for", async () => {
+  freshHub();
+  const sessions = new Map([
+    ["ses_aw_root", session("ses_aw_root", "/work/aw")],
+    ["ses_aw_kid", session("ses_aw_kid", "/work/aw", 0, { parentID: "ses_aw_root" })],
+  ]);
+  const aw = makeContext("/work/aw", sessions);
+  const stop = await plugin.setup(aw.ctx);
+  await until("hello for ses_aw_root", () => registered("ses_aw_root"));
+  aw.emit({ type: "permission.asked", data: { id: "per_aw", sessionID: "ses_aw_root", action: "edit", resources: ["main.go"] } });
+  await until("root waiting", () => calls.some(([m, p]) => m === "waiting" && p.kind === "permission"));
+  const from = calls.length;
+  aw.emit({ type: "session.execution.started", data: { sessionID: "ses_aw_kid" } });
+  aw.emit({ type: "session.execution.succeeded", data: { sessionID: "ses_aw_kid" } });
+  await settle();
+  if (calls.slice(from).some(([m, p]) => m === "waiting" && p.clear === true)) {
+    throw new Error("a sub-agent's run cleared the permission its root waits for");
+  }
+  stop();
+});
+
 await test("a link left by a disposed instance is replaced, not shared", async () => {
   // A reload that did not run the disposer left a link whose owner is gone.
   freshHub();
