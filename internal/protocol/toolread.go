@@ -47,6 +47,8 @@ type MachinesFindRequest struct {
 	Cursor      string   `json:"cursor,omitempty"`
 	Detail      string   `json:"detail,omitempty"`
 	Caller      string   `json:"caller,omitempty"`
+	// Project narrows the prices view to one project's queue and files.
+	Project string `json:"project,omitempty"`
 }
 
 // MachineGetRequest is the single-machine read of agent_machines_find.
@@ -233,6 +235,7 @@ type MachinesPage struct {
 	Models      *MachineModelPage   `json:"models,omitempty"`
 	Quotas      *MachineQuotaPage   `json:"quotas,omitempty"`
 	TrackRecord *MachineTrackPage   `json:"track_record,omitempty"`
+	Prices      *PricesView         `json:"prices,omitempty"`
 }
 
 // MachineModelRow is one model in the models category of agent_machines_find.

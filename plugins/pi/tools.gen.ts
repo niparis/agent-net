@@ -631,10 +631,11 @@ export const TOOL_CATALOG = [
               "models",
               "quotas",
               "track_record",
-              "processes"
+              "processes",
+              "prices"
             ]
           },
-          "description": "Requested categories of machine details.",
+          "description": "Requested categories of machine details. prices gives the machines' room and test slot, provider quota burn, merge queue waits and the files that open changes touch; it takes no other category.",
           "default": [],
           "maxItems": 1
         },
@@ -689,6 +690,10 @@ export const TOOL_CATALOG = [
           ],
           "default": "concise",
           "description": "Choose concise or full records."
+        },
+        "project": {
+          "type": "string",
+          "description": "Project name: narrows include prices to this project's merge queue and files."
         }
       },
       "required": [],
