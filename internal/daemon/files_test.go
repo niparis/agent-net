@@ -296,6 +296,32 @@ func TestPrepareFilesLimits(t *testing.T) {
 	}
 }
 
+// The refusal names agent-net's own folder whatever temp folder holds it. Go
+// puts a test's folders under TMPDIR, so with TMPDIR=/tmp the state folder sits
+// inside /tmp, which is also an allowed root.
+func TestPrepareFilesPrivateFolderRefusalIsTheSameUnderATempRoot(t *testing.T) {
+	e := newFileTestEnv(t)
+	other := writeTestFile(t, filepath.Join(e.state, "inbox", "s_other", "m_1", "report.tsv"), []byte("not mine"))
+	tempRoot := filepath.Dir(e.home) // holds the state folder, as /tmp does under TMPDIR=/tmp
+	for _, tc := range []struct {
+		name string
+		temp []string
+	}{
+		{"a temp root holds the state folder", []string{tempRoot}},
+		{"no temp root holds it", []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rules := e.rules()
+			rules.Temp = tc.temp
+			rules.ConfineSymlinks = true
+			_, err := PrepareFiles([]string{other}, rules, e.snapshots)
+			if err == nil || !strings.Contains(err.Error(), "agent-net's own folder") {
+				t.Fatalf("got %v, want the refusal that names agent-net's own folder", err)
+			}
+		})
+	}
+}
+
 // Only the session's project or worktree and /tmp are allowed, never a
 // credential folder or agent-net's own state, and symlinks are resolved first.
 func TestPrepareFilesForbiddenPaths(t *testing.T) {

@@ -319,11 +319,6 @@ func checkSendPath(p string, rules FileRules) (real string, info os.FileInfo, er
 	if info.Size() > protocol.MaxFileBytes {
 		return "", nil, fmt.Errorf("%s is %d MB; the limit is %d MB per file", p, info.Size()>>20, protocol.MaxFileBytes>>20)
 	}
-	if rules.ConfineSymlinks {
-		if err := checkFileRoot(clean, real, rules); err != nil {
-			return "", nil, err
-		}
-	}
 	roots := resolvedRoots(rules.Roots)
 	// A worktree under a private folder can itself be named through a
 	// symlink. Check both the named and canonical root against private paths.
@@ -336,9 +331,18 @@ func checkSendPath(p string, rules FileRules) (real string, info os.FileInfo, er
 			privateRoots = append(privateRoots, filepath.Clean(r))
 		}
 	}
+	// The never-send check comes before the root checks so its reason does not
+	// depend on which allowed temp folder happens to hold agent-net's state
+	// folder. A test's state folder sits under TMPDIR, so with TMPDIR=/tmp it
+	// is also inside /tmp, an allowed root.
 	for _, candidate := range []string{clean, real} {
 		if why := forbiddenPath(candidate, rules, privateRoots); why != "" {
 			return "", nil, fmt.Errorf("%s: agent-net never sends files from %s", p, why)
+		}
+	}
+	if rules.ConfineSymlinks {
+		if err := checkFileRoot(clean, real, rules); err != nil {
+			return "", nil, err
 		}
 	}
 	allowed := false

@@ -97,7 +97,8 @@ func TestFileSendToolForwardsFromOwnInbox(t *testing.T) {
 }
 
 // The inbox root is the caller's own folder only, and a link in it cannot
-// leave it.
+// leave it. Another session's inbox lies in agent-net's own state folder, so
+// the refusal names that folder whatever temp root holds it.
 func TestFileSendToolRefusesOtherInboxAndInboxLink(t *testing.T) {
 	n := startFilesNet(t, filesNetOpts{})
 	lc := &localConn{d: n.b.d, client: "mcp", ls: n.b.d.sessionByID(n.bob)}
@@ -112,7 +113,7 @@ func TestFileSendToolRefusesOtherInboxAndInboxLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct{ name, path, want string }{
-		{"another session's inbox", other, "outside the session's project, worktree, inbox and /tmp"},
+		{"another session's inbox", other, "agent-net never sends files from agent-net's own folder"},
 		{"link out of the inbox", link, "a symlink points outside the source folder"},
 	}
 	for _, tc := range tests {
