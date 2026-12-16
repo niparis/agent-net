@@ -48,7 +48,7 @@ func (d *Daemon) onUrgentHeld(sessionID string) {
 	go func() {
 		defer d.wg.Done()
 		if a, ok := d.adapters["codex"].(*codexAdapter); ok && a.activeTurn(d.infoOf(ls).NativeID) != "" {
-			d.takeUrgentAndDeliver(context.Background(), sessionID, 0)
+			d.takeUrgentAndDeliver(context.Background(), sessionID, 0, false)
 		}
 	}()
 }
@@ -77,8 +77,8 @@ type inlineCapture struct {
 // never disturb the turn that runs it.
 func (lc *localConn) urgentTakeCall(ctx context.Context, client string, ls *localSession, raw json.RawMessage) (any, error) {
 	d := lc.d
+	var p protocol.UrgentTakeRequest
 	if client == "cli" {
-		var p protocol.UrgentTakeRequest
 		if json.Unmarshal(raw, &p) != nil || p.NativeID == "" {
 			return protocol.UrgentTakeResult{}, nil
 		}
@@ -91,14 +91,8 @@ func (lc *localConn) urgentTakeCall(ctx context.Context, client string, ls *loca
 	if ls == nil || ls.sessionID == "" {
 		return protocol.UrgentTakeResult{}, nil
 	}
-	var deadline time.Duration
-	if client == "cli" {
-		var p protocol.UrgentTakeRequest
-		if json.Unmarshal(raw, &p) == nil && p.DeadlineMS > 0 {
-			deadline = time.Duration(p.DeadlineMS) * time.Millisecond
-		}
-	}
-	texts, msgs := d.takeUrgentAndDeliver(ctx, ls.sessionID, deadline)
+	// A plugin sends no parameters, so p is zero for it.
+	texts, msgs := d.takeUrgentAndDeliver(ctx, ls.sessionID, time.Duration(p.DeadlineMS)*time.Millisecond, p.ToInbox)
 	return protocol.UrgentTakeResult{Text: strings.Join(texts, "\n\n"), Messages: msgs}, nil
 }
 
@@ -106,8 +100,9 @@ func (lc *localConn) urgentTakeCall(ctx context.Context, client string, ls *loca
 // each through the normal delivery path with its last step replaced: the
 // adapter shows it inside the turn (DeliverInline), or a plugin gets the
 // message in the answer. It returns what to show, and nothing when no urgent
-// message was waiting.
-func (d *Daemon) takeUrgentAndDeliver(ctx context.Context, sid string, deadline time.Duration) (texts []string, msgs []protocol.Message) {
+// message was waiting. With toInbox each message takes the whole normal path
+// and the answer is empty.
+func (d *Daemon) takeUrgentAndDeliver(ctx context.Context, sid string, deadline time.Duration, toInbox bool) (texts []string, msgs []protocol.Message) {
 	// A hook only gets here when its marker exists, and the flag may be gone
 	// (a restart, a turn-end release, a withdrawn message), so the marker is
 	// removed either way: the next tool call is then free again.
@@ -132,10 +127,10 @@ func (d *Daemon) takeUrgentAndDeliver(ctx context.Context, sid string, deadline 
 		return nil, nil
 	}
 	for _, m := range taken.Messages {
-		if ctx.Err() != nil {
-			// The caller has given up, or is about to. Showing the message in
-			// its answer would mark it delivered and nobody would read it, so
-			// it takes the normal path and the turn end delivers it.
+		if toInbox || ctx.Err() != nil {
+			// The caller cannot show it, or has given up, or is about to.
+			// Showing the message in its answer would mark it delivered and
+			// nobody would read it, so it takes the normal path to the inbox.
 			d.onDeliver(context.WithoutCancel(ctx), m)
 			continue
 		}

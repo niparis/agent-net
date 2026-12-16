@@ -114,6 +114,55 @@ func TestUrgentHookCallsTheDaemonOnlyWhenAMarkerExists(t *testing.T) {
 	}
 }
 
+// subagentInput is the hook input of a tool call inside a subagent, as Claude
+// Code 2.1.348 gives it: the main session's ID and transcript, plus agent_id.
+// shape is what Claude Code records about the subagent, "" for no record.
+func subagentInput(t *testing.T, shape string) string {
+	t.Helper()
+	main := filepath.Join(t.TempDir(), "abc.jsonl")
+	if shape != "" {
+		dir := filepath.Join(strings.TrimSuffix(main, ".jsonl"), "subagents")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "agent-a1b2.meta.json"), []byte(`{"agentType":"general-purpose","requestShape":"`+shape+`"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := json.Marshal(map[string]string{"session_id": "abc", "hook_event_name": "PostToolUse",
+		"agent_id": "a1b2", "agent_type": "general-purpose", "transcript_path": main})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// A subagent reads what its hook prints, and the main conversation never does.
+// So the hook takes nothing there: the message waits for the main session's
+// next tool call or the turn end. A main thread started with --agent has an
+// agent_type and no agent_id, and is not a subagent.
+func TestUrgentHookLeavesTheMessageForTheMainConversationInsideASubagent(t *testing.T) {
+	for _, shape := range []string{"foreground", ""} {
+		if out, asked := runUrgent(t, subagentInput(t, shape), protocol.UrgentTakeResult{Text: "STOP"}, nil); out != "" || asked != nil {
+			t.Fatalf("shape %q: printed %q and asked %+v, want neither", shape, out, asked)
+		}
+	}
+	out, _ := runUrgent(t, `{"session_id":"abc","hook_event_name":"PostToolUse","agent_type":"reviewer"}`, protocol.UrgentTakeResult{Text: "STOP"}, nil)
+	if !strings.Contains(out, "STOP") {
+		t.Fatalf("a main thread with an agent_type got %q, want the message", out)
+	}
+}
+
+// The main conversation does not wait for a background subagent, so nothing of
+// it may run a hook for a long time. The hook then asks for the message to go
+// to the inbox, which the main conversation reads at once.
+func TestUrgentHookSendsToTheInboxFromABackgroundSubagent(t *testing.T) {
+	out, asked := runUrgent(t, subagentInput(t, "background"), protocol.UrgentTakeResult{}, nil)
+	if out != "" || asked == nil || !asked.ToInbox || asked.NativeID != "abc" {
+		t.Fatalf("printed %q and asked %+v, want a take for the inbox", out, asked)
+	}
+}
+
 // A session ID from the hook input must not point outside the marker folder.
 func TestUrgentHookIgnoresAnUnsafeSessionID(t *testing.T) {
 	state := t.TempDir()

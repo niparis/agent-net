@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/niparis/agent-net/internal/daemon"
@@ -27,6 +29,10 @@ const urgentContextHead = "[agent-net] An urgent message arrived while you were 
 type urgentHookInput struct {
 	SessionID string `json:"session_id"`
 	EventName string `json:"hook_event_name"`
+	// AgentID is set only inside a subagent. SessionID and TranscriptPath are
+	// then still the main conversation's.
+	AgentID        string `json:"agent_id"`
+	TranscriptPath string `json:"transcript_path"`
 }
 
 type urgentHookOutput struct {
@@ -42,6 +48,10 @@ type urgentHookOutput struct {
 // the model reads before its next step. A message is shown once: the daemon
 // reports it delivered when it hands the text over. On anything else it prints
 // nothing and never fails a tool call.
+//
+// The hook also runs after the tool calls of subagents, and what it prints
+// there is read by the subagent alone. A message is for the main conversation,
+// so inside a subagent nothing is shown (decision 0180, j).
 //
 // This runs after every tool call, and almost always nothing waits. The daemon
 // leaves a marker file for a session with a held urgent message, so without
@@ -63,10 +73,17 @@ func runUrgentHook(ctx context.Context, stdin io.Reader, stdout io.Writer, state
 	if _, err := os.Stat(marker); err != nil {
 		return
 	}
+	// While the main conversation waits for a subagent, the message waits for
+	// it too. It does not wait for a background one, so the message goes to its
+	// inbox now.
+	toInbox := in.AgentID != ""
+	if toInbox && !inBackground(in.TranscriptPath, in.AgentID) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, urgentHookBudget)
 	defer cancel()
 	res, err := take(ctx, protocol.UrgentTakeRequest{Harness: "claude", NativeID: in.SessionID,
-		DeadlineMS: int(urgentTakeDeadline / time.Millisecond)})
+		DeadlineMS: int(urgentTakeDeadline / time.Millisecond), ToInbox: toInbox})
 	if err != nil || res.Text == "" {
 		return
 	}
@@ -78,6 +95,21 @@ func runUrgentHook(ctx context.Context, stdin io.Reader, stdout io.Writer, state
 		return
 	}
 	stdout.Write(append(b, '\n'))
+}
+
+// inBackground reports whether Claude Code started the subagent in the
+// background, from the record it keeps beside the main transcript (seen in
+// 2.1.348, not documented). Without that record the answer is no, and the
+// message only waits longer.
+func inBackground(transcript, agentID string) bool {
+	raw, err := os.ReadFile(filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents", "agent-"+agentID+".meta.json"))
+	if err != nil {
+		return false
+	}
+	var meta struct {
+		RequestShape string `json:"requestShape"`
+	}
+	return json.Unmarshal(raw, &meta) == nil && meta.RequestShape == "background"
 }
 
 func cmdUrgentHook(ctx context.Context) error {

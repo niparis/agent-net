@@ -119,6 +119,31 @@ daemon delivers the message the normal way (the inbox, at the turn end) and
 shows nothing in the answer, so a message is never marked delivered while the
 hook that should show it has gone.
 
+**j. A subagent is never shown a message** (added 2026-12-16). Claude Code
+runs the hooks for the tool calls of subagents too, and what a hook prints
+there is read by the subagent alone. A message was marked delivered while the
+main conversation never saw it. The hook input has `agent_id` inside a
+subagent, and then the hook shows nothing:
+
+- **Foreground subagent.** The main conversation waits for it, so the message
+  waits too. The main session's next tool call takes it (the Agent call that
+  returns is one), or the turn end delivers it.
+- **Background subagent.** The main conversation does not wait, but Claude Code
+  still reports the session busy and no hook of the main conversation may run
+  for a long time. The hook sends `to_inbox` in `urgent_take`, and the daemon
+  delivers the message the normal way, to the inbox. Claude Code gives an inbox
+  message to the main conversation, not to a subagent.
+
+The hook tells the two apart by `requestShape` in the record Claude Code keeps
+beside the transcript (`<session>/subagents/agent-<id>.meta.json`). It is not
+documented. Without it the message waits, as for a foreground subagent.
+
+Checked with Claude Code 2.1.348, where a subagent runs in the background
+unless the call says otherwise.
+
+A message that is not urgent is held until the session is not busy, so it
+still waits for a background subagent to end.
+
 **Pi and OpenCode.** Their plugins call `urgent_take` on the socket they
 already hold open, so there is no process start and no dial. Measured by
 `AGENT_NET_MEASURE=1 go test ./internal/daemon -run
