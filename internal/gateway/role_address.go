@@ -3,6 +3,8 @@ package gateway
 import (
 	"database/sql"
 	"errors"
+
+	dbsettings "github.com/niparis/agent-net/internal/db/settings"
 )
 
 // A role address is the name a session is reached by when its role is what
@@ -25,7 +27,7 @@ func resolveRoleAddress(q queryer, recipient string) (id string, isRole bool, er
 	if !ok {
 		return "", false, nil
 	}
-	err = q.QueryRow(`SELECT value FROM gateway_state WHERE key=?`, role.key).Scan(&id)
+	id, err = dbsettings.GatewayStateValue(q, role.key)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}

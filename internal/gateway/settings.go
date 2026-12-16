@@ -2,10 +2,12 @@ package gateway
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"sort"
 
+	dbsettings "github.com/niparis/agent-net/internal/db/settings"
 	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
@@ -74,71 +76,44 @@ func (s *Store) settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 	if out.Revision, err = org.SettingsRevision(tx); err != nil {
 		return out, err
 	}
-	rows, err := tx.Query(`SELECT key,level,scope,item,value FROM setting_values ORDER BY key,level,scope,item`)
+	ctx := context.Background()
+	q := dbsettings.New(tx)
+	values, err := q.SettingValues(ctx)
 	if err != nil {
 		return out, err
 	}
-	for rows.Next() {
-		var v settings.Value
-		var b string
-		if err = rows.Scan(&v.Key, &v.Level, &v.Scope, &v.Item, &b); err != nil {
-			rows.Close()
-			return out, err
-		}
-		v.Value = json.RawMessage(b)
-		out.Values = append(out.Values, v)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return out, err
+	for _, r := range values {
+		out.Values = append(out.Values, settings.Value{Key: r.Key, Level: r.Level, Scope: r.Scope, Item: r.Item, Value: json.RawMessage(r.Value)})
 	}
 	// A reader on a machine has no graph: carry the repo's agent so the agent
 	// level resolves without a round trip.
 	out.RepoAgents = map[string]string{}
-	repoLeadQ := `SELECT id, COALESCE(lead_agent_id,'') FROM repos WHERE COALESCE(lead_agent_id,'')<>'' ORDER BY id`
-	if !s.repoFolded.Load() {
+	if s.repoFolded.Load() {
+		leads, err := q.FoldedRepoLeads(ctx)
+		if err != nil {
+			return out, err
+		}
+		for _, r := range leads {
+			out.RepoAgents[r.ID] = r.LeadAgentID
+		}
+	} else {
 		rs, err := repoSchemaOf(tx)
 		if err != nil {
 			return settings.Snapshot{}, err
 		}
-		repoLeadQ = `SELECT id, ` + rs.Lead("repos.id") + ` FROM repos WHERE ` + rs.Lead("repos.id") + `<>'' ORDER BY id`
-	}
-	rows, err = tx.Query(repoLeadQ)
-	if err != nil {
-		return out, err
-	}
-	for rows.Next() {
-		var repo, agent string
-		if err = rows.Scan(&repo, &agent); err != nil {
-			rows.Close()
+		if out.RepoAgents, err = dbsettings.RepoLeadsBy(ctx, tx, rs.Lead("repos.id")); err != nil {
 			return out, err
 		}
-		out.RepoAgents[repo] = agent
 	}
-	err = rows.Err()
-	rows.Close()
+	edges, err := q.DeliveryGraphEdges(ctx)
 	if err != nil {
 		return out, err
 	}
-	rows, err = tx.Query(`SELECT target,kind,source FROM graph_edges WHERE kind IN ('accepts','reviews','tests','tests_after_merge','merges','releases','verifies') ORDER BY target,kind,source`)
-	if err != nil {
-		return out, err
-	}
-	for rows.Next() {
-		var a settings.DeliveryAssignment
-		if err = rows.Scan(&a.Project, &a.Kind, &a.Node); err != nil {
-			rows.Close()
-			return out, err
-		}
+	for _, e := range edges {
+		a := settings.DeliveryAssignment{Project: e.Target, Kind: e.Kind, Node: e.Source}
 		ref := protocol.DeliveryEdgeRef(a.Kind)
 		a.Step, a.For, a.AfterMerge = ref.Step, ref.For, ref.AfterMerge
 		out.DeliveryAssignments = append(out.DeliveryAssignments, a)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return out, err
 	}
 	return out, nil
 }
@@ -184,6 +159,8 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor stri
 		return SettingsResult{}, err
 	}
 	result := SettingsResult{Revision: before.Revision}
+	ctx := context.Background()
+	q := dbsettings.New(tx)
 	changes = append([]SettingsChange(nil), changes...)
 	recipe := settings.Standard()
 	current := map[settingAddress]json.RawMessage{}
@@ -210,8 +187,8 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor stri
 			return result, reject("invalid setting address")
 		}
 		if c.Level == "agent" {
-			var exists int
-			if err := tx.QueryRow(`SELECT COUNT(*) FROM agents WHERE id=? AND tombstone=0`, c.Scope).Scan(&exists); err != nil {
+			exists, err := q.AgentLiveCount(ctx, c.Scope)
+			if err != nil {
 				return result, err
 			}
 			if exists == 0 {
@@ -219,8 +196,8 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor stri
 			}
 		}
 		if c.Level == "machine" {
-			var exists int
-			if err := tx.QueryRow(`SELECT COUNT(*) FROM nodes WHERE id=? AND removed=0`, c.Scope).Scan(&exists); err != nil {
+			exists, err := q.NodeLiveCount(ctx, c.Scope)
+			if err != nil {
 				return result, err
 			}
 			if exists == 0 {
@@ -304,9 +281,9 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor stri
 	for _, a := range changed {
 		newval := staged[a]
 		if newval == nil {
-			_, err = tx.Exec(`DELETE FROM setting_values WHERE key=? AND level=? AND scope=? AND item=?`, a.key, a.level, a.scope, a.item)
+			err = q.DeleteSettingValue(ctx, dbsettings.DeleteSettingValueParams{Key: a.key, Level: a.level, Scope: a.scope, Item: a.item})
 		} else {
-			_, err = tx.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES(?,?,?,?,?,?) ON CONFLICT(key,level,scope,item) DO UPDATE SET value=excluded.value,revision=excluded.revision`, a.key, a.level, a.scope, a.item, string(newval), result.Revision)
+			err = q.UpsertSettingValue(ctx, dbsettings.UpsertSettingValueParams{Key: a.key, Level: a.level, Scope: a.scope, Item: a.item, Value: string(newval), Revision: result.Revision})
 		}
 		if err != nil {
 			return result, err

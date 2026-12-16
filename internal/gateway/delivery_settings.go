@@ -1,9 +1,11 @@
 package gateway
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 
+	dbsettings "github.com/niparis/agent-net/internal/db/settings"
 	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -48,22 +50,9 @@ func (s *Store) nodeExplicitSettings(node, level string) (map[string]string, err
 // removeRepoSettingsTx removes all repo values in the node-removal transaction,
 // including malformed values that cannot pass the normal write validator.
 func (s *Store) removeRepoSettingsTx(tx *sql.Tx, node, actor string) (bool, error) {
-	rows, err := tx.Query(`SELECT key,item,value FROM setting_values WHERE level='repo' AND scope=? ORDER BY key,item`, node)
-	if err != nil {
-		return false, err
-	}
-	type row struct{ key, item, value string }
-	var all []row
-	for rows.Next() {
-		var r row
-		if err = rows.Scan(&r.key, &r.item, &r.value); err != nil {
-			rows.Close()
-			return false, err
-		}
-		all = append(all, r)
-	}
-	err = rows.Err()
-	rows.Close()
+	ctx := context.Background()
+	q := dbsettings.New(tx)
+	all, err := q.RepoSettingValues(ctx, node)
 	if err != nil {
 		return false, err
 	}
@@ -77,7 +66,7 @@ func (s *Store) removeRepoSettingsTx(tx *sql.Tx, node, actor string) (bool, erro
 		return false, err
 	}
 	for _, r := range all {
-		if _, err = tx.Exec(`DELETE FROM setting_values WHERE key=? AND level='repo' AND scope=? AND item=?`, r.key, node, r.item); err != nil {
+		if err = q.DeleteRepoSettingValue(ctx, dbsettings.DeleteRepoSettingValueParams{Key: r.Key, Scope: node, Item: r.Item}); err != nil {
 			return false, err
 		}
 	}
