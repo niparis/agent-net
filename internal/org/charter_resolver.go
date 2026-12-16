@@ -28,10 +28,6 @@ type charterResolver struct {
 	agentValuesReady bool
 }
 
-// CharterTables are the tables the resolver reads: the charter values of each
-// level. Keep it equal to the queries in this file (see readRecorded).
-var CharterTables = []string{"charter_values"}
-
 func (s *Store) newCharterResolver() *charterResolver {
 	return &charterResolver{
 		store:       s,

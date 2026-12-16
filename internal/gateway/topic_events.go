@@ -4,35 +4,45 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// Topic dependencies include the tables of the cached reads and the other
-// reads used by the screen. Column keys keep session activity from moving graph.
-var topicTables = map[string][]string{
-	protocol.TopicAgents:   agentsTables,
-	protocol.TopicNodes:    tableUnion(nodesTables, pickerTables, []string{"quota_blocks", "nodes.health_report", "nodes.health_reported_at", "setting_values"}),
-	protocol.TopicWorkers:  tableUnion(workerLogTables, pickerTables, []string{"worker_starts", "quota_blocks", "setting_values"}),
-	protocol.TopicGraph:    graphTables,
-	protocol.TopicChanges:  []string{"delivery_changes", "delivery_revisions", "delivery_evidence", "delivery_step_tasks", "events", "messages"},
-	protocol.TopicProjects: tableUnion([]string{"projects", "repos", "sessions", "nodes.id", "nodes.hostname"}, graphTables),
-	protocol.TopicUsage:    tableUnion(nodesTables, []string{"sessions", "quota_blocks"}),
-}
+// nodeColumns are the nodes columns the node list reads. A health or inventory
+// report is not in it, so it does not refresh the topics that list machines.
+var nodeColumns = []string{"nodes.id", "nodes.hostname", "nodes.os", "nodes.version", "nodes.seen_at", "nodes.removed", "nodes.state",
+	"nodes.harnesses", "nodes.launch", "nodes.display_name", "nodes.reported_hostname",
+	"nodes.time_zone", "nodes.tailscale_ip", "nodes.silence_dropped_at", "nodes.silence_asleep_from", "nodes.silence_asleep_to", "nodes.silence_silent_at"}
 
-// No screen topic follows gateway_state, even if a cached read declares it by
-// table or by column. A value there that a screen does show moves its topics
-// through bumpStateTopics instead, because most keys of gateway_state are
-// markers that no screen shows.
-func init() {
-	for topic, tables := range topicTables {
-		topicTables[topic] = slices.DeleteFunc(slices.Clone(tables), func(t string) bool {
-			return t == "gateway_state" || strings.HasPrefix(t, "gateway_state.")
-		})
-	}
+// graphReads are the tables and columns the graph reads: the nodes, the
+// charters and their levels, the settings, the loops and the edges.
+var graphReads = []string{"agent_loops", "agents.created_at", "agents.id", "agents.role", "agents.tombstone",
+	"charter_values", "graph_edges", "projects", "repos.created_at", "repos.id", "repos.lead_agent_id",
+	"sessions.archived_at", "sessions.graph_excluded", "sessions.repo_project", "sessions.repo_root", "setting_values"}
+
+// topicTables are what each screen topic depends on: the tables of its reads
+// and the other reads the screen makes. A write to a key a topic does not name
+// leaves the topic alone. Column keys keep session activity from moving graph.
+//
+// No screen topic follows gateway_state, even if a read depends on it. A value
+// there that a screen does show moves its topics through bumpStateTopics
+// instead, because most keys of gateway_state are markers that no screen shows.
+var topicTables = map[string][]string{
+	protocol.TopicAgents: slices.Concat(graphReads, nodeColumns,
+		[]string{"agents", "apps", "messages", "node_scopes", "repos", "sessions", "worker_assessments"}),
+	protocol.TopicNodes: slices.Concat(nodeColumns,
+		[]string{"delivery_changes", "delivery_evidence", "model_prices", "nodes.health_report", "nodes.health_reported_at",
+			"quota_blocks", "setting_values", "worker_assessments", "worker_defects", "worker_runs"}),
+	protocol.TopicWorkers: {"agents", "apps", "delivery_changes", "delivery_evidence", "graph_edges", "messages", "model_prices",
+		"node_scopes", "nodes.hostname", "nodes.id", "quota_blocks", "repos", "sessions", "setting_values",
+		"worker_assessments", "worker_defects", "worker_runs", "worker_starts"},
+	protocol.TopicGraph:   graphReads,
+	protocol.TopicChanges: {"delivery_changes", "delivery_revisions", "delivery_evidence", "delivery_step_tasks", "events", "messages"},
+	protocol.TopicProjects: slices.Concat(graphReads,
+		[]string{"nodes.hostname", "nodes.id", "repos", "sessions"}),
+	protocol.TopicUsage: slices.Concat(nodeColumns, []string{"quota_blocks", "sessions"}),
 }
 
 func (s *Store) topicVersions() map[string]uint64 {

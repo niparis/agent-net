@@ -27,13 +27,6 @@ type AgentRecord = org.AgentRecord
 type graphIdentity = org.GraphIdentity
 type identityQuerier = org.IdentityQuerier
 
-// The graph table lists are shared with the read cache in this package.
-var (
-	shortAgentChartersTables = org.ShortAgentChartersTables
-	graphNodesTables         = org.GraphNodesTables
-	graphTables              = org.GraphTables
-)
-
 // toOrgErr maps a gateway refusal to the org store's own refusal type, so code
 // that checks a type inside the store still sees one. Every other error,
 // protocol.RetryableError included, keeps its type.

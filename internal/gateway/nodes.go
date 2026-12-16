@@ -123,13 +123,6 @@ func (s *Store) SetNodeTailscaleIP(nodeID, ip string) error {
 
 // Nodes lists every node that has connected at least once. Online is left
 // false; the gateway fills it from its live connections.
-// nodesTables are the node columns Nodes reads. Keep it equal to ListNodes in
-// internal/db/nodes (see readRecorded). A health or inventory report is not in
-// it, so it does not refresh the topics that list machines.
-var nodesTables = []string{"nodes.id", "nodes.hostname", "nodes.os", "nodes.version", "nodes.seen_at", "nodes.removed", "nodes.state",
-	"nodes.harnesses", "nodes.launch", "nodes.display_name", "nodes.reported_hostname",
-	"nodes.time_zone", "nodes.tailscale_ip", "nodes.silence_dropped_at", "nodes.silence_asleep_from", "nodes.silence_asleep_to", "nodes.silence_silent_at"}
-
 func (s *Store) Nodes() ([]protocol.NodeView, error) {
 	rows, err := dbnodes.On(s.db).ListNodes(stmtCtx)
 	if err != nil {

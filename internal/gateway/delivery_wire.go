@@ -18,13 +18,6 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-// changeListTables are the tables the change list reads, through every
-// function it calls.
-var changeListTables = tableUnion(graphTables, []string{
-	"delivery_changes", "delivery_revisions", "delivery_evidence", "delivery_step_tasks",
-	"sessions", "agents", "repos", "gateway_state",
-})
-
 // deliveryValue reads one delivery setting as a string.
 func deliveryValue(snap settings.Snapshot, key, repo string) (string, error) {
 	return org.DeliveryValue(snap, key, repo)

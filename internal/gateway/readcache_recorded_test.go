@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"slices"
-	"strings"
 	"testing"
 
 	storedb "github.com/niparis/agent-net/internal/db"
@@ -14,16 +13,17 @@ import (
 
 // A kept read is kept under what its statements read, as a ReadRecorder in its
 // context collects it (see readRecorded). A statement that runs without that
-// context is a stale read, so these tests run each kept read and hold the
-// recorder against what the connector saw, and against the hand-kept table
-// sets the reads had before.
+// context is a stale read, so these tests run each kept read cold and hold the
+// recorder against what the connector saw.
 
-// recordedCase is one kept read run with the caller's context.
+// recordedCase is one kept read, run with the caller's context.
 type recordedCase struct {
-	name   string
-	tables []string
-	run    func(ctx context.Context, s *Store) error
+	name string
+	run  func(ctx context.Context, s *Store) error
 }
+
+// do runs the read as a caller of the store does, with no recorder.
+func (c recordedCase) do(s *Store) { _ = c.run(context.Background(), s) }
 
 func recordedCases() []recordedCase {
 	agents := func(f protocol.QueryAgents) func(context.Context, *Store) error {
@@ -33,17 +33,17 @@ func recordedCases() []recordedCase {
 		}
 	}
 	return []recordedCase{
-		{"settings", settingsTables, func(ctx context.Context, s *Store) error {
+		{"settings", func(ctx context.Context, s *Store) error {
 			_, err := s.settingsSnapshotCtx(ctx)
 			return err
 		}},
-		{"graph", graphTables, func(ctx context.Context, s *Store) error {
+		{"graph", func(ctx context.Context, s *Store) error {
 			_, err := s.graphCtx(ctx)
 			return err
 		}},
-		{"agents", agentsTables, agents(protocol.QueryAgents{})},
-		{"agents online", agentsTables, agents(protocol.QueryAgents{OnlineOnly: true, IncludeOwners: true, Project: "cogforge", Text: "a"})},
-		{"change list", changeListTables, func(ctx context.Context, s *Store) error {
+		{"agents", agents(protocol.QueryAgents{})},
+		{"agents online", agents(protocol.QueryAgents{OnlineOnly: true, IncludeOwners: true, Project: "cogforge", Text: "a"})},
+		{"change list", func(ctx context.Context, s *Store) error {
 			_, err := s.listChangesCtx(ctx, protocol.ChangeListRequest{Limit: 100})
 			return err
 		}},
@@ -51,7 +51,8 @@ func recordedCases() []recordedCase {
 }
 
 // checkRecorded runs each kept read cold and compares its recorder with what
-// the connector saw and with the read's hand-kept tables.
+// the connector saw: no statement runs without the recorder, every statement's
+// tables are known, and the recorder names every table and column it saw.
 func checkRecorded(t *testing.T, s *Store) {
 	t.Helper()
 	for _, c := range recordedCases() {
@@ -94,27 +95,10 @@ func checkRecorded(t *testing.T, s *Store) {
 				t.Errorf("%s: the recorder missed column %s", c.name, col)
 			}
 		}
-		recTables, recCols := map[string]bool{}, map[string]bool{}
-		for _, r := range rec.Reads() {
-			recTables[r] = true
-		}
-		for _, col := range rec.ReadColumns() {
-			recCols[col] = true
-		}
-		// The JSON table functions read a bound value, not a stored table.
-		delete(recTables, "json_each")
-		for col := range recCols {
-			if strings.HasPrefix(col, "json_each.") {
-				delete(recCols, col)
-			}
-		}
-		if missing := undeclared(c.tables, recTables, recCols); len(missing) != 0 {
-			t.Errorf("%s recorded %v, which its hand-kept tables do not name", c.name, missing)
-		}
 	}
 }
 
-func TestRecordedReadsMatchWhatRunsAndTheHandKeptTables(t *testing.T) {
+func TestKeptReadsRecordEveryStatement(t *testing.T) {
 	t.Parallel()
 	rich := func(t *testing.T) *Store {
 		s := richReadStore(t)

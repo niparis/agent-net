@@ -38,7 +38,7 @@ func TestNodeHealthAndInventoryMoveOnlyTheTopicsThatShowThem(t *testing.T) {
 }
 
 // The Projects, Usage and Nodes topics name the nodes columns their reads use.
-// Cached reads have their own guard (TestCachedReadsDeclareEveryTableTheyRead);
+// Cached reads have their own guard (TestKeptReadsRecordEveryStatement);
 // these reads sit outside it. Only the nodes table is checked here: the Usage
 // and Nodes topics also read other tables (messages, model_successes) whose keys
 // were not part of the node fold.

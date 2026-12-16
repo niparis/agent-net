@@ -7,13 +7,6 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-// ShortAgentChartersTables are the tables ApplyAgentChartersWith reads for a
-// short view, which is the one the agent list uses: the node charters and the
-// charter levels (CharterTables). A long view also reads the graph and the
-// settings snapshot. Keep it equal to the queries there and in the resolver
-// (see readRecorded).
-var ShortAgentChartersTables = TableUnion(CharterTables)
-
 // ApplyAgentCharters adds only the public charter fields to agent views.
 func (s *Store) ApplyAgentCharters(agents []protocol.AgentView, short bool) error {
 	var in agentViewInputs

@@ -42,11 +42,6 @@ func (s *Store) refreshDeliveryTasks() {
 // Changes to settings and their context share one revision.
 func bumpSettingsRevision(tx *sql.Tx) error { return org.BumpSettingsRevision(tx) }
 
-// settingsTables are the tables settingsSnapshotTx reads. Keep it equal to the
-// queries there: the topic versions and the check of the recorded reads use it.
-var settingsTables = []string{"gateway_state", "setting_values", "charter_values", "graph_edges",
-	"repos.id", "repos.lead_agent_id", "agents.id"}
-
 // SettingsSnapshot reads all settings. The read is kept until something it
 // read is written, and each caller gets a copy.
 func (s *Store) SettingsSnapshot() (settings.Snapshot, error) {

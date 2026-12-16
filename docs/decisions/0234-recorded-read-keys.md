@@ -36,9 +36,11 @@ prepare time (the authorizer).
 
 - A new query in a cached load needs no list change. It does need the context:
   a statement without it is a stale read.
-  `TestRecordedReadsMatchWhatRunsAndTheHandKeptTables` fails on any statement of
-  a cached load that runs without it, on the branches the test store takes.
+  `TestKeptReadsRecordEveryStatement` fails on any statement of a cached load
+  that runs without it, on the branches the test store takes.
 - A write to any table during a cold load means that value is not kept. Before,
   only a write to a declared table did that.
-- The hand-kept sets still give the screen versions (0120) and check the
-  recorder. Removing the ones that only the cache used is a later step.
+- The hand-kept table sets are gone. The cache keeps no list of tables, and the
+  recorder is checked against the statements alone. The topic map in
+  `internal/gateway/topic_events.go` is the one list left: it names what each
+  screen topic depends on (0120).
