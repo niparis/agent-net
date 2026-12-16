@@ -836,7 +836,7 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			}
 			if ls := d.sessionByID(q.SessionID); ls != nil {
 				info := d.infoOf(ls)
-				failure.Name, failure.Harness = info.Name, info.Harness
+				failure.Name, failure.Harness = d.sessionNameOr(ctx, q.SessionID, info.Name), info.Harness
 				failure.Host = firstNonEmpty(failure.Host, d.hostName())
 			} else if view, viewErr := d.agentView(ctx, q.SessionID); viewErr == nil {
 				failure.Name, failure.Harness = view.Profile.Name, view.Harness

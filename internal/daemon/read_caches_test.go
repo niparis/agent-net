@@ -16,6 +16,11 @@ func cacheTestDaemon(t *testing.T, agents []protocol.AgentView) (*Daemon, *int) 
 	calls := 0
 	d := &Daemon{
 		cfg: Config{NodeID: "n1", testGatewayCall: func(_ context.Context, typ string, params any) (json.RawMessage, bool, error) {
+			if typ == "query.agent" {
+				out, err := json.Marshal(map[string]any{"agent": protocol.AgentView{SessionID: "s_owner", Harness: "claude",
+					Profile: protocol.Profile{Name: "The owner"}}})
+				return out, true, err
+			}
 			if typ != "query.agents" {
 				return nil, false, nil
 			}
@@ -85,8 +90,8 @@ func TestWorkersPanelOfOneOwnerAsksForNoOwnerRow(t *testing.T) {
 	}
 }
 
-// A worker row without the owner row still names the owner, from the local
-// session the panel asked about.
+// A worker row without the owner row still names the owner, from the gateway
+// record the panel asked about.
 func TestWorkersPanelNamesTheOwnerWithoutTheOwnerRow(t *testing.T) {
 	worker := protocol.AgentView{SessionID: "s_worker", NodeID: "n1", Harness: "opencode", Online: true, Status: "busy",
 		Worker: &protocol.WorkerInfo{ID: "s_worker", Owner: "s_owner", Project: "shop", StartedAt: 1}}
@@ -98,6 +103,41 @@ func TestWorkersPanelNamesTheOwnerWithoutTheOwnerRow(t *testing.T) {
 	if len(res.Workers) != 1 || res.Workers[0].OwnerName != "The owner" {
 		t.Fatalf("the owner name: %+v", res.Workers)
 	}
+}
+
+// A rename lives in the gateway. The local session keeps the harness title it
+// was discovered with, so that title must not name the owner when the agent
+// list leaves the owner row out.
+func TestWorkersPanelNamesTheOwnerByItsCurrentName(t *testing.T) {
+	worker := protocol.AgentView{SessionID: "s_worker", NodeID: "n1", Harness: "opencode", Online: true, Status: "busy",
+		Worker: &protocol.WorkerInfo{ID: "s_worker", Owner: "s_owner", Project: "shop", StartedAt: 1}}
+	d := &Daemon{
+		cfg: Config{NodeID: "n1", testGatewayCall: func(_ context.Context, typ string, params any) (json.RawMessage, bool, error) {
+			switch typ {
+			case "query.agents":
+				out, err := json.Marshal(protocol.AgentsResult{Agents: []protocol.AgentView{worker}})
+				return out, true, err
+			case "query.agent":
+				if q, _ := params.(protocol.QueryAgent); q.SessionID != "s_owner" {
+					t.Errorf("query.agent asked for %q, want s_owner", q.SessionID)
+				}
+				out, err := json.Marshal(map[string]any{"agent": protocol.AgentView{SessionID: "s_owner", Harness: "claude",
+					Profile: protocol.Profile{Name: "agent-net lead"}}})
+				return out, true, err
+			}
+			return nil, false, nil
+		}},
+		sessions: map[string]*localSession{key("claude", cacheTestClaude): {
+			info: protocol.SessionInfo{Harness: "claude", NativeID: cacheTestClaude, Name: "agent-net-v0.5.32-readiness"}, sessionID: "s_owner"}},
+	}
+	res, err := d.workersView(context.Background(), protocol.WorkersQuery{OwnerClaude: cacheTestClaude, Recent: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Workers) != 1 || res.Workers[0].OwnerName != "agent-net lead" {
+		t.Fatalf("the owner name: %+v", res.Workers)
+	}
+	t.Logf("worker.owner_name = %q, the current agent-net name", res.Workers[0].OwnerName)
 }
 
 // The node check behind session_text ran on every poll, once a second. The

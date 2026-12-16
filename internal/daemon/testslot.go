@@ -77,7 +77,13 @@ func (d *Daemon) runningTestSlot() *testSlotState {
 // the parallel count, and the sessions queued behind it. A free slot reports
 // the count its next suite would get.
 func (d *Daemon) testSlotUsage() *protocol.TestSlotUsage {
-	d.recordTestRunOwners()
+	// Naming a run whose session registered late may need the gateway. It is
+	// rare, and it stops once the run has its ID. A status read must not wait
+	// on a silent gateway, so the lookup is bounded and falls back to the
+	// local title.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	d.recordTestRunOwners(ctx)
+	cancel()
 	d.tmu.Lock()
 	var holder *testSlotState
 	if d.testSlot != nil {
@@ -106,8 +112,8 @@ func (d *Daemon) testSlotUsage() *protocol.TestSlotUsage {
 
 // recordTestRunOwners names the runs that asked before their session had a
 // gateway ID. Call it while the harnesses live: the process tree is what shows
-// whose each run is.
-func (d *Daemon) recordTestRunOwners() {
+// whose each run is. The name comes from the gateway, so a rename shows.
+func (d *Daemon) recordTestRunOwners(ctx context.Context) {
 	var unnamed []testSlotWaiter
 	d.tmu.Lock()
 	if s := d.testSlot; s != nil && s.sessionID == "" {
@@ -124,6 +130,7 @@ func (d *Daemon) recordTestRunOwners() {
 		if id == "" {
 			continue
 		}
+		name = d.sessionNameOr(ctx, id, name)
 		d.tmu.Lock()
 		if s := d.testSlot; s != nil && s.conn == u.conn {
 			s.sessionID, s.name = id, name
@@ -339,15 +346,15 @@ func missingSlotTag(snap settings.Snapshot, nodeID string, requires []string) st
 // acquireTestSlot asks for the machine's test slot. When it is held, the
 // caller is queued and told its place. The caller keeps its local connection
 // open while the suite runs; closing it frees the slot.
-func (d *Daemon) acquireTestSlot(lc *localConn, cwd string) protocol.TestSlotResult {
-	return d.acquireTestSlotReq(lc, protocol.TestSlotRequest{Cwd: cwd})
+func (d *Daemon) acquireTestSlot(ctx context.Context, lc *localConn, cwd string) protocol.TestSlotResult {
+	return d.acquireTestSlotReq(ctx, lc, protocol.TestSlotRequest{Cwd: cwd})
 }
 
-func (d *Daemon) acquireTestSlotReq(lc *localConn, req protocol.TestSlotRequest) protocol.TestSlotResult {
-	return d.acquireTestSlotWith(lc, req, false)
+func (d *Daemon) acquireTestSlotReq(ctx context.Context, lc *localConn, req protocol.TestSlotRequest) protocol.TestSlotResult {
+	return d.acquireTestSlotWith(ctx, lc, req, false)
 }
 
-func (d *Daemon) acquireTestSlotWith(lc *localConn, req protocol.TestSlotRequest, noStartGap bool) protocol.TestSlotResult {
+func (d *Daemon) acquireTestSlotWith(ctx context.Context, lc *localConn, req protocol.TestSlotRequest, noStartGap bool) protocol.TestSlotResult {
 	host := d.hostName()
 	repo := ""
 	if req.Cwd != "" {
@@ -370,6 +377,9 @@ func (d *Daemon) acquireTestSlotWith(lc *localConn, req protocol.TestSlotRequest
 	// The owner is read before tmu: it walks the process tree.
 	me := testSlotWaiter{conn: lc, cwd: req.Cwd, class: class}
 	me.sessionID, me.name = d.connSession(lc, req.Cwd)
+	// A process tree names the session, but the local record keeps only the
+	// harness title it discovered, which stays behind a rename.
+	me.name = d.sessionNameOr(ctx, me.sessionID, me.name)
 
 	d.tmu.Lock()
 	if lc.isClosed() {

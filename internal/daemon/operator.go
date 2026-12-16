@@ -524,11 +524,11 @@ func (d *Daemon) runWorkerStartCall(ctx context.Context, caller string, p protoc
 // query keeps the workers of one local Claude session, and adds the workers
 // that ended in the last two minutes.
 func (d *Daemon) workersView(ctx context.Context, q protocol.WorkersQuery) (*protocol.WorkersResult, error) {
-	owner, ownerName := "", ""
+	owner := ""
 	if q.OwnerClaude != "" {
 		d.mu.Lock()
 		if ls := d.sessions[key("claude", q.OwnerClaude)]; ls != nil {
-			owner, ownerName = ls.sessionID, ls.info.Name
+			owner = ls.sessionID
 		}
 		d.mu.Unlock()
 	}
@@ -540,17 +540,17 @@ func (d *Daemon) workersView(ctx context.Context, q protocol.WorkersQuery) (*pro
 		if e, ok := d.workersReads.get(key); ok && e.fresh(time.Now(), version, haveVersion) {
 			return cloneWorkersResult(e.result), nil
 		}
-		res, err := d.workersViewRead(ctx, q, owner, ownerName)
+		res, err := d.workersViewRead(ctx, q, owner)
 		if err != nil {
 			return nil, err
 		}
 		d.workersReads.put(key, workersViewEntry{result: cloneWorkersResult(res), at: time.Now(), version: version, haveVersion: haveVersion})
 		return res, nil
 	}
-	return d.workersViewRead(ctx, q, owner, ownerName)
+	return d.workersViewRead(ctx, q, owner)
 }
 
-func (d *Daemon) workersViewRead(ctx context.Context, q protocol.WorkersQuery, owner, ownerName string) (*protocol.WorkersResult, error) {
+func (d *Daemon) workersViewRead(ctx context.Context, q protocol.WorkersQuery, owner string) (*protocol.WorkersResult, error) {
 	// A Claude session's panel asks every few seconds, so the gateway reads
 	// only that owner's workers, not every agent on the network. A session
 	// the daemon does not know owns none, so the gateway is not asked at all.
@@ -574,11 +574,26 @@ func (d *Daemon) workersViewRead(ctx context.Context, q protocol.WorkersQuery, o
 	locked := ph.begin("lock")
 	for i := range ws {
 		ws[i].Task = d.workerTask(ws[i].SessionID)
-		if ws[i].OwnerName == "" && ws[i].Owner == owner {
-			ws[i].OwnerName = ownerName
-		}
 	}
 	locked()
+	// The list left the caller out, so its row carries no name. The local
+	// session keeps the harness title it was discovered with, and that title
+	// stays behind a rename, so read the name from the gateway record.
+	looked, callerName := false, ""
+	for i := range ws {
+		if ws[i].OwnerName != "" || owner == "" || ws[i].Owner != owner {
+			continue
+		}
+		if !looked {
+			looked = true
+			answered := ph.begin("gateway")
+			if view, err := d.agentView(ctx, owner); err == nil {
+				callerName = view.Profile.Name
+			}
+			answered()
+		}
+		ws[i].OwnerName = callerName
+	}
 	defer ph.begin("build")()
 	if q.OwnerClaude != "" {
 		kept := ws[:0]

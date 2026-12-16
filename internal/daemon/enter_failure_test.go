@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"log"
 	"strings"
 	"testing"
@@ -78,6 +79,44 @@ func TestRefusedEnterPlanIsLogged(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), plan.Note) {
 		t.Fatalf("refusal not logged: %q", logs.String())
+	}
+}
+
+// A refused Enter names the session in the log by its current agent-net name.
+func TestRefusedEnterLogsTheCurrentName(t *testing.T) {
+	logs := &ctoLogBuffer{}
+	g := startGateway(t, t.TempDir(), "")
+	fa := &fakeAdapter{harness: "pi"}
+	n := startNode(t, g, nodeOpts{adapter: fa, logger: log.New(logs, "", 0)})
+	fa.setSessions(protocol.SessionInfo{Harness: "pi", NativeID: "test-session", PID: 1, Name: "agent-net-v0.5.32-readiness", Status: "idle"})
+	var id string
+	eventually(t, "session id", func() bool {
+		for _, s := range n.d.Sessions() {
+			if s.SessionID != "" {
+				id = s.SessionID
+				return true
+			}
+		}
+		return false
+	})
+	cliClient(t, n).mustCall(protocol.OpSessionRename, protocol.SessionRenameRequest{SessionID: id, Name: "agent-net lead"})
+	eventually(t, "the current name", func() bool {
+		v, err := n.d.agentView(context.Background(), id)
+		return err == nil && v.Profile.Name == "agent-net lead"
+	})
+	if plan := enterOf(t, n, id, ""); len(plan.Argv) != 0 || plan.Note == "" {
+		t.Fatalf("expected refusal: %+v", plan)
+	}
+	eventually(t, "enter_failed line", func() bool {
+		return strings.Contains(logs.String(), `name="agent-net lead"`)
+	})
+	if strings.Contains(logs.String(), `name="agent-net-v0.5.32-readiness"`) {
+		t.Fatalf("the log kept the old title: %q", logs.String())
+	}
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.HasPrefix(line, "event=enter_failed") {
+			t.Logf("enter failure line: %s", line)
+		}
 	}
 }
 
