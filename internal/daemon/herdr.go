@@ -421,7 +421,7 @@ func (d *Daemon) herdrPlan(info protocol.SessionInfo, q protocol.EnterRequest, p
 	}
 	where := firstNonEmpty(plan.Host, "its machine")
 	note := func(format string, a ...any) (protocol.EnterPlan, bool) {
-		return protocol.EnterPlan{Host: plan.Host, Note: fmt.Sprintf(format, a...)}, true
+		return protocol.EnterPlan{Host: plan.Host, Name: plan.Name, Note: fmt.Sprintf(format, a...)}, true
 	}
 	bin := d.paneHerdr(h)
 	if bin == "" {
@@ -495,7 +495,7 @@ func (d *Daemon) herdrPlan(info protocol.SessionInfo, q protocol.EnterRequest, p
 		return note("%s runs in herdr pane %s, which cannot be attached: open its window on %s", name, pane.PaneID, where)
 	}
 	out := protocol.EnterPlan{
-		Argv: argv, Host: plan.Host,
+		Argv: argv, Host: plan.Host, Name: plan.Name,
 		Note: fmt.Sprintf("Press ctrl+] to come back here; %s keeps running.", name),
 	}
 	if q.HerdrClient && herdrIDRe.MatchString(pane.PaneID) {
@@ -522,12 +522,12 @@ func (d *Daemon) herdrNoServerNote(host, name, where string, pid int, h herdrPan
 		_, err := d.agentNetHerdr(bin)
 		if err != nil {
 			d.herdrLogf("agent-net's herdr server (pid %d) lost its socket %s: %v; starting a new server failed: %v", serverPID, socket, cause, err)
-			return protocol.EnterPlan{Host: host, Note: fmt.Sprintf("agent-net's herdr server lost its socket (%v), and a new one failed: %v. Open its window on %s.", cause, err, where)}
+			return protocol.EnterPlan{Host: host, Name: name, Note: fmt.Sprintf("agent-net's herdr server lost its socket (%v), and a new one failed: %v. Open its window on %s.", cause, err, where)}
 		}
 		d.herdrLogf("agent-net's herdr server (pid %d) lost its socket %s: %v; started a new server", serverPID, socket, cause)
-		return protocol.EnterPlan{Host: host, Note: fmt.Sprintf("agent-net's herdr server lost its socket (%v); a new one started. Restart %s.", cause, name)}
+		return protocol.EnterPlan{Host: host, Name: name, Note: fmt.Sprintf("agent-net's herdr server lost its socket (%v); a new one started. Restart %s.", cause, name)}
 	}
-	return protocol.EnterPlan{Host: host, Note: fmt.Sprintf("Herdr: %v. %s's herdr server does not answer at %s. Open its window on %s.", cause, name, at, where)}
+	return protocol.EnterPlan{Host: host, Name: name, Note: fmt.Sprintf("Herdr: %v. %s's herdr server does not answer at %s. Open its window on %s.", cause, name, at, where)}
 }
 
 // herdrIsAgentNet says whether a server with socket belongs to agent-net's own

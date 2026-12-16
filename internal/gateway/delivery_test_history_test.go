@@ -121,6 +121,8 @@ func TestRunLinesCountTheRunsOverTheCap(t *testing.T) {
 
 func TestTestSlotFactNamesTheSession(t *testing.T) {
 	t.Parallel()
+	s, _ := newTestStore(t)
+	g := &Gateway{store: s}
 	held := &protocol.TestSlotUsage{Held: true, HeldBy: "s_other", HeldByName: "scout", Parallel: 8}
 	cases := []struct {
 		name string
@@ -131,15 +133,37 @@ func TestTestSlotFactNamesTheSession(t *testing.T) {
 		{"another session", held, "test slot: held by scout (s_other), budget 8 cores"},
 	}
 	for _, c := range cases {
-		if got := testSlotFact(c.slot); got != c.want {
+		if got := g.testSlotFact(c.slot); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 	queued := &protocol.TestSlotUsage{Held: true, HeldBy: "s_other", HeldByName: "scout", Parallel: 8,
 		Queued: []protocol.TestSlotWaiter{{SessionID: "s_merger", Name: "merger"}, {SessionID: "s_relay", Name: "relay"}}}
-	if got := testSlotFact(queued); got != "test slot: held by scout (s_other), budget 8 cores; queued: merger (s_merger), relay (s_relay)" {
+	if got := g.testSlotFact(queued); got != "test slot: held by scout (s_other), budget 8 cores; queued: merger (s_merger), relay (s_relay)" {
 		t.Errorf("queue: %q", got)
 	}
+}
+
+// The gateway owns session names, and a rename leaves the harness title the
+// daemon reports behind. The fact must name the session by its current name.
+func TestTestSlotFactNamesTheSessionByItsCurrentName(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestStore(t)
+	node, _, _ := s.CreateNode("box", "linux")
+	id := shopSession(t, s, node, "n1")
+	if _, err := s.RenameSession(id, "agent-net lead"); err != nil {
+		t.Fatal(err)
+	}
+	g := &Gateway{store: s}
+	slot := &protocol.TestSlotUsage{Held: true, HeldBy: id, HeldByName: "harness", Parallel: 8}
+	if got, want := g.testSlotFact(slot), "test slot: held by agent-net lead ("+id+"), budget 8 cores"; got != want {
+		t.Fatalf("held: %q, want %q", got, want)
+	}
+	slot.Queued = []protocol.TestSlotWaiter{{SessionID: id, Name: "harness"}}
+	if got := g.testSlotFact(slot); !strings.Contains(got, "agent-net lead ("+id+")") {
+		t.Fatalf("queued: %q", got)
+	}
+	t.Logf("test slot fact: %s", g.testSlotFact(&protocol.TestSlotUsage{Held: true, HeldBy: id, HeldByName: "harness", Parallel: 8}))
 }
 
 func TestFirstTestTaskHasNoHistoryLines(t *testing.T) {

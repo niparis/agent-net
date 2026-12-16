@@ -312,11 +312,18 @@ func workerRowMap(row roWorkerRow) map[string]any {
 }
 
 // callerRef names the session that is calling, for a worker result whose
-// record is not in the gateway list yet.
+// record is not in the gateway list yet. The local daemon knows the harness
+// title of the session, which stays behind when the owner renames it, so the
+// name comes from the agent list, the source the reads use, when it has the
+// session.
 func callerRef(ctx context.Context, call Caller) (roSessionRefType, bool) {
 	caller, err := roWhoAmIFromInfo(ctx, call)
 	if err != nil {
 		return roSessionRefType{}, false
 	}
-	return roSessionRef(caller.SessionID, caller.Name), true
+	name := caller.Name
+	if agents, err := roAgentList(ctx, call); err == nil {
+		name = roName(roNames(agents, nil), caller.SessionID, name)
+	}
+	return roSessionRef(caller.SessionID, name), true
 }
