@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
@@ -43,7 +44,7 @@ func taskDisplayOwner(owner string) string {
 // eligible for the same durable queue as newly submitted changes. Existing
 // task rows retain their captured owners and claims across restarts.
 func (s *Store) BackfillDeliveryTasks() error {
-	rows, err := s.db.Query(`SELECT ` + changeColumns + ` FROM delivery_changes WHERE state IN ('open','merged') ORDER BY seq`)
+	rows, err := s.db.Query(`SELECT ` + dbdelivery.ChangeColumns + ` FROM delivery_changes WHERE state IN ('open','merged') ORDER BY seq`)
 	if err != nil {
 		return err
 	}
@@ -103,8 +104,6 @@ const (
 	// noticeLinksSQL lists the notices that open tasks point at: d.key is the
 	// session the notice went to, d.value the message.
 	noticeLinksSQL = `delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id JOIN json_each(t.notices) d`
-	// SessionNoticeSQL is the id of the notice task t sent to session s, or NULL.
-	SessionNoticeSQL = `(SELECT value FROM json_each(t.notices) WHERE key=s.id)`
 	// liveNoticeSQL holds for a link whose task is open on the current revision,
 	// in the phase where it can be reported, and unclaimed or claimed by that
 	// session.
@@ -883,7 +882,7 @@ func (s *Store) noticeSubmitterSteps(tx *sql.Tx, c protocol.Change) (protocol.Me
 		To: c.Caller, Type: protocol.TypeNotification, IdempotencyKey: protocol.NewID("submit"),
 		Body:      "[agent-net step task]\nchange: " + c.ID + "\nYour next steps were in the answer to agent_change_submit.",
 		CreatedAt: now, ExpiresAt: now.Add(protocol.DefaultTTL), State: protocol.StateDelivered}
-	res, err := tx.Exec(`WITH `+CallerHoldersSQL+` UPDATE delivery_step_tasks AS t SET notices=json_patch(notices,json_object(?,?)),last_notice_at=?
+	res, err := tx.Exec(`WITH `+dbdelivery.CallerHoldersSQL+` UPDATE delivery_step_tasks AS t SET notices=json_patch(notices,json_object(?,?)),last_notice_at=?
 		WHERE t.change_id=? AND t.revision=? AND t.owner_node=? AND t.claimed_by=''
 		AND (SELECT h.id FROM holders h WHERE h.task=t.rowid)=?`,
 		leads, m.To, m.ID, now.UnixNano(), c.ID, c.Revision, callerTaskOwner, m.To)
@@ -916,7 +915,7 @@ func (s *Store) QueueSteps(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, n
 		return err
 	}
 	if c.State == protocol.ChangeDone || c.State == protocol.ChangeStopped {
-		if _, err := tx.Exec(`DELETE FROM gateway_state WHERE key GLOB ?`, StepNodePrefix+c.ID+"/*"); err != nil {
+		if _, err := tx.Exec(`DELETE FROM gateway_state WHERE key GLOB ?`, dbdelivery.StepNodePrefix+c.ID+"/*"); err != nil {
 			return err
 		}
 	}
@@ -1121,7 +1120,7 @@ func CheckNodeTask(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, session,
 	}
 	var project, worker, harness, node, agent string
 	var online int
-	err = tx.QueryRow(`SELECT `+sessionRepoSQL+`,s.worker,s.online,s.harness,s.node_id,COALESCE(s.agent_id,'')
+	err = tx.QueryRow(`SELECT `+dbdelivery.SessionRepoSQL+`,s.worker,s.online,s.harness,s.node_id,COALESCE(s.agent_id,'')
 		FROM sessions s WHERE s.id=?`, session).Scan(&project, &worker, &online, &harness, &node, &agent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, reject("unknown session %q", session)
@@ -1155,7 +1154,7 @@ func CheckNodeTask(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, session,
 	// leaves a mark, so the node stays barred from the caller's steps.
 	if complete {
 		if !strings.HasPrefix(owner, "/") {
-			if err := stateSet(tx, StepNodePrefix+c.ID+"/"+owner, "1", time.Now().UnixNano()); err != nil {
+			if err := stateSet(tx, dbdelivery.StepNodePrefix+c.ID+"/"+owner, "1", time.Now().UnixNano()); err != nil {
 				return true, err
 			}
 		}

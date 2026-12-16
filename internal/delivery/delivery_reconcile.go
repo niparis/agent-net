@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -358,7 +359,7 @@ func racedWithReport(evidence []protocol.Evidence, c protocol.Change, ext protoc
 // step tasks change; evidence is kept. Every other done change stays as it is.
 // It runs at start, before the step tasks are backfilled.
 func (s *Store) RepairExternalDone() error {
-	rows, err := s.db.Query(`SELECT `+changeColumns+` FROM delivery_changes WHERE state=?`, protocol.ChangeDone)
+	rows, err := dbdelivery.ChangesInState(s.db, protocol.ChangeDone)
 	if err != nil {
 		return err
 	}

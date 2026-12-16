@@ -1,9 +1,10 @@
 package gateway
 
 import (
+	"context"
 	"database/sql"
 
-	dbmessages "github.com/niparis/agent-net/internal/db/messages"
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -156,19 +157,12 @@ func bumpRemovedMerger(tx *sql.Tx, before int) (bool, error) {
 // resetStoppedMergerTasks expires queued @merger notices and returns every open
 // @merger task of the project to the caller on every machine.
 func resetStoppedMergerTasks(tx *sql.Tx, project string) error {
-	if err := expireStepNotices(tx, `c.project=? AND t.owner_node='/merger'`, project); err != nil {
+	ctx := context.Background()
+	q := dbdelivery.New(tx)
+	if err := q.ExpireStoppedMergerNotices(ctx, project); err != nil {
 		return err
 	}
-	_, err := tx.Exec(`UPDATE delivery_step_tasks SET owner_node=?,notices='{}',claimed_by='',urgent=1 WHERE owner_node='/merger'
- AND change_id IN (SELECT id FROM delivery_changes WHERE project=?)`, callerTaskOwner, project)
-	return err
-}
-
-// expireStepNotices expires the queued notices of the tasks that match where,
-// an expression over the aliases t (the task) and c (its change).
-func expireStepNotices(tx *sql.Tx, where string, args ...any) error {
-	err := dbmessages.ExpireStepNotices(tx, where, args...)
-	return err
+	return q.ResetStoppedMergerTasks(ctx, dbdelivery.ResetStoppedMergerTasksParams{OwnerNode: callerTaskOwner, Project: project})
 }
 
 // Starting routing moves unfinished tasks whose configured pipeline owner is merger.
@@ -182,17 +176,21 @@ func resetConfiguredMergerTasks(tx *sql.Tx, project string) error {
 	if err != nil {
 		return err
 	}
+	ctx := context.Background()
+	q := dbdelivery.New(tx)
 	for _, step := range p.Steps {
 		if step.Owner.Kind != protocol.OwnerMerger {
 			continue
 		}
-		if err := expireStepNotices(tx, `c.project=? AND t.step=? AND t.for_step=? AND t.after_merge=? AND (t.after_merge=0 OR t.claimed_by='')`,
-			project, step.Step, step.For, boolInt(step.AfterMerge)); err != nil {
+		afterMerge := int64(boolInt(step.AfterMerge))
+		if err := q.ExpireConfiguredMergerNotices(ctx, dbdelivery.ExpireConfiguredMergerNoticesParams{
+			Project: project, Step: step.Step, ForStep: step.For, AfterMerge: afterMerge,
+		}); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE delivery_step_tasks SET owner_node='/merger',notices='{}',claimed_by='',urgent=1 WHERE change_id IN
-    (SELECT id FROM delivery_changes WHERE project=?) AND step=? AND for_step=? AND after_merge=? AND (after_merge=0 OR claimed_by='')`,
-			project, step.Step, step.For, boolInt(step.AfterMerge)); err != nil {
+		if err := q.ReassignConfiguredMergerTasks(ctx, dbdelivery.ReassignConfiguredMergerTasksParams{
+			Project: project, Step: step.Step, ForStep: step.For, AfterMerge: afterMerge,
+		}); err != nil {
 			return err
 		}
 	}

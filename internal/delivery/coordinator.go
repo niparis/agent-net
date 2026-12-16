@@ -6,11 +6,11 @@ package delivery
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -596,55 +596,15 @@ func (c *Coordinator) dispatchPass(ctx context.Context) {
 }
 
 func (c *Coordinator) stepTaskTargets(leads, change, session string) ([]TaskTarget, error) {
-	// Who a caller's step is offered to depends on the task alone, and finding
-	// it reads the live sessions. MATERIALIZED finds it once per task, not once
-	// for each online session the task is compared with.
-	holders := CallerHoldersSQL
-	args := []any{leads}
-	if change != "" {
-		holders = strings.TrimSuffix(holders, ")") + ` WHERE t.change_id=?)`
-		args = append(args, change)
-	}
-	query := `WITH ` + holders + `, offered AS MATERIALIZED (SELECT t.rowid AS task,` + CallerLiveSession + ` AS session
-		FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
-		JOIN holders h ON h.task=t.rowid WHERE t.claimed_by='' AND t.owner_node=?)
-		SELECT t.change_id,t.revision,t.step,t.for_step,t.after_merge,t.owner_node,s.id,t.urgent
-		FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
-		JOIN sessions s ON s.online=1 AND s.worker=''
-		WHERE t.claimed_by='' AND c.state IN ('open','merged')
-		AND ((t.owner_node='/merger' AND ` + mergerSessionSQL("s") + `) OR (t.owner_node=? AND s.id=(SELECT f.session FROM offered f WHERE f.task=t.rowid)) OR ` + sessionRepoSQL + `=t.owner_node)
-		AND s.harness NOT IN ('owner','bot','cto')
-        AND NOT EXISTS (SELECT 1 FROM messages m
-        WHERE m.id=` + SessionNoticeSQL + ` AND m.state<>'expired')`
-	args = append(args, callerTaskOwner, callerTaskOwner)
-	if change != "" {
-		query += ` AND t.change_id=? AND s.id=?`
-		args = append(args, change, session)
-	}
-	rows, err := c.store.db.Query(query, args...)
+	offers, err := dbdelivery.StepTaskOffers(c.store.db, leads, change, session, callerTaskOwner)
 	if err != nil {
 		return nil, err
 	}
 	var targets []TaskTarget
-	for rows.Next() {
-		var target TaskTarget
-		var after int
-		var urgentInt int
-		if err = rows.Scan(&target.id, &target.revision, &target.ref.Step, &target.ref.For, &after, &target.owner, &target.session, &urgentInt); err != nil {
-			break
-		}
-		target.ref.AfterMerge = after != 0
-		target.urgent = urgentInt != 0
-		targets = append(targets, target)
+	for _, o := range offers {
+		ref := protocol.StepRef{Step: o.Step, For: o.ForStep, AfterMerge: o.AfterMerge != 0}
+		targets = append(targets, NewTaskTarget(o.ChangeID, o.OwnerNode, o.SessionID, int(o.Revision), ref, o.Urgent != 0))
 	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
-
 	return targets, nil
 }
 
@@ -693,38 +653,14 @@ func (c *Coordinator) WakeOfflineStepOwners(ctx context.Context, snapshot ...str
 	}
 	// Each task names the one session to wake, so it is read by id. Joining on
 	// online=0 paired every task with every offline session ever stored.
-	rows, err := c.store.db.Query(`WITH `+CallerHoldersSQL+` SELECT DISTINCT s.id,t.change_id
-  FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
-  JOIN holders h ON h.task=t.rowid CROSS JOIN sessions s ON s.id=CASE t.owner_node WHEN ? THEN (SELECT pm.merger_session FROM repos pm WHERE pm.id=c.project)
-   ELSE h.id END
-  WHERE t.claimed_by=''
-  AND s.online=0 AND s.harness IN ('claude','codex','opencode','agy') AND s.worker=''
-  AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
-  AND (t.owner_node=? OR (t.owner_node=? AND NOT `+CallerHolderLive+`))
-  AND NOT EXISTS (SELECT 1 FROM messages m
-   WHERE m.id=`+SessionNoticeSQL+` AND m.state<>'expired')`, leads, mergerTaskOwner, mergerTaskOwner, callerTaskOwner)
+	owners, err := dbdelivery.OfflineStepOwners(c.store.db, leads, mergerTaskOwner, callerTaskOwner)
 	if err != nil {
 		c.logLine("error", "where", "offline step owners", "err", err)
 		return
 	}
-	// The rows hold a read connection. AgentStored reads on the same pool, so
-	// every row is read and the rows closed before the first wake: otherwise a
-	// one-connection pool waits for the connection its own rows hold.
-	var ids []string
-	for rows.Next() {
-		var id, change string
-		if err = rows.Scan(&id, &change); err != nil {
-			break
-		}
-		ids = append(ids, id)
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
-	if err != nil {
-		c.logLine("error", "where", "offline step owners", "err", err)
-		return
+	ids := make([]string, 0, len(owners))
+	for _, o := range owners {
+		ids = append(ids, o.SessionID)
 	}
 	seen := map[string]bool{}
 	for _, id := range ids {
