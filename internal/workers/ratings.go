@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/redact"
 )
@@ -35,11 +36,11 @@ func (s *Store) workerRatingFacts(sessionID string) (ratingFacts, bool, error) {
 }
 
 // workerRatingFactsOn is workerRatingFacts on a database or a transaction.
-func workerRatingFactsOn(q Querier, sessionID string) (ratingFacts, bool, error) {
+func workerRatingFactsOn(q dbworkers.DBTX, sessionID string) (ratingFacts, bool, error) {
 	var f ratingFacts
 	var model string
-	err := q.QueryRow(`SELECT id, harness, model FROM worker_runs
-		WHERE session_id = ? ORDER BY id DESC LIMIT 1`, sessionID).Scan(&f.runID, &f.harness, &model)
+	latest, err := dbworkers.LatestRunFacts(q, sessionID)
+	f.runID, f.harness, model = latest.ID, latest.Harness, latest.Model
 	found := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return f, false, err
@@ -49,17 +50,19 @@ func workerRatingFactsOn(q Querier, sessionID string) (ratingFacts, bool, error)
 		// caller that started it and the difficulty. A follow-up run after
 		// the caller messaged the worker again has neither of its own, and
 		// the session row may already be gone after cleanup.
-		if err := q.QueryRow(`SELECT caller FROM worker_runs
-			WHERE session_id = ? AND caller <> '' ORDER BY id LIMIT 1`, sessionID).Scan(&f.caller); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if caller, err := dbworkers.FirstRunCaller(q, sessionID); err == nil {
+			f.caller = caller
+		} else if !errors.Is(err, sql.ErrNoRows) {
 			return f, false, err
 		}
-		if err := q.QueryRow(`SELECT difficulty FROM worker_runs
-			WHERE session_id = ? AND difficulty <> '' ORDER BY id LIMIT 1`, sessionID).Scan(&f.difficulty); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if difficulty, err := dbworkers.FirstRunDifficulty(q, sessionID); err == nil {
+			f.difficulty = difficulty
+		} else if !errors.Is(err, sql.ErrNoRows) {
 			return f, false, err
 		}
 	}
-	var sessionHarness, sessionModel, raw string
-	serr := q.QueryRow(`SELECT harness, model, worker FROM sessions WHERE id = ?`, sessionID).Scan(&sessionHarness, &sessionModel, &raw)
+	session, serr := dbworkers.SessionHarnessModelWorker(q, sessionID)
+	sessionHarness, sessionModel, raw := session.Harness, session.Model, session.Worker
 	var w protocol.WorkerInfo
 	if serr == nil {
 		json.Unmarshal([]byte(raw), &w)
@@ -137,16 +140,11 @@ func (s *Store) addDefect(f protocol.RateFrame) (protocol.RateResult, error) {
 		}
 	}
 	note := redact.Secrets(protocol.CleanRateNote(f.Note))
-	var raterModel string
-	s.db.QueryRow(`SELECT model FROM sessions WHERE id = ?`, rater).Scan(&raterModel)
+	raterModel, _ := dbworkers.SessionModel(s.db, rater)
 	at := s.now().Unix()
-	res, err := s.db.Exec(`INSERT INTO worker_defects (run_id, session_id, caller, rater_model, severity, note, at, cause, escape_phase)
-		VALUES (?,?,?,?,?,?,?,?,?)`, facts.runID, worker, rater, raterModel, f.Severity, note, at,
-		protocol.CauseUnknown, protocol.DefectPhase("", f.Severity))
-	if err != nil {
-		return out, err
-	}
-	id, err := res.LastInsertId()
+	id, err := dbworkers.InsertWorkerDefect(s.db, dbworkers.WorkerDefectInsert{
+		RunID: facts.runID, SessionID: worker, Caller: rater, RaterModel: raterModel, Severity: f.Severity,
+		Note: note, At: at, Cause: protocol.CauseUnknown, EscapePhase: protocol.DefectPhase("", f.Severity)})
 	if err != nil {
 		return out, err
 	}
@@ -200,15 +198,11 @@ func (s *Store) addBriefDefect(f protocol.RateFrame) (protocol.RateResult, error
 		}
 	}
 	note := redact.Secrets(protocol.CleanRateNote(f.Note))
-	var raterModel string
-	s.db.QueryRow(`SELECT model FROM sessions WHERE id = ?`, rater).Scan(&raterModel)
+	raterModel, _ := dbworkers.SessionModel(s.db, rater)
 	at := s.now().Unix()
-	res, err := s.db.Exec(`INSERT INTO worker_defects (run_id, session_id, caller, rater_model, severity, note, at, blame)
-		VALUES (?,?,?,?,?,?,?,'brief')`, facts.runID, worker, facts.caller, raterModel, f.Severity, note, at)
-	if err != nil {
-		return out, err
-	}
-	id, err := res.LastInsertId()
+	id, err := dbworkers.InsertBriefDefect(s.db, dbworkers.BriefDefectInsert{
+		RunID: facts.runID, SessionID: worker, Caller: facts.caller, RaterModel: raterModel,
+		Severity: f.Severity, Note: note, At: at})
 	if err != nil {
 		return out, err
 	}
@@ -224,8 +218,7 @@ func (s *Store) addBriefDefect(f protocol.RateFrame) (protocol.RateResult, error
 
 // sessionOwner tells whether a session is a machine's owner pseudo-session.
 func (s *Store) sessionOwner(sessionID string) (bool, error) {
-	var harness string
-	err := s.db.QueryRow(`SELECT harness FROM sessions WHERE id = ?`, sessionID).Scan(&harness)
+	harness, err := dbworkers.SessionHarness(s.db, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

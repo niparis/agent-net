@@ -483,3 +483,560 @@ func textParam(s string) sql.NullString {
 func intParam(n int) sql.NullInt64 {
 	return sql.NullInt64{Int64: int64(n), Valid: true}
 }
+
+// QueuedStartInsert is one start the gateway holds for a machine with no room.
+type QueuedStartInsert struct {
+	Seq       int64
+	ID        string
+	Caller    string
+	Owner     string
+	Request   string
+	CreatedAt int64
+}
+
+// QueuedStart is one stored waiting start.
+type QueuedStart struct {
+	ID        string
+	Caller    string
+	Owner     string
+	Request   string
+	CreatedAt int64
+	Seq       int64
+}
+
+// SessionOnline is a session's online flag, last sighting and harness.
+type SessionOnline struct {
+	Online   bool
+	LastSeen int64
+	Harness  string
+}
+
+// EnqueueQueuedStart stores a waiting start and reports the rows it added. A
+// repeat write of the same id adds none.
+func EnqueueQueuedStart(q DBTX, in QueuedStartInsert) (int64, error) {
+	res, err := New(q).EnqueueQueuedStart(stmtCtx, EnqueueQueuedStartParams{
+		Seq: in.Seq, ID: in.ID, Caller: in.Caller, Owner: in.Owner, Request: in.Request, CreatedAt: in.CreatedAt})
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// QueuedStartPosition reads a waiting start's place in line, or 0 when it is
+// gone.
+func QueuedStartPosition(q DBTX, id string) (int, error) {
+	n, err := New(q).QueuedStartPosition(stmtCtx, id)
+	return int(n), err
+}
+
+// NextQueuedStart reads the first waiting start after a sequence number.
+func NextQueuedStart(q DBTX, after int64) (QueuedStart, error) {
+	r, err := New(q).NextQueuedStart(stmtCtx, after)
+	return QueuedStart{ID: r.ID, Caller: r.Caller, Owner: r.Owner, Request: r.Request, CreatedAt: r.CreatedAt, Seq: r.Seq}, err
+}
+
+// QueueOwner reads the owner of a waiting start.
+func QueueOwner(q DBTX, id string) (string, error) { return New(q).QueueOwner(stmtCtx, id) }
+
+// DropQueuedStartsAfter removes the starts that wait to resume a session and
+// reports how many it removed.
+func DropQueuedStartsAfter(q DBTX, session string) (int64, error) {
+	res, err := New(q).DropQueuedStartsAfter(stmtCtx, session)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// CountQueuedResume counts the starts that wait to resume a session.
+func CountQueuedResume(q DBTX, session string) (int, error) {
+	n, err := New(q).CountQueuedResume(stmtCtx, session)
+	return int(n), err
+}
+
+// QueuedStarts lists every waiting start, first in line first.
+func QueuedStarts(q DBTX) ([]QueuedStart, error) {
+	rows, err := New(q).QueuedStarts(stmtCtx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]QueuedStart, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, QueuedStart{ID: r.ID, Owner: r.Owner, Request: r.Request, CreatedAt: r.CreatedAt})
+	}
+	return out, nil
+}
+
+// QueuedStartCount counts the waiting starts.
+func QueuedStartCount(q DBTX) (int64, error) { return New(q).QueuedStartCount(stmtCtx) }
+
+// DeleteQueuedStart removes a waiting start and reports whether it was there.
+func DeleteQueuedStart(q DBTX, id string) (bool, error) {
+	res, err := New(q).DeleteQueuedStart(stmtCtx, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// QueuedRequestsBefore reads the requests that wait ahead of a sequence number.
+func QueuedRequestsBefore(q DBTX, before int64) ([]string, error) {
+	return New(q).QueuedRequestsBefore(stmtCtx, before)
+}
+
+// SessionOnlineState reads a session's online flag, last sighting and harness.
+func SessionOnlineState(q DBTX, id string) (SessionOnline, error) {
+	r, err := New(q).SessionOnlineState(stmtCtx, id)
+	return SessionOnline{Online: r.Online != 0, LastSeen: r.LastSeen, Harness: r.Harness}, err
+}
+
+// RunFacts are the run, harness and model a defect report names.
+type RunFacts struct {
+	ID      int64
+	Harness string
+	Model   string
+}
+
+// SessionHarnessModel is a session's harness, model and worker record.
+type SessionHarnessModel struct {
+	Harness string
+	Model   string
+	Worker  string
+}
+
+// WorkerDefectInsert is one defect a person reports after a hand-back.
+type WorkerDefectInsert struct {
+	RunID       int64
+	SessionID   string
+	Caller      string
+	RaterModel  string
+	Severity    int
+	Note        string
+	At          int64
+	Cause       string
+	EscapePhase string
+}
+
+// BriefDefectInsert is one rework a person charges to a bad brief.
+type BriefDefectInsert struct {
+	RunID      int64
+	SessionID  string
+	Caller     string
+	RaterModel string
+	Severity   int
+	Note       string
+	At         int64
+}
+
+// LatestRunFacts reads the run and model of a session's latest run.
+func LatestRunFacts(q DBTX, session string) (RunFacts, error) {
+	r, err := New(q).LatestRunFacts(stmtCtx, session)
+	return RunFacts{ID: r.ID, Harness: r.Harness, Model: r.Model}, err
+}
+
+// FirstRunCaller reads the caller of the first run that named one.
+func FirstRunCaller(q DBTX, session string) (string, error) {
+	return New(q).FirstRunCaller(stmtCtx, session)
+}
+
+// FirstRunDifficulty reads the difficulty of the first run that named one.
+func FirstRunDifficulty(q DBTX, session string) (string, error) {
+	return New(q).FirstRunDifficulty(stmtCtx, session)
+}
+
+// SessionHarnessModelWorker reads a session's harness, model and worker record.
+func SessionHarnessModelWorker(q DBTX, id string) (SessionHarnessModel, error) {
+	r, err := New(q).SessionHarnessModelWorker(stmtCtx, id)
+	return SessionHarnessModel{Harness: r.Harness, Model: r.Model, Worker: r.Worker}, err
+}
+
+// SessionModel reads a session's model.
+func SessionModel(q DBTX, id string) (string, error) { return New(q).SessionModel(stmtCtx, id) }
+
+// InsertWorkerDefect stores one defect found after a hand-back.
+func InsertWorkerDefect(q DBTX, in WorkerDefectInsert) (int64, error) {
+	res, err := New(q).InsertWorkerDefect(stmtCtx, InsertWorkerDefectParams{
+		RunID: in.RunID, SessionID: in.SessionID, Caller: in.Caller, RaterModel: in.RaterModel,
+		Severity: int64(in.Severity), Note: in.Note, At: in.At, Cause: in.Cause, EscapePhase: in.EscapePhase})
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// InsertBriefDefect stores one rework a bad brief caused.
+func InsertBriefDefect(q DBTX, in BriefDefectInsert) (int64, error) {
+	res, err := New(q).InsertBriefDefect(stmtCtx, InsertBriefDefectParams{
+		RunID: in.RunID, SessionID: in.SessionID, Caller: in.Caller, RaterModel: in.RaterModel,
+		Severity: int64(in.Severity), Note: in.Note, At: in.At})
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// WorkerTaskID reads the task of a session's latest run that kept one.
+func WorkerTaskID(q DBTX, session string) (string, error) {
+	return New(q).WorkerTaskID(stmtCtx, session)
+}
+
+// WorkerRunInsert is one ended worker run as the machine reported it.
+type WorkerRunInsert struct {
+	NodeID          string
+	SessionID       string
+	Harness         string
+	Model           string
+	Outcome         string
+	StartedAt       int64
+	EndedAt         int64
+	RunSeconds      int64
+	Continue        int64
+	Fix             int64
+	AutoContinue    int64
+	Caller          string
+	CallerSessionID string
+	Difficulty      string
+	Touches         string
+	DifficultyUsed  string
+	TaskID          string
+	Midrun          int64
+	FilesChanged    *int64
+	LinesChanged    *int64
+	Complete        *bool
+	EarlyQuit       bool
+	Cause           string
+	Tokens          protocol.RunTokens
+	Cost            *float64
+	RunGeneration   int64
+}
+
+// InsertWorkerRun stores one ended run. It takes the agent of the tracked start
+// that became the run's session when there is one, and the caller session's
+// agent otherwise.
+func InsertWorkerRun(q DBTX, in WorkerRunInsert) error {
+	early := int64(0)
+	if in.EarlyQuit {
+		early = 1
+	}
+	return New(q).InsertWorkerRun(stmtCtx, InsertWorkerRunParams{
+		NodeID: in.NodeID, SessionID: in.SessionID, Harness: in.Harness, Model: in.Model, Outcome: in.Outcome,
+		StartedAt: in.StartedAt, EndedAt: in.EndedAt, RunSeconds: in.RunSeconds, ContinueCount: in.Continue,
+		FixCount: in.Fix, AutoContinueCount: in.AutoContinue, Caller: in.Caller, CallerSessionID: in.CallerSessionID,
+		Difficulty: in.Difficulty, Touches: in.Touches, DifficultyUsed: in.DifficultyUsed, TaskID: in.TaskID,
+		MidrunCount: in.Midrun, FilesChanged: nullInt(in.FilesChanged), LinesChanged: nullInt(in.LinesChanged),
+		WorkerComplete: nullBool(in.Complete), EarlyQuit: early, AgentSession: in.SessionID, AgentOwner: in.CallerSessionID, CallerSession: in.CallerSessionID,
+		Cause: in.Cause, UsageIn: in.Tokens.In, UsageOut: in.Tokens.Out, UsageReasoning: in.Tokens.Reasoning,
+		UsageCacheRead: in.Tokens.CacheRead, UsageCacheWrite: in.Tokens.CacheWrite, CostUsd: nullFloat(in.Cost),
+		RunGeneration: in.RunGeneration})
+}
+
+// ClearWorkerRunActive clears a session's active run, and only when the
+// generation is 0 or the one that started it.
+func ClearWorkerRunActive(q DBTX, session, nodeID string, generation int) error {
+	return New(q).ClearWorkerRunActive(stmtCtx, ClearWorkerRunActiveParams{ID: session, NodeID: nodeID, Generation: generation})
+}
+
+// WorkerSession is a session's worker start time, harness and model.
+type WorkerSession struct {
+	StartedAt int64
+	Harness   string
+	Model     string
+}
+
+// SessionWorkerFacts reads a session's worker start time, harness and model.
+func SessionWorkerFacts(q DBTX, id string) (WorkerSession, error) {
+	r, err := New(q).SessionWorkerFacts(stmtCtx, id)
+	return WorkerSession{StartedAt: r.WorkerStarted, Harness: r.Harness, Model: r.Model}, err
+}
+
+// LatestRunModel reads the model of a session's latest run that named one.
+func LatestRunModel(q DBTX, session string) (string, error) {
+	return New(q).LatestRunModel(stmtCtx, session)
+}
+
+// FailedRunModels reads the models that failed on a machine since a time.
+func FailedRunModels(q DBTX, nodeID, harness, outcome string, since int64) ([]string, error) {
+	return New(q).FailedRunModels(stmtCtx, FailedRunModelsParams{NodeID: nodeID, Harness: harness, Outcome: outcome, Since: since})
+}
+
+// EarlyQuitLevel is one early quit with the difficulty it was attempted at.
+type EarlyQuitLevel struct {
+	Harness    string
+	Model      string
+	Difficulty string
+}
+
+// EarlyQuitLevels reads the early quits on a machine since a time.
+func EarlyQuitLevels(q DBTX, nodeID string, since int64) ([]EarlyQuitLevel, error) {
+	rows, err := New(q).EarlyQuitLevels(stmtCtx, EarlyQuitLevelsParams{NodeID: nodeID, Since: since})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]EarlyQuitLevel, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, EarlyQuitLevel{Harness: r.Harness, Model: r.Model, Difficulty: r.Difficulty})
+	}
+	return out, nil
+}
+
+// WorkerLogRun is one ended run as the worker log lists it.
+type WorkerLogRun struct {
+	SessionID       string
+	NodeID          string
+	Hostname        string
+	Project         string
+	Harness         string
+	Model           string
+	Title           string
+	Difficulty      string
+	Outcome         string
+	StartedAt       int64
+	RunSeconds      int64
+	EndedAt         int64
+	CallerSessionID string
+	Tokens          protocol.RunTokens
+	Cost            sql.NullFloat64
+}
+
+// WorkerLogRows reads the latest ended runs, newest first.
+func WorkerLogRows(q DBTX, limit int) ([]WorkerLogRun, error) {
+	rows, err := New(q).WorkerLogRows(stmtCtx, int64(limit))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]WorkerLogRun, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, WorkerLogRun{SessionID: r.SessionID, NodeID: r.NodeID, Hostname: r.Hostname,
+			Project: asString(r.Project), Harness: r.Harness, Model: r.Model, Title: r.Title, Difficulty: r.Difficulty,
+			Outcome: r.Outcome, StartedAt: r.StartedAt, RunSeconds: r.RunSeconds, EndedAt: r.EndedAt,
+			CallerSessionID: asString(r.CallerSessionID),
+			Tokens: protocol.RunTokens{In: r.UsageIn, Out: r.UsageOut, Reasoning: r.UsageReasoning,
+				CacheRead: r.UsageCacheRead, CacheWrite: r.UsageCacheWrite},
+			Cost: r.CostUsd})
+	}
+	return out, nil
+}
+
+// BriefDefectsByCallers counts the brief defects charged to each named session.
+func BriefDefectsByCallers(q DBTX, callers []string) (map[string]int, error) {
+	out := map[string]int{}
+	if len(callers) == 0 {
+		return out, nil
+	}
+	rows, err := New(q).BriefDefectsByCallers(stmtCtx, callers)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[r.Caller] = int(r.N)
+	}
+	return out, nil
+}
+
+// WorkerCaller is the name and machine the owner sees for a caller session.
+type WorkerCallerView struct {
+	Harness  string
+	Name     string
+	Hostname string
+}
+
+// WorkerCaller reads a session's harness, name and machine.
+func WorkerCaller(q DBTX, id string) (WorkerCallerView, error) {
+	r, err := New(q).WorkerCaller(stmtCtx, id)
+	return WorkerCallerView{Harness: r.Harness, Name: r.Name, Hostname: r.Hostname}, err
+}
+
+// WorkerStartInsert is one start the gateway hands to a machine.
+type WorkerStartInsert struct {
+	Ref         string
+	NodeID      string
+	Owner       string
+	Project     string
+	Harness     string
+	Permissions string
+	CreatedAt   int64
+	Done        string
+}
+
+// StartState is a tracked start's node, owner, session and state.
+type StartStateView struct {
+	NodeID    string
+	Owner     string
+	SessionID string
+	State     string
+}
+
+// StartNode is a tracked start's node and owner.
+type StartNode struct {
+	NodeID string
+	Owner  string
+}
+
+// StartRecord is a tracked start as its machine may report it.
+type StartRecordView struct {
+	Ref         string
+	NodeID      string
+	Owner       string
+	Project     string
+	Harness     string
+	Permissions string
+	State       string
+}
+
+// WorkerNode is the node and owner of a worker session.
+type WorkerNode struct {
+	NodeID string
+	Owner  string
+}
+
+// StartRef is the reference of one start with the node that holds it.
+type StartRef struct {
+	Ref    string
+	NodeID string
+}
+
+// PruneClosedStarts removes the closed starts older than a time.
+func PruneClosedStarts(q DBTX, before int64) error { return New(q).PruneClosedStarts(stmtCtx, before) }
+
+// InsertWorkerStart stores a start the gateway handed to a machine. A repeat
+// write of the same reference is a no-op.
+func InsertWorkerStart(q DBTX, in WorkerStartInsert) error {
+	return New(q).InsertWorkerStart(stmtCtx, InsertWorkerStartParams{Ref: in.Ref, NodeID: in.NodeID, Owner: in.Owner,
+		Project: in.Project, Harness: in.Harness, Permissions: in.Permissions, CreatedAt: in.CreatedAt, Done: in.Done})
+}
+
+// StartDone reads the done list of the start that became a session.
+func StartDone(q DBTX, sessionID string) (string, error) { return New(q).StartDone(stmtCtx, sessionID) }
+
+// BindStartSession records the session a start's launch named.
+func BindStartSession(q DBTX, sessionID, ref, nodeID string) error {
+	return New(q).BindStartSession(stmtCtx, BindStartSessionParams{SessionID: sessionID, Ref: ref, NodeID: nodeID})
+}
+
+// MarkStartUnknown marks an open start whose launch never answered.
+func MarkStartUnknown(q DBTX, ref, nodeID string) error {
+	return New(q).MarkStartUnknown(stmtCtx, MarkStartUnknownParams{Ref: ref, NodeID: nodeID})
+}
+
+// StartState reads a tracked start's node, owner, session and state.
+func StartState(q DBTX, ref string) (StartStateView, error) {
+	r, err := New(q).StartState(stmtCtx, ref)
+	return StartStateView{NodeID: r.NodeID, Owner: r.Owner, SessionID: r.SessionID, State: r.State}, err
+}
+
+// StartNodeOwner reads a tracked start's node and owner.
+func StartNodeOwner(q DBTX, ref string) (StartNode, error) {
+	r, err := New(q).StartNodeOwner(stmtCtx, ref)
+	return StartNode{NodeID: r.NodeID, Owner: r.Owner}, err
+}
+
+// SetStartRequest keeps the request an automatic start asked for.
+func SetStartRequest(q DBTX, ref, request string) error {
+	return New(q).SetStartRequest(stmtCtx, SetStartRequestParams{Request: request, Ref: ref})
+}
+
+// DeleteOpenStart removes an open start the machine did not take.
+func DeleteOpenStart(q DBTX, ref, nodeID string) error {
+	return New(q).DeleteOpenStart(stmtCtx, DeleteOpenStartParams{Ref: ref, NodeID: nodeID})
+}
+
+// ClaimStart claims an open start, and reports whether this call claimed it.
+func ClaimStart(q DBTX, ref, nodeID string) (bool, error) {
+	res, err := New(q).ClaimStart(stmtCtx, ClaimStartParams{Ref: ref, NodeID: nodeID})
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// UnclaimStart sets a claimed start back to open.
+func UnclaimStart(q DBTX, ref, nodeID string) error {
+	return New(q).UnclaimStart(stmtCtx, UnclaimStartParams{Ref: ref, NodeID: nodeID})
+}
+
+// CloseStart closes a start whose worker is running with the given session.
+func CloseStart(q DBTX, ref, nodeID, sessionID string, closedAt int64) error {
+	return New(q).CloseStart(stmtCtx, CloseStartParams{ClosedAt: closedAt, SessionID: sessionID, Ref: ref, NodeID: nodeID})
+}
+
+// AbandonStart ends an open start that will never be a worker.
+func AbandonStart(q DBTX, ref, nodeID string, closedAt int64) error {
+	return New(q).AbandonStart(stmtCtx, AbandonStartParams{ClosedAt: closedAt, Ref: ref, NodeID: nodeID})
+}
+
+// StartRecord reads the record a machine may report about its start.
+func StartRecord(q DBTX, ref, nodeID string) (StartRecordView, error) {
+	r, err := New(q).StartRecord(stmtCtx, StartRecordParams{Ref: ref, NodeID: nodeID})
+	return StartRecordView{Ref: r.Ref, NodeID: r.NodeID, Owner: r.Owner, Project: r.Project, Harness: r.Harness,
+		Permissions: r.Permissions, State: r.State}, err
+}
+
+// DeclareStartNotStarted ends an open or starting start that never became a
+// worker.
+func DeclareStartNotStarted(q DBTX, ref string, closedAt int64) error {
+	return New(q).DeclareStartNotStarted(stmtCtx, DeclareStartNotStartedParams{ClosedAt: closedAt, Ref: ref})
+}
+
+// OpenStartCount counts the starts that are open or starting.
+func OpenStartCount(q DBTX) (int, error) {
+	n, err := New(q).OpenStartCount(stmtCtx)
+	return int(n), err
+}
+
+// RecipientWorkerNode reads the node and owner of a worker session.
+func RecipientWorkerNode(q DBTX, id string) (WorkerNode, error) {
+	r, err := New(q).RecipientWorkerNode(stmtCtx, id)
+	return WorkerNode{NodeID: r.NodeID, Owner: r.Owner}, err
+}
+
+// CountStartBound counts the starts that bound a session for an owner.
+func CountStartBound(q DBTX, ref, nodeID, owner, sessionID string) (int, error) {
+	n, err := New(q).CountStartBound(stmtCtx, CountStartBoundParams{Ref: ref, NodeID: nodeID, Owner: owner, SessionID: sessionID})
+	return int(n), err
+}
+
+// UnknownStarts lists the open starts whose launch never answered.
+func UnknownStarts(q DBTX, before int64) ([]StartRef, error) {
+	rows, err := New(q).UnknownStarts(stmtCtx, before)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]StartRef, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, StartRef{Ref: r.Ref, NodeID: r.NodeID})
+	}
+	return out, nil
+}
+
+// ResetStartingStarts sets every claimed start back to open.
+func ResetStartingStarts(q DBTX) error { return New(q).ResetStartingStarts(stmtCtx) }
+
+// nullInt binds an optional integer column.
+func nullInt(v *int64) sql.NullInt64 {
+	if v == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *v, Valid: true}
+}
+
+// nullFloat binds an optional real column.
+func nullFloat(v *float64) sql.NullFloat64 {
+	if v == nil {
+		return sql.NullFloat64{}
+	}
+	return sql.NullFloat64{Float64: *v, Valid: true}
+}
+
+// nullBool binds an optional flag column.
+func nullBool(v *bool) sql.NullInt64 {
+	if v == nil {
+		return sql.NullInt64{}
+	}
+	n := int64(0)
+	if *v {
+		n = 1
+	}
+	return sql.NullInt64{Int64: n, Valid: true}
+}

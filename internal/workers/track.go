@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -14,8 +15,7 @@ import (
 
 // workerTaskID reads a root recovered from an older continuation.
 func (s *Store) WorkerTaskID(session string) (string, error) {
-	var id string
-	err := s.db.QueryRow(`SELECT task_id FROM worker_runs WHERE session_id=? AND task_id<>'' ORDER BY id DESC LIMIT 1`, session).Scan(&id)
+	id, err := dbworkers.WorkerTaskID(s.db, session)
 	if err == sql.ErrNoRows {
 		return "", nil
 	}
@@ -51,12 +51,14 @@ func (s *Store) RecordWorkerRun(r protocol.WorkerRun) error {
 	if r.AutoContinue < 0 {
 		r.AutoContinue = 0
 	}
-	var files, lines any
-	var complete any = r.Complete
+	var files, lines *int64
+	complete := r.Complete
 	early := false
 	if e := r.Evidence; e != nil {
-		files, lines, early = e.FilesChanged, e.LinesChanged, e.EarlyQuit
-		if r.Complete == nil {
+		fc, lc := int64(e.FilesChanged), int64(e.LinesChanged)
+		files, lines = &fc, &lc
+		early = e.EarlyQuit
+		if complete == nil {
 			complete = e.Complete
 		}
 		r.RunSeconds = e.RunSeconds
@@ -73,17 +75,22 @@ func (s *Store) RecordWorkerRun(r protocol.WorkerRun) error {
 	if err != nil {
 		return err
 	}
-	var cost any
+	var cost *float64
 	if p, _, ok := book.PriceOf(protocol.PickerModelKey(r.Harness, r.Model)); ok && !tokens.Zero() {
-		cost = p.Cost(tokens)
+		c := p.Cost(tokens)
+		cost = &c
 	}
-	_, err = tx.Exec(`INSERT INTO worker_runs (node_id, session_id, harness, model, outcome, started_at, ended_at, run_seconds, continue_count, fix_count, auto_continue_count, caller, caller_session_id, difficulty, touches, difficulty_used, task_id, midrun_count, counters_known, files_changed, lines_changed, worker_complete, early_quit, caller_agent_id, cause, usage_in, usage_out, usage_reasoning, usage_cache_read, usage_cache_write, cost_usd, run_generation)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1, ?,?,?,?, CASE WHEN EXISTS(SELECT 1 FROM worker_starts WHERE session_id=? AND owner=?) THEN (SELECT caller_agent_id FROM worker_starts WHERE session_id=? AND owner=? ORDER BY created_at DESC,rowid DESC LIMIT 1) ELSE (SELECT agent_id FROM sessions WHERE id=?) END, ?,?,?,?,?,?,?,?)`, r.NodeID, r.SessionID, r.Harness, r.Model, r.Outcome, r.StartedAt, r.EndedAt, r.RunSeconds, r.Continue, r.Fix, r.AutoContinue, r.Caller, r.CallerSessionID, r.Difficulty, strings.Join(r.Touches, ","), r.DifficultyUsed, r.TaskID, r.Midrun, files, lines, complete, early, r.SessionID, r.CallerSessionID, r.SessionID, r.CallerSessionID, r.CallerSessionID, causeOrUnknown(r.Cause),
-		tokens.In, tokens.Out, tokens.Reasoning, tokens.CacheRead, tokens.CacheWrite, cost, r.RunGeneration)
+	err = dbworkers.InsertWorkerRun(tx, dbworkers.WorkerRunInsert{
+		NodeID: r.NodeID, SessionID: r.SessionID, Harness: r.Harness, Model: r.Model, Outcome: r.Outcome,
+		StartedAt: r.StartedAt, EndedAt: r.EndedAt, RunSeconds: r.RunSeconds, Continue: int64(r.Continue), Fix: int64(r.Fix),
+		AutoContinue: int64(r.AutoContinue), Caller: r.Caller, CallerSessionID: r.CallerSessionID, Difficulty: r.Difficulty,
+		Touches: strings.Join(r.Touches, ","), DifficultyUsed: r.DifficultyUsed, TaskID: r.TaskID, Midrun: int64(r.Midrun),
+		FilesChanged: files, LinesChanged: lines, Complete: complete, EarlyQuit: early, Cause: causeOrUnknown(r.Cause),
+		Tokens: tokens, Cost: cost, RunGeneration: int64(r.RunGeneration)})
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE sessions SET worker_run_active=0 WHERE id=? AND node_id=? AND worker<>'' AND (?=0 OR worker_run_generation=?)`, r.SessionID, r.NodeID, r.RunGeneration, r.RunGeneration); err != nil {
+	if err := dbworkers.ClearWorkerRunActive(tx, r.SessionID, r.NodeID, r.RunGeneration); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -194,16 +201,14 @@ func median(values []int64) int64 {
 // WorkerSessionFacts reads the harness, model and start the gateway stored for
 // a worker session. An older machine may send a worker.stopped without them.
 func (s *Store) WorkerSessionFacts(sessionID string) (startedAt int64, harness, model string, ok bool, err error) {
-	var ns int64
-	err = s.db.QueryRow(`SELECT worker_started, harness, model FROM sessions WHERE id = ?`, sessionID).
-		Scan(&ns, &harness, &model)
+	w, err := dbworkers.SessionWorkerFacts(s.db, sessionID)
 	if err == sql.ErrNoRows {
 		return 0, "", "", false, nil
 	}
 	if err != nil {
 		return 0, "", "", false, err
 	}
-	return ns / int64(time.Second), harness, model, true, nil
+	return w.StartedAt / int64(time.Second), w.Harness, w.Model, true, nil
 }
 
 // workerRunModel is the model of a worker session's last run, which its
@@ -211,8 +216,7 @@ func (s *Store) WorkerSessionFacts(sessionID string) (startedAt int64, harness, 
 // starts again. The session's own model is what the harness said, and
 // OpenCode says none. With no run, it is fallback.
 func (s *Store) WorkerRunModel(sessionID, fallback string) (string, error) {
-	var m string
-	err := s.db.QueryRow(`SELECT model FROM worker_runs WHERE session_id = ? AND model <> '' ORDER BY id DESC LIMIT 1`, sessionID).Scan(&m)
+	m, err := dbworkers.LatestRunModel(s.db, sessionID)
 	if err == sql.ErrNoRows {
 		return fallback, nil
 	}
@@ -243,41 +247,31 @@ func (s *Store) RecentWorkerFailures(nodeID, harness string) (map[string]bool, e
 }
 
 func (s *Store) recentWorkerFailuresRead(nodeID, harness string) (map[string]bool, error) {
-	rows, err := s.db.Query(`SELECT DISTINCT model FROM worker_runs WHERE node_id = ? AND harness = ? AND outcome = ? AND ended_at >= ?`, nodeID, harness, protocol.OutcomeFailed, s.now().Add(-protocol.ModelFailureHours*time.Hour).Unix())
+	models, err := dbworkers.FailedRunModels(s.db, nodeID, harness, protocol.OutcomeFailed, s.now().Add(-protocol.ModelFailureHours*time.Hour).Unix())
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]bool{}
-	for rows.Next() {
-		var model string
-		if err := rows.Scan(&model); err != nil {
-			return nil, err
-		}
+	for _, model := range models {
 		out[model] = true
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // recentEarlyQuitLevels keeps the ordinary failure window, scoped to the
 // difficulty of each attempt. Existing failure scoring remains unchanged.
 func (s *Store) RecentEarlyQuitLevels(node string) (map[string]map[string]bool, error) {
-	rows, err := s.db.Query(`SELECT harness,model,difficulty FROM worker_runs WHERE node_id=? AND early_quit=1 AND ended_at>=?`, node, s.now().Add(-protocol.ModelFailureHours*time.Hour).Unix())
+	levels, err := dbworkers.EarlyQuitLevels(s.db, node, s.now().Add(-protocol.ModelFailureHours*time.Hour).Unix())
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]map[string]bool{}
-	for rows.Next() {
-		var h, m, d string
-		if err := rows.Scan(&h, &m, &d); err != nil {
-			return nil, err
-		}
-		key := h + "\x00" + m
+	for _, l := range levels {
+		key := l.Harness + "\x00" + l.Model
 		if out[key] == nil {
 			out[key] = map[string]bool{}
 		}
-		out[key][d] = true
+		out[key][l.Difficulty] = true
 	}
-	return out, rows.Err()
+	return out, nil
 }

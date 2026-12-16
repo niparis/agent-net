@@ -11,6 +11,81 @@ import (
 	"strings"
 )
 
+const abandonStart = `-- name: AbandonStart :exec
+UPDATE worker_starts SET state='not_started', closed_at=?1
+WHERE ref=?2 AND node_id=?3 AND state='open'
+`
+
+type AbandonStartParams struct {
+	ClosedAt int64
+	Ref      string
+	NodeID   string
+}
+
+func (q *Queries) AbandonStart(ctx context.Context, arg AbandonStartParams) error {
+	_, err := q.db.ExecContext(ctx, abandonStart, arg.ClosedAt, arg.Ref, arg.NodeID)
+	return err
+}
+
+const bindStartSession = `-- name: BindStartSession :exec
+UPDATE worker_starts SET session_id=?1
+WHERE ref=?2 AND node_id=?3 AND session_id=''
+`
+
+type BindStartSessionParams struct {
+	SessionID string
+	Ref       string
+	NodeID    string
+}
+
+func (q *Queries) BindStartSession(ctx context.Context, arg BindStartSessionParams) error {
+	_, err := q.db.ExecContext(ctx, bindStartSession, arg.SessionID, arg.Ref, arg.NodeID)
+	return err
+}
+
+const briefDefectsByCallers = `-- name: BriefDefectsByCallers :many
+SELECT caller, COUNT(*) AS n FROM worker_defects
+WHERE blame='brief' AND caller IN (/*SLICE:callers*/?) GROUP BY caller
+`
+
+type BriefDefectsByCallersRow struct {
+	Caller string
+	N      int64
+}
+
+func (q *Queries) BriefDefectsByCallers(ctx context.Context, callers []string) ([]BriefDefectsByCallersRow, error) {
+	query := briefDefectsByCallers
+	var queryParams []interface{}
+	if len(callers) > 0 {
+		for _, v := range callers {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:callers*/?", strings.Repeat(",?", len(callers))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:callers*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BriefDefectsByCallersRow
+	for rows.Next() {
+		var i BriefDefectsByCallersRow
+		if err := rows.Scan(&i.Caller, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const burnRuns = `-- name: BurnRuns :many
 SELECT r.id, r.session_id, r.harness, r.model, r.started_at, r.ended_at,
  COALESCE(CAST(json_extract(CASE WHEN json_valid(s.worker) THEN s.worker ELSE '{}' END, '$.tokens') AS INTEGER), 0)
@@ -59,6 +134,37 @@ func (q *Queries) BurnRuns(ctx context.Context, endedAt int64) ([]BurnRunsRow, e
 	return items, nil
 }
 
+const claimStart = `-- name: ClaimStart :execresult
+UPDATE worker_starts SET state='starting'
+WHERE ref=?1 AND node_id=?2 AND state='open'
+`
+
+type ClaimStartParams struct {
+	Ref    string
+	NodeID string
+}
+
+func (q *Queries) ClaimStart(ctx context.Context, arg ClaimStartParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, claimStart, arg.Ref, arg.NodeID)
+}
+
+const clearWorkerRunActive = `-- name: ClearWorkerRunActive :exec
+UPDATE sessions SET worker_run_active=0
+WHERE id=?1 AND node_id=?2 AND worker<>''
+ AND (?3=0 OR worker_run_generation=?3)
+`
+
+type ClearWorkerRunActiveParams struct {
+	ID         string
+	NodeID     string
+	Generation interface{}
+}
+
+func (q *Queries) ClearWorkerRunActive(ctx context.Context, arg ClearWorkerRunActiveParams) error {
+	_, err := q.db.ExecContext(ctx, clearWorkerRunActive, arg.ID, arg.NodeID, arg.Generation)
+	return err
+}
+
 const clearWorkerStopPending = `-- name: ClearWorkerStopPending :exec
 UPDATE sessions SET worker_stop_pending=0 WHERE id=? AND node_id=?
 `
@@ -70,6 +176,29 @@ type ClearWorkerStopPendingParams struct {
 
 func (q *Queries) ClearWorkerStopPending(ctx context.Context, arg ClearWorkerStopPendingParams) error {
 	_, err := q.db.ExecContext(ctx, clearWorkerStopPending, arg.ID, arg.NodeID)
+	return err
+}
+
+const closeStart = `-- name: CloseStart :exec
+UPDATE worker_starts SET state='closed', closed_at=?1,
+ session_id=CASE WHEN session_id='' THEN ?2 ELSE session_id END
+WHERE ref=?3 AND node_id=?4 AND (state='open' OR state='starting')
+`
+
+type CloseStartParams struct {
+	ClosedAt  int64
+	SessionID string
+	Ref       string
+	NodeID    string
+}
+
+func (q *Queries) CloseStart(ctx context.Context, arg CloseStartParams) error {
+	_, err := q.db.ExecContext(ctx, closeStart,
+		arg.ClosedAt,
+		arg.SessionID,
+		arg.Ref,
+		arg.NodeID,
+	)
 	return err
 }
 
@@ -118,6 +247,57 @@ func (q *Queries) CountManualDefectsSince(ctx context.Context, arg CountManualDe
 	return count, err
 }
 
+const countQueuedResume = `-- name: CountQueuedResume :one
+SELECT COUNT(*) FROM gateway_worker_queue
+WHERE CASE WHEN json_valid(request) THEN json_extract(request,'$.after')=?1 AND json_extract(request,'$.resume') END
+`
+
+func (q *Queries) CountQueuedResume(ctx context.Context, session string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countQueuedResume, session)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countStartBound = `-- name: CountStartBound :one
+SELECT COUNT(*) FROM worker_starts
+WHERE ref=?1 AND node_id=?2 AND owner=?3 AND session_id=?4
+`
+
+type CountStartBoundParams struct {
+	Ref       string
+	NodeID    string
+	Owner     string
+	SessionID string
+}
+
+func (q *Queries) CountStartBound(ctx context.Context, arg CountStartBoundParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countStartBound,
+		arg.Ref,
+		arg.NodeID,
+		arg.Owner,
+		arg.SessionID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const declareStartNotStarted = `-- name: DeclareStartNotStarted :exec
+UPDATE worker_starts SET state='not_started', closed_at=?1
+WHERE ref=?2 AND state IN ('open', 'starting')
+`
+
+type DeclareStartNotStartedParams struct {
+	ClosedAt int64
+	Ref      string
+}
+
+func (q *Queries) DeclareStartNotStarted(ctx context.Context, arg DeclareStartNotStartedParams) error {
+	_, err := q.db.ExecContext(ctx, declareStartNotStarted, arg.ClosedAt, arg.Ref)
+	return err
+}
+
 const defectTotals = `-- name: DefectTotals :many
 SELECT session_id, COUNT(*), COALESCE(SUM(severity), 0) FROM worker_defects
 WHERE blame = 'worker' AND auto_kind IS NOT 'test' GROUP BY session_id
@@ -152,6 +332,20 @@ func (q *Queries) DefectTotals(ctx context.Context) ([]DefectTotalsRow, error) {
 	return items, nil
 }
 
+const deleteOpenStart = `-- name: DeleteOpenStart :exec
+DELETE FROM worker_starts WHERE ref=?1 AND node_id=?2 AND state='open'
+`
+
+type DeleteOpenStartParams struct {
+	Ref    string
+	NodeID string
+}
+
+func (q *Queries) DeleteOpenStart(ctx context.Context, arg DeleteOpenStartParams) error {
+	_, err := q.db.ExecContext(ctx, deleteOpenStart, arg.Ref, arg.NodeID)
+	return err
+}
+
 const deletePrices = `-- name: DeletePrices :exec
 DELETE FROM model_prices
 `
@@ -159,6 +353,153 @@ DELETE FROM model_prices
 func (q *Queries) DeletePrices(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, deletePrices)
 	return err
+}
+
+const deleteQueuedStart = `-- name: DeleteQueuedStart :execresult
+DELETE FROM gateway_worker_queue WHERE id=?1
+`
+
+func (q *Queries) DeleteQueuedStart(ctx context.Context, id string) (sql.Result, error) {
+	return q.db.ExecContext(ctx, deleteQueuedStart, id)
+}
+
+const dropQueuedStartsAfter = `-- name: DropQueuedStartsAfter :execresult
+DELETE FROM gateway_worker_queue
+WHERE CASE WHEN json_valid(request) THEN json_extract(request,'$.after') END=?1
+`
+
+func (q *Queries) DropQueuedStartsAfter(ctx context.Context, session string) (sql.Result, error) {
+	return q.db.ExecContext(ctx, dropQueuedStartsAfter, session)
+}
+
+const earlyQuitLevels = `-- name: EarlyQuitLevels :many
+SELECT harness, model, difficulty FROM worker_runs
+WHERE node_id=?1 AND early_quit=1 AND ended_at>=?2
+`
+
+type EarlyQuitLevelsParams struct {
+	NodeID string
+	Since  int64
+}
+
+type EarlyQuitLevelsRow struct {
+	Harness    string
+	Model      string
+	Difficulty string
+}
+
+func (q *Queries) EarlyQuitLevels(ctx context.Context, arg EarlyQuitLevelsParams) ([]EarlyQuitLevelsRow, error) {
+	rows, err := q.db.QueryContext(ctx, earlyQuitLevels, arg.NodeID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EarlyQuitLevelsRow
+	for rows.Next() {
+		var i EarlyQuitLevelsRow
+		if err := rows.Scan(&i.Harness, &i.Model, &i.Difficulty); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const enqueueQueuedStart = `-- name: EnqueueQueuedStart :execresult
+
+INSERT OR IGNORE INTO gateway_worker_queue(seq,id,caller,owner,request,created_at)
+VALUES(NULLIF(?1,0),?2,?3,?4,?5,?6)
+`
+
+type EnqueueQueuedStartParams struct {
+	Seq       interface{}
+	ID        string
+	Caller    string
+	Owner     string
+	Request   string
+	CreatedAt int64
+}
+
+// The gateway's start queue. A queued start keeps the request JSON the gateway
+// was given, so a replay goes through the same checks as a new start.
+func (q *Queries) EnqueueQueuedStart(ctx context.Context, arg EnqueueQueuedStartParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, enqueueQueuedStart,
+		arg.Seq,
+		arg.ID,
+		arg.Caller,
+		arg.Owner,
+		arg.Request,
+		arg.CreatedAt,
+	)
+}
+
+const failedRunModels = `-- name: FailedRunModels :many
+SELECT DISTINCT model FROM worker_runs
+WHERE node_id=?1 AND harness=?2 AND outcome=?3
+ AND ended_at>=?4
+`
+
+type FailedRunModelsParams struct {
+	NodeID  string
+	Harness string
+	Outcome string
+	Since   int64
+}
+
+func (q *Queries) FailedRunModels(ctx context.Context, arg FailedRunModelsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, failedRunModels,
+		arg.NodeID,
+		arg.Harness,
+		arg.Outcome,
+		arg.Since,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var model string
+		if err := rows.Scan(&model); err != nil {
+			return nil, err
+		}
+		items = append(items, model)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const firstRunCaller = `-- name: FirstRunCaller :one
+SELECT caller FROM worker_runs WHERE session_id=?1 AND caller<>'' ORDER BY id LIMIT 1
+`
+
+func (q *Queries) FirstRunCaller(ctx context.Context, session string) (string, error) {
+	row := q.db.QueryRowContext(ctx, firstRunCaller, session)
+	var caller string
+	err := row.Scan(&caller)
+	return caller, err
+}
+
+const firstRunDifficulty = `-- name: FirstRunDifficulty :one
+SELECT difficulty FROM worker_runs WHERE session_id=?1 AND difficulty<>'' ORDER BY id LIMIT 1
+`
+
+func (q *Queries) FirstRunDifficulty(ctx context.Context, session string) (string, error) {
+	row := q.db.QueryRowContext(ctx, firstRunDifficulty, session)
+	var difficulty string
+	err := row.Scan(&difficulty)
+	return difficulty, err
 }
 
 const gatewayStateValue = `-- name: GatewayStateValue :one
@@ -268,6 +609,33 @@ func (q *Queries) InsertAutoDefect(ctx context.Context, arg InsertAutoDefectPara
 	return err
 }
 
+const insertBriefDefect = `-- name: InsertBriefDefect :execresult
+INSERT INTO worker_defects (run_id, session_id, caller, rater_model, severity, note, at, blame)
+VALUES (?,?,?,?,?,?,?,'brief')
+`
+
+type InsertBriefDefectParams struct {
+	RunID      int64
+	SessionID  string
+	Caller     string
+	RaterModel string
+	Severity   int64
+	Note       string
+	At         int64
+}
+
+func (q *Queries) InsertBriefDefect(ctx context.Context, arg InsertBriefDefectParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, insertBriefDefect,
+		arg.RunID,
+		arg.SessionID,
+		arg.Caller,
+		arg.RaterModel,
+		arg.Severity,
+		arg.Note,
+		arg.At,
+	)
+}
+
 const insertNoticeIgnore = `-- name: InsertNoticeIgnore :execresult
 INSERT OR IGNORE INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
  VALUES(?,?,?,?,?,?,?,0,?,?,?,?)
@@ -314,6 +682,147 @@ type InsertPickQuotaParams struct {
 
 func (q *Queries) InsertPickQuota(ctx context.Context, arg InsertPickQuotaParams) error {
 	_, err := q.db.ExecContext(ctx, insertPickQuota, arg.RunID, arg.Read)
+	return err
+}
+
+const insertWorkerDefect = `-- name: InsertWorkerDefect :execresult
+INSERT INTO worker_defects (run_id, session_id, caller, rater_model, severity, note, at, cause, escape_phase)
+VALUES (?,?,?,?,?,?,?,?,?)
+`
+
+type InsertWorkerDefectParams struct {
+	RunID       int64
+	SessionID   string
+	Caller      string
+	RaterModel  string
+	Severity    int64
+	Note        string
+	At          int64
+	Cause       string
+	EscapePhase string
+}
+
+func (q *Queries) InsertWorkerDefect(ctx context.Context, arg InsertWorkerDefectParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, insertWorkerDefect,
+		arg.RunID,
+		arg.SessionID,
+		arg.Caller,
+		arg.RaterModel,
+		arg.Severity,
+		arg.Note,
+		arg.At,
+		arg.Cause,
+		arg.EscapePhase,
+	)
+}
+
+const insertWorkerRun = `-- name: InsertWorkerRun :exec
+INSERT INTO worker_runs (node_id, session_id, harness, model, outcome, started_at, ended_at, run_seconds, continue_count, fix_count, auto_continue_count, caller, caller_session_id, difficulty, touches, difficulty_used, task_id, midrun_count, counters_known, files_changed, lines_changed, worker_complete, early_quit, caller_agent_id, cause, usage_in, usage_out, usage_reasoning, usage_cache_read, usage_cache_write, cost_usd, run_generation)
+VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,1, ?19,?20,?21,?22, CASE WHEN EXISTS(SELECT 1 FROM worker_starts ws WHERE ws.session_id=?23 AND ws.owner=?24) THEN (SELECT ws.caller_agent_id FROM worker_starts ws WHERE ws.session_id=?23 AND ws.owner=?24 ORDER BY ws.created_at DESC,ws.rowid DESC LIMIT 1) ELSE (SELECT se.agent_id FROM sessions se WHERE se.id=?25) END, ?26, ?27,?28,?29,?30,?31,?32,?33)
+`
+
+type InsertWorkerRunParams struct {
+	NodeID            string
+	SessionID         string
+	Harness           string
+	Model             string
+	Outcome           string
+	StartedAt         int64
+	EndedAt           int64
+	RunSeconds        int64
+	ContinueCount     int64
+	FixCount          int64
+	AutoContinueCount int64
+	Caller            string
+	CallerSessionID   string
+	Difficulty        string
+	Touches           string
+	DifficultyUsed    string
+	TaskID            string
+	MidrunCount       int64
+	FilesChanged      sql.NullInt64
+	LinesChanged      sql.NullInt64
+	WorkerComplete    sql.NullInt64
+	EarlyQuit         int64
+	AgentSession      string
+	AgentOwner        string
+	CallerSession     string
+	Cause             string
+	UsageIn           float64
+	UsageOut          float64
+	UsageReasoning    float64
+	UsageCacheRead    float64
+	UsageCacheWrite   float64
+	CostUsd           sql.NullFloat64
+	RunGeneration     int64
+}
+
+func (q *Queries) InsertWorkerRun(ctx context.Context, arg InsertWorkerRunParams) error {
+	_, err := q.db.ExecContext(ctx, insertWorkerRun,
+		arg.NodeID,
+		arg.SessionID,
+		arg.Harness,
+		arg.Model,
+		arg.Outcome,
+		arg.StartedAt,
+		arg.EndedAt,
+		arg.RunSeconds,
+		arg.ContinueCount,
+		arg.FixCount,
+		arg.AutoContinueCount,
+		arg.Caller,
+		arg.CallerSessionID,
+		arg.Difficulty,
+		arg.Touches,
+		arg.DifficultyUsed,
+		arg.TaskID,
+		arg.MidrunCount,
+		arg.FilesChanged,
+		arg.LinesChanged,
+		arg.WorkerComplete,
+		arg.EarlyQuit,
+		arg.AgentSession,
+		arg.AgentOwner,
+		arg.CallerSession,
+		arg.Cause,
+		arg.UsageIn,
+		arg.UsageOut,
+		arg.UsageReasoning,
+		arg.UsageCacheRead,
+		arg.UsageCacheWrite,
+		arg.CostUsd,
+		arg.RunGeneration,
+	)
+	return err
+}
+
+const insertWorkerStart = `-- name: InsertWorkerStart :exec
+INSERT OR IGNORE INTO worker_starts(ref,node_id,owner,project,harness,permissions,created_at,caller_agent_id,done)
+VALUES(?1,?2,?3,?4,?5,?6,?7,(SELECT agent_id FROM sessions WHERE id=?3),?8)
+`
+
+type InsertWorkerStartParams struct {
+	Ref         string
+	NodeID      string
+	Owner       string
+	Project     string
+	Harness     string
+	Permissions string
+	CreatedAt   int64
+	Done        string
+}
+
+func (q *Queries) InsertWorkerStart(ctx context.Context, arg InsertWorkerStartParams) error {
+	_, err := q.db.ExecContext(ctx, insertWorkerStart,
+		arg.Ref,
+		arg.NodeID,
+		arg.Owner,
+		arg.Project,
+		arg.Harness,
+		arg.Permissions,
+		arg.CreatedAt,
+		arg.Done,
+	)
 	return err
 }
 
@@ -451,6 +960,40 @@ func (q *Queries) LatestCauses(ctx context.Context, sessions []string) ([]Latest
 	return items, nil
 }
 
+const latestRunFacts = `-- name: LatestRunFacts :one
+
+SELECT id, harness, model FROM worker_runs WHERE session_id=?1
+ORDER BY id DESC LIMIT 1
+`
+
+type LatestRunFactsRow struct {
+	ID      int64
+	Harness string
+	Model   string
+}
+
+// The facts a defect report is charged with. The latest run gives the run ID,
+// harness and model; the first run that has a caller or difficulty gives those,
+// because a follow-up run carries neither.
+func (q *Queries) LatestRunFacts(ctx context.Context, session string) (LatestRunFactsRow, error) {
+	row := q.db.QueryRowContext(ctx, latestRunFacts, session)
+	var i LatestRunFactsRow
+	err := row.Scan(&i.ID, &i.Harness, &i.Model)
+	return i, err
+}
+
+const latestRunModel = `-- name: LatestRunModel :one
+SELECT model FROM worker_runs WHERE session_id=?1 AND model<>''
+ORDER BY id DESC LIMIT 1
+`
+
+func (q *Queries) LatestRunModel(ctx context.Context, session string) (string, error) {
+	row := q.db.QueryRowContext(ctx, latestRunModel, session)
+	var model string
+	err := row.Scan(&model)
+	return model, err
+}
+
 const latestRunUsage = `-- name: LatestRunUsage :one
 SELECT usage_in, usage_out, usage_reasoning, usage_cache_read, usage_cache_write FROM worker_runs
 WHERE session_id=? ORDER BY id DESC LIMIT 1
@@ -499,6 +1042,49 @@ func (q *Queries) LearnQuotaBudget(ctx context.Context, arg LearnQuotaBudgetPara
 		arg.BudgetTokens,
 	)
 	return err
+}
+
+const markStartUnknown = `-- name: MarkStartUnknown :exec
+UPDATE worker_starts SET launch_state='unknown'
+WHERE ref=?1 AND node_id=?2 AND state='open'
+`
+
+type MarkStartUnknownParams struct {
+	Ref    string
+	NodeID string
+}
+
+func (q *Queries) MarkStartUnknown(ctx context.Context, arg MarkStartUnknownParams) error {
+	_, err := q.db.ExecContext(ctx, markStartUnknown, arg.Ref, arg.NodeID)
+	return err
+}
+
+const nextQueuedStart = `-- name: NextQueuedStart :one
+SELECT id, caller, owner, request, created_at, seq FROM gateway_worker_queue
+WHERE seq>?1 ORDER BY seq LIMIT 1
+`
+
+type NextQueuedStartRow struct {
+	ID        string
+	Caller    string
+	Owner     string
+	Request   string
+	CreatedAt int64
+	Seq       int64
+}
+
+func (q *Queries) NextQueuedStart(ctx context.Context, after int64) (NextQueuedStartRow, error) {
+	row := q.db.QueryRowContext(ctx, nextQueuedStart, after)
+	var i NextQueuedStartRow
+	err := row.Scan(
+		&i.ID,
+		&i.Caller,
+		&i.Owner,
+		&i.Request,
+		&i.CreatedAt,
+		&i.Seq,
+	)
+	return i, err
 }
 
 const noticeBodiesForWorker = `-- name: NoticeBodiesForWorker :many
@@ -622,6 +1208,17 @@ func (q *Queries) OpenPickQuotaRunID(ctx context.Context, sessionID string) (str
 	var run_id string
 	err := row.Scan(&run_id)
 	return run_id, err
+}
+
+const openStartCount = `-- name: OpenStartCount :one
+SELECT COUNT(*) FROM worker_starts WHERE state IN ('open', 'starting')
+`
+
+func (q *Queries) OpenStartCount(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, openStartCount)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const ownerSettingValue = `-- name: OwnerSettingValue :one
@@ -842,6 +1439,116 @@ func (q *Queries) ProviderLimitSessions(ctx context.Context, limitedUntil int64)
 	return items, nil
 }
 
+const pruneClosedStarts = `-- name: PruneClosedStarts :exec
+
+DELETE FROM worker_starts WHERE state <> 'open' AND closed_at > 0 AND closed_at < ?1
+`
+
+// The tracked starts of a worker.
+func (q *Queries) PruneClosedStarts(ctx context.Context, before int64) error {
+	_, err := q.db.ExecContext(ctx, pruneClosedStarts, before)
+	return err
+}
+
+const queueOwner = `-- name: QueueOwner :one
+SELECT owner FROM gateway_worker_queue WHERE id=?1
+`
+
+func (q *Queries) QueueOwner(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, queueOwner, id)
+	var owner string
+	err := row.Scan(&owner)
+	return owner, err
+}
+
+const queuedRequestsBefore = `-- name: QueuedRequestsBefore :many
+SELECT request FROM gateway_worker_queue WHERE seq<?1 ORDER BY seq
+`
+
+func (q *Queries) QueuedRequestsBefore(ctx context.Context, before int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, queuedRequestsBefore, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var request string
+		if err := rows.Scan(&request); err != nil {
+			return nil, err
+		}
+		items = append(items, request)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const queuedStartCount = `-- name: QueuedStartCount :one
+SELECT COUNT(*) FROM gateway_worker_queue
+`
+
+func (q *Queries) QueuedStartCount(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, queuedStartCount)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const queuedStartPosition = `-- name: QueuedStartPosition :one
+SELECT COUNT(*) FROM gateway_worker_queue WHERE seq<=(SELECT q.seq FROM gateway_worker_queue q WHERE q.id=?1)
+`
+
+func (q *Queries) QueuedStartPosition(ctx context.Context, id string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, queuedStartPosition, id)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const queuedStarts = `-- name: QueuedStarts :many
+SELECT id, owner, request, created_at FROM gateway_worker_queue ORDER BY seq
+`
+
+type QueuedStartsRow struct {
+	ID        string
+	Owner     string
+	Request   string
+	CreatedAt int64
+}
+
+func (q *Queries) QueuedStarts(ctx context.Context) ([]QueuedStartsRow, error) {
+	rows, err := q.db.QueryContext(ctx, queuedStarts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []QueuedStartsRow
+	for rows.Next() {
+		var i QueuedStartsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Owner,
+			&i.Request,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const quotaBudgets = `-- name: QuotaBudgets :many
 SELECT window_seconds, budget_tokens FROM quota_blocks
 WHERE node_id = '' AND provider = ? AND budget_tokens > 0
@@ -875,6 +1582,32 @@ func (q *Queries) QuotaBudgets(ctx context.Context, provider string) ([]QuotaBud
 	return items, nil
 }
 
+const recipientWorkerNode = `-- name: RecipientWorkerNode :one
+SELECT node_id, CASE WHEN json_valid(worker) THEN COALESCE(json_extract(worker,'$.owner'),'') ELSE '' END AS owner
+FROM sessions WHERE id=?1 AND worker<>''
+`
+
+type RecipientWorkerNodeRow struct {
+	NodeID string
+	Owner  string
+}
+
+func (q *Queries) RecipientWorkerNode(ctx context.Context, id string) (RecipientWorkerNodeRow, error) {
+	row := q.db.QueryRowContext(ctx, recipientWorkerNode, id)
+	var i RecipientWorkerNodeRow
+	err := row.Scan(&i.NodeID, &i.Owner)
+	return i, err
+}
+
+const resetStartingStarts = `-- name: ResetStartingStarts :exec
+UPDATE worker_starts SET state='open' WHERE state='starting'
+`
+
+func (q *Queries) ResetStartingStarts(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, resetStartingStarts)
+	return err
+}
+
 const sessionHarness = `-- name: SessionHarness :one
 SELECT harness FROM sessions WHERE id=?
 `
@@ -884,6 +1617,51 @@ func (q *Queries) SessionHarness(ctx context.Context, id string) (string, error)
 	var harness string
 	err := row.Scan(&harness)
 	return harness, err
+}
+
+const sessionHarnessModelWorker = `-- name: SessionHarnessModelWorker :one
+SELECT harness, model, worker FROM sessions WHERE id=?1
+`
+
+type SessionHarnessModelWorkerRow struct {
+	Harness string
+	Model   string
+	Worker  string
+}
+
+func (q *Queries) SessionHarnessModelWorker(ctx context.Context, id string) (SessionHarnessModelWorkerRow, error) {
+	row := q.db.QueryRowContext(ctx, sessionHarnessModelWorker, id)
+	var i SessionHarnessModelWorkerRow
+	err := row.Scan(&i.Harness, &i.Model, &i.Worker)
+	return i, err
+}
+
+const sessionModel = `-- name: SessionModel :one
+SELECT model FROM sessions WHERE id=?1
+`
+
+func (q *Queries) SessionModel(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, sessionModel, id)
+	var model string
+	err := row.Scan(&model)
+	return model, err
+}
+
+const sessionOnlineState = `-- name: SessionOnlineState :one
+SELECT online, last_seen, harness FROM sessions WHERE id=?1
+`
+
+type SessionOnlineStateRow struct {
+	Online   int64
+	LastSeen int64
+	Harness  string
+}
+
+func (q *Queries) SessionOnlineState(ctx context.Context, id string) (SessionOnlineStateRow, error) {
+	row := q.db.QueryRowContext(ctx, sessionOnlineState, id)
+	var i SessionOnlineStateRow
+	err := row.Scan(&i.Online, &i.LastSeen, &i.Harness)
+	return i, err
 }
 
 const sessionUsageJSON = `-- name: SessionUsageJSON :one
@@ -896,6 +1674,23 @@ func (q *Queries) SessionUsageJSON(ctx context.Context, id string) (interface{},
 	var json_extract interface{}
 	err := row.Scan(&json_extract)
 	return json_extract, err
+}
+
+const sessionWorkerFacts = `-- name: SessionWorkerFacts :one
+SELECT worker_started, harness, model FROM sessions WHERE id=?1
+`
+
+type SessionWorkerFactsRow struct {
+	WorkerStarted int64
+	Harness       string
+	Model         string
+}
+
+func (q *Queries) SessionWorkerFacts(ctx context.Context, id string) (SessionWorkerFactsRow, error) {
+	row := q.db.QueryRowContext(ctx, sessionWorkerFacts, id)
+	var i SessionWorkerFactsRow
+	err := row.Scan(&i.WorkerStarted, &i.Harness, &i.Model)
+	return i, err
 }
 
 const sessionWorkerJSON = `-- name: SessionWorkerJSON :one
@@ -969,6 +1764,83 @@ func (q *Queries) SetRunCause(ctx context.Context, arg SetRunCauseParams) error 
 	return err
 }
 
+const setStartRequest = `-- name: SetStartRequest :exec
+UPDATE worker_starts SET request=?1 WHERE ref=?2
+`
+
+type SetStartRequestParams struct {
+	Request string
+	Ref     string
+}
+
+func (q *Queries) SetStartRequest(ctx context.Context, arg SetStartRequestParams) error {
+	_, err := q.db.ExecContext(ctx, setStartRequest, arg.Request, arg.Ref)
+	return err
+}
+
+const startDone = `-- name: StartDone :one
+SELECT done FROM worker_starts WHERE session_id=?1
+ORDER BY created_at DESC LIMIT 1
+`
+
+func (q *Queries) StartDone(ctx context.Context, sessionID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, startDone, sessionID)
+	var done string
+	err := row.Scan(&done)
+	return done, err
+}
+
+const startNodeOwner = `-- name: StartNodeOwner :one
+SELECT node_id, owner FROM worker_starts WHERE ref=?1
+`
+
+type StartNodeOwnerRow struct {
+	NodeID string
+	Owner  string
+}
+
+func (q *Queries) StartNodeOwner(ctx context.Context, ref string) (StartNodeOwnerRow, error) {
+	row := q.db.QueryRowContext(ctx, startNodeOwner, ref)
+	var i StartNodeOwnerRow
+	err := row.Scan(&i.NodeID, &i.Owner)
+	return i, err
+}
+
+const startRecord = `-- name: StartRecord :one
+SELECT ref, node_id, owner, project, harness, permissions, state
+FROM worker_starts WHERE ref=?1 AND node_id=?2
+`
+
+type StartRecordParams struct {
+	Ref    string
+	NodeID string
+}
+
+type StartRecordRow struct {
+	Ref         string
+	NodeID      string
+	Owner       string
+	Project     string
+	Harness     string
+	Permissions string
+	State       string
+}
+
+func (q *Queries) StartRecord(ctx context.Context, arg StartRecordParams) (StartRecordRow, error) {
+	row := q.db.QueryRowContext(ctx, startRecord, arg.Ref, arg.NodeID)
+	var i StartRecordRow
+	err := row.Scan(
+		&i.Ref,
+		&i.NodeID,
+		&i.Owner,
+		&i.Project,
+		&i.Harness,
+		&i.Permissions,
+		&i.State,
+	)
+	return i, err
+}
+
 const startRequest = `-- name: StartRequest :one
 SELECT request, session_id FROM worker_starts WHERE ref=?
 `
@@ -982,6 +1854,29 @@ func (q *Queries) StartRequest(ctx context.Context, ref string) (StartRequestRow
 	row := q.db.QueryRowContext(ctx, startRequest, ref)
 	var i StartRequestRow
 	err := row.Scan(&i.Request, &i.SessionID)
+	return i, err
+}
+
+const startState = `-- name: StartState :one
+SELECT node_id, owner, session_id, state FROM worker_starts WHERE ref=?1
+`
+
+type StartStateRow struct {
+	NodeID    string
+	Owner     string
+	SessionID string
+	State     string
+}
+
+func (q *Queries) StartState(ctx context.Context, ref string) (StartStateRow, error) {
+	row := q.db.QueryRowContext(ctx, startState, ref)
+	var i StartStateRow
+	err := row.Scan(
+		&i.NodeID,
+		&i.Owner,
+		&i.SessionID,
+		&i.State,
+	)
 	return i, err
 }
 
@@ -1031,6 +1926,54 @@ func (q *Queries) StoredPrices(ctx context.Context) ([]ModelPrice, error) {
 			&i.CacheWrite,
 			&i.UpdatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const unclaimStart = `-- name: UnclaimStart :exec
+UPDATE worker_starts SET state='open'
+WHERE ref=?1 AND node_id=?2 AND state='starting'
+`
+
+type UnclaimStartParams struct {
+	Ref    string
+	NodeID string
+}
+
+func (q *Queries) UnclaimStart(ctx context.Context, arg UnclaimStartParams) error {
+	_, err := q.db.ExecContext(ctx, unclaimStart, arg.Ref, arg.NodeID)
+	return err
+}
+
+const unknownStarts = `-- name: UnknownStarts :many
+SELECT ref, node_id FROM worker_starts
+WHERE state='open' AND launch_state='unknown' AND created_at < ?1
+`
+
+type UnknownStartsRow struct {
+	Ref    string
+	NodeID string
+}
+
+func (q *Queries) UnknownStarts(ctx context.Context, before int64) ([]UnknownStartsRow, error) {
+	rows, err := q.db.QueryContext(ctx, unknownStarts, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UnknownStartsRow
+	for rows.Next() {
+		var i UnknownStartsRow
+		if err := rows.Scan(&i.Ref, &i.NodeID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1231,6 +2174,107 @@ func (q *Queries) WorkerBriefBody(ctx context.Context, recipient string) (string
 	return body, err
 }
 
+const workerCaller = `-- name: WorkerCaller :one
+SELECT s.harness AS harness,
+ COALESCE(NULLIF(s.name,''), NULLIF(s.title,''), s.id) AS name,
+ COALESCE(n.hostname,'') AS hostname
+FROM sessions s LEFT JOIN nodes n ON n.id=s.node_id WHERE s.id=?1
+`
+
+type WorkerCallerRow struct {
+	Harness  string
+	Name     string
+	Hostname string
+}
+
+func (q *Queries) WorkerCaller(ctx context.Context, id string) (WorkerCallerRow, error) {
+	row := q.db.QueryRowContext(ctx, workerCaller, id)
+	var i WorkerCallerRow
+	err := row.Scan(&i.Harness, &i.Name, &i.Hostname)
+	return i, err
+}
+
+const workerLogRows = `-- name: WorkerLogRows :many
+
+SELECT r.session_id AS session_id, r.node_id AS node_id, COALESCE(n.hostname,'') AS hostname,
+ COALESCE(NULLIF(s.repo_project,''),json_extract(CASE WHEN json_valid(s.worker) THEN s.worker ELSE '{}' END,'$.project'),'') AS project,
+ r.harness AS harness, r.model AS model,
+ COALESCE(NULLIF(s.worker_title,''),s.title,'') AS title,
+ COALESCE(NULLIF(r.difficulty_used,''),r.difficulty) AS difficulty,
+ r.outcome AS outcome, r.started_at AS started_at, r.run_seconds AS run_seconds, r.ended_at AS ended_at,
+ COALESCE(NULLIF(r.caller_session_id,''),json_extract(CASE WHEN json_valid(s.worker) THEN s.worker ELSE '{}' END,'$.owner'),'') AS caller_session_id,
+ r.usage_in AS usage_in, r.usage_out AS usage_out, r.usage_reasoning AS usage_reasoning,
+ r.usage_cache_read AS usage_cache_read, r.usage_cache_write AS usage_cache_write, r.cost_usd AS cost_usd
+FROM worker_runs r LEFT JOIN sessions s ON s.id=r.session_id LEFT JOIN nodes n ON n.id=r.node_id
+ORDER BY r.started_at DESC, r.id DESC LIMIT ?1
+`
+
+type WorkerLogRowsRow struct {
+	SessionID       string
+	NodeID          string
+	Hostname        string
+	Project         interface{}
+	Harness         string
+	Model           string
+	Title           string
+	Difficulty      string
+	Outcome         string
+	StartedAt       int64
+	RunSeconds      int64
+	EndedAt         int64
+	CallerSessionID interface{}
+	UsageIn         float64
+	UsageOut        float64
+	UsageReasoning  float64
+	UsageCacheRead  float64
+	UsageCacheWrite float64
+	CostUsd         sql.NullFloat64
+}
+
+// The worker log's run rows and their caller names.
+func (q *Queries) WorkerLogRows(ctx context.Context, rowLimit int64) ([]WorkerLogRowsRow, error) {
+	rows, err := q.db.QueryContext(ctx, workerLogRows, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkerLogRowsRow
+	for rows.Next() {
+		var i WorkerLogRowsRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.NodeID,
+			&i.Hostname,
+			&i.Project,
+			&i.Harness,
+			&i.Model,
+			&i.Title,
+			&i.Difficulty,
+			&i.Outcome,
+			&i.StartedAt,
+			&i.RunSeconds,
+			&i.EndedAt,
+			&i.CallerSessionID,
+			&i.UsageIn,
+			&i.UsageOut,
+			&i.UsageReasoning,
+			&i.UsageCacheRead,
+			&i.UsageCacheWrite,
+			&i.CostUsd,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const workerRunGeneration = `-- name: WorkerRunGeneration :one
 SELECT worker_run_generation FROM sessions WHERE id=? AND node_id=?
 `
@@ -1323,6 +2367,20 @@ func (q *Queries) WorkerStoppedAt(ctx context.Context, id string) (int64, error)
 	var worker_stopped_at int64
 	err := row.Scan(&worker_stopped_at)
 	return worker_stopped_at, err
+}
+
+const workerTaskID = `-- name: WorkerTaskID :one
+
+SELECT task_id FROM worker_runs WHERE session_id=?1 AND task_id<>''
+ORDER BY id DESC LIMIT 1
+`
+
+// The model track record.
+func (q *Queries) WorkerTaskID(ctx context.Context, session string) (string, error) {
+	row := q.db.QueryRowContext(ctx, workerTaskID, session)
+	var task_id string
+	err := row.Scan(&task_id)
+	return task_id, err
 }
 
 const workerUsageAll = `-- name: WorkerUsageAll :many

@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -37,7 +37,7 @@ func (s *Store) WorkerLog(limit int) ([]protocol.WorkerLogEntry, error) {
 func (s *Store) workerLogRead(limit int) ([]protocol.WorkerLogEntry, error) {
 	// worker_runs.started_at is Unix seconds. An assessment's started_at is
 	// Unix nanoseconds; the join below converts explicitly.
-	rows, err := s.db.Query(`SELECT r.session_id,r.node_id,COALESCE(n.hostname,''),COALESCE(NULLIF(s.repo_project,''),json_extract(CASE WHEN json_valid(s.worker) THEN s.worker ELSE '{}' END,'$.project'),''),r.harness,r.model,COALESCE(NULLIF(s.worker_title,''),s.title,''),COALESCE(NULLIF(r.difficulty_used,''),r.difficulty),r.outcome,r.started_at,r.run_seconds,r.ended_at,COALESCE(NULLIF(r.caller_session_id,''),json_extract(CASE WHEN json_valid(s.worker) THEN s.worker ELSE '{}' END,'$.owner'),''),r.usage_in,r.usage_out,r.usage_reasoning,r.usage_cache_read,r.usage_cache_write,r.cost_usd FROM worker_runs r LEFT JOIN sessions s ON s.id=r.session_id LEFT JOIN nodes n ON n.id=r.node_id ORDER BY r.started_at DESC,r.id DESC LIMIT ?`, limit)
+	stored, err := dbworkers.WorkerLogRows(s.db, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -49,29 +49,19 @@ func (s *Store) workerLogRead(limit int) ([]protocol.WorkerLogEntry, error) {
 		cost     sql.NullFloat64
 	}
 	var runs []runRow
-	for rows.Next() {
-		var r protocol.WorkerLogEntry
-		var callerID string
-		var t protocol.RunTokens
-		var cost sql.NullFloat64
-		if err = rows.Scan(&r.SessionID, &r.NodeID, &r.Hostname, &r.Project, &r.Harness, &r.Model, &r.Title, &r.Difficulty, &r.Status, &r.StartedAt, &r.RunSeconds, &r.EndedAt, &callerID, &t.In, &t.Out, &t.Reasoning, &t.CacheRead, &t.CacheWrite, &cost); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		switch r.Status {
+	for _, r := range stored {
+		e := protocol.WorkerLogEntry{SessionID: r.SessionID, NodeID: r.NodeID, Hostname: r.Hostname,
+			Project: r.Project, Harness: r.Harness, Model: r.Model, Title: r.Title, Difficulty: r.Difficulty,
+			Status: r.Outcome, StartedAt: r.StartedAt, RunSeconds: r.RunSeconds, EndedAt: r.EndedAt}
+		switch e.Status {
 		case protocol.OutcomeComplete:
-			r.Status = "done"
+			e.Status = "done"
 		case protocol.OutcomePartial:
-			r.Status = "blocked"
+			e.Status = "blocked"
 		case protocol.OutcomeTimedOut:
-			r.Status = "timed out"
+			e.Status = "timed out"
 		}
-		runs = append(runs, runRow{entry: r, callerID: callerID, tokens: t, cost: cost})
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
+		runs = append(runs, runRow{entry: e, callerID: r.CallerSessionID, tokens: r.Tokens, cost: r.Cost})
 	}
 	seenCallers := map[string]bool{}
 	var callerIDs []string
@@ -191,28 +181,7 @@ func (s *Store) workerLogRead(limit int) ([]protocol.WorkerLogEntry, error) {
 // briefDefectsByCaller counts the brief defects charged to each of the given
 // briefing sessions. One statement for the whole log.
 func (s *Store) briefDefectsByCaller(callers []string) (map[string]int, error) {
-	out := map[string]int{}
-	if len(callers) == 0 {
-		return out, nil
-	}
-	args := make([]any, len(callers))
-	for i, c := range callers {
-		args[i] = c
-	}
-	rows, err := s.db.Query(`SELECT caller, COUNT(*) FROM worker_defects WHERE blame='brief' AND caller IN (?`+strings.Repeat(",?", len(callers)-1)+`) GROUP BY caller`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var caller string
-		var n int
-		if err := rows.Scan(&caller, &n); err != nil {
-			return nil, err
-		}
-		out[caller] = n
-	}
-	return out, rows.Err()
+	return dbworkers.BriefDefectsByCallers(s.db, callers)
 }
 
 // workerCaller resolves the caller session of a run to the name and machine
@@ -222,22 +191,21 @@ func (s *Store) workerCaller(id string) (name, host string, err error) {
 	if id == "" {
 		return "", "", nil
 	}
-	var harness, sessionName, hostname string
-	err = s.db.QueryRow(`SELECT s.harness, COALESCE(NULLIF(s.name,''), NULLIF(s.title,''), s.id), COALESCE(n.hostname,'')
-		FROM sessions s LEFT JOIN nodes n ON n.id=s.node_id WHERE s.id=?`, id).Scan(&harness, &sessionName, &hostname)
+	caller, err := dbworkers.WorkerCaller(s.db, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", nil
 	}
 	if err != nil {
 		return "", "", err
 	}
+	sessionName := caller.Name
 	switch {
-	case protocol.IsOwner(harness):
+	case protocol.IsOwner(caller.Harness):
 		sessionName = "owner"
-	case harness == "cto":
+	case caller.Harness == "cto":
 		sessionName = "CTO"
 	}
-	return sessionName, hostname, nil
+	return sessionName, caller.Hostname, nil
 }
 
 // workerRunLookup is what one run of the log needs besides its own row.
@@ -261,37 +229,16 @@ func (s *Store) workerRunLookups(entries []protocol.WorkerLogEntry) ([]workerRun
 	if len(entries) == 0 {
 		return out, nil
 	}
-	var q strings.Builder
-	args := make([]any, 0, 5*len(entries))
-	q.WriteString(`WITH q(i,sid,assessed_before,notice_from,notice_to) AS (VALUES `)
+	lookups := make([]dbworkers.RunLookup, len(entries))
 	for i, r := range entries {
-		if i > 0 {
-			q.WriteByte(',')
-		}
-		q.WriteString(`(?,?,?,?,?)`)
-		noticeFrom, noticeTo := r.StartedAt*int64(time.Second), (r.EndedAt+60)*int64(time.Second)
-		if r.Status == "running" {
-			noticeFrom, noticeTo = 1, 0 // nothing is in this range
-		}
-		args = append(args, i, r.SessionID, r.StartedAt*int64(time.Second)+int64(5*time.Second), noticeFrom, noticeTo)
+		lookups[i] = dbworkers.RunLookup{Session: r.SessionID, StartedAt: r.StartedAt, EndedAt: r.EndedAt, Running: r.Status == "running"}
 	}
-	q.WriteString(`) SELECT q.i,
- (SELECT json_object('run_id',run_id,'session_id',session_id,'started_at',started_at,'reasoning',reasoning,'scope',scope,'coupling',coupling,'uncertainty',uncertainty,'verification',verification,'risk',risk,'d',d,'label',label,'judge_harness',judge_harness,'judge_model',judge_model,'reasons',json(reasons),'picker_label',picker_label,'picker_note',picker_note,'error',error)
-  FROM worker_assessments WHERE session_id=q.sid AND started_at<=q.assessed_before ORDER BY started_at DESC, assessed_at DESC LIMIT 1),
- (SELECT body FROM messages WHERE sender=q.sid AND created_at>=q.notice_from AND created_at<=q.notice_to AND body LIKE '[agent-net worker notice]%' AND body NOT LIKE '%status: difficulty%' AND body NOT LIKE '%status: started%' ORDER BY created_at LIMIT 1)
- FROM q`)
-	rows, err := s.db.Query(q.String(), args...)
+	stored, err := dbworkers.WorkerRunLookups(s.db, lookups)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var i int
-		var l workerRunLookup
-		if err = rows.Scan(&i, &l.assessment, &l.notice); err != nil {
-			return nil, err
-		}
-		out[i] = l
+	for i, l := range stored {
+		out[i] = workerRunLookup{assessment: l.Assessment, notice: l.Notice}
 	}
-	return out, rows.Err()
+	return out, nil
 }
