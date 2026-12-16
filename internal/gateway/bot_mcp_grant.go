@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	dbapps "github.com/niparis/agent-net/internal/db/apps"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -20,8 +21,8 @@ import (
 
 // AppGrants returns the grants of an active app.
 func (s *Store) AppGrants(id string) ([]string, error) {
-	var raw string
-	if err := s.db.QueryRow("SELECT grants FROM apps WHERE id=? AND revoked_at IS NULL", id).Scan(&raw); err != nil {
+	raw, err := dbapps.On(s.db).AppGrants(stmtCtx, id)
+	if err != nil {
 		return nil, err
 	}
 	var grants []string

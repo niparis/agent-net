@@ -21,6 +21,7 @@ import (
 
 	"github.com/coder/websocket"
 	delegated "github.com/niparis/agent-net/internal/authority"
+	dbapps "github.com/niparis/agent-net/internal/db/apps"
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/delivery"
@@ -1680,8 +1681,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		now := st.now()
 		pending, err := st.PendingByUserCode(p.Code, "tui", now)
 		if errors.Is(err, ErrOAuthTooManyTries) {
-			var oldest int64
-			if e := st.db.QueryRow("SELECT MIN(at) FROM oauth_attempts WHERE kind='code_miss' AND source=? AND at>?", "tui", now.Add(-10*time.Minute).UnixNano()).Scan(&oldest); e == nil {
+			if oldest, e := dbapps.On(st.db).OldestCodeMiss(stmtCtx, dbapps.OldestCodeMissParams{Source: "tui", At: now.Add(-10 * time.Minute).UnixNano()}); e == nil {
 				remaining := time.Unix(0, oldest).Add(10 * time.Minute).Sub(now)
 				minutes := max(1, int((remaining+time.Minute-1)/time.Minute))
 				err = fmt.Errorf("%w: %d minutes", err, minutes)

@@ -1,9 +1,11 @@
 // Package transfer stores file uploads on the gateway between two machines.
-// It imports only the standard library and the protocol package, so the
-// gateway wires it in with a few forwarders.
+// Its SQL lives in internal/db/transfer; it imports the standard library, the
+// protocol package and that domain package, so the gateway wires it in with a
+// few forwarders.
 package transfer
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -18,8 +20,12 @@ import (
 	"sync"
 	"time"
 
+	dbtransfer "github.com/niparis/agent-net/internal/db/transfer"
 	"github.com/niparis/agent-net/internal/protocol"
 )
+
+// stmtCtx is the context of the domain package's statements.
+var stmtCtx = context.Background()
 
 const (
 	// MaxTransferBytes is the largest upload one message may carry. A larger
@@ -101,34 +107,28 @@ func (s *Service) Find(nodeID string, names []string) (protocol.TransferFound, e
 	return s.find(nodeID, names)
 }
 
-// transferRow is one row of the transfers table.
+// transferRow is one row of the transfers table. The domain package reads the
+// same columns in each of its transfer statements, so one struct serves them
+// all.
 type transferRow struct {
-	id         string
-	sender     string
-	receiver   string
-	name       string
-	size       int64
-	sha256     string
-	partSize   int
-	parts      int
-	createdAt  int64
-	expiresAt  int64
-	finishedAt int64
-}
-
-const transferColumns = `id, sender, receiver, name, size, sha256, part_size, parts, created_at, expires_at, finished_at`
-
-func scanTransfer(row interface{ Scan(...any) error }) (transferRow, error) {
-	var t transferRow
-	err := row.Scan(&t.id, &t.sender, &t.receiver, &t.name, &t.size, &t.sha256,
-		&t.partSize, &t.parts, &t.createdAt, &t.expiresAt, &t.finishedAt)
-	return t, err
+	ID         string
+	Sender     string
+	Receiver   string
+	Name       string
+	Size       int64
+	Sha256     string
+	PartSize   int64
+	Parts      int64
+	CreatedAt  int64
+	ExpiresAt  int64
+	FinishedAt int64
 }
 
 // transferByID reads one upload. A missing row is an error a caller may
 // report as "unknown or expired".
 func (s *Service) transferByID(id string) (transferRow, error) {
-	return scanTransfer(s.deps.DB.QueryRow(`SELECT `+transferColumns+` FROM transfers WHERE id = ?`, id))
+	row, err := dbtransfer.On(s.deps.DB).TransferByID(stmtCtx, id)
+	return transferRow(row), err
 }
 
 // beginTransfer validates one xfer.begin and reserves its space. It refuses a
@@ -158,15 +158,16 @@ func (s *Service) beginTransfer(sender string, p protocol.TransferBegin, now tim
 		return transferRow{}, err
 	}
 	defer tx.Rollback()
-	var enrolled int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM nodes WHERE id = ? AND removed = 0 AND state = 'enrolled'`, p.Receiver).Scan(&enrolled); err != nil {
+	q := dbtransfer.On(tx)
+	var enrolled int64
+	if enrolled, err = q.EnrolledNodeCount(stmtCtx, p.Receiver); err != nil {
 		return transferRow{}, err
 	}
 	if enrolled == 0 {
 		return transferRow{}, reject("the receiver is not an enrolled machine")
 	}
 	var stored int64
-	if err := tx.QueryRow(`SELECT COALESCE(SUM(size), 0) FROM transfers WHERE sender = ?`, sender).Scan(&stored); err != nil {
+	if stored, err = q.SenderStagedBytes(stmtCtx, sender); err != nil {
 		return transferRow{}, err
 	}
 	if stored+p.Size > MaxTransferStoragePerNode {
@@ -174,21 +175,22 @@ func (s *Service) beginTransfer(sender string, p protocol.TransferBegin, now tim
 			stored>>20, MaxTransferStoragePerNode>>20)
 	}
 	row := transferRow{
-		id:        protocol.NewID("t"),
-		sender:    sender,
-		receiver:  p.Receiver,
-		name:      name,
-		size:      p.Size,
-		sha256:    sum,
-		partSize:  protocol.TransferPartSize,
-		parts:     int((p.Size + int64(protocol.TransferPartSize) - 1) / int64(protocol.TransferPartSize)),
-		createdAt: now.UnixNano(),
-		expiresAt: now.Add(TransferRetention).UnixNano(),
+		ID:        protocol.NewID("t"),
+		Sender:    sender,
+		Receiver:  p.Receiver,
+		Name:      name,
+		Size:      p.Size,
+		Sha256:    sum,
+		PartSize:  protocol.TransferPartSize,
+		Parts:     (p.Size + int64(protocol.TransferPartSize) - 1) / int64(protocol.TransferPartSize),
+		CreatedAt: now.UnixNano(),
+		ExpiresAt: now.Add(TransferRetention).UnixNano(),
 	}
-	if _, err := tx.Exec(`INSERT INTO transfers
-		(id, sender, receiver, name, size, sha256, part_size, parts, created_at, expires_at, finished_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,0)`,
-		row.id, row.sender, row.receiver, row.name, row.size, row.sha256, row.partSize, row.parts, row.createdAt, row.expiresAt); err != nil {
+	if err := q.InsertTransfer(stmtCtx, dbtransfer.InsertTransferParams{
+		ID: row.ID, Sender: row.Sender, Receiver: row.Receiver, Name: row.Name,
+		Size: row.Size, Sha256: row.Sha256, PartSize: row.PartSize, Parts: row.Parts,
+		CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt,
+	}); err != nil {
 		return transferRow{}, err
 	}
 	return row, tx.Commit()
@@ -196,22 +198,22 @@ func (s *Service) beginTransfer(sender string, p protocol.TransferBegin, now tim
 
 // transferState builds the answer to xfer.begin and xfer.status.
 func (s *Service) transferState(row transferRow) (protocol.TransferState, error) {
-	have, received, err := s.transferHave(row.id)
+	have, received, err := s.transferHave(row.ID)
 	if err != nil {
 		return protocol.TransferState{}, err
 	}
 	return protocol.TransferState{
-		UploadID:  row.id,
-		Name:      row.name,
-		Receiver:  row.receiver,
-		PartSize:  row.partSize,
-		Parts:     row.parts,
-		Size:      row.size,
-		SHA256:    row.sha256,
+		UploadID:  row.ID,
+		Name:      row.Name,
+		Receiver:  row.Receiver,
+		PartSize:  int(row.PartSize),
+		Parts:     int(row.Parts),
+		Size:      row.Size,
+		SHA256:    row.Sha256,
 		Have:      have,
 		Received:  received,
-		Finished:  row.finishedAt != 0,
-		ExpiresAt: row.expiresAt / int64(time.Second),
+		Finished:  row.FinishedAt != 0,
+		ExpiresAt: row.ExpiresAt / int64(time.Second),
 	}, nil
 }
 
@@ -224,8 +226,8 @@ type transferPartRecord struct {
 
 // transferHave lists the stored part indexes and their total size.
 func (s *Service) transferHave(id string) ([]int, int64, error) {
-	var raw string
-	if err := s.deps.DB.QueryRow(`SELECT parts_received FROM transfers WHERE id = ?`, id).Scan(&raw); err != nil {
+	raw, err := dbtransfer.On(s.deps.DB).TransferPartsReceived(stmtCtx, id)
+	if err != nil {
 		return nil, 0, err
 	}
 	var parts []transferPartRecord
@@ -241,8 +243,9 @@ func (s *Service) transferHave(id string) ([]int, int64, error) {
 
 // saveTransferPart records a part that is already on disk.
 func (s *Service) saveTransferPart(id string, index int, size int64, sha string, now time.Time) error {
-	var raw string
-	if err := s.deps.DB.QueryRow(`SELECT parts_received FROM transfers WHERE id = ?`, id).Scan(&raw); err != nil {
+	q := dbtransfer.On(s.deps.DB)
+	raw, err := q.TransferPartsReceived(stmtCtx, id)
+	if err != nil {
 		return err
 	}
 	var parts []transferPartRecord
@@ -260,38 +263,30 @@ func (s *Service) saveTransferPart(id string, index int, size int64, sha string,
 		sort.Slice(parts, func(i, j int) bool { return parts[i].Idx < parts[j].Idx })
 	}
 	b, _ := json.Marshal(parts)
-	_, err := s.deps.DB.Exec(`UPDATE transfers SET parts_received = ? WHERE id = ?`, string(b), id)
-	return err
+	return q.SetTransferPartsReceived(stmtCtx, dbtransfer.SetTransferPartsReceivedParams{PartsReceived: string(b), ID: id})
 }
 
 // markFinished records that the whole hash was checked.
 func (s *Service) markFinished(id string, now time.Time) error {
-	_, err := s.deps.DB.Exec(`UPDATE transfers SET finished_at = ? WHERE id = ?`, now.UnixNano(), id)
-	return err
+	return dbtransfer.On(s.deps.DB).SetTransferFinished(stmtCtx, dbtransfer.SetTransferFinishedParams{FinishedAt: now.UnixNano(), ID: id})
 }
 
 // deleteTransferRows removes the bookkeeping of one upload.
 func (s *Service) deleteTransferRows(id string) error {
-	_, err := s.deps.DB.Exec(`DELETE FROM transfers WHERE id = ?`, id)
-	return err
+	return dbtransfer.On(s.deps.DB).DeleteTransfer(stmtCtx, id)
 }
 
 // expiredTransfers lists the uploads whose retention has passed.
 func (s *Service) expiredTransfers(now time.Time) ([]transferRow, error) {
-	rows, err := s.deps.DB.Query(`SELECT `+transferColumns+` FROM transfers WHERE expires_at <= ? ORDER BY expires_at`, now.UnixNano())
+	rows, err := dbtransfer.On(s.deps.DB).ExpiredTransfers(stmtCtx, now.UnixNano())
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []transferRow
-	for rows.Next() {
-		row, err := scanTransfer(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, row)
+	out := make([]transferRow, len(rows))
+	for i, row := range rows {
+		out[i] = transferRow(row)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // Handle serves the xfer.* frames. One mutex keeps the parts of all
@@ -313,7 +308,7 @@ func (s *Service) Handle(nodeID, typ string, raw []byte) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		s.deps.Log("transfer.started", "upload", row.id, "from", nodeID, "to", row.receiver, "bytes", row.size, "parts", row.parts)
+		s.deps.Log("transfer.started", "upload", row.ID, "from", nodeID, "to", row.Receiver, "bytes", row.Size, "parts", row.Parts)
 		return s.transferState(row)
 
 	case "xfer.status":
@@ -367,11 +362,11 @@ func (s *Service) Handle(nodeID, typ string, raw []byte) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := s.purgeTransfer(row.id); err != nil {
+		if err := s.purgeTransfer(row.ID); err != nil {
 			return nil, err
 		}
-		s.deps.Log("transfer.confirmed", "upload", row.id, "from", row.sender, "to", nodeID, "bytes", row.size)
-		return protocol.TransferConfirmed{UploadID: row.id, Deleted: true}, nil
+		s.deps.Log("transfer.confirmed", "upload", row.ID, "from", row.Sender, "to", nodeID, "bytes", row.Size)
+		return protocol.TransferConfirmed{UploadID: row.ID, Deleted: true}, nil
 	}
 	return nil, reject("unknown frame type %q", typ)
 }
@@ -380,35 +375,15 @@ func (s *Service) Handle(nodeID, typ string, raw []byte) (any, error) {
 // under the given names. Only the receiver sees them, as with xfer.get.
 func (s *Service) find(nodeID string, names []string) (protocol.TransferFound, error) {
 	out := protocol.TransferFound{Uploads: []protocol.TransferState{}}
-	args := []any{nodeID}
-	marks := make([]string, len(names))
-	for i, n := range names {
-		args = append(args, n)
-		marks[i] = "?"
-	}
-	rows, err := s.deps.DB.Query(`SELECT `+transferColumns+` FROM transfers
-		WHERE receiver = ? AND finished_at <> 0 AND name IN (`+strings.Join(marks, ",")+`) ORDER BY created_at`, args...)
+	rows, err := dbtransfer.On(s.deps.DB).FindTransfers(stmtCtx, dbtransfer.FindTransfersParams{Receiver: nodeID, Names: names})
 	if err != nil {
 		return out, err
 	}
-	defer rows.Close()
-	// transferState reads the parts on the same pool, so collect the rows and
-	// close them first: a one-connection pool would wait for the connection
-	// these rows hold.
-	var found []transferRow
-	for rows.Next() {
-		row, err := scanTransfer(rows)
-		if err != nil {
-			return out, err
-		}
-		found = append(found, row)
-	}
-	if err := rows.Err(); err != nil {
-		return out, err
-	}
-	rows.Close()
-	for _, row := range found {
-		st, err := s.transferState(row)
+	// FindTransfers reads the whole list and closes its rows before it returns,
+	// and transferState reads the parts on the same pool: a one-connection pool
+	// would wait for the connection an open list holds.
+	for _, row := range rows {
+		st, err := s.transferState(transferRow(row))
 		if err != nil {
 			return out, err
 		}
@@ -430,7 +405,7 @@ func (s *Service) transferOf(nodeID, id string, sender bool) (transferRow, error
 	if err != nil {
 		return transferRow{}, err
 	}
-	if (sender && row.sender != nodeID) || (!sender && row.receiver != nodeID) {
+	if (sender && row.Sender != nodeID) || (!sender && row.Receiver != nodeID) {
 		role := "receiving"
 		if sender {
 			role = "sending"
@@ -442,10 +417,10 @@ func (s *Service) transferOf(nodeID, id string, sender bool) (transferRow, error
 
 // transferPartSize is the expected byte count of one part.
 func transferPartSize(row transferRow, index int) int64 {
-	if index == row.parts-1 {
-		return row.size - int64(row.parts-1)*int64(row.partSize)
+	if int64(index) == row.Parts-1 {
+		return row.Size - (row.Parts-1)*row.PartSize
 	}
-	return int64(row.partSize)
+	return row.PartSize
 }
 
 func (s *Service) storeTransferPart(nodeID string, p protocol.TransferPart) (any, error) {
@@ -453,11 +428,11 @@ func (s *Service) storeTransferPart(nodeID string, p protocol.TransferPart) (any
 	if err != nil {
 		return nil, err
 	}
-	if row.finishedAt != 0 {
+	if row.FinishedAt != 0 {
 		return nil, reject("this upload is already finished")
 	}
-	if p.Index < 0 || p.Index >= row.parts {
-		return nil, reject("part %d is outside 0 to %d", p.Index, row.parts-1)
+	if p.Index < 0 || int64(p.Index) >= row.Parts {
+		return nil, reject("part %d is outside 0 to %d", p.Index, row.Parts-1)
 	}
 	want := transferPartSize(row, p.Index)
 	if int64(len(p.Data)) != want {
@@ -468,13 +443,13 @@ func (s *Service) storeTransferPart(nodeID string, p protocol.TransferPart) (any
 	if got != strings.ToLower(p.SHA256) {
 		return nil, reject("part %d checksum does not match", p.Index)
 	}
-	if err := s.writeTransferPart(row.id, p.Index, p.Data); err != nil {
+	if err := s.writeTransferPart(row.ID, p.Index, p.Data); err != nil {
 		return nil, err
 	}
-	if err := s.saveTransferPart(row.id, p.Index, want, got, s.deps.Now()); err != nil {
+	if err := s.saveTransferPart(row.ID, p.Index, want, got, s.deps.Now()); err != nil {
 		return nil, err
 	}
-	have, received, err := s.transferHave(row.id)
+	have, received, err := s.transferHave(row.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -486,31 +461,31 @@ func (s *Service) finishTransfer(nodeID, id string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if row.finishedAt == 0 {
-		have, received, err := s.transferHave(row.id)
+	if row.FinishedAt == 0 {
+		have, received, err := s.transferHave(row.ID)
 		if err != nil {
 			return nil, err
 		}
-		if len(have) != row.parts || received != row.size {
-			return nil, reject("the upload is incomplete: %d of %d parts, %d of %d bytes", len(have), row.parts, received, row.size)
+		if int64(len(have)) != row.Parts || received != row.Size {
+			return nil, reject("the upload is incomplete: %d of %d parts, %d of %d bytes", len(have), row.Parts, received, row.Size)
 		}
 		got, err := s.hashTransfer(row)
 		if err != nil {
 			return nil, err
 		}
-		if got != row.sha256 {
+		if got != row.Sha256 {
 			// A part matched its own checksum, so the declared whole hash or
 			// one part from another upload is wrons. Drop it all rather than
 			// keep bytes nobody can use.
-			_ = s.purgeTransfer(row.id)
+			_ = s.purgeTransfer(row.ID)
 			return nil, reject("the whole sha256 hash does not match; the upload was dropped")
 		}
-		if err := s.markFinished(row.id, s.deps.Now()); err != nil {
+		if err := s.markFinished(row.ID, s.deps.Now()); err != nil {
 			return nil, err
 		}
-		s.deps.Log("transfer.finished", "upload", row.id, "from", row.sender, "to", row.receiver, "bytes", row.size)
+		s.deps.Log("transfer.finished", "upload", row.ID, "from", row.Sender, "to", row.Receiver, "bytes", row.Size)
 	}
-	return protocol.TransferFinished{UploadID: row.id, SHA256: row.sha256, Size: row.size}, nil
+	return protocol.TransferFinished{UploadID: row.ID, SHA256: row.Sha256, Size: row.Size}, nil
 }
 
 func (s *Service) getTransferPart(nodeID string, p protocol.TransferGet) (any, error) {
@@ -518,27 +493,27 @@ func (s *Service) getTransferPart(nodeID string, p protocol.TransferGet) (any, e
 	if err != nil {
 		return nil, err
 	}
-	if row.finishedAt == 0 {
+	if row.FinishedAt == 0 {
 		return nil, reject("this upload is not finished")
 	}
-	if p.Index < 0 || p.Index >= row.parts {
-		return nil, reject("part %d is outside 0 to %d", p.Index, row.parts-1)
+	if p.Index < 0 || int64(p.Index) >= row.Parts {
+		return nil, reject("part %d is outside 0 to %d", p.Index, row.Parts-1)
 	}
-	b, err := os.ReadFile(s.transferPartPath(row.id, p.Index))
+	b, err := os.ReadFile(s.transferPartPath(row.ID, p.Index))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("part %d of upload %s is missing", p.Index, row.id)
+			return nil, fmt.Errorf("part %d of upload %s is missing", p.Index, row.ID)
 		}
 		return nil, err
 	}
 	sum := sha256.Sum256(b)
 	return protocol.TransferChunk{
-		UploadID:    row.id,
+		UploadID:    row.ID,
 		Index:       p.Index,
-		Parts:       row.parts,
-		Size:        row.size,
+		Parts:       int(row.Parts),
+		Size:        row.Size,
 		SHA256:      hex.EncodeToString(sum[:]),
-		TotalSHA256: row.sha256,
+		TotalSHA256: row.Sha256,
 		Data:        b,
 	}, nil
 }
@@ -546,8 +521,8 @@ func (s *Service) getTransferPart(nodeID string, p protocol.TransferGet) (any, e
 // hashTransfer reads the stored parts in order and hashes them.
 func (s *Service) hashTransfer(row transferRow) (string, error) {
 	h := sha256.New()
-	for i := 0; i < row.parts; i++ {
-		b, err := os.ReadFile(s.transferPartPath(row.id, i))
+	for i := 0; i < int(row.Parts); i++ {
+		b, err := os.ReadFile(s.transferPartPath(row.ID, i))
 		if err != nil {
 			return "", err
 		}
@@ -600,10 +575,10 @@ func (s *Service) sweepTransfers() error {
 		return err
 	}
 	for _, row := range rows {
-		if err := s.purgeTransfer(row.id); err != nil {
+		if err := s.purgeTransfer(row.ID); err != nil {
 			return err
 		}
-		s.deps.Log("transfer.expired", "upload", row.id, "from", row.sender, "to", row.receiver, "bytes", row.size)
+		s.deps.Log("transfer.expired", "upload", row.ID, "from", row.Sender, "to", row.Receiver, "bytes", row.Size)
 	}
 	return nil
 }

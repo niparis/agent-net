@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	dbapps "github.com/niparis/agent-net/internal/db/apps"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -29,29 +30,40 @@ type App struct {
 	Names []string
 }
 
+// appColumns names the columns of apps in the order a row is written by the
+// test helpers. The statements themselves live in internal/db/apps.
 const appColumns = "id, name, kind, client_id, client_name, redirect_uris, created_at, last_used_at, revoked_at, grants"
 
-func scanApp(row interface{ Scan(...any) error }) (App, error) {
-	var app App
-	var uris, grants string
-	var created int64
-	var used, revoked sql.NullInt64
-	if err := row.Scan(&app.ID, &app.Name, &app.Kind, &app.ClientID, &app.ClientName, &uris, &created, &used, &revoked, &grants); err != nil {
+// appRow is one row of the apps columns. The domain package reads the same
+// columns in each of its apps statements, so one struct serves them all.
+type appRow struct {
+	ID           string
+	Name         string
+	Kind         string
+	ClientID     string
+	ClientName   string
+	RedirectUris string
+	CreatedAt    int64
+	LastUsedAt   sql.NullInt64
+	RevokedAt    sql.NullInt64
+	Grants       string
+}
+
+func appFromRow(r appRow) (App, error) {
+	app := App{ID: r.ID, Name: r.Name, Kind: r.Kind, ClientID: r.ClientID, ClientName: r.ClientName}
+	if err := json.Unmarshal([]byte(r.RedirectUris), &app.RedirectURIs); err != nil {
 		return App{}, err
 	}
-	if err := json.Unmarshal([]byte(uris), &app.RedirectURIs); err != nil {
+	if err := json.Unmarshal([]byte(r.Grants), &app.Grants); err != nil {
 		return App{}, err
 	}
-	if err := json.Unmarshal([]byte(grants), &app.Grants); err != nil {
-		return App{}, err
-	}
-	app.CreatedAt = time.Unix(0, created)
-	if used.Valid {
-		at := time.Unix(0, used.Int64)
+	app.CreatedAt = time.Unix(0, r.CreatedAt)
+	if r.LastUsedAt.Valid {
+		at := time.Unix(0, r.LastUsedAt.Int64)
 		app.LastUsedAt = &at
 	}
-	if revoked.Valid {
-		at := time.Unix(0, revoked.Int64)
+	if r.RevokedAt.Valid {
+		at := time.Unix(0, r.RevokedAt.Int64)
 		app.RevokedAt = &at
 	}
 	return app, nil
@@ -70,7 +82,16 @@ func issueFamilyToken(tx *sql.Tx, appID, family, kind, purpose string, now time.
 	if err != nil {
 		return "", err
 	}
-	result, err := tx.Exec("INSERT INTO app_tokens (hash, app_id, type, expires_at, created_at, family_id, purpose) SELECT ?, id, ?, ?, ?, ?, ? FROM apps WHERE id = ? AND revoked_at IS NULL AND state = 'approved'", hashHex(raw), kind, now.Add(ttl).UnixNano(), now.UnixNano(), family, purpose, appID)
+	q := dbapps.On(tx)
+	result, err := q.IssueFamilyToken(stmtCtx, dbapps.IssueFamilyTokenParams{
+		Hash:      hashHex(raw),
+		Type:      kind,
+		ExpiresAt: now.Add(ttl).UnixNano(),
+		CreatedAt: now.UnixNano(),
+		FamilyID:  family,
+		Purpose:   purpose,
+		ID:        appID,
+	})
 	if err != nil {
 		return "", err
 	}
@@ -82,7 +103,7 @@ func issueFamilyToken(tx *sql.Tx, appID, family, kind, purpose string, now time.
 		return "", sql.ErrNoRows
 	}
 	if kind == "access" {
-		if _, err := tx.Exec(`DELETE FROM app_tokens WHERE hash IN (SELECT hash FROM app_tokens WHERE app_id=? AND type='access' ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET 20)`, appID); err != nil {
+		if err := q.TrimAccessTokens(stmtCtx, appID); err != nil {
 			return "", err
 		}
 	}
@@ -91,11 +112,21 @@ func issueFamilyToken(tx *sql.Tx, appID, family, kind, purpose string, now time.
 
 // appForToken also records the use, in the same transaction as validation.
 func appForToken(tx *sql.Tx, raw, kind, purpose string, now time.Time) (App, error) {
-	app, err := scanApp(tx.QueryRow("SELECT "+appColumns+" FROM apps WHERE revoked_at IS NULL AND id = (SELECT app_id FROM app_tokens WHERE hash = ? AND type = ? AND purpose = ? AND expires_at > ? AND used_at IS NULL)", hashHex(raw), kind, purpose, now.UnixNano()))
+	q := dbapps.On(tx)
+	row, err := q.AppForToken(stmtCtx, dbapps.AppForTokenParams{
+		Hash:      hashHex(raw),
+		Type:      kind,
+		Purpose:   purpose,
+		ExpiresAt: now.UnixNano(),
+	})
 	if err != nil {
 		return App{}, err
 	}
-	if _, err := tx.Exec("UPDATE apps SET last_used_at = ? WHERE id = ?", now.UnixNano(), app.ID); err != nil {
+	app, err := appFromRow(appRow(row))
+	if err != nil {
+		return App{}, err
+	}
+	if err := q.TouchAppUse(stmtCtx, dbapps.TouchAppUseParams{LastUsedAt: now.UnixNano(), ID: app.ID}); err != nil {
 		return App{}, err
 	}
 	app.LastUsedAt = &now
@@ -128,15 +159,14 @@ func (s *Store) RotateRefresh(raw string, now time.Time) (access, refresh string
 		return "", "", err
 	}
 	defer tx.Rollback()
-	var appID, family string
-	var used sql.NullInt64
-	var expires int64
-	err = tx.QueryRow(`SELECT t.app_id,t.family_id,t.used_at,t.expires_at FROM app_tokens t JOIN apps a ON a.id=t.app_id WHERE t.hash=? AND t.type='refresh' AND a.revoked_at IS NULL`, hashHex(raw)).Scan(&appID, &family, &used, &expires)
+	q := dbapps.On(tx)
+	row, err := q.RefreshTokenForApp(stmtCtx, hashHex(raw))
 	if err != nil {
 		return "", "", err
 	}
-	if used.Valid {
-		if _, err = tx.Exec(`DELETE FROM app_tokens WHERE family_id=? AND used_at IS NULL`, family); err != nil {
+	appID, family := row.AppID, row.FamilyID
+	if row.UsedAt.Valid {
+		if err = q.DeleteFamilyUnusedTokens(stmtCtx, family); err != nil {
 			return "", "", err
 		}
 		if err = tx.Commit(); err != nil {
@@ -145,17 +175,17 @@ func (s *Store) RotateRefresh(raw string, now time.Time) (access, refresh string
 		s.logf("oauth.refresh_replay", "app", appID)
 		return "", "", sql.ErrNoRows
 	}
-	if expires <= now.UnixNano() {
+	if row.ExpiresAt <= now.UnixNano() {
 		return "", "", sql.ErrNoRows
 	}
 	// Each rotation leaves a used refresh hash, so the rotations of the last 24
 	// hours are those rows. The window slides with the clock.
-	var rotations int
-	if err = tx.QueryRow(`SELECT count(*) FROM app_tokens WHERE family_id=? AND type='refresh' AND used_at>?`, family, now.Add(-24*time.Hour).UnixNano()).Scan(&rotations); err != nil {
+	var rotations int64
+	if rotations, err = q.FamilyRotationsSince(stmtCtx, dbapps.FamilyRotationsSinceParams{FamilyID: family, Since: now.Add(-24 * time.Hour).UnixNano()}); err != nil {
 		return "", "", err
 	}
 	if rotations >= 200 {
-		if _, err = tx.Exec(`DELETE FROM app_tokens WHERE family_id=? AND used_at IS NULL`, family); err != nil {
+		if err = q.DeleteFamilyUnusedTokens(stmtCtx, family); err != nil {
 			return "", "", err
 		}
 		if err = tx.Commit(); err != nil {
@@ -164,10 +194,10 @@ func (s *Store) RotateRefresh(raw string, now time.Time) (access, refresh string
 		s.logf("oauth.refresh_rotation_limit", "app", appID)
 		return "", "", sql.ErrNoRows
 	}
-	if _, err = tx.Exec(`UPDATE app_tokens SET used_at=? WHERE hash=?`, now.UnixNano(), hashHex(raw)); err != nil {
+	if err = q.MarkTokenUsed(stmtCtx, dbapps.MarkTokenUsedParams{UsedAt: now.UnixNano(), Hash: hashHex(raw)}); err != nil {
 		return "", "", err
 	}
-	if _, err = tx.Exec(`DELETE FROM app_tokens WHERE hash IN (SELECT hash FROM app_tokens WHERE app_id=? AND type='refresh' AND used_at IS NOT NULL ORDER BY used_at DESC, rowid DESC LIMIT -1 OFFSET 2000)`, appID); err != nil {
+	if err = q.TrimRefreshTokens(stmtCtx, appID); err != nil {
 		return "", "", err
 	}
 	access, err = issueFamilyToken(tx, appID, family, "access", "oauth", now, time.Hour)
@@ -192,10 +222,11 @@ func (s *Store) RevokeApp(id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec("UPDATE apps SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL AND state = 'approved'", s.now().UnixNano(), id); err != nil {
+	q := dbapps.On(tx)
+	if _, err := q.RevokeApp(stmtCtx, dbapps.RevokeAppParams{RevokedAt: s.now().UnixNano(), ID: id}); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("DELETE FROM app_tokens WHERE app_id = ?", id); err != nil {
+	if err := q.DeleteAppTokens(stmtCtx, id); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -216,7 +247,7 @@ func (s *Store) RenameApp(id, name string) error {
 		return err
 	}
 	defer tx.Rollback()
-	result, err := tx.Exec("UPDATE apps SET name=? WHERE id=? AND revoked_at IS NULL AND state='approved'", name, id)
+	result, err := dbapps.On(tx).RenameApp(stmtCtx, dbapps.RenameAppParams{Name: name, ID: id})
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return errors.New("name in use")
@@ -261,15 +292,16 @@ func (s *Store) SetAppGrant(id, grant string, on bool) error {
 		return err
 	}
 	defer tx.Rollback()
-	var kind, raw string
-	if err = tx.QueryRow("SELECT kind, grants FROM apps WHERE id=? AND revoked_at IS NULL AND state='approved'", id).Scan(&kind, &raw); err != nil {
+	q := dbapps.On(tx)
+	row, err := q.AppKindAndGrants(stmtCtx, id)
+	if err != nil {
 		return err
 	}
-	if kind != "bot" {
+	if row.Kind != "bot" {
 		return reject("only a bot can be granted a right; %s is an owner app", id)
 	}
 	var grants []string
-	if err = json.Unmarshal([]byte(raw), &grants); err != nil {
+	if err = json.Unmarshal([]byte(row.Grants), &grants); err != nil {
 		return err
 	}
 	next := make([]string, 0, len(grants)+1)
@@ -285,7 +317,7 @@ func (s *Store) SetAppGrant(id, grant string, on bool) error {
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec("UPDATE apps SET grants=? WHERE id=?", string(out), id); err != nil {
+	if err = q.SetAppGrants(stmtCtx, dbapps.SetAppGrantsParams{Grants: string(out), ID: id}); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -293,21 +325,17 @@ func (s *Store) SetAppGrant(id, grant string, on bool) error {
 
 // ListApps includes revoked apps, ordered by creation time and ID.
 func (s *Store) ListApps() ([]App, error) {
-	rows, err := s.db.Query("SELECT " + appColumns + " FROM apps WHERE state = 'approved' ORDER BY created_at, id")
+	rows, err := dbapps.On(s.db).ApprovedApps(stmtCtx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	apps := []App{}
-	for rows.Next() {
-		app, err := scanApp(rows)
+	for _, row := range rows {
+		app, err := appFromRow(appRow(row))
 		if err != nil {
 			return nil, err
 		}
 		apps = append(apps, app)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
 	}
 	names, err := s.botNames()
 	if err != nil {
@@ -326,10 +354,11 @@ func (s *Store) DeleteExpiredTokens(now time.Time) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec("DELETE FROM app_tokens WHERE (used_at IS NULL AND expires_at <= ?) OR (used_at IS NOT NULL AND used_at <= ?)", now.UnixNano(), now.Add(-90*24*time.Hour).UnixNano()); err != nil {
+	q := dbapps.On(tx)
+	if err = q.DeleteExpiredTokens(stmtCtx, dbapps.DeleteExpiredTokensParams{Now: now.UnixNano(), UsedBefore: now.Add(-90 * 24 * time.Hour).UnixNano()}); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`DELETE FROM app_tokens WHERE rowid IN (SELECT rowid FROM (SELECT rowid, row_number() OVER (PARTITION BY app_id ORDER BY used_at DESC, rowid DESC) AS rank FROM app_tokens WHERE type='refresh' AND used_at IS NOT NULL) WHERE rank>2000)`); err != nil {
+	if err = q.TrimRankedRefreshTokens(stmtCtx); err != nil {
 		return err
 	}
 	return tx.Commit()

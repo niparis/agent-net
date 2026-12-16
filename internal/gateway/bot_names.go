@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	dbapps "github.com/niparis/agent-net/internal/db/apps"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -101,7 +102,7 @@ func (s *Store) touchBotNamed(app App, raw string) (string, error) {
 	}
 	defer tx.Rollback()
 	var appName string
-	if err = tx.QueryRow(`SELECT name FROM apps WHERE id=? AND kind='bot' AND revoked_at IS NULL`, app.ID).Scan(&appName); err != nil {
+	if appName, err = dbapps.On(tx).BotAppName(stmtCtx, app.ID); err != nil {
 		return "", fmt.Errorf("app is not active")
 	}
 	agent := app.ID + "/" + key
