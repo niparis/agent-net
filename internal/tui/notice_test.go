@@ -29,16 +29,11 @@ func noticeScreens(w, h int) []struct {
 	for tab := range tabNames {
 		m := newModel(w, h)
 		m.tab = tab
-		m.mapOn = false
 		out = append(out, struct {
 			name string
 			m    Model
 		}{fmt.Sprintf("tab %d", tab+1), m})
 	}
-	out = append(out, struct {
-		name string
-		m    Model
-	}{"map", keys(newModel(w, h), "2")})
 	return out
 }
 

@@ -96,7 +96,7 @@ func TestCOpensTheCTOOnColdStart(t *testing.T) {
 // c works from every tab, and it does not need a CTO box or any CTO method on
 // the source.
 func TestCOpensTheCTOFromEveryTab(t *testing.T) {
-	for _, tab := range []string{"1", "2", "3", "4", "5"} {
+	for _, tab := range []string{"1", "2", "3", "4"} {
 		t.Run(tab, func(t *testing.T) {
 			m, src := ctoOpenModel(t, true)
 			m = keys(m, tab)
@@ -151,7 +151,7 @@ func TestCTONameIsReadOnTheFallbackOnly(t *testing.T) {
 // Without the box, no screen keeps a CTO strip: every tab gets the rows back,
 // and the frame is exactly the terminal height.
 func TestNoCTOBoxOnAnyTab(t *testing.T) {
-	names := []string{"sessions", "graph", "quotas", "messages", "settings"}
+	names := []string{"sessions", "quotas", "messages", "settings"}
 	for _, size := range [][2]int{{80, 24}, {120, 34}} {
 		for i, name := range names {
 			t.Run(fmt.Sprintf("%s_%dx%d", name, size[0], size[1]), func(t *testing.T) {

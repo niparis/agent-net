@@ -216,7 +216,7 @@
 },
 "Org graph": {
  "lines": [
-  "One stored picture of who is who: teams, repos, agents, and who reports to whom. The Graph tab and the Sessions tree are two views of it.",
+  "One stored picture of who is who: teams, repos, agents, and who reports to whom. The graph read and the Sessions tree are two views of it.",
   "Teams, Repos and Agents are tables. Each repo has one lead column (repos.lead_agent_id), each team one lead (teams.owner_agent_id). reports_to is computed when read, not stored, so a lead change moves the tree at once (decision 0184).",
   "A lead is any node others report to. A worker sits under the session that started it; the merger under the repo lead. The CTO and chief sit beside the owner.",
   "A repo can cap live sessions with max_agents (0 = no limit).",

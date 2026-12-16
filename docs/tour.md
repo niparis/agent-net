@@ -2,11 +2,11 @@
 
 The screens of the TUI and what you can do on each. For what agent-net is and why, read the [README](../README.md).
 
-`agent-net` opens the TUI. It has five tabs: **1** Sessions, **2** Graph, **3** Quotas, **4** Messages, **5** Settings. `?` lists the keys of the screen you are on.
+`agent-net` opens the TUI. It has four tabs: **1** Sessions, **2** Quotas, **3** Messages, **4** Settings. `?` lists the keys of the screen you are on.
 
 ## Sessions and messages
 
-Every session on every machine, with its agent, project, model, status, CPU and memory. Enter opens a session live: its prompts, replies and tool calls. Messages (tab 4) shows what the agents say to each other.
+Every session on every machine, with its agent, project, model, status, CPU and memory. Enter opens a session live: its prompts, replies and tool calls. Messages (tab 3) shows what the agents say to each other.
 
 Ask an agent things like:
 
@@ -24,23 +24,23 @@ Ask an agent to "do this with a worker". It calls `agent_worker_start` with a br
 3. **Starts the worker** in its own git worktree by default. Pi and OpenCode workers run inside an OS sandbox by default: bubblewrap on Linux, sandbox-exec on macOS. Turn it off for one project with workers.os_sandbox_off in node.json. Codex and Antigravity use their own sandboxes. Claude workers are not wrapped, because claude --bg runs outside any wrapper.
 4. **Sends a notice** when the worker ends: status, run time, tokens, the branch and the diff stat, with the worker's report. The calling agent reviews the diff and runs the tests before it tells you the work is done.
 
-Each task's outcome is recorded: nudges, fixes, and bugs found later. Those outcomes become a score for each model at each difficulty level. The Quality sub-tab (tab 3, then Tab twice) shows the picker exactly as it decides: one row per registered worker profile, one column per difficulty level that has tasks, and for the selected cell its score, its range, the number of tasks and the verdict (allowed or not).
+Each task's outcome is recorded: nudges, fixes, and bugs found later. Those outcomes become a score for each model at each difficulty level. The Quality sub-tab (tab 2, then Tab twice) shows the picker exactly as it decides: one row per registered worker profile, one column per difficulty level that has tasks, and for the selected cell its score, its range, the number of tasks and the verdict (allowed or not).
 
 <p align="center">
   <img alt="Quality sub-tab: the worker picker grid, one row per model with its benchmark score, one column per difficulty level from 1.00 to 4.67, cells coloured by score, and the selected cell's score, range and verdict below" src="img/tui/quality.svg" width="900">
 </p>
 
-Quotas (tab 3) also shows each subscription's usage and pace, and the Friction panel lists what slowed workers down. Details: [workers](reference.md#workers), [subscription quotas](reference.md#subscription-quotas).
+Quotas (tab 2) also shows each subscription's usage and pace, and the Friction panel lists what slowed workers down. Details: [workers](reference.md#workers), [subscription quotas](reference.md#subscription-quotas).
 
 ## The graph and the CTO
 
-The Graph (tab 2) lists your agents in org order: the CTO on top, then each repo lead with its agents, then each repo under its lead. Each project has a charter (what it does, what it accepts and refuses), and edges set the rules between them. A `depends` edge says who may ask whom, and whether requests run without asking (`auto`), wait for you (`ask`) or are refused (`never`). A `deploys` edge lets one agent ship another's project.
+The graph lists your agents in org order: the CTO on top, then each repo lead with its agents, then each repo under its lead. Each project has a charter (what it does, what it accepts and refuses), and edges set the rules between them. A `depends` edge says who may ask whom, and whether requests run without asking (`auto`), wait for you (`ask`) or are refused (`never`). A `deploys` edge lets one agent ship another's project. Read it with `agent-net graph`, or from a session with `agent_graph_read` (decision [0235](decisions/0235-remove-the-graph-tab.md)).
 
 The CTO is an agent that runs the network for you. Press `c` and ask it in plain words: add a machine, draft a charter, set an edge, start a worker. Changes apply at once, and each reversible change returns its undo. Only removing a node, repo or machine, and rotating a machine token, need your approval; when you ask for one in the CTO chat, the CTO quotes your words, the daemon checks them, and it runs at once. Your own login and OAuth consent stay with you: you approve them in the TUI.
 
 ## Connected apps
 
-Cloud agents (for example Grok Bot) can use agent-net through MCP over OAuth. The app shows a code; you approve it in the TUI (Settings, tab 5) as a **bot** that acts under its own name with a small set of tools. Internet access is off until you turn it on; with Tailscale, agent-net sets up the Funnel route for you.
+Cloud agents (for example Grok Bot) can use agent-net through MCP over OAuth. The app shows a code; you approve it in the TUI (Settings, tab 4) as a **bot** that acts under its own name with a small set of tools. Internet access is off until you turn it on; with Tailscale, agent-net sets up the Funnel route for you.
 
 <p align="center">
   <img alt="Connected apps: approve this app? Client Cursor, return host www.cursor.com, kind bot or owner app, name" src="img/tui/connected-apps.png" width="900">

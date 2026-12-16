@@ -101,7 +101,7 @@ Turn all on? [Y/n/c]
 
 Enter or `y` turns all six on. `n` turns all six off. `c` asks one line per item, `<item>? [Y/n]`. `--all` and `--none` answer without a question. The per-item flags below override one item and are a local answer for this machine.
 
-The first machine that answers stores the answers on the gateway as your network settings. Setup on any other machine applies them without asking and prints `integrations: 6 of 6 on (your network settings)`. A new or upgraded machine gets them with no step: its daemon applies them at start. A change made in the TUI reaches every machine at its next daemon start, or within a minute. In Settings (tab 5), Enter on the integrations row opens "Integrations (all machines)": space toggles an item, Enter saves for every machine, Esc cancels.
+The first machine that answers stores the answers on the gateway as your network settings. Setup on any other machine applies them without asking and prints `integrations: 6 of 6 on (your network settings)`. A new or upgraded machine gets them with no step: its daemon applies them at start. A change made in the TUI reaches every machine at its next daemon start, or within a minute. In Settings (tab 4), Enter on the integrations row opens "Integrations (all machines)": space toggles an item, Enter saves for every machine, Esc cancels.
 
 Each item, what it changes, and how to turn it off:
 

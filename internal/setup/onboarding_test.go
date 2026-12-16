@@ -361,8 +361,15 @@ func setupLabels(out string) map[string]string {
 		case line == "" || strings.HasPrefix(line, "        "):
 		default:
 			fields := strings.Fields(line)
-			if len(fields) >= 2 {
+			if len(fields) < 2 {
+				continue
+			}
+			// A key is one character; a point with no key that opens a tab
+			// starts with its own name.
+			if len(fields[0]) == 1 {
 				labels[fields[1]] = fields[0]
+			} else {
+				labels[fields[0]] = ""
 			}
 		}
 	}
@@ -383,9 +390,8 @@ func TestSetupLabelsMatchTUITabs(t *testing.T) {
 
 	labels := setupLabels(out.String())
 	tabFor := map[string]string{
-		"See":   "Sessions",
-		"Talk":  "Messages",
-		"Graph": "Graph",
+		"See":  "Sessions",
+		"Talk": "Messages",
 	}
 	keys := map[string]string{}
 	for name, tab := range tabFor {
@@ -401,6 +407,12 @@ func TestSetupLabelsMatchTUITabs(t *testing.T) {
 			t.Errorf("%s points at key %q, want %q", name, got, want)
 		}
 		keys[name] = got
+	}
+	// The Graph tab is gone, so its line names no key and points at the CLI.
+	if key, ok := labels["Graph"]; !ok {
+		t.Fatalf("missing the Graph line in:\n%s", out.String())
+	} else if key != "" {
+		t.Errorf("Graph points at key %q, but no tab opens it", key)
 	}
 	cto, ok := labels["CTO"]
 	if !ok {
@@ -536,7 +548,7 @@ func TestSetupOpenQuestionSkipsTTYWhenNonInteractive(t *testing.T) {
 
 // The projects call lists a folder per machine, so it also carries worker
 // worktrees, Claude Code worktrees and temporary test folders. The Map line
-// must count project identities, as the Graph tab does, not folders.
+// must count project identities, as the graph read does, not folders.
 func TestMapPointCountsProjectIdentitiesNotFolders(t *testing.T) {
 	summary := setupSummary{
 		projectsKnown: true,

@@ -15,13 +15,13 @@ type Tab struct {
 const CTOKey = "c"
 
 // All is the tab bar, left to right. The Desk is gone (decision 0196): what
-// needs the owner goes to the CTO.
+// needs the owner goes to the CTO. The Graph is gone (decision 0235): the
+// network reads in the CLI and MCP, not on a tab.
 var All = []Tab{
 	{Name: "Sessions", Short: "Sess", Key: "1", Action: "sessions tab"},
-	{Name: "Graph", Short: "Graph", Key: "2", Action: "graph tab"},
-	{Name: "Quotas", Short: "Quota", Key: "3", Action: "quotas tab"},
-	{Name: "Messages", Short: "Msg", Key: "4", Action: "messages tab"},
-	{Name: "Settings", Short: "Set", Key: "5", Action: "settings tab"},
+	{Name: "Quotas", Short: "Quota", Key: "2", Action: "quotas tab"},
+	{Name: "Messages", Short: "Msg", Key: "3", Action: "messages tab"},
+	{Name: "Settings", Short: "Set", Key: "4", Action: "settings tab"},
 }
 
 // Names returns the full tab names in tab order.

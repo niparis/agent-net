@@ -49,7 +49,7 @@ func TestFrictionPanelGoldens(t *testing.T) {
 		m.loc, m.now = time.UTC, func() time.Time { return t0 }
 		m = send(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		m = refresh(m, src)
-		m = keys(m, "3")
+		m = keys(m, "2")
 		m = refresh(m, src)
 		if !m.frictionLoaded {
 			t.Fatalf("%dx%d: the Work tab did not read friction", size[0], size[1])

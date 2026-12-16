@@ -15,7 +15,7 @@ import (
 func TestVisualAuditFixes(t *testing.T) {
 	t.Run("Item1_QuotasProtectConfirmNamesBoth", func(t *testing.T) {
 		m := newModel(80, 24)
-		m.tab = 2
+		m.tab = quotasTab
 		m.snap.Nodes = []protocol.NodeView{{
 			NodeID: "node1", Hostname: "Mac",
 			Harnesses: []protocol.HarnessInfo{{Name: "claude", Models: []string{"claude-sonnet-4"}}},
@@ -33,16 +33,6 @@ func TestVisualAuditFixes(t *testing.T) {
 		help := m.helpLine(80)
 		if !strings.Contains(help, "Protect claude (Mac) (anthropic)?") {
 			t.Errorf("expected confirmation to name both display name and provider, got: %q", help)
-		}
-	})
-
-	t.Run("Item4_GraphCardRefusalCutoffWithEllipsis", func(t *testing.T) {
-		m := openMap(t, mapModel(80, 24, richGraph()))
-		m.mp.selected = "tenebrae"
-		lines := m.mapFocusView(80, 17)
-		plain := ansi.Strip(strings.Join(lines, "\n"))
-		if !strings.Contains(plain, "... (ctrl+d)") {
-			t.Errorf("expected '... (ctrl+d)' scroll hint at cutoff:\n%s", plain)
 		}
 	})
 
@@ -69,7 +59,7 @@ func TestVisualAuditFixes(t *testing.T) {
 
 	t.Run("Item8_QuotasHeadingsExplained", func(t *testing.T) {
 		m := newModel(80, 24)
-		m.tab = 2
+		m.tab = quotasTab
 		view := ansi.Strip(strings.Join(m.quotaModelsView(80), "\n"))
 		if !strings.Contains(view, "T:trivial") || !strings.Contains(view, "S:simple") {
 			t.Errorf("expected difficulty headings explained in legend:\n%s", view)
@@ -139,7 +129,7 @@ func TestVisualAuditFixes(t *testing.T) {
 
 	t.Run("Item13_SingularSubscription", func(t *testing.T) {
 		m := newModel(80, 24)
-		m.tab = 2
+		m.tab = quotasTab
 		m.usage.raw.Local.Quotas = &protocol.Quotas{
 			Providers: []protocol.QuotaProvider{
 				{Provider: "claude", Windows: []protocol.QuotaWindow{{ID: "week"}}},
@@ -183,7 +173,7 @@ func TestVisualAuditFixes(t *testing.T) {
 
 	t.Run("Item19_QuotasLiveLabelsNotTruncated", func(t *testing.T) {
 		m := newModel(80, 24)
-		m.tab = 2
+		m.tab = quotasTab
 		m.usage.raw.Local.Quotas = &protocol.Quotas{
 			Providers: []protocol.QuotaProvider{
 				{Provider: "claude", Plan: "prolific", Windows: []protocol.QuotaWindow{{ID: "Fable window", PercentUsed: 95}}},

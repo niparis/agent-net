@@ -423,8 +423,8 @@ These are true of the code today. Some differ from decision 0162 or the README.
 
 ## Where to look
 
-- The TUI Quotas tab (tab 3) shows floors and protection. The Workers log shows
-  each start's note. The Quality sub-tab (tab 3, then Tab twice) shows the picker
+- The TUI Quotas tab (tab 2) shows floors and protection. The Workers log shows
+  each start's note. The Quality sub-tab (tab 2, then Tab twice) shows the picker
   table: each model's score per level, its task count, and whether it is allowed.
 - The decisions behind this page are
   [0105](decisions/0105-worker-picker-learns-from-results.md),

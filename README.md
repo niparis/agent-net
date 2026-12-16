@@ -114,7 +114,7 @@ Example. A brief to fix a flaky test is judged normal. Three models qualify; the
 
 Another. Your Mac's daemon hangs after an upgrade. The agent that owns agent-net writes a brief, and a worker on a cheaper model reproduces the hang and fixes it. Review, tests and the release run as steps. The next upgrade comes back by itself in 16 seconds.
 
-The Quality sub-tab (TUI tab 3, then Tab twice) shows the picker as it decides: each registered model's score at each difficulty level that has tasks, the number of tasks behind each score, and whether the selected model is allowed at that level. The full story, with the note that comes with every choice: [docs/model-choice.md](docs/model-choice.md). The picker can also weigh result quality more finely ([decision 0173](docs/decisions/0173-picker-quality.md)). That setting is off until you turn it on.
+The Quality sub-tab (TUI tab 2, then Tab twice) shows the picker as it decides: each registered model's score at each difficulty level that has tasks, the number of tasks behind each score, and whether the selected model is allowed at that level. The full story, with the note that comes with every choice: [docs/model-choice.md](docs/model-choice.md). The picker can also weigh result quality more finely ([decision 0173](docs/decisions/0173-picker-quality.md)). That setting is off until you turn it on.
 
 For the full model-selection deep dive, read [how agent-net chooses a model](docs/model-choice.md).
 

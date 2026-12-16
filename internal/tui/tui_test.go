@@ -644,7 +644,7 @@ func TestViewGoldenFeedFocusAndBody(t *testing.T) {
 	m.loc, m.now = time.UTC, func() time.Time { return t0 }
 	m = send(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m = refresh(m, src)
-	m = keys(m, "4")
+	m = keys(m, "3")
 	m = drainSnippets(t, m) // the first lines are read on the Messages tab
 	// Move up to the first message (the last items are newer).
 	m = selectFeedMessage(m, "m_1")
@@ -688,7 +688,7 @@ func TestViewHasEverythingAt80Columns(t *testing.T) {
 	m := keys(quietFixtures(newModel(80, 24)), "down") // tenebrae-53
 	out := m.testView()
 	for _, want := range []string{
-		"Mac", "old-box", "5 Settings", "cpu", "mem", "no claude",
+		"Mac", "old-box", "4 Settings", "cpu", "mem", "no claude",
 		"NAME", "MACHINE", "PROJECT", "MODEL", "STATUS", "CPU", "RAM", "TASK",
 		"tenebrae-53", "busy", "sessions ·",
 		"up/down select", "q quit",
@@ -1090,7 +1090,7 @@ func TestFeedLinesLiveUpdate(t *testing.T) {
 		ev(15, time.Minute, "node.disconnected", "", "", "", "", func(e *protocol.FeedEvent) { e.Hostname = "build-vm" }),
 	)
 	m = refresh(m, src)
-	mv := keys(m, "4")
+	mv := keys(m, "3")
 	v := mv.testView()
 	if !strings.Contains(v, "ci-runner") || !strings.Contains(v, "tenebrae-53") {
 		t.Fatalf("new agent messages not shown:\n%s", v)
@@ -1142,7 +1142,7 @@ func TestOpenMessageBody(t *testing.T) {
 	if next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter}); next.(Model).open != nil || cmd == nil {
 		t.Fatal("enter on the sessions table opened the wrong thing")
 	}
-	m = keys(m, "4")
+	m = keys(m, "3")
 	m = selectFeedMessage(m, "m_3")
 	m2, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = m2.(Model)

@@ -148,7 +148,7 @@ func TestFeedAckMarksItsParentAcknowledged(t *testing.T) {
 
 func TestFeedEndSelectsTheLatestMessageInTheThread(t *testing.T) {
 	m, _ := feedModel(fakeEvents(), nil)
-	m = keys(m, "4")
+	m = keys(m, "3")
 	m = selectFeedMessage(m, "m_1")
 	next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
 	m = next.(Model)
@@ -162,7 +162,7 @@ func TestFeedEndSelectsTheLatestMessageInTheThread(t *testing.T) {
 
 func TestFeedEnterOpensTheMessageBody(t *testing.T) {
 	m, _ := feedModel(fakeEvents(), nil)
-	m = keys(m, "4")
+	m = keys(m, "3")
 	m = selectFeedMessage(m, "m_1")
 	next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(Model)
@@ -189,7 +189,7 @@ func TestGoldenFeedSnippets(t *testing.T) {
 }
 
 func TestHelpListsTheMessageStates(t *testing.T) {
-	m := keys(newModel(120, 40), "4", "?")
+	m := keys(newModel(120, 40), "3", "?")
 	out := strings.Join(m.helpContent(120), "\n")
 	for _, want := range []string{"pending", "delivered", "replied", "failed", "...", "✓", "↩", "✗"} {
 		if !strings.Contains(out, want) {
@@ -199,7 +199,7 @@ func TestHelpListsTheMessageStates(t *testing.T) {
 }
 
 func TestMessagesPanelAndCTOColors(t *testing.T) {
-	m := keys(newModel(120, 34), "4")
+	m := keys(newModel(120, 34), "3")
 	it := m.feed.items[m.feedCur]
 	it.FromCTO = true
 	old := testColorProfile

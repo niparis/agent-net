@@ -18,7 +18,7 @@ func TestHelpShowsTheCurrentScreenFirst(t *testing.T) {
 		keys []string
 	}{
 		{"Sessions", sessionsTab, []string{"?"}},
-		{"Graph", graphTab, []string{"2", "?"}},
+		{"Quotas", quotasTab, []string{"2", "?"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := keys(newModel(120, 40), tc.keys...)
@@ -102,7 +102,7 @@ func TestHelpEscClosesEitherView(t *testing.T) {
 }
 
 func TestQualityDetailsHelpShowsItsOwnSection(t *testing.T) {
-	m := keys(newModel(120, 40), "3", "tab", "tab")
+	m := keys(newModel(120, 40), "2", "tab", "tab")
 	if !m.qualityDetail {
 		t.Fatal("tabs did not open Quality details")
 	}

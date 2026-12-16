@@ -682,7 +682,7 @@ func TestQuotasTabAsksForPickerScores(t *testing.T) {
 	m := New(src)
 	m.loc, m.now = time.UTC, func() time.Time { return t0 }
 	m = send(m, tea.WindowSizeMsg{Width: 120, Height: 34})
-	m = keys(m, "3")
+	m = keys(m, "2")
 	m = refresh(m, src)
 	if src.pickerCalls != 1 || !m.pickerLoaded {
 		t.Fatalf("picker_get calls on the Quotas tab = %d, loaded %v; want 1, true", src.pickerCalls, m.pickerLoaded)

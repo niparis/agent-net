@@ -121,9 +121,9 @@ func TestDeliveryTickOnlyOnShowingScreens(t *testing.T) {
 	m.deliverySrc = &fakeDelivery{}
 	m.now = func() time.Time { return clock }
 	clock = t0.Add(2 * deliveryRefreshEvery)
-	m.tab = graphTab
+	m.tab = messagesTab
 	if _, cmd := m.deliveryTick(); cmd != nil {
-		t.Fatal("Graph asked for delivery changes")
+		t.Fatal("Messages asked for delivery changes")
 	}
 	m.tab = sessionsTab
 	if _, cmd := m.deliveryTick(); cmd == nil {

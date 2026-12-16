@@ -144,9 +144,9 @@ One row per org-graph node that has a standing loop: when it started, the last t
 - **Rows on 2026-11-22:** 1
 - **Written by:** `gateway/loop.go:answerLoopAsk`, `gateway/loop.go:loopAnnounce`, `gateway/loop.go:loopOne`, `gateway/loop.go:loopPause`, `gateway/loop.go:loopRemove`, `gateway/loop.go:loopTick`
 - **Read by:** `gateway/loop.go:loadLoops`, `gateway/loop.go:loopAnnounce`
-- **Shown in:** TUI: Graph
+- **Shown in:** graph read: `agent_graph_read`, tool: `agent_graph_read`
 - **Kept:** until the node's loop setting is removed
-- **Note:** Area changed from machines to org-graph: node is a graph node. The Graph tab node card shows a Loop block (tui/map_card.go).
+- **Note:** Area changed from machines to org-graph: node is a graph node. The graph read carries the loop block.
 
 ### `agents` (core)
 
@@ -225,9 +225,9 @@ One row per permission the owner gave to a role in the org graph: a kind of acti
 - **Rows on 2026-11-22:** 12
 - **Written by:** `gateway/node_scopes.go:writeScopeTx`
 - **Read by:** `gateway/agent_scopes.go:applyAgentScopes`, `gateway/node_scopes.go:scopeRowTx`, `gateway/node_scopes.go:scopes`, `gateway/org_tree.go:sessionOrgLines`
-- **Shown in:** TUI: Graph, tool: agent_graph_read, CTO: scope_set, CTO: scope_remove
+- **Shown in:** graph read: `agent_graph_read`, CTO: scope_set, CTO: scope_remove
 - **Kept:** until the owner removes the scope (changes are logged in node_scopes_history)
-- **Note:** Area changed from machines to org-graph: node here means a role node (Agent) of the org graph, not a machine. Table not read for the TUI directly; Graph tab shown via scopes in the graph view.
+- **Note:** Area changed from machines to org-graph: node here means a role node (Agent) of the org graph, not a machine. The graph read carries the scopes.
 
 ### `permission_proposals`
 

@@ -21,7 +21,7 @@ func TestSettingsTabAndRemovedKeys(t *testing.T) {
 			t.Errorf("%s still acts", key)
 		}
 	}
-	m = keys(m, "5")
+	m = keys(m, "4")
 	if m.tab != settingsTab {
 		t.Fatalf("5: tab = %d", m.tab)
 	}
@@ -58,7 +58,7 @@ func TestSettingsSessionCells(t *testing.T) {
 
 func TestSettingsOtherRoutesAndViewIndicators(t *testing.T) {
 	m := newModel(120, 34)
-	m = keys(m, "5")
+	m = keys(m, "4")
 	result := appsResult{op: "apps.public.status", raw: json.RawMessage(`{"on":true,"url":"https://example.test","other_routes":[8443,10000]}`)}
 	m, _ = m.onAppsResult(result)
 	view := ansi.Strip(m.testView())
@@ -74,7 +74,7 @@ func TestSettingsOtherRoutesAndViewIndicators(t *testing.T) {
 	if !strings.Contains(ansi.Strip(strings.Join(s.sessionsTable(120, 10), "\n")), "view:") {
 		t.Error("missing session view indicator")
 	}
-	s = keys(s, "4")
+	s = keys(s, "3")
 	title = ansi.Strip(s.titleLine(120))
 	s = keys(s, "l")
 	if got := ansi.Strip(s.titleLine(120)); got != title {
@@ -96,7 +96,7 @@ func TestSettingsActionsUseExistingOperations(t *testing.T) {
 	f := &connectedAppsFake{result: `{"apps":[]}`}
 	m := newModel(120, 34)
 	m.src = f
-	m, cmd := press(m, keyRunes("5"))
+	m, cmd := press(m, keyRunes("4"))
 	if m.tab != settingsTab || cmd == nil {
 		t.Fatal("opening Settings did not load apps")
 	}

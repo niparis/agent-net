@@ -29,16 +29,13 @@ const (
 	modeDefectSeverity           // choosing the defect severity, 1 to 4
 	modeQuotaConfirm
 	modeQuotaFloor
-	modeTrust         // asking before trusting a session with peer requests
-	modeRename        // typing a display name for the selected session's machine
-	modeProjectRename // typing the selected project display name
-	modeTimeZone      // typing the owner's display time zone
-	modeSettingValue  // editing a setting as JSON
-	modeSettingRepo   // choosing a repo
+	modeTrust        // asking before trusting a session with peer requests
+	modeRename       // typing a display name for the selected session's machine
+	modeTimeZone     // typing the owner's display time zone
+	modeSettingValue // editing a setting as JSON
+	modeSettingRepo  // choosing a repo
 	modeApps
 	modeIntegrations // the setup integrations of the whole network (integrations.go)
-	modeLeadPicker   // select a repo lead
-	modeCharterForm
 )
 
 // A result is shown in the key line at full brightness for its hold, then
@@ -575,53 +572,6 @@ func (m Model) onAction(r actionMsg) (Model, tea.Cmd) {
 		return m, m.fetchCmd()
 	}
 	return m, nil
-}
-
-func (m Model) startProjectRename() (Model, tea.Cmd) {
-	node, ok := m.mapNode(m.mp.selected)
-	if !ok || node.Kind != "component" {
-		m.fail("Pick a project to name.")
-		return m, nil
-	}
-	m.mode = modeProjectRename
-	m.rename = newTextInput()
-	m.rename.Prompt = "name for " + sanitize(node.Name) + "> "
-	m.rename.CharLimit = protocol.ProjectMaxFieldLen
-	m.rename.SetVirtualCursor(false)
-	shown := m.projectName(node.Name)
-	if shown != node.Name {
-		m.rename.SetValue(shown)
-	}
-	m.rename.CursorEnd()
-	m.renameNode = node.Name
-	m.notice = notice{}
-	return m, m.rename.Focus()
-}
-
-func (m Model) projectRenameKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	switch keyAction(contextForm, k.String()) {
-	case "cancel":
-		m.mode = modeNormal
-		m.say("Project name unchanged.")
-		return m, nil
-	case "submit":
-		project, name := m.renameNode, strings.TrimSpace(m.rename.Value())
-		m.mode = modeNormal
-		m.say("Saving the project name...")
-		src := m.src
-		return m, func() tea.Msg {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			_, err := src.SetProjectDisplayName(ctx, project, name)
-			if err != nil {
-				return actionMsg{err: actionErr(err, "Project name not changed: %s", explain(err))}
-			}
-			return actionMsg{text: "Project name saved."}
-		}
-	}
-	var cmd tea.Cmd
-	m.rename, cmd = m.rename.Update(k)
-	return m, cmd
 }
 
 func (m Model) stopSessionCmd(id string) tea.Cmd {

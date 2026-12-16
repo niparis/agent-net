@@ -201,7 +201,11 @@ func (r *runner) setupPoints(summary setupSummary, host string) []setupPoint {
 	if !r.joining && r.statusClient != nil {
 		points = append(points, setupPoint{label: tabs.CTOKey + " CTO", first: "Your CTO runs the network for you. Ask it in plain words."})
 		if summary.projectsKnown {
-			points = append(points, r.mapPoint(summary))
+			// The Graph tab is gone (decision 0235), so the line names the
+			// read that still shows the projects.
+			point := r.mapPoint(summary)
+			point.details = append(point.details, "Read it with agent-net graph.")
+			points = append(points, point)
 		}
 	} else if r.joining && r.statusClient != nil {
 		points = append(points, r.workPoint(summary))
@@ -307,7 +311,7 @@ func (r *runner) otherHosts(summary setupSummary) []string {
 func (r *runner) mapPoint(summary setupSummary) setupPoint {
 	// The projects call lists a folder per machine, so it also carries worker
 	// worktrees, Claude Code worktrees and temporary test folders under their
-	// own names. The Graph tab counts graph nodes, which are project identities:
+	// own names. The graph read counts graph nodes, which are project identities:
 	// worktrees share their main tree's identity and junk roots are hidden.
 	// Use the same graph here, and keep the project list only for gateways
 	// that cannot answer graph_get.

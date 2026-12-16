@@ -1,6 +1,6 @@
 Keys · all screens ─────────────────────────────────────────────────────────────────────────────────────────────────────
  Global keys
-  1-5                    switch tabs: Sessions, Graph, Quotas, Messages, Settings
+  1-4                    switch tabs: Sessions, Quotas, Messages, Settings
   enter                  go into the selected thing
   arrows, j/k            move
   esc                    back; first clears a filter you typed
@@ -34,7 +34,7 @@ Keys · all screens ────────────────────
   ⚙                      a worker agent-net started; it always runs in the background
   ★                      repo lead; dim when no lead session is live
 
- Graph
+ Quotas
   more below
 
 up/down scroll  ? this screen  esc close

@@ -1,5 +1,5 @@
  Global keys
-  1-5                    switch tabs: Sessions, Graph, Quotas, Messages, Settings
+  1-4                    switch tabs: Sessions, Quotas, Messages, Settings
   enter                  go into the selected thing
   arrows, j/k            move
   esc                    back; first clears a filter you typed
@@ -32,43 +32,6 @@
   ◐                      a lasting session runs in the background: no terminal or herdr window is attached
   ⚙                      a worker agent-net started; it always runs in the background
   ★                      repo lead; dim when no lead session is live
-
- Graph
-  d                      show or hide dormant nodes
-  x                      archive the selected dormant repo and tombstone its agent after confirmation
-  X                      confirm removal of every dormant node
-  /                      find a node; enter selects the first match
-  ,                      select the row above
-  .                      select the row below
-  n                      start a session in this project
-  enter                  open the selected agent card
-  e                      charter
-
- Graph find
-  enter                  select the first match
-  backspace, ctrl+h      delete
-
- Agent card
-  e                      charter
-  enter                  open Sessions filtered to this agent's project
-  n                      start a new session in this project (the same form, filled from here)
-  a                      toggle autonomy off or wake (wakes on messages)
-  L                      cycle the standing loop: off, 1h, 4h, 12h, 24h (wakes the lead on a clock)
-  D                      name this project
-  l                      choose or clear the repo lead
-  h                      hide or unhide this project
-  H                      show hidden projects
-  ctrl+u/d, pgup/pgdn    scroll the card: charter and rules
-
-  live state             needs you: highlighted; busy: bright; idle: normal; offline: dim
-  dormant                no online session or activity in 30 days, archived, or a temporary name
-Legend ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Edges
-  ──▶ depends  consumer uses provider
-  ──▶ deploys  deployer runs the app's deploys
-  ──▶ calls    bot uses a shared MCP server it is granted
-  Charter fields
-  purpose          your agent reads it every turn, and a worker's brief
 
  Quotas
   tab, shift+tab         Quotas / Workers log / Quality

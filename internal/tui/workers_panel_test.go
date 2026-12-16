@@ -17,7 +17,7 @@ import (
 // raw model id for a model it has no family for (haiku).
 func workersOwnerModel(width int) Model {
 	m := newModel(width, 34)
-	m.tab = 2
+	m.tab = quotasTab
 	m.snap.Nodes[0].Harnesses = []protocol.HarnessInfo{
 		{Name: "claude", Models: []string{"claude-sonnet-5-5", "claude-haiku-5-5"}},
 		{Name: "codex", Models: []string{"openai-codex/gpt-6.1-terra", "openai-codex/gpt-6.1-sol"}},
@@ -258,7 +258,7 @@ func TestWorkersPanelPickLineUsesProfileNames(t *testing.T) {
 // At 80 columns a long model key keeps its effort suffix.
 func TestWorkersPanelLongKeyKeepsItsEffortAt80(t *testing.T) {
 	m := newModel(80, 24)
-	m.tab = 2
+	m.tab = quotasTab
 	m.snap.Nodes[0].Harnesses = []protocol.HarnessInfo{{Name: "codex", Models: []string{"openai-codex/gpt-6.1-terra-coder-preview"}}}
 	m.snap.WorkerProfiles = []protocol.WorkerProfile{{Name: "terra coder", Harness: "codex", Model: "openai-codex/gpt-6.1-terra-coder-preview", Effort: "medium"}}
 	m.snap.WorkerProviders = []string{"codex"}

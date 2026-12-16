@@ -6,22 +6,35 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
+// ctoUIModel is the screen a CTO request changes, with the fixed snapshot.
+func ctoUIModel(w, h int) Model {
+	src := &fakeSource{snap: fakeSnapshot(), events: fakeEvents()}
+	src.usage, src.counts, src.tops = fakeUsage(), fakeCounts(), fakeTops()
+	m := New(src)
+	m.loc, m.now = time.UTC, func() time.Time { return t0 }
+	m = send(m, tea.WindowSizeMsg{Width: w, Height: h})
+	return settle(refresh(m, src))
+}
+
 func TestCTOUIShowAndNotice(t *testing.T) {
-	m := mapModel(120, 40, fakeGraph())
+	m := ctoUIModel(120, 40)
 	m = send(m, protocol.UIRequest{Tab: "sessions", Select: "strategies", Filter: "strategies", Why: "check work"})
-	if m.tab != 0 || m.mapOn || m.selected != "s_0000000000000002" || m.filter != "strategies" || m.notice.text != "CTO: check work" {
+	if m.tab != sessionsTab || m.selected != "s_0000000000000002" || m.filter != "strategies" || m.notice.text != "CTO: check work" {
 		t.Fatalf("sessions: %+v", m)
 	}
+	// The Graph tab is gone, so a request for it leaves the screen as it is.
 	m = send(m, protocol.UIRequest{Tab: "graph", Select: "shop", Why: "inspect"})
-	if m.mapOn || m.tab != graphTab || m.mp.selected != "shop" || m.notice.text != "CTO: inspect" || !strings.Contains(m.testView(), "CTO: inspect") {
-		t.Fatalf("map: %v %q %q", m.mapOn, m.mp.selected, m.notice.text)
+	if m.tab != sessionsTab || m.notice.text != "CTO: inspect" || !strings.Contains(m.testView(), "CTO: inspect") {
+		t.Fatalf("graph: %d %q", m.tab, m.notice.text)
 	}
 	m = send(m, protocol.UIRequest{Tab: "quotas", Why: "quota"})
-	if m.mapOn || m.tab != 2 || !strings.Contains(m.testView(), "CTO: quota") {
-		t.Fatalf("quotas: %v %d", m.mapOn, m.tab)
+	if m.tab != quotasTab || !strings.Contains(m.testView(), "CTO: quota") {
+		t.Fatalf("quotas: %d", m.tab)
 	}
 	m = send(m, protocol.UIRequest{Text: "hello"})
 	if m.notice.text != "CTO: hello" {
@@ -30,7 +43,7 @@ func TestCTOUIShowAndNotice(t *testing.T) {
 }
 
 func TestCTONoticeVisibleInOverlayAndOneLine(t *testing.T) {
-	m := mapModel(80, 24, fakeGraph())
+	m := ctoUIModel(80, 24)
 	m.help = true
 	m = send(m, protocol.UIRequest{Text: strings.Repeat("long notice ", 30)})
 	if !strings.Contains(m.testView(), "CTO: long notice") {
@@ -41,34 +54,16 @@ func TestCTONoticeVisibleInOverlayAndOneLine(t *testing.T) {
 	}
 }
 
-func TestCTOUISelectsOfflineSessionAndMapProject(t *testing.T) {
-	m := mapModel(120, 40, fakeGraph())
+func TestCTOUISelectsOfflineSession(t *testing.T) {
+	m := ctoUIModel(120, 40)
 	m = send(m, protocol.UIRequest{Tab: "sessions", Select: "old-session"})
 	if m.selected != "s_0000000000000006" {
 		t.Fatalf("offline selection: %s", m.selected)
 	}
-	m = send(m, protocol.UIRequest{Tab: "graph", Select: "web"})
-	if m.mp.selected != "shop" {
-		t.Fatalf("map project: %s", m.mp.selected)
-	}
-}
-
-func TestCTOMapFilterClearsWhenOwnerLeavesMap(t *testing.T) {
-	m := openMap(t, mapModel(120, 40, fakeGraph()))
-	m = send(m, protocol.UIRequest{Tab: "graph", Filter: "shop"})
-	if len(m.mapSelectable()) != 1 {
-		t.Fatalf("filter not applied: %v", m.mapSelectable())
-	}
-	m = send(m, mapMsg{view: fakeGraph()})
-	m = keys(m, "esc")
-	m = openMap(t, m)
-	if len(m.mapSelectable()) <= 1 {
-		t.Fatalf("filter remained after leaving map: %v", m.mapSelectable())
-	}
 }
 
 func TestCTOUISelectOverridesActiveFilter(t *testing.T) {
-	m := mapModel(120, 40, fakeGraph())
+	m := ctoUIModel(120, 40)
 	m.activeOnly = true
 	m.snap.Agents[1].LastSeen = t0.Add(-2 * time.Hour).Unix()
 	m = send(m, protocol.UIRequest{Tab: "sessions", Select: "strategies"})
@@ -78,7 +73,7 @@ func TestCTOUISelectOverridesActiveFilter(t *testing.T) {
 }
 
 func TestHerdrOpenNoticeHasNoCTOPrefix(t *testing.T) {
-	m := mapModel(80, 24, fakeGraph())
+	m := ctoUIModel(80, 24)
 	var q protocol.UIRequest
 	if err := json.Unmarshal([]byte(`{"text":"opened garden in herdr","herdr_opened":true}`), &q); err != nil {
 		t.Fatal(err)
@@ -90,7 +85,7 @@ func TestHerdrOpenNoticeHasNoCTOPrefix(t *testing.T) {
 }
 
 func TestDaemonFallbackNoticeHasNoCTOPrefix(t *testing.T) {
-	m := mapModel(80, 24, fakeGraph())
+	m := ctoUIModel(80, 24)
 	var q protocol.UIRequest
 	if err := json.Unmarshal([]byte(`{"text":"Herdr was not found; install it","daemon_notice":true}`), &q); err != nil {
 		t.Fatal(err)

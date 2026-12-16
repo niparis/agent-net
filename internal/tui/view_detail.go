@@ -7,12 +7,24 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/niparis/agent-net/internal/authority"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // The detail pane of the selected session. It has two columns when the screen
 // is wide enough: what the session is on the left, what it costs on the right.
 // On a narrow screen they stack, the title and the cost first.
+
+// authorityWords is the Delegated authority sentence without its prefix and
+// final stop, so a screen reads the same words as the session. Empty when the
+// Agent holds no scope.
+func authorityWords(scopes []protocol.Scope) string {
+	text := authority.Text(scopes)
+	if text == "" {
+		return ""
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(text, "Delegated authority: "), ".")
+}
 
 // tailCell fits a path into w columns, cutting the front: the end of a path
 // says more than its start.

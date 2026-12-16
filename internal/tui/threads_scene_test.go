@@ -149,7 +149,7 @@ func messageScene(t *testing.T, w, h int) Model {
 	m = send(m, tea.WindowSizeMsg{Width: w, Height: h})
 	m = refresh(m, src)
 	m = drainSnippets(t, m)
-	m = keys(m, "4")
+	m = keys(m, "3")
 	return m
 }
 

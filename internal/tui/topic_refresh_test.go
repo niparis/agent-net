@@ -80,19 +80,3 @@ func TestTopicEventRefreshesDeliveryWhenOpen(t *testing.T) {
 		t.Fatal("changed delivery topic did not refresh")
 	}
 }
-
-func TestTopicGraphChangeDuringLoadRefreshesAgain(t *testing.T) {
-	m := New(&fakeSource{snap: fakeSnapshot()})
-	m.tab, m.topicActive = graphTab, true
-	m.topicView, m.topicLastFull = m.topicViewKey(), m.now()
-	m.topicVersions = map[string]uint64{protocol.TopicGraph: 1}
-	cmd := m.mapCmd()
-	m.topicVersions[protocol.TopicGraph] = 2
-	m.applyMap(cmd().(mapMsg))
-	m.fetching = true
-	next, _ := m.Update(tickMsg{})
-	m = next.(Model)
-	if !m.mp.loading {
-		t.Fatal("graph change during load was lost")
-	}
-}
