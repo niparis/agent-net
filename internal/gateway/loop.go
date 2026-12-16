@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -472,9 +473,7 @@ func (s *Store) loopOne(r loopRow, agents []protocol.AgentView, graph protocol.G
 		return res, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
-		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body,
-		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State); err != nil {
+	if err = dbmessages.InsertNotification(tx, m); err != nil {
 		return res, err
 	}
 	s.event(tx, "msg.stored", "", m.From, m.ID, "type=notification by=agent-net loop")
@@ -658,10 +657,10 @@ func (s *Store) loopChanges(session string, sinceUnix int64) (loopChanges, error
 	var c loopChanges
 	nano := sinceUnix * int64(time.Second)
 	var err error
-	if c.messages, err = s.loopIDs(`SELECT id FROM messages WHERE recipient=? AND created_at>=? AND sender<>'agent-net' ORDER BY created_at`, session, nano); err != nil {
+	if c.messages, err = dbmessages.LoopMessageIDs(s.db, session, nano); err != nil {
 		return c, err
 	}
-	if c.steps, err = s.loopIDs(`SELECT id FROM messages WHERE recipient=? AND created_at>=? AND sender='agent-net' AND idem_key GLOB 'step_*' ORDER BY created_at`, session, nano); err != nil {
+	if c.steps, err = dbmessages.LoopStepIDs(s.db, session, nano); err != nil {
 		return c, err
 	}
 	if c.handbacks, err = s.loopIDs(`SELECT session_id FROM worker_runs WHERE ended_at>=? AND caller_session_id=? ORDER BY ended_at`, sinceUnix, session); err != nil {

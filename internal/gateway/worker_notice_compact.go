@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -103,7 +104,7 @@ func (s *Store) combineWorkerHandback(ms []protocol.Message) (protocol.Message, 
 	defer tx.Rollback()
 	// A dispatcher may have taken either message while this pass collected it.
 	var available bool
-	if err = tx.QueryRow(`SELECT COUNT(*)=2 FROM messages WHERE id IN (?,?) AND state='stored' AND batch_id=''`, step.ID, notice.ID).Scan(&available); err != nil || !available {
+	if available, err = dbmessages.CountStoredPair(tx, step.ID, notice.ID); err != nil || !available {
 		return protocol.Message{}, false, err
 	}
 	stored, err := scanMessage(tx.QueryRow(msgSelect+` WHERE m.id=?`, notice.ID))
@@ -118,10 +119,10 @@ func (s *Store) combineWorkerHandback(ms []protocol.Message) (protocol.Message, 
 	if err != nil {
 		return protocol.Message{}, false, err
 	}
-	if _, err = tx.Exec(`UPDATE messages SET body=?,batch_json=? WHERE id=?`, body, string(raw), notice.ID); err != nil {
+	if err = dbmessages.UpdateCombinedNotice(tx, notice.ID, body, string(raw)); err != nil {
 		return protocol.Message{}, false, err
 	}
-	if _, err = tx.Exec(`UPDATE messages SET batch_id=?,state='dispatched' WHERE id=?`, notice.ID, step.ID); err != nil {
+	if err = dbmessages.MarkStepDispatched(tx, step.ID, notice.ID); err != nil {
 		return protocol.Message{}, false, err
 	}
 	if err = tx.Commit(); err != nil {

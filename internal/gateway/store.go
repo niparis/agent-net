@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -11,15 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
 
 	storedb "github.com/niparis/agent-net/internal/db"
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
@@ -1596,59 +1594,10 @@ func (s *Store) agentsBaseOwned(selectSQL string, f protocol.QueryAgents, owners
 
 // ---- messages ----
 
-const msgSelect = `SELECT m.id, m.conversation_id, m.parent_id, m.sender, m.recipient, m.type, m.body, m.hop,
-	m.idem_key, m.created_at, m.expires_at, m.state, COALESCE((SELECT d.detail FROM deliveries d WHERE d.message_id=m.id AND d.state=m.state ORDER BY d.rowid DESC LIMIT 1),'') || COALESCE((SELECT ' (retry ' || attempts || ' scheduled)' FROM delivery_retries WHERE message_id=m.id AND m.state='failed'),''),
-	COALESCE(s.name,''), COALESCE(s.harness, ''), COALESCE(s.worker, '') != '', m.sender_cto, m.owner_approved, m.approval_note,
-	m.files, m.worker_task,
-	m.urgent, m.held_for_busy, m.batch_json, m.batch_id
-	FROM messages m LEFT JOIN sessions s ON s.id = m.sender`
-
-func scanMessage(sc interface{ Scan(...any) error }) (protocol.Message, error) {
-	var m protocol.Message
-	var created, expires int64
-	var files, batchJSON string
-	var workerTask sql.NullBool
-	err := sc.Scan(&m.ID, &m.ConversationID, &m.ParentID, &m.From, &m.To, &m.Type, &m.Body, &m.Hop,
-		&m.IdempotencyKey, &created, &expires, &m.State, &m.DeliveryDetail, &m.FromName, &m.FromHarness, &m.FromWorker, &m.FromCTO, &m.OwnerApproved, &m.ApprovalNote, &files, &workerTask,
-		&m.Urgent, &m.HeldForBusy, &batchJSON, &m.BatchCarrier)
-	if workerTask.Valid {
-		m.WorkerTask = &workerTask.Bool
-	}
-	if err == nil && files != "" {
-		if jerr := json.Unmarshal([]byte(files), &m.Files); jerr != nil {
-			err = fmt.Errorf("message %s: stored files: %w", m.ID, jerr)
-		}
-	}
-	if err == nil && batchJSON != "" {
-		if jerr := json.Unmarshal([]byte(batchJSON), &m.Batch); jerr != nil {
-			err = fmt.Errorf("message %s: stored batch: %w", m.ID, jerr)
-		}
-	}
-	if m.FromCTO {
-		m.FromHarness = "cto"
-	}
-	if m.From == "agent-net" {
-		m.FromName, m.FromHarness = "agent-net", "agent-net"
-	}
-	m.CreatedAt = time.Unix(0, created).UTC()
-	m.ExpiresAt = time.Unix(0, expires).UTC()
-	return m, err
-}
-
+// queryer answers one row. The messages methods use dbmessages.DBTX. The
+// sessions helpers below still ask for this smaller one.
 type queryer interface {
 	QueryRow(string, ...any) *sql.Row
-}
-
-func (s *Store) message(q queryer, where string, args ...any) (protocol.Message, bool, error) {
-	m, err := scanMessage(q.QueryRow(msgSelect+" WHERE "+where, args...))
-	if errors.Is(err, sql.ErrNoRows) {
-		return m, false, nil
-	}
-	return m, err == nil, err
-}
-
-func (s *Store) Message(id string) (protocol.Message, bool, error) {
-	return s.message(s.db, "m.id = ?", id)
 }
 
 func (s *Store) allow(sender string) bool {
@@ -1896,35 +1845,32 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 			// The owner writes in a conversation of the web console. The
 			// conversation must exist and the recipient must be one of its
 			// sides; the owner need not be a side. It is a reply with no parent.
-			var hop sql.NullInt64
-			var sides int
-			if err := tx.QueryRow(`SELECT MAX(hop), COUNT(CASE WHEN sender=?1 OR recipient=?1 THEN 1 END) FROM messages WHERE conversation_id=?2`,
-				p.Recipient, p.ConversationID).Scan(&hop, &sides); err != nil {
+			hop, found, sides, err := dbmessages.ConversationHop(tx, p.Recipient, p.ConversationID)
+			if err != nil {
 				return msg, false, err
 			}
-			if !hop.Valid {
+			if !found {
 				return msg, false, reject("unknown conversation %q", p.ConversationID)
 			}
 			if sides == 0 {
 				return msg, false, reject("session %q is not part of conversation %q", p.Recipient, p.ConversationID)
 			}
 			m.ConversationID = p.ConversationID
-			m.Hop = int(hop.Int64) + 1
+			m.Hop = int(hop) + 1
 			m.Type = protocol.TypeReply
 			threaded = true
 		} else {
 			// Threaded into a conversation without a parent (W4.4): only by a
 			// session that the recipient wrote to in that conversation.
-			var hop sql.NullInt64
-			if err := tx.QueryRow(`SELECT MAX(hop) FROM messages WHERE conversation_id=? AND sender=? AND recipient=?`,
-				p.ConversationID, p.Recipient, p.Sender).Scan(&hop); err != nil {
+			hop, found, err := dbmessages.MaxHopBetween(tx, p.ConversationID, p.Recipient, p.Sender)
+			if err != nil {
 				return msg, false, err
 			}
-			if !hop.Valid {
+			if !found {
 				return msg, false, reject("conversation %q has no message from the recipient to the sender", p.ConversationID)
 			}
 			m.ConversationID = p.ConversationID
-			m.Hop = int(hop.Int64) + 1
+			m.Hop = int(hop) + 1
 			threaded = true
 			if m.Type == "" {
 				m.Type = protocol.TypeReply
@@ -1947,9 +1893,7 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 		if workerOwner == "" || workerOwner != p.Recipient {
 			return msg, false, reject("an idle worker notice must be sent to the worker's owner")
 		}
-		var latestTask string
-		err := tx.QueryRow(`SELECT id FROM messages WHERE (sender=? OR (sender='agent-net' AND worker_task=1)) AND recipient=? AND type=? ORDER BY rowid DESC LIMIT 1`,
-			workerOwner, p.Sender, protocol.TypeRequest).Scan(&latestTask)
+		latestTask, err := dbmessages.LatestTaskForIdle(tx, workerOwner, p.Sender, protocol.TypeRequest)
 		if err != nil {
 			if err == sql.ErrNoRows {
 				return msg, false, reject("an idle worker notice has no current task")
@@ -2012,8 +1956,8 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 		if !allowed && (m.Type == protocol.TypeReply || m.Type == protocol.TypeAck) && (p.ParentID != "" || p.ConversationID != "") {
 			var root string
 			var rootCTO bool
-			err = tx.QueryRow(`SELECT sender,sender_cto FROM messages WHERE conversation_id=? AND parent_id='' ORDER BY rowid LIMIT 1`, m.ConversationID).Scan(&root, &rootCTO)
-			if err != nil && err != sql.ErrNoRows {
+			root, rootCTO, err = dbmessages.ConversationRoot(tx, m.ConversationID)
+			if err != nil {
 				return msg, false, err
 			}
 			// The root is the caller's own request when the CTO answers inside
@@ -2043,8 +1987,8 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 	if m.Hop > protocol.MaxHop {
 		return msg, false, reject("hop limit exceeded (%d)", protocol.MaxHop)
 	}
-	var n int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM messages WHERE conversation_id = ?`, m.ConversationID).Scan(&n); err != nil {
+	n, err := dbmessages.CountConversationMessages(tx, m.ConversationID)
+	if err != nil {
 		return msg, false, err
 	}
 	if n >= protocol.MaxConvMessages {
@@ -2079,11 +2023,7 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 	if err := clearStoppedTx(tx, m, ownerOrCTO); err != nil {
 		return msg, false, err
 	}
-	_, err = tx.Exec(`INSERT INTO messages (id, conversation_id, parent_id, sender, recipient, type, body, hop,
-		idem_key, created_at, expires_at, state, sender_cto, owner_approved, worker_task, is_order, urgent, hold_kind, hold_until, files, progress, progress_until, approval_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body, m.Hop,
-		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State, m.FromCTO, m.OwnerApproved, workerTask, false, m.Urgent, "", int64(0), filesJSON, progress, progressUntil, m.ApprovalNote)
-	if err != nil {
+	if err = dbmessages.InsertMessage(tx, m, filesJSON, &workerTask, progress, progressUntil); err != nil {
 		return msg, false, err
 	}
 
@@ -2093,20 +2033,17 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 	if m.ParentID != "" {
 		if m.Type == protocol.TypeAck {
 			// The ack closes the request with nothing delivered.
-			if _, err := tx.Exec(`UPDATE messages SET state = ? WHERE id = ? AND state IN (?,?,?,?)`,
-				protocol.StateAcknowledged, m.ParentID, protocol.StateStored, protocol.StateDispatched, protocol.StateDelivered, protocol.StateHeldBySession); err != nil {
+			if err := dbmessages.UpdateParentState(tx, protocol.StateAcknowledged, m.ParentID); err != nil {
 				return msg, false, err
 			}
-			if _, err := tx.Exec(`DELETE FROM delivery_retries WHERE message_id=? AND EXISTS (SELECT 1 FROM messages WHERE id=? AND state=?)`,
-				m.ParentID, m.ParentID, protocol.StateAcknowledged); err != nil {
+			if err := dbmessages.DeleteRetryIfState(tx, m.ParentID, protocol.StateAcknowledged); err != nil {
 				return msg, false, err
 			}
 		} else if !p.Progress {
-			if _, err := tx.Exec(`UPDATE messages SET state = ? WHERE id = ? AND state IN (?,?,?,?)`,
-				protocol.StateReplied, m.ParentID, protocol.StateStored, protocol.StateDispatched, protocol.StateDelivered, protocol.StateHeldBySession); err != nil {
+			if err := dbmessages.UpdateParentState(tx, protocol.StateReplied, m.ParentID); err != nil {
 				return msg, false, err
 			}
-			if _, err := tx.Exec(`DELETE FROM delivery_retries WHERE message_id=? AND EXISTS (SELECT 1 FROM messages WHERE id=? AND state='replied')`, m.ParentID, m.ParentID); err != nil {
+			if err := dbmessages.DeleteRetryIfState(tx, m.ParentID, protocol.StateReplied); err != nil {
 				return msg, false, err
 			}
 		}
@@ -2118,20 +2055,17 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 		}
 		// An answer to a batch message answers every original in it. The
 		// originals can have a different recipient from the carrier.
-		if _, err := tx.Exec(sqlReplyBatch, state, m.ParentID); err != nil {
+		if err := dbmessages.ReplyBatch(tx, state, m.ParentID); err != nil {
 			return msg, false, err
 		}
 	}
 	if threaded && (m.Type == protocol.TypeReply || m.Type == "" || m.Type == "message") && !p.Progress {
 		// A reply to the conversation answers every open request there from
 		// its recipient, as the reminder check already counts it.
-		if _, err := tx.Exec(`UPDATE messages SET state = ? WHERE conversation_id = ? AND sender = ? AND recipient = ? AND (type = ? OR is_order = 1) AND state IN (?,?,?,?)`,
-			protocol.StateReplied, m.ConversationID, m.To, m.From, protocol.TypeRequest,
-			protocol.StateStored, protocol.StateDispatched, protocol.StateDelivered, protocol.StateHeldBySession); err != nil {
+		if err := dbmessages.ThreadReplyState(tx, m.ConversationID, m.To, m.From); err != nil {
 			return msg, false, err
 		}
-		if _, err := tx.Exec(`DELETE FROM delivery_retries WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ? AND sender = ? AND recipient = ? AND (type = ? OR is_order = 1) AND state = ?)`,
-			m.ConversationID, m.To, m.From, protocol.TypeRequest, protocol.StateReplied); err != nil {
+		if err := dbmessages.DeleteThreadRetries(tx, m.ConversationID, m.To, m.From); err != nil {
 			return msg, false, err
 		}
 	}
@@ -2185,698 +2119,11 @@ func (s *Store) logMessage(m protocol.Message) {
 	s.logf("msg.stored", kv...)
 }
 
-// recipientOf returns the recipient session of a message, or "".
-func (s *Store) recipientOf(id string) string {
-	var to string
-	s.db.QueryRow(`SELECT recipient FROM messages WHERE id = ?`, id).Scan(&to)
-	return to
-}
-
-// logStep writes the line for a later delivery step of a message.
-func (s *Store) logStep(event, id string, extra ...any) {
-	var conv, to, typ string
-	s.db.QueryRow(`SELECT conversation_id, recipient, type FROM messages WHERE id = ?`, id).Scan(&conv, &to, &typ)
-	kv := []any{"msg", id, "conv", conv, "type", typ, "to", to}
-	if to != "" {
-		var host string
-		s.db.QueryRow(`SELECT n.hostname FROM sessions s JOIN nodes n ON n.id = s.node_id WHERE s.id = ?`, to).Scan(&host)
-		kv = append(kv, "to_host", host)
-		if busy := s.busyForSeconds(to, s.now().UnixNano()); busy > 0 {
-			kv = append(kv, "recipient_busy_s", busy)
-		}
-	}
-	s.logf(event, append(kv, extra...)...)
-}
-
-// Pending returns undelivered messages for the node's online sessions, oldest first.
-func (s *Store) Pending(nodeID string, includeDispatched bool) ([]protocol.Message, error) {
-	if err := s.retireObsoleteNotices(); err != nil {
-		return nil, err
-	}
-	if _, err := s.ExpireSessionAgentStarts(); err != nil {
-		return nil, err
-	}
-	states := `m.state = 'stored'`
-	if includeDispatched {
-		states = `m.state IN ('stored','dispatched')`
-	}
-	held, args := s.heldSQL("r")
-	// The recipient list narrows the scan to this machine's live sessions
-	// before any message row is read. Without it SQLite walks every stored
-	// message in the file, whichever machine it is for, on each report.
-	rows, err := s.db.Query(msgSelect+` JOIN sessions r ON r.id = m.recipient
-		WHERE NOT `+held+` AND r.node_id = ? AND r.harness <> 'bot' AND r.online = 1 AND `+states+` AND m.expires_at > ?
-		AND m.held_for_busy=0 AND m.batch_id=''
-		AND m.recipient IN (SELECT id FROM sessions WHERE node_id=? AND harness<>'bot' AND online=1)
-		ORDER BY m.urgent DESC, m.created_at, m.rowid`, append(args, nodeID, s.now().UnixNano(), nodeID)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []protocol.Message
-	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
-	filtered := out[:0]
-	for _, m := range out {
-		m, current, err := s.currentHandback(m)
-		if err != nil {
-			return nil, err
-		}
-		if !current {
-			continue
-		}
-		filtered = append(filtered, m)
-	}
-	return filtered, nil
-}
-
-func (s *Store) MarkDispatched(id string) error {
-	res, err := s.db.Exec(`UPDATE messages SET state = 'dispatched' WHERE id = ? AND state = 'stored'`, id)
-	if err == nil {
-		if n, _ := res.RowsAffected(); n == 1 {
-			s.Event("msg.dispatched", "", s.recipientOf(id), id, "")
-			s.logStep("msg.dispatched", id)
-		}
-	}
-	return err
-}
-
-// UnmarkDispatched puts a message back to stored when the write to the node
-// failed, so the next dispatch sends it again.
-func (s *Store) UnmarkDispatched(id string) {
-	s.db.Exec(`UPDATE messages SET state = 'stored' WHERE id = ? AND state = 'dispatched'`, id)
-}
-
-// ApplyDelivery records a daemon's report. A message that is already replied,
-// expired or failed keeps its state.
-func (s *Store) ApplyDelivery(id, state, detail string) error {
-	_, _, err := s.ApplyDeliveryReport(id, state, detail)
-	return err
-}
-
-// HoldDelivery records that Claude Code kept a delivered message for review.
-// It is not delivered, and it does not open a held ask:
-// the owner releases it in the Claude session, not at the gateway. A batch
-// carrier carries every original with it, so the whole batch is held. A later
-// delivered report is not a release and leaves the hold; ReleaseDelivery is.
-func (s *Store) HoldDelivery(id, detail string) error {
-	now := s.now().UnixNano()
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(`INSERT INTO deliveries (message_id, state, detail, at) VALUES (?,?,?,?)`,
-		id, protocol.StateHeldBySession, detail, now); err != nil {
-		return err
-	}
-	carrier, err := batchScope(tx, id)
-	if err != nil {
-		return err
-	}
-	var res sql.Result
-	if carrier {
-		res, err = tx.Exec(sqlHoldCarried,
-			id, protocol.StateHeldBySession)
-	} else {
-		res, err = tx.Exec(sqlHoldPlain,
-			protocol.StateHeldBySession, id)
-	}
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return reject("message is not waiting for a delivery report")
-	}
-	if carrier {
-		_, err = tx.Exec(sqlHoldRetries, id)
-	} else {
-		_, err = tx.Exec(`DELETE FROM delivery_retries WHERE message_id=?`, id)
-	}
-	if err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	s.Event("msg."+protocol.StateHeldBySession, "", s.recipientOf(id), id, detail)
-	s.logStep("msg."+protocol.StateHeldBySession, id, "detail", detail)
-	return nil
-}
-
-// ReleaseDelivery records that the owner released a held message in the
-// Claude session. It is the only report that moves a message out of
-// held_by_session; a late delivered report is a repeat, not a release. A
-// released batch carrier releases every original it carries.
-func (s *Store) ReleaseDelivery(id, detail string) error {
-	now := s.now().UnixNano()
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(`INSERT INTO deliveries (message_id, state, detail, at) VALUES (?,?,?,?)`,
-		id, protocol.StateDelivered, detail, now); err != nil {
-		return err
-	}
-	res, err := tx.Exec(`UPDATE messages SET state=? WHERE id=? AND state=?`,
-		protocol.StateDelivered, id, protocol.StateHeldBySession)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return reject("message is not held by the session")
-	}
-	carrier, err := batchScope(tx, id)
-	if err != nil {
-		return err
-	}
-	if carrier {
-		if _, err := tx.Exec(sqlReleaseCarried,
-			id, protocol.StateDelivered, protocol.StateHeldBySession); err != nil {
-			return err
-		}
-		_, err = tx.Exec(sqlReleaseRetries, id, id)
-	} else {
-		_, err = tx.Exec(`DELETE FROM delivery_retries WHERE message_id=?`, id)
-	}
-	if err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	s.Event("msg."+protocol.StateDelivered, "", s.recipientOf(id), id, detail)
-	s.logStep("msg."+protocol.StateDelivered, id, "detail", detail, "note", "released")
-	return nil
-}
-
-// ApplyDeliveryReport is ApplyDelivery that also returns the notice to the
-// sender, stored in the same transaction, when the report leaves the message
-// failed for good (W4.3), or delivers a request to a session that waits for
-// its user (decision 0057). The caller dispatches it.
-func (s *Store) ApplyDeliveryReport(id, state, detail string) (notice protocol.Message, noticed bool, err error) {
-	if state != protocol.StateDelivered && state != protocol.StateFailed && state != protocol.StateDispatched {
-		return notice, false, reject("delivery state must be dispatched, delivered or failed")
-	}
-	now := s.now().UnixNano()
-	tx, err := s.db.Begin()
-	if err != nil {
-		return notice, false, err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(`INSERT INTO deliveries (message_id, state, detail, at) VALUES (?,?,?,?)`, id, state, detail, now); err != nil {
-		return notice, false, err
-	}
-	// A held message moves only on ReleaseDelivery: a repeated delivered
-	// report is not a release and keeps the hold.
-	res, err := tx.Exec(`UPDATE messages SET state = ? WHERE id = ? AND state IN ('stored','dispatched')`, state, id)
-	if err != nil {
-		return notice, false, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return notice, false, err
-	}
-	if n == 1 {
-		if state == protocol.StateFailed && retryableFailure(detail) {
-			var attempts int
-			err = tx.QueryRow(`SELECT attempts FROM delivery_retries WHERE message_id=?`, id).Scan(&attempts)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return notice, false, err
-			}
-			attempts++
-			_, err = tx.Exec(`INSERT INTO delivery_retries(message_id,attempts,next_at) VALUES(?,?,?) ON CONFLICT(message_id) DO UPDATE SET attempts=excluded.attempts,next_at=excluded.next_at`, id, attempts, now+int64(retryDelay(attempts)))
-		} else if state != protocol.StateDispatched {
-			_, err = tx.Exec(`DELETE FROM delivery_retries WHERE message_id=?`, id)
-		}
-		if err != nil {
-			return notice, false, err
-		}
-		// A batch message reports for every original message it carries. A
-		// withdrawn original keeps its state.
-		if state == protocol.StateDelivered || state == protocol.StateFailed {
-			carrier, err := batchScope(tx, id)
-			if err != nil {
-				return notice, false, err
-			}
-			if carrier {
-				if _, err := tx.Exec(sqlReportCarried, id, state); err != nil {
-					return notice, false, err
-				}
-			}
-		}
-		// A failure that is not retried is final: tell the sender once.
-		if state == protocol.StateFailed && !retryableFailure(detail) {
-			if notice, noticed, err = s.failureNotice(tx, id, detail); err != nil {
-				return protocol.Message{}, false, err
-			}
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		return protocol.Message{}, false, err
-	}
-	// A report that kept the state is not news for the screens: a late
-	// delivered report must not turn a held message back to delivered.
-	if n == 1 {
-		s.Event("msg."+state, "", s.recipientOf(id), id, detail)
-	}
-	note := ""
-	if err == nil {
-		if n, _ := res.RowsAffected(); n == 0 {
-			note = "state_kept" // already replied, expired or failed
-		}
-	}
-	s.logStep("msg."+state, id, "detail", detail, "note", note)
-	if noticed {
-		s.logMessage(notice)
-	}
-	return notice, noticed, err
-}
-
-// heldExpiredDetail is what a sender reads when a message held by Claude Code
-// expired without a release. Claude Code writes no entry when it drops a held
-// message, so agent-net cannot claim it was seen.
-const heldExpiredDetail = "held by Claude Code and never released; it expired, so it may never have been seen"
-
-// Expire marks overdue undelivered messages expired and returns how many. A
-// message held by Claude Code has no other end: if the owner never releases it,
-// it expires like any other undelivered message.
-func (s *Store) Expire() (int, error) {
-	now := s.now().UnixNano()
-	// The failed branch starts from delivery_retries, which holds only the
-	// few messages waiting for a retry, so no branch scans messages.
-	rows, err := s.db.Query(sqlExpireDue, now, now)
-	if err != nil {
-		return 0, err
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, id := range ids {
-		expired, err := s.expireMessage(id, now)
-		if err != nil {
-			return n, err
-		}
-		if expired {
-			n++
-			s.Event("msg.expired", "", s.recipientOf(id), id, "")
-			s.logStep("msg.expired", id)
-		}
-	}
-
-	return n, nil
-}
-
 // CanSee tells whether a message involves a session of the node.
 func (s *Store) CanSee(nodeID string, m protocol.Message) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE node_id = ? AND id IN (?,?)`, nodeID, m.From, m.To).Scan(&n)
 	return n > 0, err
-}
-
-// Messages lists recent messages (newest first) that involve a session, or any
-// session of the node when sessionID is empty.
-func (s *Store) Messages(nodeID string, q protocol.QueryMessages) ([]protocol.Message, error) {
-	messages, _, err := s.MessagesPage(nodeID, q)
-	return messages, err
-}
-
-func (s *Store) MessagesPage(nodeID string, q protocol.QueryMessages) ([]protocol.Message, int, error) {
-	if q.Limit <= 0 || q.Limit > 200 {
-		q.Limit = 50
-	}
-	where := `(m.sender IN (SELECT id FROM sessions WHERE node_id = ?) OR m.recipient IN (SELECT id FROM sessions WHERE node_id = ?))`
-	args := []any{nodeID, nodeID}
-	withMatched := ""
-	joinMatched := ""
-	countQuery := `SELECT count(*) FROM messages m WHERE ` + where
-	if q.SessionID != "" {
-		owner, err := s.SessionNode(q.SessionID)
-		if err != nil {
-			return nil, 0, err
-		}
-		if owner != nodeID {
-			return nil, 0, reject("unknown session %q", q.SessionID)
-		}
-		if q.Peer != "" {
-			rows, err := s.db.Query(`SELECT id, name FROM sessions WHERE name <> ''`)
-			if err != nil {
-				return nil, 0, err
-			}
-			for rows.Next() {
-				var id, name string
-				if err := rows.Scan(&id, &name); err != nil {
-					rows.Close()
-					return nil, 0, err
-				}
-				if strings.EqualFold(name, q.Peer) {
-					q.PeerIDs = append(q.PeerIDs, id)
-				}
-			}
-			err = rows.Err()
-			rows.Close()
-			if err != nil {
-				return nil, 0, err
-			}
-		}
-		withMatched, args = sessionMessagesMatchedPeerSQL(q.SessionID, q.ConversationID, q.Peer, q.PeerIDs)
-		joinMatched = ` JOIN matched ON matched.rid = m.rowid`
-		where = `1 = 1`
-		countQuery = withMatched + ` SELECT count(*) FROM matched`
-	}
-	if q.ConversationID != "" && q.SessionID == "" {
-		where += ` AND m.conversation_id = ?`
-		args = append(args, q.ConversationID)
-	}
-	var total int
-	if err := s.db.QueryRowContext(context.Background(), countQuery, args...).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-	if q.Offset < 0 {
-		q.Offset = 0
-	}
-	args = append(args, q.Limit, q.Offset)
-	pageCTE := `WITH page(rid, created_at) AS MATERIALIZED (SELECT m.rowid, m.created_at FROM messages m` + joinMatched + ` WHERE ` + where + ` ORDER BY m.created_at DESC, m.rowid DESC LIMIT ? OFFSET ?)`
-	if withMatched != "" {
-		pageCTE = withMatched + `, page(rid, created_at) AS MATERIALIZED (SELECT m.rowid, m.created_at FROM messages m` + joinMatched + ` WHERE ` + where + ` ORDER BY m.created_at DESC, m.rowid DESC LIMIT ? OFFSET ?)`
-	}
-	rows, err := s.db.QueryContext(context.Background(), pageCTE+msgSelect+` JOIN page ON page.rid = m.rowid ORDER BY page.created_at DESC, page.rid DESC`, args...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	out := []protocol.Message{}
-	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
-			return nil, 0, err
-		}
-		out = append(out, m)
-	}
-	return out, total, rows.Err()
-}
-
-func sessionMessagesMatchedSQL(sessionID, conversationID string) (string, []any) {
-	return sessionMessagesMatchedPeerSQL(sessionID, conversationID, "", nil)
-}
-
-func sessionMessagesMatchedPeerSQL(sessionID, conversationID, peer string, peerIDs []string) (string, []any) {
-	query := `WITH matched(rid) AS (
-		SELECT rowid FROM messages WHERE sender = ?`
-	args := []any{sessionID}
-	if conversationID != "" {
-		query += ` AND conversation_id = ?`
-		args = append(args, conversationID)
-	}
-	if peer != "" {
-		ids, _ := json.Marshal(append(peerIDs, peer))
-		query += ` AND (sender IN (SELECT value FROM json_each(?)) OR recipient IN (SELECT value FROM json_each(?)))`
-		args = append(args, string(ids), string(ids))
-	}
-	query += ` UNION SELECT rowid FROM messages WHERE recipient = ?`
-	args = append(args, sessionID)
-	if conversationID != "" {
-		query += ` AND conversation_id = ?`
-		args = append(args, conversationID)
-	}
-	if peer != "" {
-		ids, _ := json.Marshal(append(peerIDs, peer))
-		query += ` AND (sender IN (SELECT value FROM json_each(?)) OR recipient IN (SELECT value FROM json_each(?)))`
-		args = append(args, string(ids), string(ids))
-	}
-	return query + `)`, args
-}
-
-// workerNoticeLifecycleSQL is true for a worker notice that carries no content
-// of its own: a start that is queued or has begun, or a start that never
-// became a worker, or a difficulty assessment. The list skips these messages
-// as rows and as activity, but the worker's conversation still shows them.
-// The generated worker_lifecycle column is the stored, indexed form of this
-// check; changing one means a new migration for the other.
-func workerNoticeLifecycleSQL(alias string) string {
-	return `(` + alias + `.body LIKE '[agent-net worker notice]%' AND (
-	instr(` + alias + `.body, char(10)||'status: started'||char(10)) > 0 OR
-	instr(` + alias + `.body, char(10)||'status: difficulty'||char(10)) > 0 OR
-	instr(` + alias + `.body, char(10)||'status: queued'||char(10)) > 0 OR
-	instr(` + alias + `.body, char(10)||'status: not started'||char(10)) > 0))`
-}
-
-// conversationsNormalWhere is the stored-row filter for one alias. It drops
-// empty conversation ids, worker lifecycle notices, and every conversation a
-// worker took part in (a worker message carries worker_side, and the whole
-// conversation groups under the worker row instead). The worker conversations
-// are found through messages_worker_conversations, so a page does not read the
-// message bodies.
-func conversationsNormalWhere(alias string) string {
-	return conversationsRowWhere(alias) + `
-		AND ` + alias + `.conversation_id NOT IN (
-			SELECT w.conversation_id FROM messages w INDEXED BY messages_worker_conversations
-			WHERE w.worker_side <> '')`
-}
-
-// conversationsRowWhere is the stored-row filter for the rows of a thread that
-// has already been classified: the page kept only normal threads, so the
-// conversation-wide worker test is settled and only the row flags remain.
-func conversationsRowWhere(alias string) string {
-	return alias + `.conversation_id <> '' AND ` + alias + `.worker_lifecycle = 0
-		AND ` + alias + `.worker_side = ''`
-}
-
-// conversationsPageSQL builds one keyset page of stored threads. It groups by
-// the stored pair_gid column, so messages_pair_gid supplies both the thread
-// order and the latest row of each page thread. The count and the flags read
-// only the page's thread ids, never the whole table, and no window function
-// walks every message. normalWhere filters alias m and systemWhere filters
-// alias b.
-func conversationsPageSQL(normalWhere, systemWhere, cursor string, limit int) (string, []any) {
-	// COUNT(*) OVER () counts the groups before the cursor and the limit, so
-	// the same scan that orders the page also supplies its total.
-	sqlText := `WITH page_groups AS MATERIALIZED (
-		SELECT m.pair_gid AS gid, MAX(m.created_at) AS last_at, COUNT(*) OVER () AS total
-		FROM messages m INDEXED BY messages_normal_threads WHERE ` + normalWhere + `
-		GROUP BY m.pair_gid
-	),
-	page AS (
-		SELECT gid, last_at, total FROM page_groups`
-	args := []any{}
-	if at, id, ok := parseConversationCursor(cursor); ok {
-		sqlText += ` WHERE last_at < ? OR (last_at = ? AND gid < ?)`
-		args = append(args, at, at, id)
-	}
-	sqlText += ` ORDER BY last_at DESC, gid DESC LIMIT ?),
-	latest AS MATERIALIZED (
-		SELECT p.gid,
-			(SELECT m.rowid FROM messages m INDEXED BY messages_normal_threads
-				WHERE m.pair_gid = p.gid AND m.created_at = p.last_at AND ` + conversationsRowWhere("m") + `
-				ORDER BY m.rowid DESC LIMIT 1) AS rid
-		FROM page p
-	),
-	totals AS MATERIALIZED (
-		SELECT m.pair_gid AS gid, COUNT(*) AS n, MAX(m.blocked) AS blocked,
-			MAX(CASE WHEN m.sender = 'agent-net' THEN 1 ELSE 0 END) AS system,
-			MAX(CASE WHEN m.owner_approved <> 0
-				OR EXISTS (SELECT 1 FROM sessions o WHERE o.id = m.sender AND o.harness = 'owner')
-				THEN 1 ELSE 0 END) AS direct_owner
-		FROM page p
-		CROSS JOIN messages m INDEXED BY messages_normal_threads ON m.pair_gid = p.gid
-		WHERE ` + conversationsRowWhere("m") + `
-		GROUP BY m.pair_gid
-	),
-	sys AS MATERIALIZED (
-		SELECT p.gid,
-			(SELECT b.body FROM messages b INDEXED BY messages_normal_threads
-				WHERE b.pair_gid = p.gid AND b.sender = 'agent-net'
-				AND ` + systemWhere + ` ORDER BY b.created_at DESC, b.rowid DESC LIMIT 1) AS body,
-			(SELECT b.recipient FROM messages b INDEXED BY messages_normal_threads
-				WHERE b.pair_gid = p.gid AND b.sender = 'agent-net'
-				AND ` + systemWhere + ` ORDER BY b.created_at DESC, b.rowid DESC LIMIT 1) AS recipient
-		FROM page p
-		WHERE p.gid IN (SELECT gid FROM totals WHERE system <> 0)
-	)
-	SELECT p.gid, p.last_at, m.id, m.sender, m.recipient, m.body, m.state, m.sender_cto, m.type, t.n,
-		COALESCE(fs.name,''),
-		COALESCE(rs.name,''),
-		COALESCE(fs.harness, ''), COALESCE(rs.harness, ''),
-		CASE WHEN t.direct_owner <> 0 THEN 1 ELSE 0 END, t.blocked, t.system,
-		COALESCE(s.body, ''), COALESCE(s.recipient, ''), p.total
-	FROM page p
-	JOIN latest l ON l.gid = p.gid
-	JOIN messages m ON m.rowid = l.rid
-	JOIN totals t ON t.gid = p.gid
-	LEFT JOIN sys s ON s.gid = p.gid
-	LEFT JOIN sessions fs ON fs.id = m.sender
-	LEFT JOIN sessions rs ON rs.id = m.recipient
-	ORDER BY p.last_at DESC, p.gid DESC`
-	return sqlText, append(args, limit)
-}
-
-// conversationsWorkerPageSQL builds one keyset page of worker threads. A
-// worker's messages carry its id in worker_side, so the page walks
-// messages_worker_side in worker order: one index-only pass groups the whole
-// history, and only the latest message of each page row is read from the
-// table for its body. The activity count and the blocked flag come from the
-// same index, never from a body.
-func conversationsWorkerPageSQL(cursor string, limit int) (string, []any) {
-	sqlText := `WITH grp AS MATERIALIZED (
-		SELECT m.worker_side AS sid,
-			MAX(CASE WHEN m.worker_lifecycle = 0 THEN m.created_at END) AS last_at
-		FROM messages m INDEXED BY messages_worker_side
-		WHERE m.worker_side <> '' AND m.conversation_id <> ''
-		GROUP BY m.worker_side
-	),
-	counted AS MATERIALIZED (
-		SELECT 'worker:' || sid AS gid, sid, last_at, COUNT(*) OVER () AS total
-		FROM grp WHERE last_at IS NOT NULL
-	),
-	page AS (
-		SELECT gid, sid, last_at, total FROM counted`
-	args := []any{}
-	if at, id, ok := parseConversationCursor(cursor); ok {
-		sqlText += ` WHERE last_at < ? OR (last_at = ? AND gid < ?)`
-		args = append(args, at, at, id)
-	}
-	sqlText += ` ORDER BY last_at DESC, gid DESC LIMIT ?),
-	latest AS MATERIALIZED (
-		SELECT p.gid, p.last_at, p.total,
-			(SELECT m.rowid FROM messages m INDEXED BY messages_worker_side
-				WHERE m.worker_side = p.sid AND m.conversation_id <> ''
-					AND m.worker_lifecycle = 0
-				ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS rid,
-			(SELECT COUNT(*) FROM messages m INDEXED BY messages_worker_side
-				WHERE m.worker_side = p.sid AND m.conversation_id <> ''
-					AND m.worker_lifecycle = 0) AS n,
-			(SELECT MAX(m.blocked) FROM messages m INDEXED BY messages_worker_side
-				WHERE m.worker_side = p.sid AND m.conversation_id <> '') AS blocked
-		FROM page p
-	)
-	SELECT p.gid, p.last_at, m.id, m.sender, m.recipient, m.body, m.state, m.sender_cto, m.type, p.n,
-		COALESCE(fs.name,''),
-		COALESCE(rs.name,''),
-		COALESCE(fs.harness, ''), COALESCE(rs.harness, ''), 0,
-		CASE WHEN p.blocked <> 0 THEN 1 ELSE 0 END, 0, '', '', p.total
-	FROM latest p
-	JOIN messages m ON m.rowid = p.rid
-	LEFT JOIN sessions fs ON fs.id = m.sender
-	LEFT JOIN sessions rs ON rs.id = m.recipient
-	ORDER BY p.last_at DESC, p.gid DESC`
-	return sqlText, append(args, limit)
-}
-
-// conversationsWorkerCountSQL counts the worker threads with activity. It runs
-// only at a cursor boundary where the page query returned no row to carry its
-// total.
-const conversationsWorkerCountSQL = `SELECT COUNT(*) FROM (
-	SELECT m.worker_side FROM messages m INDEXED BY messages_worker_side
-	WHERE m.worker_side <> '' AND m.conversation_id <> '' AND m.worker_lifecycle = 0
-	GROUP BY m.worker_side)`
-
-// ConversationsPage lists every stored thread on the gateway, newest activity
-// first, with a keyset cursor. The caller is the owner, so it is not limited to
-// one machine's sessions (docs/security.md). Peer threads group by pair_gid
-// through messages_pair_gid. Workers are grouped under "worker:<session>" and
-// read through the sender and recipient indexes, so a worker with a started, a
-// task and a hand-back notice has one row, not three. The gateway does the
-// grouping and filtering, never the screen.
-func (s *Store) ConversationsPage(q protocol.QueryConversations) (protocol.ConversationPage, error) {
-	page := protocol.ConversationPage{Conversations: []protocol.ConversationView{}}
-	if q.Limit <= 0 || q.Limit > 500 {
-		q.Limit = 50
-	}
-	// Read the version before the rows. A write that lands between the two is
-	// then newer than the version the caller keeps, so the next poll reads
-	// again instead of keeping rows that miss it.
-	version := s.conversationsVersion()
-	page.Version = version
-	if q.IfVersion != 0 && q.Cursor == "" && q.IfVersion == version {
-		return protocol.ConversationPage{Version: version, NotModified: true}, nil
-	}
-	normalWhere := conversationsNormalWhere("m")
-	sqlText, args := conversationsPageSQL(normalWhere, conversationsNormalWhere("b"), q.Cursor, q.Limit+1)
-	normal, total, err := s.scanConversations(sqlText, args...)
-	if err != nil {
-		return page, err
-	}
-	page.Total = total
-	if total == 0 && q.Cursor != "" {
-		// The normal page ended before the worker rows did, so no row carried
-		// the thread count. Ask for it once, only on that boundary.
-		countSQL := `SELECT COUNT(DISTINCT m.pair_gid) FROM messages m INDEXED BY messages_pair_gid WHERE ` + normalWhere
-		if err := s.db.QueryRow(countSQL).Scan(&page.Total); err != nil {
-			return page, err
-		}
-	}
-	// The burst spread reads every message of every row on the page. The list
-	// row does not need it, and a TUI page holds hundreds of rows, so the lite
-	// read leaves it out.
-	if !q.Lite {
-		if err := s.fillHourlySpread(normal, conversationsRowWhere("m")); err != nil {
-			return page, err
-		}
-	}
-	rows := normal
-
-	workerSQL, wargs := conversationsWorkerPageSQL(q.Cursor, q.Limit+1)
-	workerRows, workerTotal, err := s.scanConversations(workerSQL, wargs...)
-	if err != nil {
-		return page, err
-	}
-	if len(workerRows) == 0 && q.Cursor != "" {
-		// Same boundary as the normal page: no worker row carried the total.
-		if err := s.db.QueryRow(conversationsWorkerCountSQL).Scan(&workerTotal); err != nil {
-			return page, err
-		}
-	}
-	page.Total += workerTotal
-	if err := s.fillWorkerRows(workerRows); err != nil {
-		return page, err
-	}
-	rows = append(rows, workerRows...)
-	if q.Lite {
-		shortenConversationRows(rows)
-	}
-
-	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i].At.Equal(rows[j].At) {
-			return rows[i].ID > rows[j].ID
-		}
-		return rows[i].At.After(rows[j].At)
-	})
-	if len(rows) > q.Limit {
-		rows = rows[:q.Limit]
-		last := rows[len(rows)-1]
-		page.Next = fmt.Sprintf("%d|%s", last.At.UnixNano(), last.ID)
-	}
-	page.Conversations = rows
-	return page, nil
 }
 
 // conversationsVersion moves whenever a write can change the list: a message
@@ -2913,288 +2160,6 @@ func newConversationEpoch() uint32 {
 	return conversationEpochBase + conversationEpochSeq.Add(1)
 }
 
-// conversationListRunes is how much of a last line a list row keeps. The row
-// clips the text to the panel anyway, and the full line is one keystroke away
-// in the conversation the thread opens.
-const conversationListRunes = 100
-
-// shortenConversationRows cuts the long text a list row never draws in full.
-func shortenConversationRows(rows []protocol.ConversationView) {
-	for i := range rows {
-		rows[i].LastLine = cutRunes(rows[i].LastLine, conversationListRunes)
-		rows[i].SystemLine = cutRunes(rows[i].SystemLine, conversationListRunes)
-		rows[i].Task = cutRunes(rows[i].Task, conversationListRunes)
-	}
-}
-
-func cutRunes(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n-1]) + "…"
-}
-
-// scanConversations reads the rows both conversation queries select. The last
-// column is the total number of grouped rows, which the page query counts in
-// the same pass as the groups; the worker query passes 0.
-func (s *Store) scanConversations(sqlText string, args ...any) ([]protocol.ConversationView, int, error) {
-	rows, err := s.db.QueryContext(context.Background(), sqlText, args...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	out := []protocol.ConversationView{}
-	var total int
-	for rows.Next() {
-		var v protocol.ConversationView
-		var at int64
-		var senderCTO, ownerNamed, blocked, system int
-		var typ string
-		if err := rows.Scan(&v.ID, &at, &v.LastMessageID, &v.From, &v.To, &v.LastLine, &v.State,
-			&senderCTO, &typ, &v.Count, &v.FromName, &v.ToName,
-			&v.FromHarness, &v.ToHarness, &ownerNamed, &blocked, &system, &v.SystemLine, &v.SystemTo,
-			&total); err != nil {
-			return nil, 0, err
-		}
-		v.Type = typ
-		v.At = time.Unix(0, at).UTC()
-		v.LastLine = conversationLine(v.LastLine)
-		v.SystemLine = conversationLine(v.SystemLine)
-		v.FromCTO = senderCTO != 0
-		v.OwnerNamed = ownerNamed != 0
-		v.Blocked = blocked != 0
-		v.System = system != 0
-		out = append(out, v)
-	}
-	return out, total, rows.Err()
-}
-
-// fillHourlySpread sets PeakHour and MedianHour on each row. The Messages tab
-// marks a burst when a thread's busiest hour holds at least 20 messages and is
-// more than three times its median hourly count. One read for the whole page,
-// never one per row.
-func (s *Store) fillHourlySpread(rows []protocol.ConversationView, rowWhere string) error {
-	if len(rows) == 0 {
-		return nil
-	}
-	ids := make([]string, 0, len(rows))
-	seen := map[string]bool{}
-	for _, r := range rows {
-		if r.ID == "" || seen[r.ID] {
-			continue
-		}
-		seen[r.ID] = true
-		ids = append(ids, r.ID)
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	values := strings.TrimSuffix(strings.Repeat("(?),", len(ids)), ",")
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
-	// created_at is nanoseconds; an hour is 3.6e12 of them. pair_gid carries
-	// the pair or conversation id, so the spread is over the same group the
-	// row shows. The join seeks each page thread on the index; the IN-list form
-	// made SQLite sort every match in a temporary tree.
-	query := `WITH ids(gid) AS (VALUES ` + values + `)
-		SELECT m.pair_gid, m.created_at / 3600000000000 AS hour, COUNT(*)
-		FROM ids JOIN messages m INDEXED BY messages_normal_threads ON m.pair_gid = ids.gid
-		WHERE ` + rowWhere + `
-		GROUP BY m.pair_gid, hour`
-	got, err := s.db.Query(query, args...)
-	if err != nil {
-		return err
-	}
-	defer got.Close()
-	counts := map[string][]int{}
-	for got.Next() {
-		var id string
-		var hour, n int64
-		if err := got.Scan(&id, &hour, &n); err != nil {
-			return err
-		}
-		counts[id] = append(counts[id], int(n))
-	}
-	if err := got.Err(); err != nil {
-		return err
-	}
-	for i := range rows {
-		hours := counts[rows[i].ID]
-		rows[i].PeakHour, rows[i].MedianHour = hourlySpread(hours)
-	}
-	return nil
-}
-
-// hourlySpread returns the busiest hour's count and the median hourly count.
-func hourlySpread(hours []int) (peak, median int) {
-	if len(hours) == 0 {
-		return 0, 0
-	}
-	sorted := append([]int(nil), hours...)
-	sort.Ints(sorted)
-	peak = sorted[len(sorted)-1]
-	mid := len(sorted) / 2
-	if len(sorted)%2 == 1 {
-		median = sorted[mid]
-	} else {
-		median = (sorted[mid-1] + sorted[mid]) / 2
-	}
-	return peak, median
-}
-
-// fillWorkerRows fills the caller and task of the worker rows of one page. It
-// reads the first task message of every worker, the worker records and the
-// caller names in three reads, never two per row.
-func (s *Store) fillWorkerRows(rows []protocol.ConversationView) error {
-	var sessions []string
-	seen := map[string]bool{}
-	for i := range rows {
-		session, ok := strings.CutPrefix(rows[i].ID, "worker:")
-		if !ok || session == "" || seen[session] {
-			continue
-		}
-		seen[session] = true
-		sessions = append(sessions, session)
-	}
-	if len(sessions) == 0 {
-		return nil
-	}
-	args := make([]any, len(sessions))
-	for i, session := range sessions {
-		args[i] = session
-	}
-	values := strings.TrimSuffix(strings.Repeat("(?),", len(sessions)), ",")
-	type firstTask struct{ caller, body string }
-	first := map[string]firstTask{}
-	got, err := s.db.Query(`SELECT f.recipient, f.sender, m.body FROM (
-		SELECT m.recipient AS recipient, m.sender AS sender, m.rowid AS rid,
-			ROW_NUMBER() OVER (PARTITION BY m.recipient ORDER BY m.created_at ASC, m.rowid ASC) AS rn
-		FROM messages m
-		WHERE m.recipient IN (`+values+`) AND m.conversation_id <> '' AND NOT `+workerNoticeLifecycleSQL("m")+`
-	) f JOIN messages m ON m.rowid = f.rid WHERE f.rn = 1`, args...)
-	if err != nil {
-		return err
-	}
-	for got.Next() {
-		var session string
-		var t firstTask
-		if err := got.Scan(&session, &t.caller, &t.body); err != nil {
-			got.Close()
-			return err
-		}
-		first[session] = t
-	}
-	if err := got.Err(); err != nil {
-		got.Close()
-		return err
-	}
-	got.Close()
-
-	type workerFact struct{ owner, task, name string }
-	facts := map[string]workerFact{}
-	got, err = s.db.Query(`SELECT s.id, COALESCE(json_extract(s.worker,'$.owner'),''),
-		COALESCE(json_extract(s.worker,'$.task'),''), COALESCE(s.name,'')
-		FROM sessions s WHERE s.id IN (`+values+`)`, args...)
-	if err != nil {
-		return err
-	}
-	for got.Next() {
-		var session string
-		var f workerFact
-		if err := got.Scan(&session, &f.owner, &f.task, &f.name); err != nil {
-			got.Close()
-			return err
-		}
-		facts[session] = f
-	}
-	if err := got.Err(); err != nil {
-		got.Close()
-		return err
-	}
-	got.Close()
-
-	// The caller name comes from the session record; the owner's does too when
-	// the task message is gone. One read for both sets.
-	names := map[string]string{}
-	var nameIDs []string
-	for _, session := range sessions {
-		if caller := first[session].caller; caller != "" {
-			nameIDs = append(nameIDs, caller)
-		}
-		if owner := facts[session].owner; owner != "" {
-			nameIDs = append(nameIDs, owner)
-		}
-	}
-	if len(nameIDs) > 0 {
-		nameArgs := make([]any, len(nameIDs))
-		for i, id := range nameIDs {
-			nameArgs[i] = id
-		}
-		nameValues := strings.TrimSuffix(strings.Repeat("(?),", len(nameIDs)), ",")
-		got, err = s.db.Query(`SELECT s.id, COALESCE(s.name,'')
-			FROM sessions s
-			WHERE s.id IN (`+nameValues+`)`, nameArgs...)
-		if err != nil {
-			return err
-		}
-		for got.Next() {
-			var id, name string
-			if err := got.Scan(&id, &name); err != nil {
-				got.Close()
-				return err
-			}
-			names[id] = name
-		}
-		if err := got.Err(); err != nil {
-			got.Close()
-			return err
-		}
-		got.Close()
-	}
-
-	for i := range rows {
-		session, ok := strings.CutPrefix(rows[i].ID, "worker:")
-		if !ok {
-			continue
-		}
-		rows[i].WorkerSession = session
-		caller, body := first[session].caller, first[session].body
-		if body != "" {
-			rows[i].Task = conversationLine(protocol.WorkerTaskSummary(body))
-		}
-		if caller != "" {
-			rows[i].WorkerOwner = caller
-			rows[i].From = caller
-			rows[i].To = session
-			if name := names[caller]; name != "" {
-				rows[i].FromName = name
-			}
-		}
-		if rows[i].Task != "" && rows[i].WorkerOwner != "" {
-			continue
-		}
-		f := facts[session]
-		if f.name == "" && f.owner == "" && f.task == "" {
-			continue
-		}
-		if rows[i].Task == "" {
-			rows[i].Task = conversationLine(f.task)
-		}
-		if rows[i].WorkerOwner == "" && f.owner != "" {
-			rows[i].WorkerOwner = f.owner
-			rows[i].From = f.owner
-			rows[i].To = session
-			if name := names[f.owner]; name != "" {
-				rows[i].FromName = name
-			}
-		}
-	}
-	return nil
-}
-
 // displayName is the name the screen would draw for a session, or empty when
 // its record is gone.
 func (s *Store) displayName(id string) string {
@@ -3206,75 +2171,6 @@ func (s *Store) displayName(id string) string {
 	return name
 }
 
-// ConversationMessages returns every stored message of one conversation,
-// newest first. A "worker:<session>" ID returns every message that involves
-// that worker, including the lifecycle notices the list hides. The caller is
-// the owner, so it is not limited to one machine's sessions. Agents keep the
-// node-scoped MessagesPage read.
-func (s *Store) ConversationMessages(conversationID string, limit int) ([]protocol.Message, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 200
-	}
-	sqlText := msgSelect + `
-		WHERE m.conversation_id = ? ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?`
-	args := []any{conversationID, limit}
-	if session, ok := strings.CutPrefix(conversationID, "worker:"); ok && session != "" {
-		sqlText = msgSelect + `
-			WHERE m.sender = ? OR m.recipient = ? ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?`
-		args = []any{session, session, limit}
-	} else if strings.HasPrefix(conversationID, "pair:") {
-		sqlText = msgSelect + `
-			WHERE m.pair_gid = ? ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?`
-		args = []any{conversationID, limit}
-	}
-	rows, err := s.db.QueryContext(context.Background(), sqlText, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []protocol.Message{}
-	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
-}
-
-// parseConversationCursor reads the Next value of a page.
-func parseConversationCursor(cursor string) (int64, string, bool) {
-	at, id, ok := strings.Cut(cursor, "|")
-	if !ok || id == "" {
-		return 0, "", false
-	}
-	n, err := strconv.ParseInt(at, 10, 64)
-	if err != nil {
-		return 0, "", false
-	}
-	return n, id, true
-}
-
-// conversationLine keeps the first line of a body for a list row: no control
-// characters, no line break, and at most 200 characters.
-func conversationLine(body string) string {
-	line, _, _ := strings.Cut(body, "\n")
-	line = strings.Map(func(r rune) rune {
-		switch {
-		case r == '\r' || r == '\t':
-			return ' '
-		case unicode.IsControl(r), unicode.Is(unicode.Cf, r):
-			return -1
-		}
-		return r
-	}, strings.TrimSpace(line))
-	if r := []rune(line); len(r) > 200 {
-		line = string(r[:199]) + "…"
-	}
-	return line
-}
-
 // SetAllOffline is run at start: no daemon is connected to a new process.
 func (s *Store) SetAllOffline() error {
 	_, err := s.db.Exec(`UPDATE sessions SET online = 0`)
@@ -3283,138 +2179,15 @@ func (s *Store) SetAllOffline() error {
 
 func boolInt(b bool) int { return org.BoolInt(b) }
 
-// Statements the plan test explains. Each must search by key and never scan
-// messages (audit P6).
-const (
-	// +state keeps the state filter out of index choice. Without it the planner
-	// prefers messages_state, which reads every delivered message, over the
-	// batch or id lookup that the statement is written for.
-	sqlReplyBatch  = `UPDATE messages SET state=? WHERE batch_id=? AND batch_id<>'' AND +state IN ('stored','dispatched','delivered','held_by_session')`
-	sqlHoldCarried = `WITH RECURSIVE carried(id) AS (
-			SELECT ?
-			UNION
-			SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>''
-		) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND +state IN ('stored','dispatched','delivered')`
-	sqlHoldPlain   = `UPDATE messages SET state=? WHERE id=? AND state IN ('stored','dispatched','delivered')`
-	sqlHoldRetries = `DELETE FROM delivery_retries WHERE message_id IN (
-			WITH RECURSIVE carried(id) AS (SELECT ? UNION SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>'')
-			SELECT id FROM carried)`
-	sqlReleaseCarried = `WITH RECURSIVE carried(id) AS (
-			SELECT id FROM messages WHERE batch_id=? AND batch_id<>''
-			UNION
-			SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>''
-		) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND +state=?`
-	sqlReleaseRetries = `DELETE FROM delivery_retries WHERE message_id IN (
-			WITH RECURSIVE carried(id) AS (SELECT ? UNION SELECT id FROM messages WHERE batch_id=? AND batch_id<>''
-				UNION SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>'')
-			SELECT id FROM carried)`
-	sqlReportCarried = `WITH RECURSIVE carried(id) AS (
-					SELECT id FROM messages WHERE batch_id=? AND batch_id<>''
-					UNION
-					SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>''
-				) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND +state IN ('stored','dispatched','failed')`
-	sqlExpireHeldNoteCarried = `INSERT INTO deliveries (message_id, state, detail, at)
-				SELECT m.id, ?, ?, ? FROM messages m
-				WHERE (m.id = ? OR (m.batch_id = ? AND m.batch_id <> '')) AND +m.state = ?
-					AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id = m.id AND d.state = ?)`
-	sqlExpireOriginals = `UPDATE messages SET state='expired' WHERE batch_id=? AND batch_id<>'' AND +state IN ('stored','dispatched','failed','held_by_session')`
-	sqlStalledReset    = `UPDATE sessions SET stalled_since=0
+// sqlStalledReset is the sessions-domain statement that clears a stall mark. It
+// reads messages and delivery_retries in its two guards, so it moves with the
+// sessions slice, not this one. The plan test reads its text here.
+const sqlStalledReset = `UPDATE sessions SET stalled_since=0
 		WHERE id=? AND stalled_since>0 AND (worker<>'' OR waiting<>''
 		OR harness_activity / 1000000000 > stalled_since
 		OR (status<>'busy'
 		AND NOT EXISTS (SELECT 1 FROM messages m INDEXED BY messages_waiting WHERE m.recipient=? AND m.state IN ('stored','dispatched'))
 		AND NOT EXISTS (SELECT 1 FROM delivery_retries r CROSS JOIN messages m ON m.id=r.message_id WHERE m.recipient=? AND m.state='failed')))`
-	sqlExpireDue = `SELECT id FROM messages WHERE state IN ('stored','dispatched','held','held_by_session') AND expires_at <= ? AND NOT EXISTS (SELECT 1 FROM sessions r WHERE r.id=messages.recipient AND r.harness='bot' AND messages.state='stored')
-		UNION
-		SELECT m.id FROM delivery_retries r CROSS JOIN messages m ON m.id=r.message_id WHERE m.state='failed' AND m.expires_at <= ?`
-)
-
-// batchScope skips the recursive walk for ordinary messages.
-func batchScope(q interface {
-	QueryRow(string, ...any) *sql.Row
-}, id string) (carrier bool, err error) {
-	err = q.QueryRow(`SELECT batch_json<>'' FROM messages WHERE id=?`, id).Scan(&carrier)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return carrier, err
-}
-
-func (s *Store) expireMessage(id string, now int64) (bool, error) {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
-	m, ok, err := s.message(tx, "m.id=?", id)
-	if err != nil || !ok {
-		return false, err
-	}
-	carrier := len(m.Batch) > 0
-	if m.State == protocol.StateHeldBySession {
-		// Keep why it ended: a held message may never have been seen, and the
-		// sender reads that detail in its own list.
-		if carrier {
-			_, err = tx.Exec(sqlExpireHeldNoteCarried,
-				protocol.StateExpired, heldExpiredDetail, now, id, id,
-				protocol.StateHeldBySession, protocol.StateExpired)
-		} else {
-			_, err = tx.Exec(`INSERT INTO deliveries (message_id, state, detail, at)
-				SELECT m.id, ?, ?, ? FROM messages m
-				WHERE m.id = ? AND m.state = ?
-					AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id = m.id AND d.state = ?)`,
-				protocol.StateExpired, heldExpiredDetail, now, id,
-				protocol.StateHeldBySession, protocol.StateExpired)
-		}
-		if err != nil {
-			return false, err
-		}
-	}
-	res, err := tx.Exec(`UPDATE messages SET state='expired' WHERE id=? AND (state IN ('stored','dispatched','held','held_by_session') OR (state='failed' AND EXISTS (SELECT 1 FROM delivery_retries WHERE message_id=messages.id))) AND expires_at<=?`, id, now)
-	if err != nil {
-		return false, err
-	}
-	count, err := res.RowsAffected()
-	if err != nil || count == 0 {
-		return false, err
-	}
-	// The originals of a batch expire with it.
-	if carrier {
-		if _, err = tx.Exec(sqlExpireOriginals, id); err != nil {
-			return false, err
-		}
-	}
-	if _, err = tx.Exec(`DELETE FROM delivery_retries WHERE message_id=?`, id); err != nil {
-		return false, err
-	}
-	var notice protocol.Message
-	noticed := false
-	if m.State == protocol.StateHeld {
-		// The held path answers the sender with its own reply.
-		var holdKind string
-		if err = tx.QueryRow(`SELECT hold_kind FROM messages WHERE id=?`, m.ID).Scan(&holdKind); err != nil {
-			return false, err
-		}
-		if holdKind != "" {
-			if err = s.heldReply(tx, m, "your request expired while waiting for the CTO rate window", "expired"); err != nil {
-				return false, err
-			}
-		} else {
-			if err = s.heldReply(tx, m, "your request expired while awaiting your user", "expired"); err != nil {
-				return false, err
-			}
-		}
-	} else if notice, noticed, err = s.expiryNotice(tx, m); err != nil {
-		return false, err
-	}
-	if err = tx.Commit(); err != nil {
-		return false, err
-	}
-	if noticed {
-		s.logMessage(notice)
-	}
-	return true, nil
-}
 
 // graphExclusion distinguishes older daemons from an eligible checked root.
 func graphExclusion(excluded, checked bool) int {
@@ -3489,17 +2262,4 @@ func sessionNameQuery(nodeID, sessionID string, in protocol.SessionInfo) (string
 		args = append(args, nodeID, in.PID)
 	}
 	return query + `)`, args
-}
-
-// heldReply writes a gateway-generated response in the same transaction as the decision.
-func (s *Store) heldReply(tx *sql.Tx, m protocol.Message, body, reason string) error {
-	now := s.now()
-	id := protocol.NewID("m")
-	_, err := tx.Exec(`INSERT INTO messages (id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state,sender_cto) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0)`,
-		id, m.ConversationID, m.ID, m.To, m.From, protocol.TypeReply, body, m.Hop+1, "held-"+reason+"-"+m.ID, now.UnixNano(), now.Add(protocol.DefaultTTL).UnixNano(), protocol.StateStored)
-	if err != nil {
-		return err
-	}
-	s.event(tx, "msg.stored", "", m.To, id, "type=reply")
-	return nil
 }

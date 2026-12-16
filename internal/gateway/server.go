@@ -21,6 +21,7 @@ import (
 
 	"github.com/coder/websocket"
 	delegated "github.com/niparis/agent-net/internal/authority"
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/funnel"
 	"github.com/niparis/agent-net/internal/linkkeepalive"
@@ -2231,13 +2232,12 @@ func (g *Gateway) sendDeliverWith(ctx context.Context, nodeID string, m protocol
 	}
 	// Claim a due retry atomically, so concurrent ticks cannot resend it.
 	if m.State == protocol.StateFailed {
-		res, err := g.store.db.Exec(`UPDATE messages SET state='dispatched' WHERE id=? AND state='failed' AND expires_at>? AND EXISTS (SELECT 1 FROM delivery_retries WHERE message_id=messages.id AND next_at<=?)`, m.ID, g.store.now().UnixNano(), g.store.now().UnixNano())
+		n, err := dbmessages.ClaimRetry(g.store.db, m.ID, g.store.now().UnixNano())
 		if err != nil {
 			g.logLine("error", "where", "claim retry", "err", err)
 			return
 		}
-		n, err := res.RowsAffected()
-		if err != nil || n != 1 {
+		if n != 1 {
 			return
 		}
 	}
@@ -2249,7 +2249,7 @@ func (g *Gateway) sendDeliverWith(ctx context.Context, nodeID string, m protocol
 	}
 	if err := nc.write(ctx, frame); err != nil {
 		if m.State == protocol.StateFailed {
-			_, _ = g.store.db.Exec(`UPDATE messages SET state='failed' WHERE id=? AND state='dispatched'`, m.ID)
+			_ = dbmessages.FailClaimedRetry(g.store.db, m.ID)
 		} else {
 			g.store.UnmarkDispatched(m.ID)
 		}

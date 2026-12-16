@@ -12,6 +12,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 	"github.com/niparis/agent-net/internal/settingsview"
@@ -389,7 +390,7 @@ func (g *Gateway) botMessageRow(m protocol.Message) map[string]any {
 	return map[string]any{"id": m.ID, "conversation": m.ConversationID, "from": botRef{m.From, from}, "to": botRef{m.To, to}, "type": m.Type, "state": m.State, "time": m.CreatedAt.UTC().Format(time.RFC3339), "text": text, "truncated": truncated}
 }
 func (g *Gateway) botMarkRead(sid, id string) error {
-	_, err := g.store.db.Exec(`UPDATE messages SET state='delivered' WHERE id=? AND recipient=? AND state='stored'`, id, sid)
+	err := dbmessages.MarkDeliveredToRecipient(g.store.db, id, sid)
 	return err
 }
 func (g *Gateway) botMessages(sid string, in map[string]any) (any, error) {

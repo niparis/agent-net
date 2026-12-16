@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
@@ -109,9 +110,7 @@ func (s *Store) ownerBlocked(id string) (bool, error) {
 }
 
 func (s *Store) checkMessageCount(id string) (int, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE (sender=? OR recipient=?) AND sender<>'agent-net'`, id, id).Scan(&n)
-	return n, err
+	return dbmessages.CountSessionMessages(s.db, id)
 }
 
 // agentNode is the graph node a session speaks for. It is the project the
@@ -320,9 +319,7 @@ func (s *Store) storeCheck(a protocol.AgentView, day string, count, more int, no
 		Type: protocol.TypeNotification, Body: idleCheckBody,
 		IdempotencyKey: fmt.Sprintf("check:%s:%s:%d", a.SessionID, day, count),
 		CreatedAt:      now.UTC(), ExpiresAt: now.Add(protocol.DefaultTTL).UTC(), State: protocol.StateStored}
-	if _, err = tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
-		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body,
-		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State); err != nil {
+	if err = dbmessages.InsertNotification(tx, m); err != nil {
 		return protocol.Message{}, err
 	}
 	if _, err = tx.Exec(`UPDATE sessions SET check_active=?,check_waiting=1,check_more=?,check_day=?,check_day_count=?,check_task_hash=? WHERE id=?`,
@@ -490,9 +487,7 @@ func (s *Store) answerCheck(sessionID, task string, reported *protocol.Waiting) 
 		}
 		defer tx.Rollback()
 		if wake {
-			if _, err = tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
-				VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body,
-				m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State); err != nil {
+			if err = dbmessages.InsertNotification(tx, m); err != nil {
 				return err
 			}
 			s.event(tx, "msg.stored", "", m.From, m.ID, "type=notification by=agent-net wake")
@@ -563,10 +558,11 @@ func (s *Store) checkInboxItem(sessionID, node, text string) error {
 
 // checkCounts adds the idle check figures to the operator counts.
 func (s *Store) checkCounts(c *protocol.SessionCounts) error {
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE sender='agent-net' AND idem_key GLOB 'check:*'`).
-		Scan(&c.ChecksSent); err != nil {
+	n, err := dbmessages.CountChecksSent(s.db)
+	if err != nil {
 		return err
 	}
+	c.ChecksSent = n
 	return s.db.QueryRow(`SELECT COALESCE(SUM(wake_day_count),0) FROM sessions WHERE wake_day=?`,
 		s.now().UTC().Format(idleCheckDay)).Scan(&c.WakeUpsToday)
 }

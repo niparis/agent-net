@@ -3,6 +3,7 @@ package gateway
 import (
 	"database/sql"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -166,8 +167,7 @@ func resetStoppedMergerTasks(tx *sql.Tx, project string) error {
 // expireStepNotices expires the queued notices of the tasks that match where,
 // an expression over the aliases t (the task) and c (its change).
 func expireStepNotices(tx *sql.Tx, where string, args ...any) error {
-	_, err := tx.Exec(`UPDATE messages SET state='expired' WHERE state IN ('stored','dispatched','failed') AND id IN
- (SELECT d.value FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id JOIN json_each(t.notices) d WHERE `+where+`)`, args...)
+	err := dbmessages.ExpireStepNotices(tx, where, args...)
 	return err
 }
 

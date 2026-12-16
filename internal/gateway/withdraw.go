@@ -5,13 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 )
-
-// Undelivered states: a message in one of them has not reached the recipient's
-// harness, so its sender or the owner may take it back. A held request is
-// still undelivered: it waits for the owner's answer.
-const withdrawableStates = `('stored','dispatched','held','failed')`
 
 // Withdraw takes back one undelivered message. A session may withdraw its own
 // message; an owner session and the CTO may withdraw any undelivered message
@@ -72,25 +68,10 @@ func (s *Store) WithdrawOlderThan(id, actor string) ([]protocol.Message, error) 
 	if !owner {
 		return nil, reject("only an owner session or the CTO can withdraw all messages older than %s", id)
 	}
-	rows, err := tx.Query(`SELECT id FROM messages WHERE recipient=? AND created_at<=? AND state IN `+withdrawableStates+`
-		ORDER BY created_at, rowid`, target.To, target.CreatedAt.UnixNano())
+	ids, err := dbmessages.WithdrawableIDs(tx, target.To, target.CreatedAt.UnixNano())
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
-	for rows.Next() {
-		var mid string
-		if err := rows.Scan(&mid); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		ids = append(ids, mid)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
 	now := s.now().UnixNano()
 	var out []protocol.Message
 	for _, mid := range ids {
@@ -161,19 +142,14 @@ func (s *Store) withdrawOne(tx *sql.Tx, m protocol.Message, now int64) error {
 			return err
 		}
 	}
-	res, err := tx.Exec(`UPDATE messages SET state=?, withdrawn_at=?, held_for_busy=0, held_at=0
-		WHERE id=? AND state IN `+withdrawableStates, protocol.StateWithdrawn, now, m.ID)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
+	n, err := dbmessages.WithdrawOne(tx, m.ID, now)
 	if err != nil {
 		return err
 	}
 	if n != 1 {
 		return reject("message %s is no longer undelivered; it cannot be withdrawn", m.ID)
 	}
-	if _, err := tx.Exec(`DELETE FROM delivery_retries WHERE message_id=?`, m.ID); err != nil {
+	if err := dbmessages.DeleteRetry(tx, m.ID); err != nil {
 		return err
 	}
 	return nil
@@ -201,12 +177,10 @@ func (s *Store) removeFromBatch(tx *sql.Tx, m protocol.Message, now int64) error
 		}
 	}
 	if len(keep) == 0 {
-		if _, err := tx.Exec(`UPDATE messages SET state=?, withdrawn_at=?, batch_json='' WHERE id=?`,
-			protocol.StateWithdrawn, now, carrier.ID); err != nil {
+		if err := dbmessages.WithdrawCarrier(tx, carrier.ID, now); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`DELETE FROM delivery_retries WHERE message_id=?`, carrier.ID)
-		return err
+		return dbmessages.DeleteRetry(tx, carrier.ID)
 	}
 	kind := keep[0].Type
 	urgent := false
@@ -224,7 +198,5 @@ func (s *Store) removeFromBatch(tx *sql.Tx, m protocol.Message, now int64) error
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`UPDATE messages SET batch_json=?, body=?, type=?, urgent=?, expires_at=?, approval_note=? WHERE id=?`,
-		string(raw), busyBatchBody(keep), kind, urgent, expires.UnixNano(), busyBatchNotes(keep), carrier.ID)
-	return err
+	return dbmessages.UpdateCarrierBatch(tx, carrier.ID, string(raw), busyBatchBody(keep), kind, urgent, expires.UnixNano(), busyBatchNotes(keep))
 }

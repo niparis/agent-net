@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strings"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -22,6 +23,29 @@ type askDB interface {
 	Exec(string, ...any) (sql.Result, error)
 	Query(string, ...any) (*sql.Rows, error)
 	QueryRow(string, ...any) *sql.Row
+}
+
+// askDBX is an askDB seen through the context-first handle the messages domain
+// takes. A session store callback hands the plain interface (AskDB), and the
+// statements of internal/db/messages take the context one.
+type askDBX struct{ db askDB }
+
+func (a askDBX) ExecContext(_ context.Context, query string, args ...any) (sql.Result, error) {
+	return a.db.Exec(query, args...)
+}
+
+func (a askDBX) QueryContext(_ context.Context, query string, args ...any) (*sql.Rows, error) {
+	return a.db.Query(query, args...)
+}
+
+func (a askDBX) QueryRowContext(_ context.Context, query string, args ...any) *sql.Row {
+	return a.db.QueryRow(query, args...)
+}
+
+// PrepareContext is part of the generated handle interface and no messages
+// statement prepares. It never runs.
+func (a askDBX) PrepareContext(context.Context, string) (*sql.Stmt, error) {
+	return nil, errors.New("the messages domain does not prepare statements")
 }
 
 // agentNetSender is the reserved sender of gateway-generated messages.
@@ -125,8 +149,7 @@ func (s *Store) storeOwnerNotice(db askDB, from, to, typ, ref, body string) (pro
 	if ref != "" {
 		sum := sha256.Sum256([]byte(protocol.NormalizeAskText(body)))
 		key = ownerItemKeyPrefix + ref + ":" + hex.EncodeToString(sum[:6])
-		var sent string
-		err := db.QueryRow(`SELECT id FROM messages WHERE sender=? AND idem_key=?`, from, key).Scan(&sent)
+		sent, err := dbmessages.NoticeByKey(askDBX{db}, from, key)
 		if err == nil {
 			return protocol.Message{ID: sent, From: from, To: to, Type: typ}, false, nil
 		}
@@ -143,9 +166,7 @@ func (s *Store) storeOwnerNotice(db askDB, from, to, typ, ref, body string) (pro
 		From: from, To: to, Type: typ, Body: body, IdempotencyKey: key,
 		CreatedAt: now, ExpiresAt: now.Add(protocol.DefaultTTL), State: protocol.StateStored,
 	}
-	if _, err := db.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
-		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, "", m.From, m.To, m.Type, m.Body,
-		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State); err != nil {
+	if err := dbmessages.InsertNotification(askDBX{db}, m); err != nil {
 		return protocol.Message{}, false, err
 	}
 	if s.logf != nil {
