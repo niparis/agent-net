@@ -33,7 +33,10 @@ func findRows(t *testing.T, pi *localClient, state string) map[string]foundStart
 	if state != "" {
 		args["state"] = state
 	}
-	if err := json.Unmarshal(pi.mustCall(protocol.MethodWorkersFind, args), &out); err != nil {
+	raw := pi.mustCall(protocol.MethodWorkersFind, args)
+	// go test -v shows what the caller sees at each step.
+	t.Logf("agent_workers_find %v: %s", args, raw)
+	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatal(err)
 	}
 	rows := map[string]foundStart{}
