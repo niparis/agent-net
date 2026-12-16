@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -34,13 +35,12 @@ func (s *Store) heldUrgentFor(sessionID string) ([]protocol.Message, error) {
 // claimHeld takes a message out of the busy hold. It is true for exactly one
 // caller, so the turn-end release and a second hook call cannot send it again.
 func (s *Store) claimHeld(id string) bool {
-	res, err := s.db.Exec(`UPDATE messages SET held_for_busy=0, held_at=0 WHERE id=? AND state='stored' AND held_for_busy=1`, id)
+	n, err := dbmessages.ClaimHeldUrgent(s.db, id)
 	if err != nil {
 		s.logf("error", "where", "claim held urgent", "msg", id, "err", err)
 		return false
 	}
-	n, err := res.RowsAffected()
-	return err == nil && n == 1
+	return n == 1
 }
 
 // takeUrgent serves msg.take_urgent (decision 0180). A session's hook asks, at

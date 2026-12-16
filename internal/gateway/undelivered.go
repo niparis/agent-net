@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -64,21 +65,19 @@ func (s *Store) undeliveredNotice(tx *sql.Tx, m protocol.Message, reason string,
 	}
 	body := fmt.Sprintf("[agent-net] message to %s %s: %s.\nMessage %s: \"%s\"\nThis is a notice from agent-net. No reply is needed.",
 		protocol.NeutralizeMarkers(html.EscapeString(protocol.CleanWaitingText(name))), verb,
-		protocol.NeutralizeMarkers(conversationLine(strings.TrimSuffix(reason, "."))), m.ID,
-		protocol.NeutralizeMarkers(conversationLine(m.Body)))
+		protocol.NeutralizeMarkers(dbmessages.ConversationLine(strings.TrimSuffix(reason, "."))), m.ID,
+		protocol.NeutralizeMarkers(dbmessages.ConversationLine(m.Body)))
 	now := s.now()
 	n := protocol.Message{ID: protocol.NewID("m"), ConversationID: m.ConversationID, ParentID: m.ID,
 		From: "agent-net", FromName: "agent-net", FromHarness: "agent-net", To: m.From, Type: protocol.TypeNotification,
 		Body: body, IdempotencyKey: undeliveredKeyPrefix + m.ID,
 		CreatedAt: now.UTC(), ExpiresAt: now.Add(protocol.DefaultTTL).UTC(), State: protocol.StateStored}
-	res, err := tx.Exec(`INSERT OR IGNORE INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
-		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, n.ID, n.ConversationID, n.ParentID, n.From, n.To, n.Type, n.Body,
-		n.IdempotencyKey, n.CreatedAt.UnixNano(), n.ExpiresAt.UnixNano(), n.State)
+	stored, err := dbmessages.InsertNotificationIgnore(tx, n)
 	if err != nil {
 		return none, false, err
 	}
-	if c, err := res.RowsAffected(); err != nil || c == 0 {
-		return none, false, err
+	if !stored {
+		return none, false, nil
 	}
 	s.event(tx, "msg.stored", "", n.From, n.ID, "type=notification by=agent-net undelivered="+m.ID)
 	return n, true, nil
@@ -106,8 +105,7 @@ func (s *Store) failureNotice(tx *sql.Tx, id, detail string) (protocol.Message, 
 // expiryNotice is the notice for a message that expired before any delivery
 // was confirmed. A message still dispatched may have arrived without a report.
 func (s *Store) expiryNotice(tx *sql.Tx, m protocol.Message) (protocol.Message, bool, error) {
-	var last string
-	err := tx.QueryRow(`SELECT detail FROM deliveries WHERE message_id=? AND state='failed' ORDER BY rowid DESC LIMIT 1`, m.ID).Scan(&last)
+	last, err := dbmessages.LastFailedDeliveryDetail(tx, m.ID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return protocol.Message{}, false, err
 	}

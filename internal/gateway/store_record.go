@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/temppath"
 )
@@ -462,12 +463,15 @@ func (s *Store) Prune(r Retention) (PruneResult, error) {
 	}
 	if r.Messages > 0 {
 		cut := now.Add(-r.Messages).UnixNano()
-		if err := del(&res.Deliveries, `DELETE FROM deliveries WHERE at < ? OR message_id IN (SELECT id FROM messages WHERE created_at < ?)`, cut, cut); err != nil {
+		n, err := dbmessages.PruneDeliveries(s.db, cut)
+		if err != nil {
 			return res, err
 		}
-		if err := del(&res.Messages, `DELETE FROM messages WHERE created_at < ? AND NOT EXISTS (SELECT 1 FROM sessions r WHERE r.id=messages.recipient AND r.harness='bot' AND messages.state='stored')`, cut); err != nil {
+		res.Deliveries += int(n)
+		if n, err = dbmessages.PruneMessages(s.db, cut); err != nil {
 			return res, err
 		}
+		res.Messages += int(n)
 	}
 	if r.Sessions > 0 {
 		cut := now.Add(-r.Sessions).UnixNano()

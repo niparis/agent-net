@@ -1,12 +1,12 @@
 package gateway
 
 import (
-	"database/sql"
 	"fmt"
 	"strings"
 	"time"
 	"unicode"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -28,23 +28,13 @@ func (s *Store) messageOwnerWords(session, quote string) (messageOwnerSource, er
 		}
 	}
 	o.mu.Unlock()
-	rows, err := s.db.Query(`SELECT m.body,m.type,m.parent_id,m.worker_task,m.created_at FROM messages m JOIN sessions s ON s.id=m.sender
-		WHERE s.harness=? AND m.recipient=? AND m.created_at>=? AND m.state<>? AND m.type<>? AND m.idem_key NOT LIKE ?
-		AND NOT EXISTS (SELECT 1 FROM graph_outcomes go WHERE go.overrule_message_id=m.id)`, protocol.OwnerHarness, session, since, protocol.StateWithdrawn, protocol.TypeNotification, ownerItemKeyPrefix+"%")
+	rows, err := dbmessages.OwnerMessagesTo(s.db, protocol.OwnerHarness, session, since, protocol.StateWithdrawn, protocol.TypeNotification, ownerItemKeyPrefix)
 	if err != nil {
 		return best, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var m protocol.Message
-		var workerTask sql.NullBool
-		var at int64
-		if err := rows.Scan(&m.Body, &m.Type, &m.ParentID, &workerTask, &at); err != nil {
-			return best, err
-		}
-		if workerTask.Valid {
-			m.WorkerTask = &workerTask.Bool
-		}
+	for _, row := range rows {
+		m := protocol.Message{Body: row.Body, Type: row.Type, ParentID: row.ParentID, WorkerTask: row.WorkerTask}
+		at := row.At
 		if at <= best.at || protocol.IsWorkerTask(m) {
 			continue
 		}
@@ -53,7 +43,7 @@ func (s *Store) messageOwnerWords(session, quote string) (messageOwnerSource, er
 			best = messageOwnerSource{text: text, at: at, message: true}
 		}
 	}
-	return best, rows.Err()
+	return best, nil
 }
 
 // ownerWordsExcerpt keeps the context around the matching text, including any

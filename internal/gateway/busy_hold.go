@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -37,13 +38,12 @@ func (s *Store) busyHoldEligible(recipient string) (bool, error) {
 // in a turn. It reports whether the message is now held.
 func (s *Store) HoldForBusy(m protocol.Message) bool {
 	now := s.now().UnixNano()
-	res, err := s.db.Exec(`UPDATE messages SET held_for_busy=1, held_at=? WHERE id=? AND state='stored' AND held_for_busy=0`, now, m.ID)
+	n, err := dbmessages.HoldForBusy(s.db, m.ID, now)
 	if err != nil {
 		s.logf("error", "where", "hold for busy", "msg", m.ID, "err", err)
 		return false
 	}
-	n, err := res.RowsAffected()
-	if err != nil || n != 1 {
+	if n != 1 {
 		return false
 	}
 	busy := s.busyForSeconds(m.To, now)
@@ -89,25 +89,10 @@ func (s *Store) ReleaseBusyHold(sessionID string, force bool) ([]protocol.Messag
 	}
 	defer tx.Rollback()
 	now := s.now()
-	rows, err := tx.Query(msgSelect+` WHERE m.recipient=? AND m.held_for_busy=1 AND m.state='stored' AND m.batch_id='' AND m.expires_at>?
-		ORDER BY m.urgent DESC, m.created_at DESC, m.rowid DESC`, sessionID, now.UnixNano())
+	held, err := dbmessages.HeldForBusy(tx, sessionID, now.UnixNano())
 	if err != nil {
 		return nil, 0, err
 	}
-	var held []protocol.Message
-	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
-			rows.Close()
-			return nil, 0, err
-		}
-		held = append(held, m)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, 0, err
-	}
-	rows.Close()
 	if len(held) == 0 {
 		return nil, 0, nil
 	}
@@ -119,7 +104,7 @@ func (s *Store) ReleaseBusyHold(sessionID string, force bool) ([]protocol.Messag
 			plain = append(plain, m)
 			continue
 		}
-		if _, err := tx.Exec(`UPDATE messages SET held_for_busy=0, held_at=0 WHERE id=?`, m.ID); err != nil {
+		if err := dbmessages.ReleaseHeld(tx, m.ID); err != nil {
 			return nil, 0, err
 		}
 		m.HeldForBusy = false
@@ -127,7 +112,7 @@ func (s *Store) ReleaseBusyHold(sessionID string, force bool) ([]protocol.Messag
 	}
 	switch {
 	case len(plain) == 1:
-		if _, err := tx.Exec(`UPDATE messages SET held_for_busy=0, held_at=0 WHERE id=?`, plain[0].ID); err != nil {
+		if err := dbmessages.ReleaseHeld(tx, plain[0].ID); err != nil {
 			return nil, 0, err
 		}
 		carrier := plain[0]
@@ -168,28 +153,12 @@ func (s *Store) ReleaseOfflineHolds() ([]protocol.Message, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query(msgSelect+` JOIN sessions r ON r.id=m.recipient
-		WHERE m.held_for_busy=1 AND m.state='stored' AND m.batch_id='' AND m.expires_at>? AND r.online=0
-		ORDER BY m.created_at, m.rowid`, now)
-	if err != nil {
-		return nil, err
-	}
-	var out []protocol.Message
-	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	err = rows.Err()
-	rows.Close()
+	out, err := dbmessages.HeldOffline(tx, now)
 	if err != nil {
 		return nil, err
 	}
 	for i := range out {
-		if _, err := tx.Exec(`UPDATE messages SET held_for_busy=0, held_at=0 WHERE id=?`, out[i].ID); err != nil {
+		if err := dbmessages.ReleaseHeld(tx, out[i].ID); err != nil {
 			return nil, err
 		}
 		out[i].HeldForBusy = false
@@ -240,19 +209,14 @@ func (s *Store) insertBusyBatch(tx *sql.Tx, sessionID string, held []protocol.Me
 		FromName: newest.FromName, FromHarness: newest.FromHarness, FromWorker: newest.FromWorker,
 	}
 	carrier.ApprovalNote = busyBatchNotes(held)
-	if _, err := tx.Exec(`INSERT INTO messages (id, conversation_id, parent_id, sender, recipient, type, body, hop,
-		idem_key, created_at, expires_at, state, sender_cto, owner_approved, urgent, batch_json, approval_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		carrier.ID, carrier.ConversationID, "", carrier.From, carrier.To, carrier.Type, carrier.Body, carrier.Hop,
-		carrier.IdempotencyKey, now.UnixNano(), expires.UnixNano(), carrier.State, carrier.FromCTO, carrier.OwnerApproved,
-		carrier.Urgent, string(batchJSON), carrier.ApprovalNote); err != nil {
+	if err := dbmessages.InsertBusyBatch(tx, carrier, string(batchJSON)); err != nil {
 		return protocol.Message{}, err
 	}
-	args := []any{carrier.ID}
+	ids := make([]string, 0, len(held))
 	for _, m := range held {
-		args = append(args, m.ID)
+		ids = append(ids, m.ID)
 	}
-	if _, err := tx.Exec(`UPDATE messages SET held_for_busy=0, held_at=0, state='dispatched', batch_id=?
-		WHERE id IN (?`+strings.Repeat(",?", len(held)-1)+`)`, args...); err != nil {
+	if err := dbmessages.MarkBatchDispatched(tx, carrier.ID, ids); err != nil {
 		return protocol.Message{}, err
 	}
 	return carrier, nil
@@ -294,22 +258,7 @@ func busyBatchBody(held []protocol.Message) string {
 func (s *Store) StuckBusySessions() ([]string, error) {
 	now := s.now().UnixNano()
 	cutoff := now - int64(BusyHoldLimit)
-	rows, err := s.db.Query(`SELECT DISTINCT recipient FROM messages
-		WHERE held_for_busy=1 AND state='stored' AND batch_id='' AND held_at>0 AND held_at<=? AND expires_at>?`,
-		cutoff, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
+	return dbmessages.StuckBusy(s.db, cutoff, now)
 }
 
 // busyForText is how long a live session has been in its current turn, such as

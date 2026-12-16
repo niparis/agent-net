@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -44,7 +45,7 @@ func (s *Store) storeAutomaticMessage(p protocol.MsgSend) (protocol.Message, boo
 		task := true
 		m.WorkerTask = &task
 	}
-	if _, err = tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state,worker_task) VALUES(?,?,?,?,?,?,?,0,?,?,?,?,?)`, m.ID, m.ConversationID, "", m.From, m.To, m.Type, m.Body, m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State, m.WorkerTask); err != nil {
+	if err = dbmessages.InsertAutomaticMessage(tx, m, m.WorkerTask); err != nil {
 		return protocol.Message{}, false, err
 	}
 	s.event(tx, "msg.stored", "", m.From, m.ID, "by=agent-net")

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -32,7 +33,7 @@ func (s *Store) applyPending(agents []protocol.AgentView) error {
 			}
 		}
 	}
-	rows, err := s.db.Query(pendingQuery(scope), args...)
+	rows, err := s.db.Query(dbmessages.PendingQuery(scope), args...)
 	if err != nil {
 		return err
 	}
@@ -58,20 +59,9 @@ func (s *Store) applyPending(agents []protocol.AgentView) error {
 	return rows.Err()
 }
 
-func pendingQuery(scope string) string {
-	return `SELECT m.id, m.sender, m.recipient, m.created_at,
- COALESCE(NULLIF(ss.name,''), m.sender), COALESCE(NULLIF(rs.name,''), m.recipient),
- MAX(ss.last_active, ss.harness_activity) <= m.created_at
- AND NOT EXISTS (SELECT 1 FROM messages sent WHERE sent.sender=m.sender AND sent.rowid>m.rowid)
- FROM messages m JOIN sessions ss ON ss.id=m.sender
- JOIN sessions rs ON rs.id=m.recipient
- WHERE m.type='request' AND m.batch_json='' AND m.created_at >= ? AND m.expires_at > ?` + scope + `
- AND m.state IN ('stored','dispatched','delivered','failed','held','held_by_session')
- AND ss.status<>'ended' AND ss.archived_at=0 AND rs.status<>'ended' AND rs.archived_at=0
- AND NOT EXISTS (SELECT 1 FROM messages reply WHERE reply.type IN ` + answeredTypesSQL + ` AND reply.rowid>m.rowid
- AND (reply.conversation_id=m.conversation_id OR (reply.sender=m.recipient AND reply.recipient=m.sender)))
- ORDER BY m.created_at, m.id`
-}
+// pendingQuery derives the open requests of the agents, over an optional agent
+// scope. The text is built at run time in the messages domain.
+func pendingQuery(scope string) string { return dbmessages.PendingQuery(scope) }
 
 type pendingEpisode struct {
 	since      time.Time

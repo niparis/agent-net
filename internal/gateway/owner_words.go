@@ -1,11 +1,11 @@
 package gateway
 
 import (
-	"database/sql"
 	"strings"
 	"sync"
 	"time"
 
+	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -136,24 +136,13 @@ func (s *Store) findOwnerMessageWords(quote string, since int64) (protocol.Owner
 	}
 	var best protocol.OwnerWordsFound
 	for _, owner := range owners {
-		rows, err := s.db.Query(`SELECT recipient, type, parent_id, body, worker_task, created_at FROM messages m
-			WHERE sender=? AND created_at>=? AND state<>? AND type<>? AND idem_key NOT LIKE ?
-			AND NOT EXISTS (SELECT 1 FROM graph_outcomes go WHERE go.overrule_message_id=m.id)`,
-			owner, since, protocol.StateWithdrawn, protocol.TypeNotification, ownerItemKeyPrefix+"%")
+		rows, err := dbmessages.OwnerMessagesFrom(s.db, owner, since, protocol.StateWithdrawn, protocol.TypeNotification, ownerItemKeyPrefix)
 		if err != nil {
 			return best, err
 		}
-		for rows.Next() {
-			var m protocol.Message
-			var workerTask sql.NullBool
-			var at int64
-			if err := rows.Scan(&m.To, &m.Type, &m.ParentID, &m.Body, &workerTask, &at); err != nil {
-				rows.Close()
-				return best, err
-			}
-			if workerTask.Valid {
-				m.WorkerTask = &workerTask.Bool
-			}
+		for _, row := range rows {
+			m := protocol.Message{To: row.To, Type: row.Type, ParentID: row.ParentID, Body: row.Body, WorkerTask: row.WorkerTask}
+			at := row.At
 			if at <= best.At || protocol.IsWorkerTask(m) {
 				continue
 			}
@@ -163,11 +152,6 @@ func (s *Store) findOwnerMessageWords(quote string, since int64) (protocol.Owner
 			if protocol.OwnerWordsMatch(quote, []string{text}) {
 				best = protocol.OwnerWordsFound{Found: true, Session: m.To, At: at, Source: protocol.OwnerWordsSourceMessage}
 			}
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return best, err
 		}
 	}
 	return best, nil
