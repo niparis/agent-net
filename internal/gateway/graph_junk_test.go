@@ -69,7 +69,7 @@ func TestGraphProjectRoots(t *testing.T) {
 	}
 }
 
-func TestGraphViewHidesOldEmptyImplicitProjects(t *testing.T) {
+func TestVisibleGraphHidesOldEmptyImplicitProjects(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	ids, _ := graphSessions(t, s, "old", "live")
@@ -77,7 +77,7 @@ func TestGraphViewHidesOldEmptyImplicitProjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, err := s.GraphView("")
+	view, err := s.visibleGraph(false)
 	if err != nil {
 		t.Fatal(err)
 	}

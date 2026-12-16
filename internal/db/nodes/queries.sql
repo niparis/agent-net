@@ -95,7 +95,7 @@ SELECT id FROM nodes WHERE id != sqlc.arg(id) AND lower(hostname) = lower(CAST(s
 UPDATE nodes SET display_name = ?, hostname = ? WHERE id = ?;
 
 -- name: ListNodes :many
--- gateway.nodesTables names the columns read here: keep them equal.
+-- gateway/topic_events.go nodeColumns names the columns read here: keep them equal.
 SELECT n.id, n.hostname, n.os, n.version, n.seen_at, n.harnesses, n.launch, n.display_name, n.reported_hostname, n.time_zone, n.tailscale_ip,
 	n.silence_dropped_at, n.silence_asleep_from, n.silence_asleep_to, n.silence_silent_at
 FROM nodes n WHERE n.state='enrolled' AND n.seen_at > 0 AND n.removed=0 ORDER BY n.hostname, n.id;

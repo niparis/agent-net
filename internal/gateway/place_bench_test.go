@@ -38,9 +38,9 @@ func benchPlaceStore(b *testing.B) *Store {
 	return s
 }
 
-// BenchmarkGraphViewPlaces40 measures the owner Graph read with place data on
-// a 40 node graph.
-func BenchmarkGraphViewPlaces40(b *testing.B) {
+// BenchmarkGraphPlaces40 measures the owner Graph read with place data on a 40
+// node graph.
+func BenchmarkGraphPlaces40(b *testing.B) {
 	s := benchPlaceStore(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -50,8 +50,8 @@ func BenchmarkGraphViewPlaces40(b *testing.B) {
 	}
 }
 
-// BenchmarkGraphViewNoPlaces40 is the same read without place data.
-func BenchmarkGraphViewNoPlaces40(b *testing.B) {
+// BenchmarkGraphNoPlaces40 is the same read without place data.
+func BenchmarkGraphNoPlaces40(b *testing.B) {
 	s := benchPlaceStore(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

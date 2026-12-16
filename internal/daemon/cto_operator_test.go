@@ -222,7 +222,6 @@ func TestCTOOperatorAllowlistCoversOwnerMethods(t *testing.T) {
 	// agent_graph_read, agent_settings_read and agent_protected_providers_get.
 	exceptions := map[string]string{
 		"graph_get":               "the CTO reads the graph with agent_graph_read",
-		"graph_view":              "the CTO reads the graph with agent_graph_read",
 		"node_settings_get":       "the CTO reads settings with agent_settings_read",
 		"settings_owner_read":     "the CTO reads settings with agent_settings_read",
 		"protected_providers_get": "the CTO reads protected providers with agent_protected_providers_get",

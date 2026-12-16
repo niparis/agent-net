@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -47,10 +48,12 @@ func graphTestStore(t *testing.T) *Store {
 	return s
 }
 
-func TestGraphViewReturnsNodesChartersAndEdges(t *testing.T) {
+// TestVisibleGraphReturnsNodesChartersAndEdges reads the owner's graph: every
+// visible node with its charter, and the edges between them.
+func TestVisibleGraphReturnsNodesChartersAndEdges(t *testing.T) {
 	t.Parallel()
 	s := graphTestStore(t)
-	view, err := s.GraphView("")
+	view, err := s.visibleGraph(false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,27 +72,13 @@ func TestGraphViewReturnsNodesChartersAndEdges(t *testing.T) {
 	}
 }
 
-func TestGraphViewOfOneProjectIsItsNeighbourhood(t *testing.T) {
+// query.graph was the TUI's map read. The Graph tab is gone, so the gateway no
+// longer serves the frame.
+func TestQueryGraphFrameIsRetired(t *testing.T) {
 	t.Parallel()
 	s := graphTestStore(t)
-	view, err := s.GraphView("cogforge")
-	if err != nil {
-		t.Fatal(err)
+	g := &Gateway{store: s}
+	if _, err := g.handle(context.Background(), &nodeConn{id: "n_test"}, "query.graph", []byte(`{}`)); err == nil {
+		t.Fatal("the gateway still answers query.graph")
 	}
-	names := map[string]bool{}
-	for _, n := range view.Nodes {
-		names[n.Name] = true
-	}
-	for _, want := range []string{"cogforge", "trading-architect", "tenebrae"} {
-		if !names[want] {
-			t.Errorf("missing %q in %v", want, names)
-		}
-	}
-	if names["shop"] {
-		t.Error("shop has no edge with cogforge and must not be there")
-	}
-	if len(view.Edges) != 2 {
-		t.Fatalf("%d edges, want the 2 that touch cogforge: %#v", len(view.Edges), view.Edges)
-	}
-
 }

@@ -249,11 +249,6 @@ func (s *Store) graphFrameAllowed(nc *nodeConn, typ string) error {
 	return wrapOrgErr(s.org().GraphFrameAllowed(nc.graphRefs.Load(), typ))
 }
 
-func (g *Gateway) handleGraphView(raw []byte) (any, error) {
-	data, err := g.org().HandleGraphView(raw)
-	return data, wrapOrgErr(err)
-}
-
 func (g *Gateway) handleGraphRead(raw []byte) (any, error) {
 	data, err := g.org().HandleGraphRead(raw)
 	return data, wrapOrgErr(err)
@@ -322,11 +317,6 @@ func (s *Store) GraphForRef(ref *protocol.GraphRef) (protocol.Graph, error) {
 func (s *Store) GraphForRefWithPlaces(ref *protocol.GraphRef, places bool) (protocol.Graph, error) {
 	g, err := s.org().GraphForRefWithPlaces(ref, places)
 	return g, wrapOrgErr(err)
-}
-
-func (s *Store) GraphView(project string) (protocol.GraphView, error) {
-	v, err := s.org().GraphView(project)
-	return v, wrapOrgErr(err)
 }
 
 func (s *Store) visibleGraph(all bool) (protocol.Graph, error) {

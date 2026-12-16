@@ -250,7 +250,7 @@ func TestCharterNotifyBroadcastAndShutdown(t *testing.T) {
 	}
 }
 
-func TestGraphRefsGateGraphViewGraphReadAndRelation(t *testing.T) {
+func TestGraphRefsGateGraphReadAndRelation(t *testing.T) {
 	s := newTestStore(t, StoreDeps{IsReleaseVersion: func(v string) bool { return v == "v1.0.0" }})
 	addNode(t, s)
 	insertProject(t, s, "alpha")
@@ -265,28 +265,14 @@ func TestGraphRefsGateGraphViewGraphReadAndRelation(t *testing.T) {
 	c := NewCoordinator(s, CoordDeps{})
 	must(t, s.GraphFrameAllowed(false, "graph.get"))
 
-	_, err := c.HandleGraphView([]byte(`{`))
-	wantRejection(t, err, "bad query.graph")
-	_, err = c.HandleGraphRead([]byte(`{`))
+	_, err := c.HandleGraphRead([]byte(`{`))
 	wantRejection(t, err, "bad graph.read")
 	got, err := c.HandleGraphRead([]byte(`{"project":"alpha"}`))
 	must(t, err)
 	if nodes := got.(protocol.GraphGot).Graph.Nodes; len(nodes) != 1 || nodes[0].Name != "alpha" {
 		t.Errorf("graph.read nodes = %+v", nodes)
 	}
-	view, err := c.HandleGraphView([]byte(`{"project":"nope","auto_typed":true}`))
-	must(t, err)
-	if nodes := view.(protocol.GraphView).Nodes; len(nodes) != 0 {
-		t.Errorf("legacy view of an unknown project = %+v", nodes)
-	}
-
 	must(t, c.EnableTypedGraph())
-	// The typed projection ignores the project name.
-	view, err = c.HandleGraphView([]byte(`{"project":"nope","auto_typed":true}`))
-	must(t, err)
-	if len(view.(protocol.GraphView).Nodes) == 0 {
-		t.Error("auto_typed did not take the typed path after the cutover")
-	}
 
 	if rel := c.RelationForDelivery(protocol.Message{Type: protocol.TypeRequest, From: "s1", To: "s2"}); rel != "" {
 		t.Errorf("relation of unknown sessions = %q", rel)

@@ -188,8 +188,6 @@ var errOtherFrame = errors.New("not an org frame")
 func (c *Coordinator) serve(ctx context.Context, nodeID, typ string, raw []byte) (any, error) {
 	st := c.store
 	switch typ {
-	case "query.graph":
-		return c.HandleGraphView(raw)
 	case "graph.read":
 		return c.HandleGraphRead(raw)
 	case "session.lead_folders":
