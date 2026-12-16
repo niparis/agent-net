@@ -248,7 +248,7 @@ func (s *Store) AbandonStart(nodeID, ref string) error {
 //
 // An unknown reference, or a start of another machine, comes back with an empty
 // rec.Ref and the caller refuses it. A start that is closed cannot be declared
-// not started: the worker is running. A start already declared returns false.
+// not started: its worker started. A start already declared returns false.
 func (s *Store) DeclareNotStarted(nodeID, ref, host, reason string) (rec WorkerStart, notice protocol.Message, noticed, first bool, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -268,7 +268,7 @@ func (s *Store) DeclareNotStarted(nodeID, ref, host, reason string) (rec WorkerS
 	case "not_started":
 		return rec, notice, false, false, nil
 	case "closed":
-		return rec, notice, false, false, reject("the worker of start %s is running, so it did start", ref)
+		return rec, notice, false, false, reject("the start %s is closed because its worker started, so it did start", ref)
 	}
 	why := notStartedReasonText(reason)
 	if why == "" {
