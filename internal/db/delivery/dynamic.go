@@ -183,36 +183,3 @@ func OfflineStepOwners(q Querier, leads, mergerOwner, callerOwner string) ([]Off
 func ChangesInState(q Querier, state string) (*sql.Rows, error) {
 	return q.Query(`SELECT `+ChangeColumns+` FROM delivery_changes WHERE state=?`, state)
 }
-
-// Execer runs one statement; a *sql.Tx and a *db.DB both do.
-type Execer interface {
-	Exec(query string, args ...any) (sql.Result, error)
-}
-
-// HoldCarriedRetries drops the retry rows of a message and of every original
-// that is carried in its batch. sqlc cannot read the recursive walk over the
-// batch, so the statement is built here.
-func HoldCarriedRetries(x Execer, messageID string) error {
-	_, err := x.Exec(HoldCarriedRetriesSQL, messageID)
-	return err
-}
-
-// HoldCarriedRetriesSQL is the statement of HoldCarriedRetries. A test reads its
-// plan, so it is exported.
-const HoldCarriedRetriesSQL = `DELETE FROM delivery_retries WHERE message_id IN (
-			WITH RECURSIVE carried(id) AS (SELECT ? UNION SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>'')
-			SELECT id FROM carried)`
-
-// ReleaseCarriedRetries drops the retry rows of a message and of the originals
-// that its batch carries. The batch walk starts at the message's own batch, so
-// batchID is the batch of messageID.
-func ReleaseCarriedRetries(x Execer, messageID, batchID string) error {
-	_, err := x.Exec(ReleaseCarriedRetriesSQL, messageID, batchID)
-	return err
-}
-
-// ReleaseCarriedRetriesSQL is the statement of ReleaseCarriedRetries.
-const ReleaseCarriedRetriesSQL = `DELETE FROM delivery_retries WHERE message_id IN (
-			WITH RECURSIVE carried(id) AS (SELECT ? UNION SELECT id FROM messages WHERE batch_id=? AND batch_id<>''
-				UNION SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>'')
-			SELECT id FROM carried)`

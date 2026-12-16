@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -99,9 +98,9 @@ func TestWriteStatementsDoNotScanMessages(t *testing.T) {
 		"reply to a batch":       sqlReplyBatch,
 		"hold batch":             sqlHoldCarried,
 		"hold plain":             sqlHoldPlain,
-		"hold retries":           dbdelivery.HoldCarriedRetriesSQL,
+		"hold retries":           sqlHoldRetries,
 		"release batch":          sqlReleaseCarried,
-		"release retries":        dbdelivery.ReleaseCarriedRetriesSQL,
+		"release retries":        sqlReleaseRetries,
 		"delivery report batch":  sqlReportCarried,
 		"expire held note batch": sqlExpireHeldNoteCarried,
 		"expire originals":       sqlExpireOriginals,

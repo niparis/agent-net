@@ -20,7 +20,6 @@ import (
 	"unicode"
 
 	storedb "github.com/niparis/agent-net/internal/db"
-	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
 	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
@@ -2098,9 +2097,8 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 				protocol.StateAcknowledged, m.ParentID, protocol.StateStored, protocol.StateDispatched, protocol.StateDelivered, protocol.StateHeldBySession); err != nil {
 				return msg, false, err
 			}
-			if err := dbdelivery.New(tx).DeleteRetryIfMessageIn(context.Background(), dbdelivery.DeleteRetryIfMessageInParams{
-				MessageID: m.ParentID, State: protocol.StateAcknowledged,
-			}); err != nil {
+			if _, err := tx.Exec(`DELETE FROM delivery_retries WHERE message_id=? AND EXISTS (SELECT 1 FROM messages WHERE id=? AND state=?)`,
+				m.ParentID, m.ParentID, protocol.StateAcknowledged); err != nil {
 				return msg, false, err
 			}
 		} else if !p.Progress {
@@ -2108,9 +2106,7 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 				protocol.StateReplied, m.ParentID, protocol.StateStored, protocol.StateDispatched, protocol.StateDelivered, protocol.StateHeldBySession); err != nil {
 				return msg, false, err
 			}
-			if err := dbdelivery.New(tx).DeleteRetryIfMessageIn(context.Background(), dbdelivery.DeleteRetryIfMessageInParams{
-				MessageID: m.ParentID, State: protocol.StateReplied,
-			}); err != nil {
+			if _, err := tx.Exec(`DELETE FROM delivery_retries WHERE message_id=? AND EXISTS (SELECT 1 FROM messages WHERE id=? AND state='replied')`, m.ParentID, m.ParentID); err != nil {
 				return msg, false, err
 			}
 		}
@@ -2134,9 +2130,8 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 			protocol.StateStored, protocol.StateDispatched, protocol.StateDelivered, protocol.StateHeldBySession); err != nil {
 			return msg, false, err
 		}
-		if err := dbdelivery.New(tx).DeleteRetriesOfConversationRequests(context.Background(), dbdelivery.DeleteRetriesOfConversationRequestsParams{
-			ConversationID: m.ConversationID, Sender: m.To, Recipient: m.From, RequestType: protocol.TypeRequest, State: protocol.StateReplied,
-		}); err != nil {
+		if _, err := tx.Exec(`DELETE FROM delivery_retries WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ? AND sender = ? AND recipient = ? AND (type = ? OR is_order = 1) AND state = ?)`,
+			m.ConversationID, m.To, m.From, protocol.TypeRequest, protocol.StateReplied); err != nil {
 			return msg, false, err
 		}
 	}
@@ -2327,9 +2322,9 @@ func (s *Store) HoldDelivery(id, detail string) error {
 		return reject("message is not waiting for a delivery report")
 	}
 	if carrier {
-		err = dbdelivery.HoldCarriedRetries(tx, id)
+		_, err = tx.Exec(sqlHoldRetries, id)
 	} else {
-		err = dbdelivery.New(tx).DeleteRetry(context.Background(), id)
+		_, err = tx.Exec(`DELETE FROM delivery_retries WHERE message_id=?`, id)
 	}
 	if err != nil {
 		return err
@@ -2378,9 +2373,9 @@ func (s *Store) ReleaseDelivery(id, detail string) error {
 			id, protocol.StateDelivered, protocol.StateHeldBySession); err != nil {
 			return err
 		}
-		err = dbdelivery.ReleaseCarriedRetries(tx, id, id)
+		_, err = tx.Exec(sqlReleaseRetries, id, id)
 	} else {
-		err = dbdelivery.New(tx).DeleteRetry(context.Background(), id)
+		_, err = tx.Exec(`DELETE FROM delivery_retries WHERE message_id=?`, id)
 	}
 	if err != nil {
 		return err
@@ -2422,17 +2417,15 @@ func (s *Store) ApplyDeliveryReport(id, state, detail string) (notice protocol.M
 	}
 	if n == 1 {
 		if state == protocol.StateFailed && retryableFailure(detail) {
-			q := dbdelivery.New(tx)
-			prior, lookupErr := q.RetryAttempts(context.Background(), id)
-			if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
-				return notice, false, lookupErr
+			var attempts int
+			err = tx.QueryRow(`SELECT attempts FROM delivery_retries WHERE message_id=?`, id).Scan(&attempts)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return notice, false, err
 			}
-			attempts := int(prior) + 1
-			err = q.UpsertRetry(context.Background(), dbdelivery.UpsertRetryParams{
-				MessageID: id, Attempts: int64(attempts), NextAt: now + int64(retryDelay(attempts)),
-			})
+			attempts++
+			_, err = tx.Exec(`INSERT INTO delivery_retries(message_id,attempts,next_at) VALUES(?,?,?) ON CONFLICT(message_id) DO UPDATE SET attempts=excluded.attempts,next_at=excluded.next_at`, id, attempts, now+int64(retryDelay(attempts)))
 		} else if state != protocol.StateDispatched {
-			err = dbdelivery.New(tx).DeleteRetry(context.Background(), id)
+			_, err = tx.Exec(`DELETE FROM delivery_retries WHERE message_id=?`, id)
 		}
 		if err != nil {
 			return notice, false, err
@@ -3302,12 +3295,19 @@ const (
 			UNION
 			SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>''
 		) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND +state IN ('stored','dispatched','delivered')`
-	sqlHoldPlain      = `UPDATE messages SET state=? WHERE id=? AND state IN ('stored','dispatched','delivered')`
+	sqlHoldPlain   = `UPDATE messages SET state=? WHERE id=? AND state IN ('stored','dispatched','delivered')`
+	sqlHoldRetries = `DELETE FROM delivery_retries WHERE message_id IN (
+			WITH RECURSIVE carried(id) AS (SELECT ? UNION SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>'')
+			SELECT id FROM carried)`
 	sqlReleaseCarried = `WITH RECURSIVE carried(id) AS (
 			SELECT id FROM messages WHERE batch_id=? AND batch_id<>''
 			UNION
 			SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>''
 		) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND +state=?`
+	sqlReleaseRetries = `DELETE FROM delivery_retries WHERE message_id IN (
+			WITH RECURSIVE carried(id) AS (SELECT ? UNION SELECT id FROM messages WHERE batch_id=? AND batch_id<>''
+				UNION SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>'')
+			SELECT id FROM carried)`
 	sqlReportCarried = `WITH RECURSIVE carried(id) AS (
 					SELECT id FROM messages WHERE batch_id=? AND batch_id<>''
 					UNION
@@ -3384,7 +3384,7 @@ func (s *Store) expireMessage(id string, now int64) (bool, error) {
 			return false, err
 		}
 	}
-	if err = dbdelivery.New(tx).DeleteRetry(context.Background(), id); err != nil {
+	if _, err = tx.Exec(`DELETE FROM delivery_retries WHERE message_id=?`, id); err != nil {
 		return false, err
 	}
 	var notice protocol.Message

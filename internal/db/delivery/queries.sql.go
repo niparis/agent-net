@@ -43,82 +43,6 @@ func (q *Queries) ClaimedTestTask(ctx context.Context, arg ClaimedTestTaskParams
 	return i, err
 }
 
-const deleteRetriesOfConversationRequests = `-- name: DeleteRetriesOfConversationRequests :exec
-DELETE FROM delivery_retries WHERE message_id IN (SELECT id FROM messages
-  WHERE conversation_id=?1 AND sender=?2 AND recipient=?3
-    AND (type=?4 OR is_order=1) AND state=?5)
-`
-
-type DeleteRetriesOfConversationRequestsParams struct {
-	ConversationID string
-	Sender         string
-	Recipient      string
-	RequestType    string
-	State          string
-}
-
-func (q *Queries) DeleteRetriesOfConversationRequests(ctx context.Context, arg DeleteRetriesOfConversationRequestsParams) error {
-	_, err := q.db.ExecContext(ctx, deleteRetriesOfConversationRequests,
-		arg.ConversationID,
-		arg.Sender,
-		arg.Recipient,
-		arg.RequestType,
-		arg.State,
-	)
-	return err
-}
-
-const deleteRetry = `-- name: DeleteRetry :exec
-DELETE FROM delivery_retries WHERE message_id=?1
-`
-
-func (q *Queries) DeleteRetry(ctx context.Context, messageID string) error {
-	_, err := q.db.ExecContext(ctx, deleteRetry, messageID)
-	return err
-}
-
-const deleteRetryIfMessageIn = `-- name: DeleteRetryIfMessageIn :exec
-DELETE FROM delivery_retries WHERE message_id=?1
-  AND EXISTS (SELECT 1 FROM messages WHERE id=?1 AND state=?2)
-`
-
-type DeleteRetryIfMessageInParams struct {
-	MessageID string
-	State     string
-}
-
-func (q *Queries) DeleteRetryIfMessageIn(ctx context.Context, arg DeleteRetryIfMessageInParams) error {
-	_, err := q.db.ExecContext(ctx, deleteRetryIfMessageIn, arg.MessageID, arg.State)
-	return err
-}
-
-const dueRetryMessageIDs = `-- name: DueRetryMessageIDs :many
-SELECT message_id FROM delivery_retries WHERE next_at <= ?1
-`
-
-func (q *Queries) DueRetryMessageIDs(ctx context.Context, now int64) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, dueRetryMessageIDs, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var message_id string
-		if err := rows.Scan(&message_id); err != nil {
-			return nil, err
-		}
-		items = append(items, message_id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const expireConfiguredMergerNotices = `-- name: ExpireConfiguredMergerNotices :exec
 UPDATE messages SET state='expired' WHERE state IN ('stored','dispatched','failed') AND id IN
  (SELECT d.value FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id JOIN json_each(t.notices) d
@@ -453,17 +377,6 @@ func (q *Queries) ResetStoppedMergerTasks(ctx context.Context, arg ResetStoppedM
 	return err
 }
 
-const retryAttempts = `-- name: RetryAttempts :one
-SELECT attempts FROM delivery_retries WHERE message_id=?1
-`
-
-func (q *Queries) RetryAttempts(ctx context.Context, messageID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, retryAttempts, messageID)
-	var attempts int64
-	err := row.Scan(&attempts)
-	return attempts, err
-}
-
 const testRunsOfRevision = `-- name: TestRunsOfRevision :many
 SELECT command, head_commit, exit_code, duration_ms FROM delivery_test_runs
 WHERE change_id=?1 AND revision=?2
@@ -510,20 +423,4 @@ func (q *Queries) TestRunsOfRevision(ctx context.Context, arg TestRunsOfRevision
 		return nil, err
 	}
 	return items, nil
-}
-
-const upsertRetry = `-- name: UpsertRetry :exec
-INSERT INTO delivery_retries(message_id,attempts,next_at) VALUES(?1,?2,?3)
-ON CONFLICT(message_id) DO UPDATE SET attempts=excluded.attempts,next_at=excluded.next_at
-`
-
-type UpsertRetryParams struct {
-	MessageID string
-	Attempts  int64
-	NextAt    int64
-}
-
-func (q *Queries) UpsertRetry(ctx context.Context, arg UpsertRetryParams) error {
-	_, err := q.db.ExecContext(ctx, upsertRetry, arg.MessageID, arg.Attempts, arg.NextAt)
-	return err
 }
