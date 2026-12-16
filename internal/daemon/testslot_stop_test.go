@@ -33,7 +33,7 @@ func sharedSession(id, cwd string) *localSession {
 
 // queueTestRun asks for the slot as the test-run process pid does from cwd.
 func queueTestRun(d *Daemon, pid int, cwd string) {
-	d.acquireTestSlot(&localConn{d: d, peerPID: pid}, cwd)
+	d.acquireTestSlot(context.Background(), &localConn{d: d, peerPID: pid}, cwd)
 }
 
 // A stop that is refused leaves the session running, so its suite must run on.
@@ -157,7 +157,7 @@ func TestTestSlotClosedConnDoesNotLeakSlot(t *testing.T) {
 	// Admission waits for qmu, between the two looks at the slot.
 	w.d.qmu.Lock()
 	answer := make(chan protocol.TestSlotResult, 1)
-	go func() { answer <- w.d.acquireTestSlot(lc, "") }()
+	go func() { answer <- w.d.acquireTestSlot(context.Background(), lc, "") }()
 	eventually(t, "the request is queued", func() bool { return queued() == 1 })
 	lc.close()
 	w.d.releaseTestSlot(lc)
@@ -165,7 +165,7 @@ func TestTestSlotClosedConnDoesNotLeakSlot(t *testing.T) {
 	if r := <-answer; r.Admitted || testSlotHeld(w.d) || queued() != 0 {
 		t.Fatalf("request in flight: %+v held=%v queued=%d", r, testSlotHeld(w.d), queued())
 	}
-	if r := w.d.acquireTestSlot(lc, ""); r.Admitted || testSlotHeld(w.d) || queued() != 0 {
+	if r := w.d.acquireTestSlot(context.Background(), lc, ""); r.Admitted || testSlotHeld(w.d) || queued() != 0 {
 		t.Fatalf("request after the close: %+v held=%v queued=%d", r, testSlotHeld(w.d), queued())
 	}
 

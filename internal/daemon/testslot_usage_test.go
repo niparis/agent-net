@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -28,6 +30,56 @@ func TestTestSlotUsageNamesHolderAndQueue(t *testing.T) {
 	if len(got.Queued) != 1 || got.Queued[0].SessionID != "s_wait" || got.Queued[0].Name != "relay" {
 		t.Fatalf("queue: %+v", got.Queued)
 	}
+}
+
+// A run named after its session registers shows the session's current
+// agent-net name, not the harness title the daemon discovered.
+func TestTestSlotUsageNamesLateRunsByTheirCurrentName(t *testing.T) {
+	d := &Daemon{
+		cfg: Config{testGatewayCall: func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
+			if typ != "query.agent" {
+				return nil, false, nil
+			}
+			out, err := json.Marshal(map[string]any{"agent": protocol.AgentView{SessionID: "s_holder", Harness: "claude",
+				Profile: protocol.Profile{Name: "agent-net lead"}}})
+			return out, true, err
+		}},
+		sessions: map[string]*localSession{
+			"s_holder": {sessionID: "s_holder", info: protocol.SessionInfo{PID: 101, Name: "agent-net-v0.5.32-readiness"}},
+		},
+		workers: map[string]*worker{},
+	}
+	d.testSlot = &testSlotState{conn: &localConn{d: d, peerPID: 101}, parallel: 8}
+	got := d.testSlotUsage()
+	if got == nil || !got.Held || got.HeldByName != "agent-net lead" {
+		t.Fatalf("holder: %+v", got)
+	}
+	t.Logf("test slot held by %q, the current agent-net name", got.HeldByName)
+}
+
+// The holder is named by its current agent-net name when it asks for the slot.
+func TestTestSlotNamesTheHolderByItsCurrentName(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	w := startWorkerNode(t, g, queueSet, withLoad(&fakeLoad{l: roomyLoad()}))
+	_, id := helloPi(t, w.node, "holder", "/work/holder", true)
+	if ls := w.d.sessionByID(id); ls != nil {
+		w.d.mu.Lock()
+		ls.info.Name = "agent-net-v0.5.32-readiness"
+		w.d.mu.Unlock()
+	}
+	cliClient(t, w.node).mustCall(protocol.OpSessionRename, protocol.SessionRenameRequest{SessionID: id, Name: "agent-net lead"})
+	eventually(t, "the current name", func() bool {
+		v, err := w.d.agentView(context.Background(), id)
+		return err == nil && v.Profile.Name == "agent-net lead"
+	})
+	if r := acquireTestSlot(t, cliClient(t, w.node), ""); !r.Admitted {
+		t.Fatalf("acquire: %+v", r)
+	}
+	got := w.d.testSlotUsage()
+	if got == nil || !got.Held || got.HeldBy != id || got.HeldByName != "agent-net lead" {
+		t.Fatalf("holder: %+v", got)
+	}
+	t.Logf("test slot held by %q, the current agent-net name", got.HeldByName)
 }
 
 // A free slot reports the parallel count the next suite would get.

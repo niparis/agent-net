@@ -1371,7 +1371,7 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 			return nil, errors.New("test slots are for command-line clients")
 		}
 		return withOptionalJSON(ctx, raw, "bad test_slot params", func(_ context.Context, p protocol.TestSlotRequest) (protocol.TestSlotResult, error) {
-			return d.acquireTestSlotReq(lc, p), nil
+			return d.acquireTestSlotReq(ctx, lc, p), nil
 		})
 
 	case protocol.OpTestRun:
