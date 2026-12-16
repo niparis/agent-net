@@ -245,7 +245,7 @@ func TestWorkerModelFailureSendsANotice(t *testing.T) {
 			t.Errorf("notice lacks %q:\n%s", want, n.Body)
 		}
 	}
-	if strings.Contains(n.Body, "sk-abcdefghijklmnopqrstuvwxyz123456") {
+	if strings.Contains(n.Body, fakeOCKey) {
 		t.Errorf("the notice leaks a secret:\n%s", n.Body)
 	}
 	if !strings.Contains(n.Body, "[REDACTED] add funds\n") || strings.Count(n.Body, "Insufficient") != 1 {
@@ -373,8 +373,10 @@ func TestWorkerIdleWithoutHandbackNotice(t *testing.T) {
 	set := shortSet
 	set.IdleNotice = 200 * time.Millisecond
 	// The fake server is a race-built test binary. On a loaded host its start
-	// can take longer than the short default, so the start bound is wider. It
-	// only applies when a start fails.
+	// can take longer than the short default, so the start bound is wider. A
+	// start under startWorkerNode has no deadline, so StartTimeout only bounds
+	// the owner's call wait: at most StartTimeout plus a minute (the
+	// OpWorkerStart call timeout in local.go).
 	set.StartTimeout = scaled(30 * time.Second)
 	w := startWorkerNode(t, g, set, nil)
 	t.Cleanup(func() {
