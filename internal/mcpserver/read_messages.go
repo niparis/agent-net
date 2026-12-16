@@ -163,7 +163,12 @@ func roFindMessages(ctx context.Context, call Caller, in roMessagesFindIn) (roMe
 	default:
 		return roMessagesFindOut{}, fmt.Errorf("direction must be in, out or any, not %q. Example: {\"direction\":\"in\"}", in.Direction)
 	}
-	if _, err := roDetail(in.Detail); err != nil {
+	full, err := roDetail(in.Detail)
+	if err != nil {
+		return roMessagesFindOut{}, err
+	}
+	maxBytes, err := roMaxBytes(in.MaxBytes)
+	if err != nil {
 		return roMessagesFindOut{}, err
 	}
 	limit, err := roLimit(in.Limit)
@@ -218,7 +223,15 @@ func roFindMessages(ctx context.Context, call Caller, in roMessagesFindIn) (roMe
 		if !since.IsZero() && message.CreatedAt.Before(since) {
 			continue
 		}
-		text, truncated := roPreview(message.Body, 200)
+		var text string
+		var truncated bool
+		if full {
+			var next int
+			text, next = roChunk(message.Body, 0, maxBytes)
+			truncated = next < len(message.Body)
+		} else {
+			text, truncated = roPreview(message.Body, 200)
+		}
 		rows = append(rows, roMessageRow{
 			ID: message.ID, Conversation: message.ConversationID,
 			From: roSessionRef(message.From, roName(names, message.From, message.FromName)),
@@ -307,16 +320,25 @@ func roAllMessages(ctx context.Context, call Caller, conversation, peer string, 
 	return out, nil
 }
 
+// roMaxBytes is the byte limit of one body chunk: the default when unset, and
+// refused outside the range the catalog declares.
+func roMaxBytes(n int) (int, error) {
+	if n == 0 {
+		return 8192, nil
+	}
+	if n < 256 || n > 16384 {
+		return 0, fmt.Errorf("max_bytes must be between 256 and 16384. Example: {\"max_bytes\":8192}")
+	}
+	return n, nil
+}
+
 func roGetMessage(ctx context.Context, call Caller, in roMessageGetIn) (roMessageGetOut, error) {
 	if strings.TrimSpace(in.Message) == "" {
 		return roMessageGetOut{}, fmt.Errorf("message is required. Example: {\"message\":\"m_1234\"}")
 	}
-	maxBytes := in.MaxBytes
-	if maxBytes == 0 {
-		maxBytes = 8192
-	}
-	if maxBytes < 256 || maxBytes > 16384 {
-		return roMessageGetOut{}, fmt.Errorf("max_bytes must be between 256 and 16384. Example: {\"max_bytes\":8192}")
+	maxBytes, err := roMaxBytes(in.MaxBytes)
+	if err != nil {
+		return roMessageGetOut{}, err
 	}
 	caller, err := roWhoAmI(ctx)
 	if err != nil {
@@ -345,7 +367,14 @@ func roGetMessage(ctx context.Context, call Caller, in roMessageGetIn) (roMessag
 	}
 	chunk, next := roChunk(message.Body, offset, maxBytes)
 	text, truncated := roPreview(message.Body, 200)
-	names := roNames(nil, caller.Sessions)
+	// The list names both parties from the agent list; the by-id read must
+	// agree with it, so a rename shows its current name, not the name stored
+	// when the message was sent.
+	agents, listErr := roAgentList(ctx, call)
+	if listErr != nil {
+		agents = nil
+	}
+	names := roNames(agents, caller.Sessions)
 	out := roMessageGetOut{
 		Message: roMessageDetail{
 			ID: message.ID, Conversation: message.ConversationID,

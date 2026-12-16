@@ -257,6 +257,17 @@ func roCall(t *testing.T, cs *mcp.ClientSession, name string, args map[string]an
 	return value
 }
 
+// roFrame logs what one tool call returned, so a verbose proof run shows the
+// output a reader sees.
+func roFrame(t *testing.T, call string, value any) {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("%s: %v", call, err)
+	}
+	t.Logf("%s: %s", call, raw)
+}
+
 func roPageItems(t *testing.T, page map[string]any) []map[string]any {
 	t.Helper()
 	items, ok := page["items"].([]any)

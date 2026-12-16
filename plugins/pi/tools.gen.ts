@@ -1014,7 +1014,7 @@ export const TOOL_CATALOG = [
             "full"
           ],
           "default": "concise",
-          "description": "Choose concise or full records."
+          "description": "Choose concise or full rows. concise gives the first line of each message. full gives the whole body, cut at max_bytes; truncated says when it was cut."
         }
       },
       "required": [],
