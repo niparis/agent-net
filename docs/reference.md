@@ -122,6 +122,11 @@ with `area: values_write` and `changes`. Each change gives `key`, `level`,
 `scope`, and a JSON `value` or `delete: true`. Use the machine ID as the scope
 for machine settings. `machines.tags` is a set of capability tags and
 `machines.reserved` is a boolean. They default to an empty set and false.
+A worker start runs on a reserved machine only when it names that `machine` or
+asks for one of the machine's tags with `requires`. A start that asks for tags
+keeps only machines that have all of them, and is refused with the tags it
+wanted when none does. `agent_machines_find` shows each machine's `tags` and
+`reserved`.
 Give `expect` as the stored value, or omit it when no value is stored. A
 conflict leaves the whole batch unchanged. More specific values override wider
 ones. The owner can also use Settings or the `settings_write` operator call.
@@ -459,7 +464,7 @@ names are `overview`, `sessions`, `session`, `proposals`, `feed`, `messages`,
 |---|---|
 | `agent_sessions_find` | Sessions and one session's full profile by id or session |
 | `agent_owner_words_find` | For repo leads and the CTO: whether the owner typed a quote in the last 24 hours, and where and when (see Owner words check). Never the text. |
-| `agent_machines_find` | Machines, and one machine's details by id or machine (health, load, processes, models, quotas or track record) |
+| `agent_machines_find` | Machines with their `tags` and `reserved`, and one machine's details by id or machine (health, load, processes, models, quotas or track record) |
 | `agent_machine_log` | Redacted daemon or gateway log on one online machine |
 | `agent_projects_find` | Public projects and where they live |
 | `agent_workers_find` | Workers; the CTO defaults to `started_by: anyone` |
@@ -495,7 +500,7 @@ machine removal and machine token rotation run only with the owner's words in
 | `graph_change` | `action: charter_set`, `node_add`, `edge_set`, `edge_remove`, `settings_set`, `repo_create`, `agent_create` or `undo`. Lifecycle removal (`node_remove`, `agent_tombstone`, `repo_archive`) is in `cto_op` and runs only with the owner's words in `owner_words`. |
 | `sessions_archive` | Archive offline sessions by `ids`, `name` or `folder` glob, `project` (empty string means no project), `harness`, `created_before`, or `ended_workers`. Reversible with `sessions_archive` `restore`. |
 | `session_change` | `action: rename`, `trust`, `mcp_servers`, `policy`, `session_start`, `merger_start`, `merger_stop`, `stop`, `resume` or `restart`. `stop`, `resume` and `restart` take `session_id`; see [CTO session stop, resume and restart](#cto-session-stop-resume-and-restart). `trust` takes either `session_id` with `on` (peer trust) or one of `project` or `path`, with optional `node_id`, to trust a folder for Claude Code. `mcp_servers` takes one of `project` or `path`, optional `node_id`, and `mcp_servers: approve` or `disable`, to record the choice for the `.mcp.json` servers Claude Code would load there. `session_start` takes `trust: true` to trust the folder, approve the servers of the folder's own `.mcp.json`, and start in one step, and `mcp_servers` to record that choice first (an explicit `mcp_servers` still wins). `session_start` also takes `agent_id` and `name`. `agent_id` starts the session in that lasting Agent instead of the Repo owner default. The Agent must exist already; an unknown one is refused before anything starts, so create it first with `graph_change` action `agent_create`. `name` is the session's name, set once the session registers, the same way `session_rename` sets it, so it is an owner name that later reports do not change. If the gateway refuses the name (for example another live session has it), the session still starts in its Agent with its automatic name, and the start record (`session_start_get`) carries the reason in `name_error`. Without the two fields a start behaves as before. See [CTO folder trust](#cto-folder-trust) and [Claude MCP server approval](#claude-mcp-server-approval) |
-| `agent_worker_start`, `agent_worker_start_override`, `agent_worker_stop` | the shared worker tools the CTO now uses: start with the picker, start with a model the owner named (with his `owner_words`), or stop a worker |
+| `agent_worker_start`, `agent_worker_start_override`, `agent_worker_stop` | the shared worker tools the CTO now uses: start with the picker (an optional `requires` list of machine capability tags), start with a model the owner named (with his `owner_words`), or stop a worker |
 | `answer` | `kind: held` or `outcome` |
 | `mcp_change` | `action: add`, `remove`, `test` or `enable` |
 | `mcp_call` | one call on a shared MCP server |

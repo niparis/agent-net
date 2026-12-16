@@ -208,6 +208,12 @@ func (c *Coordinator) Start(ctx context.Context, nodeID string, p protocol.Worke
 		}
 		return none, reject("no project named %q is known: register it with `agent-net projects add <path>` (see `agent-net projects`)", p.Project)
 	}
+	// The owner's machine settings decide which of those machines may run it:
+	// a reserved machine waits for a start that names it or asks for its tags.
+	cands, err = c.filterMachineCapabilities(cands[0].Name, cands, p)
+	if err != nil {
+		return none, err
+	}
 	info, err := c.deps.NodesInfo()
 	if err != nil {
 		return none, err

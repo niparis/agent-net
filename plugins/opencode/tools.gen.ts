@@ -1759,6 +1759,13 @@ export const TOOL_CATALOG = [
           "type": "string",
           "description": "Project name."
         },
+        "requires": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Capability tags the machine must have (machines.tags), for example [\"godot\"] or [\"gpu\"]. A machine the owner reserved takes a start that asks for one of its tags, or one that names the machine."
+        },
         "isolation": {
           "type": "string",
           "enum": [
@@ -1849,6 +1856,13 @@ export const TOOL_CATALOG = [
         "project": {
           "type": "string",
           "description": "Project name."
+        },
+        "requires": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Capability tags the machine must have (machines.tags), for example [\"godot\"] or [\"gpu\"]. A machine the owner reserved takes a start that asks for one of its tags, or one that names the machine."
         },
         "machine": {
           "type": "string",

@@ -397,6 +397,12 @@ type WorkerStartRequest struct {
 	// Machine picks the machine (host name or node ID) when the project is on
 	// more than one. Optional.
 	Machine string `json:"machine,omitempty"`
+	// Requires names capability tags a machine must carry (machines.tags at
+	// machine level) before it can run this worker. A machine the owner
+	// reserved (machines.reserved) runs a start only when it has every tag
+	// here, or when the caller names it as Machine. A tag is a requirement of
+	// the task, not a picker override, so it needs no owner words.
+	Requires []string `json:"requires,omitempty"`
 	// Harness is the agent harness to run; empty allows automatic selection.
 	Harness string `json:"harness"`
 	// Model is a model ID, loose name or profile. Legacy provider prefixes and
