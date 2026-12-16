@@ -97,7 +97,7 @@ func TestOpenCodeWorkerNamesThePluginStepItStoppedAt(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	set := shortSet
 	set.StartTimeout = scaled(3 * time.Second)
-	w := startWorkerNode(t, g, set, nil)
+	w := startWorkerNodeWithDeadline(t, g, set, nil)
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
 	_, err := w.start(protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
@@ -127,7 +127,7 @@ func TestOpenCodeWorkerWithoutPluginStepsNamesOpenCodesLogAndSetup(t *testing.T)
 	g := startGateway(t, t.TempDir(), "")
 	set := shortSet
 	set.StartTimeout = scaled(3 * time.Second)
-	w := startWorkerNode(t, g, set, nil)
+	w := startWorkerNodeWithDeadline(t, g, set, nil)
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
 	_, err := w.start(protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})

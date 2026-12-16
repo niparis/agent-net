@@ -54,9 +54,24 @@ func fakeInventory(context.Context) []protocol.HarnessInfo {
 }
 
 // startWorkerNode starts a node that can run workers. The settings are short.
+// A start has no wall-clock deadline here (see startWorkerNodeSampled).
 func startWorkerNode(t *testing.T, g *testGateway, set WorkerSettings, cfg func(*Config)) *workerNode {
 	t.Helper()
 	return startWorkerNodeSampled(t, g, set, cfg, true)
+}
+
+// startWorkerNodeWithDeadline is startWorkerNode with the start's wall-clock
+// deadline (set.StartTimeout) on. Only a test whose start must end at that
+// deadline uses it, such as one whose fake worker never registers: without the
+// deadline that start would wait for good.
+func startWorkerNodeWithDeadline(t *testing.T, g *testGateway, set WorkerSettings, cfg func(*Config)) *workerNode {
+	t.Helper()
+	return startWorkerNode(t, g, set, func(c *Config) {
+		c.testNoStartDeadline = false
+		if cfg != nil {
+			cfg(c)
+		}
+	})
 }
 
 // startWorkerNodeSampled is startWorkerNode. Without a sampler the machine
@@ -67,6 +82,10 @@ func startWorkerNodeSampled(t *testing.T, g *testGateway, set WorkerSettings, cf
 	n := startNode(t, g, nodeOpts{exe: "/x/opencode", cmdline: "pi", detect: fakeInventory, interval: time.Hour,
 		logger: log.New(logs, "", 0), cfg: func(c *Config) {
 			c.Workers = set
+			// A start has no wall-clock deadline unless the test asks for one
+			// (startWorkerNodeWithDeadline): a loaded machine can pass a short
+			// deadline before the fake harness is up, and the start then fails.
+			c.testNoStartDeadline = true
 			if len(set.OSSandbox) == 0 {
 				// Fake harnesses run without the OS sandbox, which is on by
 				// default. A test of the sandbox lists the project in
@@ -1112,7 +1131,7 @@ func TestWorkerStartFailures(t *testing.T) {
 			set := shortSet
 			// Let the fake server bind before testing a missing plugin.
 			set.StartTimeout = scaled(3 * time.Second)
-			w := startWorkerNode(t, g, set, nil)
+			w := startWorkerNodeWithDeadline(t, g, set, nil)
 			repo := newRepo(t, "shop")
 			w.register(t, repo)
 			_, err := w.start(protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
