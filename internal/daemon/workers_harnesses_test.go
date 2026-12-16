@@ -565,6 +565,47 @@ func TestPiWorkerUsageReachesTheWorkersView(t *testing.T) {
 	})
 }
 
+// A usage read can land while the worker's session registers: the session has
+// no ID yet, so the figures reach no session, and the registration may already
+// have copied the worker's info without them. The session file does not change
+// again, so no later read differs. The figures still have to reach the session,
+// or the view shows none for as long as the worker is idle. This is that
+// state, forced: the worker holds the figures and its session does not.
+func TestPiWorkerUsageReachesASessionThatMissedIt(t *testing.T) {
+	t.Parallel()
+	g := startGateway(t, t.TempDir(), "")
+	w := startPiNode(t, g, shortSet)
+	w.register(t, newRepo(t, "shop"))
+	res := w.mustStart(t, protocol.WorkerStartRequest{Model: "openai/gpt-4.1-nano", Project: "shop", Harness: "pi", Task: "FAKE:ignore keep working", Isolation: protocol.IsolationWorktree})
+	sessionFigures := func() (int64, int64, int64) {
+		w.d.mu.Lock()
+		defer w.d.mu.Unlock()
+		for _, ls := range w.d.sessions {
+			if ls.sessionID == res.SessionID && ls.info.Worker != nil {
+				return ls.info.Worker.ContextTokens, ls.info.Worker.ContextLimit, ls.info.Worker.Tokens
+			}
+		}
+		return -1, -1, -1
+	}
+	eventually(t, "the session carries the worker's figures", func() bool {
+		c, l, tk := sessionFigures()
+		return c == 95000 && l == 200000 && tk == 60000
+	})
+	// The session as a registration that missed the figures left it.
+	stale := *w.d.workerInfo(w.d.workerBySession(res.SessionID))
+	stale.ContextTokens, stale.ContextLimit, stale.Tokens, stale.Usage = 0, 0, 0, nil
+	w.d.setSessionWorker(res.SessionID, &stale)
+	eventually(t, "the session gets the worker's figures again", func() bool {
+		c, l, tk := sessionFigures()
+		return c == 95000 && l == 200000 && tk == 60000
+	})
+	eventually(t, "the Pi worker's context and tokens", func() bool {
+		ws := w.workers(t)
+		return len(ws) == 1 && ws[0].SessionID == res.SessionID &&
+			ws[0].ContextTokens == 95000 && ws[0].ContextLimit == 200000 && ws[0].Tokens == 60000
+	})
+}
+
 // The model window is the one Pi figure that comes from a process. A loaded
 // machine can take longer than the stats tick's time limit to print the table.
 // The worker still shows its context window: the daemon keeps that read

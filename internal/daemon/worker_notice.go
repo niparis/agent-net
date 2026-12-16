@@ -750,6 +750,40 @@ func (d *Daemon) setSessionWorker(sessionID string, info *protocol.WorkerInfo) *
 	return nil
 }
 
+// refreshSessionWorkerFigures gives the worker's local session the worker value
+// when the session's context and token figures differ from it, and returns the
+// session then. It returns nil when the session already carries them, or when
+// there is none yet.
+func (d *Daemon) refreshSessionWorkerFigures(sessionID string, info *protocol.WorkerInfo) *localSession {
+	if sessionID == "" {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, ls := range d.sessions {
+		if ls.sessionID != sessionID || ls.info.Worker == nil {
+			continue
+		}
+		if sameWorkerFigures(ls.info.Worker, info) {
+			return nil
+		}
+		ls.info.Worker = info
+		return ls
+	}
+	return nil
+}
+
+func sameWorkerFigures(a, b *protocol.WorkerInfo) bool {
+	var ua, ub protocol.RunTokens
+	if a.Usage != nil {
+		ua = *a.Usage
+	}
+	if b.Usage != nil {
+		ub = *b.Usage
+	}
+	return a.ContextTokens == b.ContextTokens && a.ContextLimit == b.ContextLimit && a.Tokens == b.Tokens && ua == ub
+}
+
 // lostNotice sends the notice of a worker found dead at start, from its row.
 func (d *Daemon) lostNotice(ctx context.Context, r workerRow) {
 	if r.DoneStatus != "" || r.SessionID == "" {

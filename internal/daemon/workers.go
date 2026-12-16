@@ -404,12 +404,11 @@ func (d *Daemon) noteWorkerUsage(w *worker, st workerStats) (grew bool) {
 	// same total on the next tick is not new work.
 	st.TotalTokens = max(w.totalTokens, st.TotalTokens)
 	st.Usage = w.tokenUsage.Max(st.Usage)
-	if w.contextTokens == st.ContextTokens && w.contextLimit == st.ContextLimit && w.totalTokens == st.TotalTokens && w.tokenUsage == st.Usage {
-		d.wmu.Unlock()
-		return false
+	changed := w.contextTokens != st.ContextTokens || w.contextLimit != st.ContextLimit || w.totalTokens != st.TotalTokens || w.tokenUsage != st.Usage
+	if changed {
+		grew = st.TotalTokens > w.totalTokens
+		w.contextTokens, w.contextLimit, w.totalTokens, w.tokenUsage = st.ContextTokens, st.ContextLimit, st.TotalTokens, st.Usage
 	}
-	grew = st.TotalTokens > w.totalTokens
-	w.contextTokens, w.contextLimit, w.totalTokens, w.tokenUsage = st.ContextTokens, st.ContextLimit, st.TotalTokens, st.Usage
 	if w.info == nil {
 		w.info = &protocol.WorkerInfo{ID: w.id, StartRef: w.startRef, Owner: w.owner, Project: w.project, StartedAt: w.startedAt.Unix(), Task: w.taskText, Title: w.title}
 	}
@@ -419,7 +418,18 @@ func (d *Daemon) noteWorkerUsage(w *worker, st workerStats) (grew bool) {
 	w.info = &cp
 	sessionID := w.sessionID
 	d.wmu.Unlock()
-	if ls := d.setSessionWorker(sessionID, &cp); ls != nil {
+	var ls *localSession
+	if changed {
+		ls = d.setSessionWorker(sessionID, &cp)
+	} else {
+		// Nothing moved, but the session may not carry the figures yet. A read
+		// can land while the worker's session registers: before the session
+		// has its ID the new figures reach no session, and the registration
+		// may have copied the worker's info before them. Nothing would change
+		// again on an idle worker, so the gateway would keep the old figures.
+		ls = d.refreshSessionWorkerFigures(sessionID, &cp)
+	}
+	if ls != nil {
 		go d.pushSessionChanged(ls)
 	}
 	return grew
