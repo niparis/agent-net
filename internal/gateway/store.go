@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -1366,6 +1367,10 @@ func (s *Store) allow(sender string) bool {
 	return true
 }
 
+// promptIDPattern is the shape of an ID from protocol.NewID("m"). A daemon
+// picks it for a prompt message, and a taken one fails on the primary key.
+var promptIDPattern = regexp.MustCompile(`^m_[0-9a-f]{16}$`)
+
 // StoreMessage applies every rule and commits the message. created is false
 // when the idempotency key was seen before and the first message is returned.
 func (s *Store) StoreMessage(p protocol.MsgSend) (protocol.Message, bool, error) {
@@ -1444,6 +1449,9 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 	}
 	if p.Sender == p.Recipient {
 		return msg, false, reject("cannot send a message to yourself")
+	}
+	if p.PromptID != "" && !promptIDPattern.MatchString(p.PromptID) {
+		return msg, false, reject("prompt_id %q is not a message id", p.PromptID)
 	}
 	if err := protocol.ValidateFiles(p.Files); err != nil {
 		return msg, false, reject("files: %v", err)
@@ -1546,6 +1554,9 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 		// An ack is history only: it is never queued for delivery. A reply to
 		// agent-net has no session to deliver to, so it is history too.
 		m.State = protocol.StateAcknowledged
+	}
+	if p.PromptID != "" {
+		m.ID, m.State = p.PromptID, protocol.StateDelivered
 	}
 	threaded := false
 	var parent protocol.Message
@@ -1767,6 +1778,12 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 	}
 	if err = dbmessages.InsertMessage(tx, m, filesJSON, &workerTask, progress, progressUntil); err != nil {
 		return msg, false, err
+	}
+
+	if p.PromptID != "" {
+		if err := dbmessages.InsertDelivery(tx, m.ID, protocol.StateDelivered, "in the session's first prompt", now.UnixNano()); err != nil {
+			return msg, false, err
+		}
 	}
 
 	if len(p.Files) > 0 {

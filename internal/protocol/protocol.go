@@ -652,6 +652,10 @@ type (
 	}
 	MsgSend struct {
 		OwnerWords string `json:"owner_words,omitempty"`
+		// PromptID is the message ID that the sender's daemon wrote into the
+		// recipient's first prompt. The gateway stores the message under it as
+		// delivered and never pushes it. Sent as FrameMessagePrompt.
+		PromptID string `json:"prompt_id,omitempty"`
 		// WorkerTask is set only by the daemon that builds a worker brief.
 		WorkerTask bool `json:"worker_task,omitempty"`
 		// WorkerIdleNotice marks the worker's idle-without-hand-back notice.

@@ -1743,13 +1743,16 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 	case protocol.FrameClientError:
 		return g.handleClientError(raw)
 
-	case "msg.send", protocol.FrameMessageSendOwnerWords:
+	case "msg.send", protocol.FrameMessageSendOwnerWords, protocol.FrameMessagePrompt:
 		p, err := decode[protocol.MsgSend](raw)
 		if err != nil {
 			return nil, reject("bad msg.send")
 		}
 		if typ == protocol.FrameMessageSendOwnerWords && p.OwnerWords == "" {
 			return nil, reject("owner_words is required")
+		}
+		if (typ == protocol.FrameMessagePrompt) != (p.PromptID != "") {
+			return nil, reject("prompt_id goes with %s", protocol.FrameMessagePrompt)
 		}
 		owner, err := st.SessionNode(p.Sender)
 		if err != nil {
@@ -1837,7 +1840,8 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			}
 		}
 		started := false
-		if created && m.State != protocol.StateHeld {
+		// A prompt message is already in the session: a push would repeat it.
+		if created && m.State != protocol.StateHeld && p.PromptID == "" {
 			if p.WorkerNotice && doneWorkerNotice(m.Body) {
 				started = g.dispatchWorkerHandback(ctx, m)
 			} else {

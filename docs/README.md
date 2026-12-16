@@ -102,6 +102,7 @@ These files record how the project was planned and built. They are kept for cont
 - [0232](decisions/0232-v06-schema-baseline-at-280.md): the schema baseline moves to version 280; a file from 1 to 279 is refused and names v0.6.81. Supersedes 0202 for the baseline number. Step 2 of the database reset.
 - [0233](decisions/0233-one-database-package.md): the storage engine, the schema and the migrations live in `internal/db`; sqlc checks static queries against them, one package per domain. Amends 0232: the baseline is `schema.sql` plus `seed.sql`.
 - [0234](decisions/0234-recorded-read-keys.md): a cached read is kept under the tables its statements read, recorded from the SQLite authorizer, not under a declared list. Amends 0107 and 0108.
+- [0236](decisions/0236-agy-first-prompt-is-a-recorded-message.md): the first message of an agy start is recorded as a delivered agent-net message, under an ID the prompt names, so the session can reply to it. The CTO takes replies only.
 - [0023](decisions/0023-model-lists-for-every-harness.md): model lists for every harness, loose names resolved for all of them, recent success ranking, and the start gap counting only starts that ran.
 - [0024](decisions/0024-session-names.md): a session's name is its project name, duplicates get ` 2`/` 3`, workers are `<project> worker <n>`, and a harness title goes to TASK.
 - [0032](decisions/0032-enter-enters-the-session.md): Enter opens the selected session (like `e`); the read-only conversation view is removed.

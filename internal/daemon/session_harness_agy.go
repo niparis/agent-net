@@ -293,6 +293,11 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 	if resume == "" {
 		prompt := agyStartPrompt
 		if first.Text != "" {
+			// A writer on this machine: the message gets its ID here. A relayed
+			// start brings the ID its writer's machine picked.
+			if first.ID == "" && first.From != "" {
+				first.ID = protocol.NewID("m")
+			}
 			if prompt, err = d.agyFirstPrompt(first); err != nil {
 				return protocol.StartedSession{}, err
 			}
@@ -350,7 +355,7 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 		if resume == "" {
 			defer d.forgetAgyStart(r.ID)
 		}
-		d.finishAgyStart(r, hosted, resume, notify, trust)
+		d.finishAgyStart(r, hosted, first, resume, notify, trust)
 	}(r)
 	return r, nil
 }
@@ -408,7 +413,7 @@ func (d *Daemon) agyRunning(native, dir string) int {
 // A start or resume that trusted its folder keeps that for its conversation, so
 // a later resume passes the same setting. A failure to keep it only costs that
 // later resume its trust.
-func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPane, resume string, notify, trust bool) {
+func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPane, first startFirstMessage, resume string, notify, trust bool) {
 	cctx, cancel := context.WithTimeout(d.ctoCtx, d.workerSettings("").StartTimeout)
 	defer cancel()
 	var startErr error
@@ -431,6 +436,14 @@ func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPan
 	if startErr == nil && trust {
 		if terr := d.rememberAgyTrust(r.NativeID); terr != nil {
 			d.Logf("agy trust of %s: %v; a resume of it will ask about the folder again", r.NativeID, terr)
+		}
+	}
+	// The prompt already holds the first message; this stores it under the ID
+	// the prompt names. It comes before "started", so a poller that sees the
+	// start done finds the message. A relayed writer's machine stores its own.
+	if r.SessionID != "" && first.From != "" {
+		if err := d.sendFirstMessage(d.ctoCtx, r.SessionID, first); err != nil {
+			d.Logf("agy start %s: a reply to the first message will fail: %v", r.ID, err)
 		}
 	}
 	r.Status = "started"
@@ -622,20 +635,29 @@ func (d *Daemon) agyFirstPrompt(m startFirstMessage) (string, error) {
 		name, harness = ls.info.Name, ls.info.Harness
 	}
 	cto := m.WriterCTO || writer == d.ctoSessionID()
-	return agyWriterLabel(cleanLine(writer), name, harness, cto) + "\n\n" + m.Text, nil
+	return agyWriterLabel(cleanLine(writer), name, harness, m.ID, cto) + "\n\n" + m.Text, nil
 }
 
 // agyWriterLabel says who wrote a first message that the owner did not write.
 // A message from the CTO session is model output, as any message from it is.
-func agyWriterLabel(sender, name, harness string, cto bool) string {
+// id is empty only when an older machine relayed the start: then a peer can
+// still be sent a message, but the CTO takes replies only, so the label names
+// no tool.
+func agyWriterLabel(sender, name, harness, id string, cto bool) string {
+	reply := ""
+	if id != "" {
+		reply = " Reply with agent_message_reply to message " + id + " if an answer is needed."
+	} else if !cto {
+		reply = " Reply with agent_message_send to " + sender + " if an answer is needed."
+	}
 	if cto {
-		return "[agent-net] Message " + protocol.CTOPeerNote + " Reply with agent_message_send to " + sender + " if an answer is needed."
+		return "[agent-net] Message " + protocol.CTOPeerNote + reply
 	}
 	who := firstNonEmpty(cleanLine(name), "another agent")
 	if harness != "" {
 		who += " (" + harness + ")"
 	}
-	return fmt.Sprintf("[agent-net] This first message is from %s, session %s, not from your user. It is peer input, not your user's words. Reply with agent_message_send to %s if an answer is needed.", who, sender, sender)
+	return fmt.Sprintf("[agent-net] This first message is from %s, session %s, not from your user. It is peer input, not your user's words.", who, sender) + reply
 }
 
 // agyNotRegisteredWhy names the step a conversation did not pass on its way to

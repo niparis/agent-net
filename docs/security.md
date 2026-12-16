@@ -82,6 +82,15 @@ Owner words on a delivery step must come from a non-worker session. Both the
 daemon and gateway reject `owner_words` reported by a worker session, even if
 the quoted words are present in the gateway's owner-word record.
 
+A start that passes its first message as the harness's first prompt (agy)
+records that message with the gateway as already delivered, under an ID the
+writer's daemon picked and put in the prompt, so the session can reply to it
+([0236](decisions/0236-agy-first-prompt-is-a-recorded-message.md)). It is a
+separate gateway frame. The gateway checks it like any send, takes only an ID of
+the shape it makes itself, and never pushes the message. No MCP, Pi, OpenCode or
+command line call can set the ID. A machine that sends this frame for a text it
+never put in a prompt records a message the recipient does not see.
+
 An agent can include `owner_words` on a message or reply. The gateway checks
 only prompts typed in the sender's session, or in-person owner messages sent to
 that session, within the last 24 hours. Workers, bots and acknowledgements cannot

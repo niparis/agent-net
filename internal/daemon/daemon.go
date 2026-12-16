@@ -1829,6 +1829,9 @@ func messageSendFrame(p protocol.MsgSend) string {
 	if p.OwnerWords != "" {
 		return protocol.FrameMessageSendOwnerWords
 	}
+	if p.PromptID != "" {
+		return protocol.FrameMessagePrompt
+	}
 	return "msg.send"
 }
 
