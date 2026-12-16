@@ -111,6 +111,9 @@ func TestCoalesceMixedBurstTwoRecipients(t *testing.T) {
 		if !strings.HasPrefix(body, "[agent-net step tasks]\n") {
 			t.Fatalf("%s expected batch header [agent-net step tasks], got: %s", label, body)
 		}
+		if !strings.Contains(body, "needs no claim") {
+			t.Fatalf("%s batch does not say a report needs no claim:\n%s", label, body)
+		}
 	}
 
 	checkRecipient(r.caller, "caller")

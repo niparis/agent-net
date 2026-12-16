@@ -101,7 +101,7 @@ An agent hands in a change, the delivery steps open one after another, each step
 6. `delivery_step_tasks` (writes): The first ready step (accept) gets a task row that names its owner. Steps that need an earlier step wait.
 7. `messages` (writes): A notice 'you have a step to claim' is stored for the session that owns the step.
 8. `delivery_step_tasks` (writes): The notice is saved in the step task, under the session it went to, so it can be cancelled when the step is claimed, finished or replaced.
-9. `delivery_step_tasks` (writes): The owner session claims the step (agent_step_claim). The task now shows who works on it, and nobody else can report it.
+9. `delivery_step_tasks` (writes): Before long work, the owner session may claim the step (agent_step_claim). The task then shows who works on it, and nobody else can report it. A report needs no claim.
 10. `delivery_step_tasks` (writes): When the step is reported (agent_step_report), the task is deleted. Its evidence is the record, and the task table holds open work only.
 11. `delivery_evidence` (writes): The result (pass, fail or needs owner), the commit, the fields and who did the work are stored as evidence. Evidence is never edited, a newer report just wins.
 12. `delivery_step_tasks` (writes): The gateway reads all evidence, finds which steps are now ready, and opens the next task (review, test, approve, merge, release, verify in turn).

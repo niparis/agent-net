@@ -1320,7 +1320,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_step_claim",
-    "description": "Claim a ready node-owned delivery step before starting it. The first eligible session to claim or report it takes it. Name the exact commit in the task. The caller may set reviewer to hand an accept or review step to another session.",
+    "description": "Optional: a report needs no claim. Claim a ready delivery step only before long work, so no other session starts it (agent-net test-run records a run only under a claimed test step), or, as the caller, set reviewer to hand an accept or review step to another session. Name the exact commit in the task.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1375,7 +1375,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_step_report",
-    "description": "Report a delivery step you own: pass, fail with findings, needs_owner, or close without merge (the caller may close at any step, with a note). Name the exact commit you checked. Send reports for several steps. The reply is short; agent_changes_find has the change.",
+    "description": "Report a delivery step you own: pass, fail with findings, needs_owner, or close without merge (the caller may close at any step, with a note). Name the exact commit you checked. No claim is needed first: the report takes the step, and is refused while another session holds its claim. Send reports for several steps. The reply is short; agent_changes_find has the change.",
     "inputSchema": {
       "type": "object",
       "properties": {
