@@ -7,52 +7,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// GraphView reads the component graph for the map. With an empty project it
-// returns every node; with a project it returns that node, the nodes on an
-// edge with it and those edges.
-func (s *Store) GraphView(project string) (protocol.GraphView, error) {
-	return s.graphView(project, false)
-}
-
-// GraphViewAll is GraphView for the owner's map: all also shows the inactive
-// nodes and the sessions behind them.
-func (s *Store) GraphViewAll(project string, all bool) (protocol.GraphView, error) {
-	return s.graphView(project, all)
-}
-
-func (s *Store) graphView(project string, all bool) (protocol.GraphView, error) {
-	out := protocol.GraphView{Nodes: []protocol.Node{}, Edges: []protocol.Edge{}}
-	g, err := s.VisibleGraph(all)
-	if err != nil {
-		return out, err
-	}
-	if project == "" {
-		out.Nodes, out.Edges = g.Nodes, g.Edges
-	} else {
-		keep := map[string]bool{}
-		for _, n := range g.Nodes {
-			if n.Name == project {
-				keep[n.Name] = true
-			}
-		}
-		if !keep[project] {
-			return out, nil // an unknown project is an empty neighbourhood
-		}
-		for _, e := range g.Edges {
-			if e.From == project || e.To == project {
-				keep[e.From], keep[e.To] = true, true
-				out.Edges = append(out.Edges, e)
-			}
-		}
-		for _, n := range g.Nodes {
-			if keep[n.Name] {
-				out.Nodes = append(out.Nodes, n)
-			}
-		}
-	}
-	return out, nil
-}
-
 // VisibleGraph hides inactive implicit nodes from owner-facing graph reads.
 func (s *Store) VisibleGraph(all bool) (protocol.Graph, error) {
 	return s.VisibleGraphRead(all)
@@ -149,21 +103,4 @@ func (s *Store) GraphContext(g protocol.Graph) (protocol.Graph, error) {
 		}
 	}
 	return g, nil
-}
-
-// HandleGraphView answers "query.graph" from a machine's daemon.
-func (c *Coordinator) HandleGraphView(raw []byte) (any, error) {
-	p, err := Decode[protocol.QueryGraph](raw)
-	if err != nil {
-		return nil, reject("bad query.graph")
-	}
-	if p.Typed || p.Ref != nil || (p.AutoTyped && c.store.graphRefsOn.Load()) {
-		graph, err := c.store.GraphForRefWithPlaces(p.Ref, p.Places)
-		if err != nil {
-			return nil, err
-		}
-		out := protocol.GraphView{Nodes: graph.Nodes, Edges: graph.Edges, Warnings: graph.Warnings}
-		return out, nil
-	}
-	return c.store.GraphViewAll(p.Project, p.All)
 }

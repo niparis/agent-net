@@ -46,10 +46,10 @@ func ctoGraphFixture(t *testing.T) (*Store, map[string]string, string, string) {
 	return s, ids, node, cto
 }
 
-func TestGraphViewHasTheFixedCTONode(t *testing.T) {
+func TestVisibleGraphHasTheFixedCTONode(t *testing.T) {
 	t.Parallel()
 	s, _, _, _ := ctoGraphFixture(t)
-	view, err := s.GraphView("")
+	view, err := s.visibleGraph(false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,18 +79,18 @@ func TestGraphEdgeToCTOCarriesItsRequestRule(t *testing.T) {
 	if err := s.SetEdge(protocol.Edge{From: "cogforge", To: protocol.CTONodeName, Kind: "depends", Rule: "ask"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	view, err := s.GraphView("cogforge")
+	view, err := s.visibleGraph(false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var edge *protocol.Edge
 	for i := range view.Edges {
-		if view.Edges[i].To == protocol.CTONodeName {
+		if view.Edges[i].From == "cogforge" && view.Edges[i].To == protocol.CTONodeName {
 			edge = &view.Edges[i]
 		}
 	}
 	if edge == nil || edge.Rule != "ask" {
-		t.Fatalf("graph view lacks the rule edge: %+v", view.Edges)
+		t.Fatalf("graph lacks the rule edge: %+v", view.Edges)
 	}
 }
 

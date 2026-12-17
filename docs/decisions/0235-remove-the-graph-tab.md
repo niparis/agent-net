@@ -31,4 +31,5 @@ and `project_change` keep working. What the card showed is read there.
 - A project display name and a node's autonomy or loop are still set through
   the operator methods and the CTO; the TUI no longer has a form for them.
 - The TUI-only `graph_view` backend read is no longer called by any screen. A
-  later slice removes the dead read.
+  later slice removed it: the daemon operator, the `query.graph` gateway frame
+  and their org code are gone. `graph.get` and `agent_graph_read` stay.

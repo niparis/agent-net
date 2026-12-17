@@ -395,7 +395,7 @@ type ListNodesRow struct {
 	SilenceSilentAt   int64
 }
 
-// gateway.nodesTables names the columns read here: keep them equal.
+// gateway/topic_events.go nodeColumns names the columns read here: keep them equal.
 func (q *Queries) ListNodes(ctx context.Context) ([]ListNodesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listNodes)
 	if err != nil {

@@ -256,9 +256,9 @@ func TestGraphRejectsUnknownActor(t *testing.T) {
 	}
 }
 
-func TestGraphViewHasNoHistoryField(t *testing.T) {
+func TestVisibleGraphHasNoHistoryField(t *testing.T) {
 	s := newTestStore(t, StoreDeps{})
-	view, err := s.GraphView("")
+	view, err := s.VisibleGraph(false)
 	must(t, err)
 	raw, err := json.Marshal(view)
 	must(t, err)

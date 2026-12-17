@@ -279,9 +279,8 @@ type fakeSource struct {
 	sessionErr     error
 	sessionGetErr  error
 
-	// The graph the map reads, and the error it type answers with.
-	graph    protocol.GraphView
-	graphErr error
+	// The nodes whose autonomy and loop settings the fake changes.
+	graph protocol.Graph
 
 	// The autonomy setting changes the Graph card asked for.
 	autonomyCalls []autonomyCall
@@ -344,10 +343,6 @@ func (f *fakeSource) ConversationMessages(_ context.Context, id string) ([]proto
 		return nil, f.convMsgErr
 	}
 	return f.convMsgs[id], nil
-}
-
-func (f *fakeSource) GraphView(_ context.Context, _ protocol.QueryGraph) (protocol.GraphView, error) {
-	return f.graph, f.graphErr
 }
 
 func (f *fakeSource) Usage(context.Context) (Usage, error) {
