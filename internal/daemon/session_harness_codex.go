@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -102,7 +103,7 @@ func (d *Daemon) prepareOwnerCodexOnWithRefresh(ctx context.Context, r protocol.
 	method := "thread/start"
 	if resume {
 		method = "thread/resume"
-		params["threadId"] = r.NativeID
+		maps.Copy(params, codexResumeParams(r.NativeID))
 		sid := firstNonEmpty(r.Resumes, d.SessionID("codex", r.NativeID))
 		d.Logf("codex.resume session=%s thread=%s", sid, r.NativeID)
 	}

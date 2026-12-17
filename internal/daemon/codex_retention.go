@@ -128,7 +128,8 @@ func (d *Daemon) adoptOwnerCodexOn(ctx context.Context, rpc ownerCodexRPC, dial 
 		// full-session policy as an explicit resume.
 		sub, err := dial(cctx)
 		if err == nil {
-			params := map[string]any{"threadId": id, "cwd": tr.Thread.Cwd}
+			params := codexResumeParams(id)
+			params["cwd"] = tr.Thread.Cwd
 			codexFullAccess(params)
 			_, err = sub.call(cctx, "thread/resume", params)
 			if err == nil {

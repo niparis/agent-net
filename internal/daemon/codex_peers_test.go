@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -82,6 +83,10 @@ type fakeShared struct {
 	queueReads   int
 	// items replaces what thread/read answers for a thread.
 	items map[string][]any
+	// history replaces all the turns of a thread, oldest first.
+	history map[string][]any
+	// sends says what to do with the next thread/queue/add calls, in order.
+	sends []string
 	// steers holds the turn/steer calls, in order (decision 0180).
 	steers []fakeSteer
 	// turns holds the prompts of turn/start, in order.
@@ -226,6 +231,8 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 			b, _ := json.Marshal(out)
 			c.Write(context.Background(), websocket.MessageText, b)
 		}
+		var raw map[string]any
+		json.Unmarshal(m.Params, &raw)
 		var p struct {
 			Cwd                 string `json:"cwd"`
 			Model               string `json:"model"`
@@ -311,8 +318,16 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 				th.DeveloperInstructions = p.DevInstr
 			}
 			f.mu.Unlock()
-			reply(map[string]any{"thread": map[string]any{"id": id}}, "")
+			resumed := map[string]any{"id": id}
+			if raw["excludeTurns"] != true {
+				resumed["turns"] = f.turnsOf(id)
+			}
+			reply(map[string]any{"thread": resumed}, "")
 			f.notify("thread/started")
+			continue
+		case "thread/turns/list":
+			f.mu.Unlock()
+			reply(fakeTurnsPage(f.turnsOf(p.ThreadID), raw), "")
 			continue
 		case "thread/unarchive":
 			f.threads[p.ThreadID] = f.archived[p.ThreadID]
@@ -365,20 +380,8 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 				status["activeFlags"] = append([]string{}, th.Flags...)
 			}
 			turns := []any{}
-			f.mu.Lock()
-			items, set := f.items[th.ID]
-			f.mu.Unlock()
-			if p.IncludeTurns && set {
-				turns = append(turns, map[string]any{"items": items})
-			} else if p.IncludeTurns {
-				for _, q := range f.queue() {
-					if q.Thread == th.ID {
-						turns = append(turns, map[string]any{"items": []any{
-							map[string]any{"type": "userMessage", "content": []any{map[string]any{"type": "text", "text": q.Text}}},
-							map[string]any{"type": "agentMessage", "text": "codex done"},
-						}})
-					}
-				}
+			if p.IncludeTurns {
+				turns = f.turnsOf(th.ID)
 			}
 			reply(map[string]any{"thread": map[string]any{"id": th.ID, "cwd": th.Cwd, "name": name, "model": th.Model,
 				"ephemeral": th.Ephemeral, "parentThreadId": parent, "source": src, "status": status, "turns": turns}}, "")
@@ -442,6 +445,29 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 			if len(p.Input) > 0 {
 				text = p.Input[0].Text
 			}
+			send := ""
+			if len(f.sends) > 0 {
+				send, f.sends = f.sends[0], f.sends[1:]
+			}
+			if send == "drop" || send == "refuse" {
+				f.mu.Unlock()
+				if send == "drop" {
+					c.CloseNow()
+					return
+				}
+				reply(nil, "queue is full")
+				continue
+			}
+			if send == "take and drop" {
+				f.queued = append(f.queued, fakeQueued{p.ThreadID, p.ClientUserMessageID, text})
+				if f.history == nil {
+					f.history = map[string][]any{}
+				}
+				f.history[p.ThreadID] = append(f.history[p.ThreadID], fakeTurn(p.ClientUserMessageID, text, "codex done", 0))
+				f.mu.Unlock()
+				c.CloseNow()
+				return
+			}
 			f.queued = append(f.queued, fakeQueued{p.ThreadID, p.ClientUserMessageID, text})
 			f.waiting = append(f.waiting, fakeQueued{p.ThreadID, p.ClientUserMessageID, text})
 			autoTurn := f.autoTurn
@@ -450,6 +476,10 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 			}
 			noticeFirst := f.noticeBeforeReply
 			f.mu.Unlock()
+			if send == "queue and drop" {
+				c.CloseNow()
+				return
+			}
 			if noticeFirst {
 				b, _ := json.Marshal(map[string]any{"method": "item/started", "params": map[string]any{
 					"threadId": p.ThreadID,
@@ -467,6 +497,28 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 		reply(nil, "unknown method "+m.Method)
 	}
+}
+
+// turnsOf is a thread's turns, oldest first.
+func (f *fakeShared) turnsOf(thread string) []any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if turns, set := f.history[thread]; set {
+		return slices.Clone(turns)
+	}
+	if items, set := f.items[thread]; set {
+		return []any{map[string]any{"items": items}}
+	}
+	turns := []any{}
+	for _, q := range f.queued {
+		if q.Thread == thread {
+			turns = append(turns, map[string]any{"items": []any{
+				map[string]any{"type": "userMessage", "content": []any{map[string]any{"type": "text", "text": q.Text}}},
+				map[string]any{"type": "agentMessage", "text": "codex done"},
+			}})
+		}
+	}
+	return turns
 }
 
 func codexNode(t *testing.T, g *testGateway, f *fakeShared) *node {

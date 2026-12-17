@@ -285,7 +285,7 @@ func TestRealCodexDeliveryStateFindsTakenMessage(t *testing.T) {
 	waitCodexRollout(t, codexHome, r.NativeID, func(answers []string, text string) bool {
 		return len(answers) > 1 && strings.Contains(text, m.Body)
 	})
-	queued, status, found, err := codexDeliveryState(context.Background(), a.client(), r.NativeID, m.ID)
+	queued, status, found, err := codexDeliveryState(context.Background(), a.client(), r.NativeID, m.ID, time.Time{})
 	if err != nil || !found || queued != "" {
 		t.Fatalf("state: queued=%q status=%q found=%v err=%v", queued, status, found, err)
 	}

@@ -214,7 +214,7 @@ func (codexLauncher) resume(ctx context.Context, d *Daemon, w *worker) error {
 		return err
 	}
 	cc.sb = d.codexSandboxFor(ctx, w)
-	rparams := map[string]any{"threadId": w.nativeID}
+	rparams := codexResumeParams(w.nativeID)
 	cc.sb.threadParams(rparams)
 	raw, err := cc.call(ctx, "thread/resume", rparams)
 	if err != nil {
@@ -305,7 +305,7 @@ func (codexLauncher) adopt(ctx context.Context, d *Daemon, w *worker) error {
 	name, effort := splitCodexModel(w.model)
 	cc.effort, cc.model = effort, codexModelLabel(name, effort)
 	cc.sb = d.codexSandboxFor(ctx, w)
-	rparams := map[string]any{"threadId": w.nativeID}
+	rparams := codexResumeParams(w.nativeID)
 	cc.sb.threadParams(rparams)
 	raw, err := cc.call(ctx, "thread/resume", rparams)
 	if err != nil {
@@ -317,16 +317,6 @@ func (codexLauncher) adopt(ctx context.Context, d *Daemon, w *worker) error {
 			Status struct {
 				Type string `json:"type"`
 			} `json:"status"`
-			Turns []struct {
-				Status string `json:"status"`
-				Error  *struct {
-					Message string `json:"message"`
-				} `json:"error"`
-				Items []struct {
-					Type string `json:"type"`
-					Text string `json:"text"`
-				} `json:"items"`
-			} `json:"turns"`
 		} `json:"thread"`
 	}
 	if err := json.Unmarshal(raw, &resumed); err != nil {
@@ -338,15 +328,23 @@ func (codexLauncher) adopt(ctx context.Context, d *Daemon, w *worker) error {
 		cc.close()
 		return fmt.Errorf("cannot restore the Codex turn: thread status %q", thread.Status.Type)
 	}
+	var turn *codexTurn
 	if thread.Status.Type == "idle" {
-		if len(thread.Turns) == 0 {
+		err := codexEachTurn(ctx, cc, w.nativeID, codexTurnQuery{view: "summary", sort: "desc", limit: 1}, func(t codexTurn) bool {
+			turn = &t
+			return false
+		})
+		if err != nil {
+			cc.close()
+			return fmt.Errorf("cannot restore the Codex turn: %w", err)
+		}
+		if turn == nil {
 			cc.close()
 			return errors.New("cannot restore the Codex turn: no turns in the resumed thread")
 		}
-		status := thread.Turns[len(thread.Turns)-1].Status
-		if status != "completed" && status != "failed" && status != "interrupted" {
+		if turn.Status != "completed" && turn.Status != "failed" && turn.Status != "interrupted" {
 			cc.close()
-			return fmt.Errorf("cannot restore the Codex turn: turn status %q", status)
+			return fmt.Errorf("cannot restore the Codex turn: turn status %q", turn.Status)
 		}
 	}
 	d.wmu.Lock()
@@ -375,7 +373,6 @@ func (codexLauncher) adopt(ctx context.Context, d *Daemon, w *worker) error {
 		d.setWorkerStatus(w, "idle")
 		return nil
 	}
-	turn := thread.Turns[len(thread.Turns)-1]
 	var final, errMsg string
 	for _, item := range turn.Items {
 		if item.Type == "agentMessage" && item.Text != "" {

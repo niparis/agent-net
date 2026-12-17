@@ -1422,6 +1422,22 @@ func fakeCodexThreadsFile(folder string) string {
 // fakeCodex is `codex app-server --listen ws://...`: a WebSocket server with
 // the JSON-RPC of the real one, for the parts a worker uses. A turn is
 // answered by what the text says: FAKE:approve asks for an approval first (and
+// fakeCodexOfflineTurns is the history of a worker's thread after a turn that
+// ended with no daemon connected. FAKE:long makes it too large for one reply.
+func fakeCodexOfflineTurns(rec fakeCodexRecord) []any {
+	if !rec.CompletedOffline {
+		return []any{}
+	}
+	bulk := 0
+	if len(rec.Turns) > 0 && strings.Contains(rec.Turns[0], "FAKE:long") {
+		bulk = fakeBulk
+	}
+	return []any{
+		map[string]any{"id": "turn-previous", "status": "completed", "items": []any{map[string]any{"type": "agentMessage", "text": "old turn"}}},
+		map[string]any{"id": "turn-offline", "status": "completed", "items": []any{map[string]any{"type": "imageGeneration", "result": strings.Repeat("A", bulk)}, map[string]any{"type": "agentMessage", "text": "intermediate"}, map[string]any{"type": "agentMessage", "phase": "final_answer", "text": "finished while daemon was down"}}},
+	}
+}
+
 // records the answer), FAKE:fail ends the turn as failed, FAKE:edit changes a
 // file, FAKE:slow keeps the turn open until the connection ends.
 func fakeCodex() {
@@ -1521,15 +1537,16 @@ func fakeCodex() {
 				mu.Unlock()
 				save()
 				status := "active"
-				turns := []any{}
 				if completed {
 					status = "idle"
-					turns = []any{
-						map[string]any{"id": "turn-previous", "status": "completed", "items": []any{map[string]any{"type": "agentMessage", "text": "old turn"}}},
-						map[string]any{"id": "turn-offline", "status": "completed", "items": []any{map[string]any{"type": "agentMessage", "text": "intermediate"}, map[string]any{"type": "agentMessage", "phase": "final_answer", "text": "finished while daemon was down"}}},
-					}
 				}
-				write(map[string]any{"id": m.ID, "result": map[string]any{"thread": map[string]any{"id": thread, "status": map[string]any{"type": status}, "turns": turns}}})
+				resumed := map[string]any{"id": thread, "status": map[string]any{"type": status}}
+				if p["excludeTurns"] != true {
+					mu.Lock()
+					resumed["turns"] = fakeCodexOfflineTurns(rec)
+					mu.Unlock()
+				}
+				write(map[string]any{"id": m.ID, "result": map[string]any{"thread": resumed}})
 				if completed {
 					continue
 				}
@@ -1560,6 +1577,11 @@ func fakeCodex() {
 				mu.Unlock()
 				save()
 				write(map[string]any{"id": m.ID, "result": map[string]any{}})
+			case "thread/turns/list":
+				mu.Lock()
+				turns := fakeCodexOfflineTurns(rec)
+				mu.Unlock()
+				write(map[string]any{"id": m.ID, "result": fakeTurnsPage(turns, p)})
 			case "thread/read":
 				if fakeReadsHang() {
 					continue

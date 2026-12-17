@@ -1128,13 +1128,14 @@ func TestAdoptedOpenCodeStartsTurn(t *testing.T) {
 }
 
 // A turn can finish while there is no daemon to receive its completion event.
+// The thread's history can then be too large for one reply.
 func TestAdoptedCodexTurnFinishedWhileDaemonDown(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	w := startCodexNode(t, g, shortSet)
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
-	w.mustStart(t, protocol.WorkerStartRequest{Model: "gpt-fake", Project: "shop", Harness: "codex", Task: "FAKE:offline"})
+	w.mustStart(t, protocol.WorkerStartRequest{Model: "gpt-fake", Project: "shop", Harness: "codex", Task: "FAKE:offline FAKE:long"})
 	rec := readCodex(t, repo, func(r fakeCodexRecord) bool { return len(r.Turns) == 1 })
 	w.d.Stop()
 	if err := os.WriteFile(filepath.Join(repo, "fake-codex-offline-finish"), []byte("finish"), 0600); err != nil {
