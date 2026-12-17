@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -147,6 +148,34 @@ func TestCTOCodexHarnessRunsOnTheSharedAppServer(t *testing.T) {
 	}
 	if fresh := ctoSendID(t, cli, "fresh"); fresh == thread || fresh == "" {
 		t.Fatalf("cto_new kept thread %s", fresh)
+	}
+}
+
+// A long conversation is read in pages: all of it shows, in order, and the link
+// to the app server stays up.
+func TestCTOCodexTimelineOfALongThread(t *testing.T) {
+	n, f, logs := startCodexCTONode(t)
+	cli := cliClient(t, n)
+	setCTOHarness(t, cli, "codex", "gpt-fake")
+	thread := ctoSendID(t, cli, "hello codex")
+	var turns []any
+	for i := range 12 {
+		turns = append(turns, fakeTurn("", fmt.Sprintf("question %d.", i), fmt.Sprintf("answer %d.", i), 3<<20))
+	}
+	f.setTurns(thread, turns...)
+	text := ctoTimelineText(t, cli)
+	last := -1
+	for i := range 12 {
+		for _, want := range []string{fmt.Sprintf("question %d.", i), fmt.Sprintf("answer %d.", i)} {
+			at := strings.Index(text, want)
+			if at <= last {
+				t.Fatalf("%q is missing or out of order:\n%s", want, text)
+			}
+			last = at
+		}
+	}
+	if strings.Contains(logs.String(), "lost the shared app server") {
+		t.Fatalf("reading the timeline ended the link:\n%s", logs.String())
 	}
 }
 

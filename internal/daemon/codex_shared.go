@@ -43,6 +43,9 @@ type codexRPC struct {
 	once sync.Once
 }
 
+// errCodexLinkEnded is the answer of a call whose connection ended under it.
+var errCodexLinkEnded = errors.New("the connection to the Codex app server ended")
+
 // codexNoReply lets a subscription keep a thread loaded without competing
 // with the owner's approval client for the shared request callback.
 type codexNoReply struct{}
@@ -191,7 +194,8 @@ func (r *codexRPC) call(ctx context.Context, method string, params any) (json.Ra
 		r.mu.Lock()
 		delete(r.pending, id)
 		r.mu.Unlock()
-		return nil, err
+		// A connection that cannot take a write is over.
+		return nil, fmt.Errorf("%w: %v", errCodexLinkEnded, err)
 	}
 	select {
 	case a := <-ch:
@@ -202,7 +206,7 @@ func (r *codexRPC) call(ctx context.Context, method string, params any) (json.Ra
 		r.mu.Unlock()
 		return nil, ctx.Err()
 	case <-r.dead:
-		return nil, errors.New("the connection to the Codex app server ended")
+		return nil, errCodexLinkEnded
 	}
 }
 

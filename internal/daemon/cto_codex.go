@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -126,10 +127,11 @@ func (d *Daemon) codexCTOThread(ctx context.Context) (thread string, fresh bool,
 	params["config"] = config
 	var raw json.RawMessage
 	if stored != "" {
-		params["threadId"] = stored
+		maps.Copy(params, codexResumeParams(stored))
 		if raw, err = rpc.call(ctx, "thread/resume", params); err != nil {
 			d.Logf("cto.codex resume of %s failed, a new thread starts: %v", stored, err)
 			delete(params, "threadId")
+			delete(params, "excludeTurns")
 			stored = ""
 		}
 	}
@@ -420,11 +422,15 @@ func (d *Daemon) codexCTOEvents(ctx context.Context, index int) (protocol.CTOEve
 		}
 		defer rpc.close()
 	}
-	raw, err := rpc.call(ctx, "thread/read", map[string]any{"threadId": thread, "includeTurns": true})
+	var turns []codexTurn
+	err = codexEachTurn(ctx, rpc, thread, codexTurnQuery{view: "full", sort: "asc", limit: 10}, func(t codexTurn) bool {
+		turns = append(turns, t)
+		return true
+	})
 	if err != nil {
 		return out, err
 	}
-	messages := codexThreadMessages(raw)
+	messages := codexThreadMessages(turns)
 	out.Next = len(messages)
 	if index < len(messages) {
 		out.Messages = messages[index:]
@@ -432,28 +438,11 @@ func (d *Daemon) codexCTOEvents(ctx context.Context, index int) (protocol.CTOEve
 	return out, nil
 }
 
-// codexThreadMessages turns a thread/read answer into the timeline form the
-// CTO screen reads: {"type":"user"|"assistant","text":...}.
-func codexThreadMessages(raw json.RawMessage) []json.RawMessage {
-	var read struct {
-		Thread struct {
-			Turns []struct {
-				Items []struct {
-					Type    string `json:"type"`
-					Text    string `json:"text"`
-					Content []struct {
-						Type string `json:"type"`
-						Text string `json:"text"`
-					} `json:"content"`
-				} `json:"items"`
-			} `json:"turns"`
-		} `json:"thread"`
-	}
+// codexThreadMessages turns a thread's turns into the timeline form the CTO
+// screen reads: {"type":"user"|"assistant","text":...}.
+func codexThreadMessages(turns []codexTurn) []json.RawMessage {
 	out := []json.RawMessage{}
-	if json.Unmarshal(raw, &read) != nil {
-		return out
-	}
-	for _, turn := range read.Thread.Turns {
+	for _, turn := range turns {
 		for _, item := range turn.Items {
 			kind, text := "", ""
 			switch item.Type {
