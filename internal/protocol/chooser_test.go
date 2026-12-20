@@ -32,6 +32,28 @@ func TestWorkerQuotaRoomMonthly(t *testing.T) {
 	}
 }
 
+// A window at 91 percent used is behind pace, not out of quota. The reading
+// keeps its pace room instead of blocking the candidate; only a used-up window
+// blocks.
+func TestQuotaPaceAtNinetyOnePercentIsNotABlock(t *testing.T) {
+	reset := time.Date(2026, 2, 16, 0, 0, 0, 0, time.UTC)
+	q := &Quotas{GeneratedAt: reset.Add(-12 * time.Hour).Unix(), Providers: []QuotaProvider{{Provider: "p", Windows: []QuotaWindow{{
+		Kind: "daily", PercentUsed: 91, ResetsAt: reset.Unix(),
+	}}}}}
+	room, note, known, blocked := workerQuotaRoom(q, "p", "")
+	if !known || blocked {
+		t.Fatalf("91 percent: known=%v blocked=%v, want a pace reading", known, blocked)
+	}
+	// 50 percent elapsed minus 91 percent used: 41 points ahead of pace.
+	if room > -40 || room < -42 || !strings.Contains(note, "91% used") {
+		t.Fatalf("room=%v note=%q", room, note)
+	}
+	q.Providers[0].Windows[0].Exhausted = true
+	if _, _, _, blocked := workerQuotaRoom(q, "p", ""); !blocked {
+		t.Fatal("a used-up window did not block")
+	}
+}
+
 func TestWorkerRotationCloneIsIndependent(t *testing.T) {
 	a := WorkerRotation{Levels: map[string]*WorkerRotationLevel{"normal": {Current: map[string]float64{"x": 1}, Recent: []string{"x"}}}}
 	b := a.Clone()

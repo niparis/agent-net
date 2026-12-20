@@ -5,7 +5,7 @@ import "testing"
 // PolicyFor is the one table that says which optional steps each caller gets.
 // Each case pins one row of the table in decision 0162.
 func TestPolicyForPinsEveryRow(t *testing.T) {
-	all := Checks{Floor: true, Block90: true, Burn: true}
+	all := Checks{Floor: true, Burn: true}
 	tests := []struct {
 		purpose Purpose
 		want    Policy

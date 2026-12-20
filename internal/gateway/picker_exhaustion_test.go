@@ -31,7 +31,7 @@ func TestRankerAndGateAgreeOnAnExhaustedProvider(t *testing.T) {
 		Quotas:      quotas,
 		AuthBlocked: map[string]bool{},
 	}
-	if _, _, gateErr := model.Gate([]model.Candidate{exhausted}, model.Checks{Block90: true}, facts); gateErr == nil {
+	if _, _, gateErr := model.Gate([]model.Candidate{exhausted}, model.Checks{}, facts); gateErr == nil {
 		t.Fatal("the gate granted the exhausted model")
 	}
 }

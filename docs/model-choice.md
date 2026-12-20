@@ -221,23 +221,25 @@ the table below):
   per provider, from 0 to 95 percent, where 0 is off. A start is skipped when
   any window of the provider has less left than the floor. With no quota reading,
   the floor cannot apply. The note says so.
-- **90% block.** A provider with a window above 90% used is skipped for this
-  start.
 - **Burn hold.** The gate projects how fast the running workers use each window.
   It holds back a start that would empty the window before it resets. It never
   holds the first worker of a provider, because there is no rate yet.
 
+A provider close to its limit is not held back for being close. Its pace room
+orders it behind the others, and the locked exhausted check stops it only when
+a window is used up (decision 0237).
+
 The checks each kind of start uses are one table in code, and a test pins it:
 
-| Start | Ranker | Floor | 90% | Burn | Pace | Protected last |
-|---|---|---|---|---|---|---|
-| Worker, chosen by agent-net | cost rule | yes | yes | yes | yes | yes |
-| Worker, model named by an agent | the agent's list | yes | yes | yes | no | no |
-| Worker, model named by you | your list | no | no | no | no | no |
-| Continue or resume a worker | same model | no | no | no | no | no |
-| Continue whose old model no longer qualifies | cost rule | yes | yes | yes | yes | yes |
-| Difficulty judge | worker profiles | yes | yes | yes | yes | yes |
-| CTO, merger | role list | no | no | no | no | no |
+| Start | Ranker | Floor | Burn | Pace | Protected last |
+|---|---|---|---|---|---|
+| Worker, chosen by agent-net | cost rule | yes | yes | yes | yes |
+| Worker, model named by an agent | the agent's list | yes | yes | no | no |
+| Worker, model named by you | your list | no | no | no | no |
+| Continue or resume a worker | same model | no | no | no | no |
+| Continue whose old model no longer qualifies | cost rule | yes | yes | yes | yes |
+| Difficulty judge | worker profiles | yes | yes | yes | yes |
+| CTO, merger | role list | no | no | no | no |
 
 A preview or backtest uses the same checks as the row it previews. It decides
 and starts nothing, so the preview shows the choice a real start would make.

@@ -23,9 +23,8 @@ type Candidate = protocol.Candidate
 // Checks are the optional steps a caller's policy may turn on. The locked
 // checks have no field here on purpose: no caller can turn them off.
 type Checks struct {
-	Floor   bool
-	Block90 bool
-	Burn    bool
+	Floor bool
+	Burn  bool
 }
 
 // HarnessFact says whether one harness is installed and signed in on the
@@ -175,13 +174,6 @@ func optionalSkip(c Candidate, checks Checks, facts Facts) (Skip, bool) {
 	if checks.Floor {
 		if under, reason, _ := protocol.CheckWorkerFloor(facts.Quotas, facts.Floors, c.Harness, c.Model); under {
 			skip.Check = "floor"
-			skip.Reason = reason
-			return skip, true
-		}
-	}
-	if checks.Block90 {
-		if _, reason, _, blocked := protocol.QuotaRoomForProvider(facts.Quotas, c.QuotaProvider(), c.Model); blocked {
-			skip.Check = "block90"
 			skip.Reason = reason
 			return skip, true
 		}
