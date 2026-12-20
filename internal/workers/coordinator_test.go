@@ -253,6 +253,52 @@ func TestProfileActionValidationAndAvailability(t *testing.T) {
 	}
 }
 
+// agy writes the effort into the model id, so a loose name with an effort
+// adds the effort to the id. An effort the machine does not list is refused
+// with the efforts it does list, never replaced by another one.
+func TestProfileAddAgyEffortPicksEffortID(t *testing.T) {
+	t.Parallel()
+	nodes := []protocol.NodeView{{NodeID: "n1", Hostname: "box", Online: true,
+		Harnesses: []protocol.HarnessInfo{{Name: "agy", SignedIn: "yes"}}}}
+	list := []string{"gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh"}
+	_, c := openTestCoordinator(t, CoordDeps{
+		AgentStored: func(string) (protocol.AgentView, bool, error) {
+			return protocol.AgentView{NodeID: "n1"}, true, nil
+		},
+		Nodes:          func() ([]protocol.NodeView, error) { return nodes, nil },
+		NodesWithState: func() ([]protocol.NodeView, error) { return nodes, nil },
+		NodeOnline:     func(string) bool { return true },
+		NodeConn: func(string) NodeCall {
+			return func(context.Context, string, any) (json.RawMessage, error) {
+				return json.Marshal(protocol.ModelListResult{Harnesses: []protocol.HarnessModels{{Name: "agy", Models: list}}})
+			}
+		},
+		ModelUsage:      func(string, string, time.Duration) (map[string]int, error) { return nil, nil },
+		FailedModels:    func(string, string) (map[string]time.Time, error) { return nil, nil },
+		SucceededModels: func(string, string) (map[string]time.Time, error) { return nil, nil },
+	})
+	frame := protocol.WorkerProfileFrame{WorkerProfileRequest: protocol.WorkerProfileRequest{Name: "hydrogen high", Harness: "agy", Model: "gemini-4-hydrogen", Effort: "high"}, Requester: "s1"}
+	got, err := c.ProfileAction(context.Background(), "n1", "worker.profile.add", frame)
+	if err != nil {
+		t.Fatalf("add with effort high: %v", err)
+	}
+	if profile, ok := got.(protocol.WorkerProfile); !ok || profile.Model != "gemini-4-hydrogen-high" || profile.Effort != "high" {
+		t.Fatalf("profile = %+v", got)
+	}
+	frame.Name, frame.Model, frame.Effort = "hydrogen suffix", "gemini-4-hydrogen-high", ""
+	got, err = c.ProfileAction(context.Background(), "n1", "worker.profile.add", frame)
+	if profile, ok := got.(protocol.WorkerProfile); err != nil || !ok || profile.Model != "gemini-4-hydrogen-high" || profile.Effort != "high" {
+		t.Fatalf("suffix form = %+v, %v", got, err)
+	}
+
+	frame.Name, frame.Model, frame.Effort = "hydrogen max", "gemini-4-hydrogen", "max"
+	_, err = c.ProfileAction(context.Background(), "n1", "worker.profile.add", frame)
+	var rej Rejection
+	if !errors.As(err, &rej) || !strings.Contains(err.Error(), "valid efforts: high, low, medium, xhigh") {
+		t.Fatalf("unlisted effort error = %v", err)
+	}
+}
+
 // A price fetch replaces the list and a failed one keeps it. A model that
 // failed at launch is marked, and its request waits in the queue again unless
 // the worker stopped.

@@ -249,6 +249,17 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 				return nil, reject("unknown effort %q", effort)
 			}
 		}
+		if harness == "agy" {
+			// agy writes the effort into the id ("gemini-4-hydrogen-high"), so
+			// a dash suffix is the effort as well.
+			sel := protocol.ParseModelSelection(harness, "", model, "")
+			if sel.Effort != "" {
+				if effort != "" && !strings.EqualFold(sel.Effort, effort) {
+					return nil, reject("conflicting model efforts")
+				}
+				model, effort = sel.Model, strings.ToLower(sel.Effort)
+			}
+		}
 		nodes, err := c.deps.Nodes()
 		if err != nil {
 			return nil, err
@@ -336,11 +347,20 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 		if len(models) == 0 {
 			return nil, reject("no online machine lists models for %s", harness)
 		}
-		resolution, err := protocol.ResolveModelRanked(model, models, usage, providers, failed, succeeded)
-		if err != nil {
-			return nil, reject("model: %v", err)
+		var resolved string
+		if harness == "agy" && effort != "" {
+			id, err := protocol.ResolveAgyEffortModel(model, effort, models)
+			if err != nil {
+				return nil, reject("model: %v", err)
+			}
+			resolved = id
+		} else {
+			resolution, err := protocol.ResolveModelRanked(model, models, usage, providers, failed, succeeded)
+			if err != nil {
+				return nil, reject("model: %v", err)
+			}
+			resolved = resolution.Model
 		}
-		resolved := resolution.Model
 		for _, list := range lists {
 			if found, _ := protocol.ResolveWorkerProfileModel(resolved, list.models); found == "" {
 				msg := fmt.Sprintf("model %s is not listed by %s live", resolved, list.node.Hostname)
