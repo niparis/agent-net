@@ -11,9 +11,10 @@ import (
 )
 
 // Quotas are the subscription windows of the owner's model providers, read
-// from quota-axi on the machine that holds the logins (decision 0022). The
-// daemon reports them with its usage report; the gateway keeps the newest
-// reading and uses it to choose a model and admit a start.
+// from quota-axi on the machine that holds the logins (decision 0022), except
+// the alibaba token plan, which the daemon reads from bl. The daemon reports
+// them with its usage report; the gateway keeps the newest reading and uses it
+// to choose a model and admit a start.
 
 // QuotaHighPercent is the share of a window above which a provider is skipped
 // for a loose model name. An exact model id still works, with a warning.
