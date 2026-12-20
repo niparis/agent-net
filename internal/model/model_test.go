@@ -153,19 +153,6 @@ func TestGateOptionalChecks(t *testing.T) {
 			broken: Candidate{Name: "held", Harness: "opencode", Model: "deepseek/deepseek-v4.1-flash"},
 			want:   "held back for quota",
 		},
-		{
-			name:   "90 percent",
-			checks: Checks{Block90: true},
-			facts: func() Facts {
-				facts := gateFacts()
-				facts.Quotas = &protocol.Quotas{Providers: []protocol.QuotaProvider{{
-					Provider: "deepseek", Windows: []protocol.QuotaWindow{{Kind: "weekly", PercentUsed: 95, ResetsAt: now.Add(24 * time.Hour).Unix()}},
-				}}}
-				return facts
-			},
-			broken: Candidate{Name: "hot", Harness: "opencode", Model: "deepseek/deepseek-v4.1-flash"},
-			want:   "95% used",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -180,6 +167,27 @@ func TestGateOptionalChecks(t *testing.T) {
 				t.Fatalf("skips: %+v, want a reason containing %q", skips, tt.want)
 			}
 		})
+	}
+}
+
+// A provider above 90 percent used is not exhausted, so the automatic start
+// no longer skips it: it competes on its pace room. A used-up window is a
+// locked refusal that no policy can switch off.
+func TestAutomaticPolicyLetsAProviderAtNinetyOnePercentCompete(t *testing.T) {
+	facts := gateFacts()
+	facts.Quotas = &protocol.Quotas{GeneratedAt: facts.Now.Unix(), Providers: []protocol.QuotaProvider{{
+		Provider: "deepseek",
+		Windows:  []protocol.QuotaWindow{{Kind: "weekly", PercentUsed: 91, ResetsAt: facts.Now.Add(24 * time.Hour).Unix()}},
+	}}}
+	c := Candidate{Name: "hot", Harness: "opencode", Model: "deepseek/deepseek-v4.1-flash"}
+	got, skips, err := Gate([]Candidate{c}, PolicyFor(PurposeWorkerAutomatic).Checks, facts)
+	if err != nil || got.Candidate().Name != c.Name {
+		t.Fatalf("a window at 91 percent was blocked: got %+v, skips %+v, err %v", got, skips, err)
+	}
+
+	facts.Quotas.Providers[0].Windows[0].PercentUsed = 100
+	if _, _, err := Gate([]Candidate{c}, PolicyFor(PurposeWorkerAutomatic).Checks, facts); err == nil {
+		t.Fatal("a used-up window was granted")
 	}
 }
 

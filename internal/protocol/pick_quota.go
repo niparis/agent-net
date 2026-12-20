@@ -51,10 +51,11 @@ type PickQuotaCandidate struct {
 	// Windows are the IDs of the provider's windows that serve its model.
 	Windows []string `json:"windows,omitempty"`
 	// Decided is the ID of the window that decided: the one that held it
-	// back (floor, 90 percent, used up), else the one that set its pace room.
+	// back (floor, used up), else the one that set its pace room.
 	Decided string `json:"decided,omitempty"`
-	// Check is the gate step that held it back: floor, block90, burn,
-	// exhausted, limit and the others of the gate. Empty when none.
+	// Check is the gate step that held it back: floor, burn, exhausted,
+	// limit and the others of the gate. Empty when none. A record made before
+	// decision 0237 may also say block90.
 	Check string `json:"check,omitempty"`
 	// Floor is the owner's worker floor for its provider, in percent left.
 	Floor int `json:"floor,omitempty"`

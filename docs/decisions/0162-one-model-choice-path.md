@@ -11,6 +11,9 @@ the picker's choice when its old model no longer qualifies. Changed by
 [0190](0190-owner-scores-explore-and-the-order-behind-a-refusal.md): the rest
 of the order behind the pick tries the qualified models, then the exploration
 pool, then the other allowed models, then the blocked.
+Changed by [0237](0237-remove-the-ninety-percent-block.md): the 90% block is
+removed; a window over 90 percent used still competes and the used-up check
+stays.
 
 ## Problem
 

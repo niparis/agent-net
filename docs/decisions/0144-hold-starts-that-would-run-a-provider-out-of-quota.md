@@ -5,6 +5,8 @@
 of parallel jobs with a provider to the speed of quota exhaustion", then "the
 picker improvement is still worth it".
 
+**The 90% block is removed by [0237](0237-remove-the-ninety-percent-block.md); the burn hold stays.**
+
 ## Context
 
 On 2026-11-12 about five Codex workers ran at once and all hit the account

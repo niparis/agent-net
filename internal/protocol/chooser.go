@@ -322,14 +322,15 @@ func rotationShareNote(level string, names map[string]string, recent []string) s
 
 // QuotaRoomForProvider reports the room a start has under a provider's
 // windows, with the pace note. blocked is true when a window that serves the
-// model is exhausted or above 90 percent used (decision 0162's 90% step).
+// model is used up. Any other window keeps its pace reading, however full it
+// is: the owner deleted the 90 percent block (decision 0237).
 func QuotaRoomForProvider(q *Quotas, provider, model string) (room float64, note string, measured, blocked bool) {
 	return workerQuotaRoom(q, provider, model)
 }
 
 // WorkerQuotaPace is the room and pace note a ranker uses to order candidates.
-// A window that is used up or above 90 percent says nothing about pace: it is
-// skipped, so the ranker can still order the candidate. The gate refuses it.
+// A window that is used up says nothing about pace: it is skipped, so the
+// ranker can still order the candidate. The gate refuses it.
 func WorkerQuotaPace(q *Quotas, provider, model string) (room float64, note string, measured bool) {
 	room, note, measured, _, _ = quotaPaceRead(q, provider, model, true)
 	return room, note, measured
@@ -351,9 +352,9 @@ func QuotaPaceWindow(q *Quotas, provider, model string, skipBlocked bool) (Quota
 
 // quotaPaceRead is the one pace reading of a provider's windows for a model.
 // Room is percentage points behind pace in the tightest window, measured at the
-// reading's own time. A window that is used up or above 90 percent blocks the
-// model, unless skipBlocked leaves it out of the reading. decided is the window
-// that blocked, or the one with the least room.
+// reading's own time. A used-up window blocks the model, unless skipBlocked
+// leaves it out of the reading. decided is the window that blocked, or the one
+// with the least room.
 func quotaPaceRead(q *Quotas, provider, model string, skipBlocked bool) (room float64, note string, measured, blocked bool, decided QuotaWindow) {
 	p, ok := q.Provider(provider)
 	if !ok || !p.usable() {
@@ -363,7 +364,7 @@ func quotaPaceRead(q *Quotas, provider, model string, skipBlocked bool) (room fl
 		if !QuotaWindowServes(w, model) {
 			continue
 		}
-		if QuotaWindowUsedUp(w) || w.PercentUsed > 90 {
+		if QuotaWindowUsedUp(w) {
 			if skipBlocked {
 				continue
 			}
@@ -392,14 +393,11 @@ func quotaPaceRead(q *Quotas, provider, model string, skipBlocked bool) (room fl
 	return room, note, measured, false, decided
 }
 
-// quotaWindowBlockedReason says why a window keeps a profile out of a choice.
-// It names the provider and the window so the why line never prints an empty
-// reason. A window whose reading is at or over its limit is reported as used up.
+// quotaWindowBlockedReason says why a used-up window keeps a profile out of a
+// choice. It names the provider and the window so the why line never prints an
+// empty reason.
 func quotaWindowBlockedReason(provider string, w QuotaWindow) string {
-	if QuotaWindowUsedUp(w) {
-		return fmt.Sprintf("%s %s used up", provider, QuotaWindowName(w))
-	}
-	return fmt.Sprintf("%s %s at %.0f%% used", provider, QuotaWindowName(w), w.PercentUsed)
+	return fmt.Sprintf("%s %s used up", provider, QuotaWindowName(w))
 }
 
 // quotaWindowDuration is the length of a window, from its kind. It is 0 when

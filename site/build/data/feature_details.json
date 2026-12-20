@@ -325,7 +325,7 @@
   "Chooses harness, provider, model and effort for a start. Rule: lowest expected cost of one clean result among models with a proven record at this difficulty.",
   "expected = run cost + (1 - p) x rescue, at OpenRouter prices. A model needs at least 3 tasks in the difficulty bucket (a third of a point wide) to be ranked by cost. About 1 pick in 10 (picker.explore_share) tries a thin candidate.",
   "With no proven candidate, a weighted draw uses quota pace over expected cost (decision 0181).",
-  "One path for every start (decision 0162): ranker, modifiers, then a gate. The gate's locked checks are installed, signed in, provider not blocked or exhausted. Optional checks (worker floor, 90% block, burn hold) are fixed per caller in internal/model/policy.go.",
+  "One path for every start (decision 0162): ranker, modifiers, then a gate. The gate's locked checks are installed, signed in, provider not blocked or exhausted. Optional checks (worker floor, burn hold) are fixed per caller in internal/model/policy.go.",
   "CTO, chief and merger use ordered lists (cto.models, chief.model, merger.models); the first entry that can run now wins."
  ],
  "files": ["internal/gateway/picker.go", "internal/model/policy.go", "internal/protocol/picker_choose.go", "docs/model-choice.md"],
@@ -336,7 +336,7 @@
  "lines": [
   "Reads how much of each provider subscription is left, and keeps workers from using it all.",
   "The daemon runs quota-axi (pinned 0.1.69, installed privately) at start and every 5 minutes, with a 90 s limit. It keeps one row per provider window: percent used, reset time and pace.",
-  "The gateway keeps the newest reading in memory and blocks a provider when it is exhausted, above 90 percent in any window, or below the owner's worker floor (0 to 95 percent per provider).",
+  "The gateway keeps the newest reading in memory and blocks a provider when it is exhausted or below the owner's worker floor (0 to 95 percent per provider).",
   "Burn hold: before an automatic start the picker projects the burn of running workers; if one more worker would use more than is left before reset, the provider is skipped (decision 0144).",
   "A worker failing on a usage limit (agy, Codex) blocks that window or provider on that machine until the reset time."
  ],

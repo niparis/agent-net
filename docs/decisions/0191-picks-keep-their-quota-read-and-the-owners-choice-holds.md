@@ -5,6 +5,10 @@ Status: Asked for by the owner on 2026-11-25, through the CTO: "we still dont
 get codex workers", "or even gemini". Closes the open point of
 [0189](0189-continue-meets-todays-picker.md).
 
+The `block90` gate step was removed by
+[0237](0237-remove-the-ninety-percent-block.md); older pick records may still
+name it.
+
 ## Problem
 
 E. A pick keeps one row per candidate (`pick_candidates`): its reason, score,

@@ -119,7 +119,7 @@ type pickerEntry struct {
 	allowed   bool
 	prior     bool
 	// blocked is true when a window of the provider that limits the model is
-	// used up (or over the gate's 90 percent line): a start would be refused.
+	// used up: a start would be refused.
 	blocked   bool
 	reason    string
 	weight    float64

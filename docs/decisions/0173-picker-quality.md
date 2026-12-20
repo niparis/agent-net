@@ -4,6 +4,8 @@ Date: 2026-11-18
 
 **Status: Proposed. Not approved. The picker rules do not change until the owner turns a setting on. The one live change so far is the exhausted-provider fix described at the end of this file.**
 
+**The 90% block is removed by [0237](0237-remove-the-ninety-percent-block.md); the exhausted-provider fix stays.**
+
 The owner asked for a redesign of how the worker picker weighs quality, with a
 decision draft and replay results before any change. This file and the replay
 tool (`tools/pickerreplay`, since removed) are that draft and that replay. The picker keeps picking
