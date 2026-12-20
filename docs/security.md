@@ -1038,7 +1038,9 @@ File paths and the remote URL name your projects. If that is sensitive, do not e
 
 ## Subscription quotas
 
-agent-net reads quotas through [quota-axi](https://github.com/kunchenguid/quota-axi) instead of reading provider logins itself. That keeps one program responsible for the credential formats, and agent-net gets only the figures it needs.
+agent-net reads quotas through [quota-axi](https://github.com/kunchenguid/quota-axi) instead of reading provider logins itself. That keeps one program responsible for the credential formats, and agent-net gets only the figures it needs. The Alibaba token plan is the one exception: agent-net asks `bl`, which already holds that login, for one JSON document.
+
+- **bl and the Alibaba token plan.** The daemon runs `bl usage token-plan --output json` once per quota run, read only, with a 20 second limit. It never runs bl's login, logout or config commands, and passes no flag that refreshes credentials or prints account identity. Only the percent used and the reset time are kept, and the result replaces quota-axi's `alibaba` entry. bl's stderr is ignored. A missing bl, a failed run or an expired login (exit code 3) leaves quota-axi's alibaba entry as it is.
 
 - **Copy and schedule.** agent-net never installs or upgrades quota-axi. It runs the copy the owner installed, or the private copy an older agent-net left, with `--no-credential-refresh`, and never with `--full`. The how-to is in [reference.md](reference.md#subscription-quotas).
 - **What quota-axi reads.** quota-axi reads the local logins of your model providers (files, environment variables, and on macOS or Windows a native secure store when you approved it), and asks the providers' own usage endpoints. Those are the same sources the provider CLIs use. The risk is quota-axi's, not a new one: it already runs as your user on the machine that holds the logins.

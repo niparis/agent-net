@@ -49,7 +49,7 @@ A start's provider is the quota provider of its model id, or the harness name wh
 
 ## Quotas
 
-A quota reading comes from quota-axi on the machine that holds the logins. The network keeps the newest reading and uses it to choose a model and admit a start. Pace is `ahead`, `on_pace`, `behind`, `unknown`. A provider above 95% of a window is skipped for a loose model name; an exact model id still works, with a warning. A stale or failed reading is shown but never used to choose or refuse. A window may be exhausted. The picker and the worker floors read the worst window that serves the model.
+A quota reading comes from quota-axi on the machine that holds the logins. The Alibaba token plan is read from bl instead, when bl is installed and signed in; quota-axi's alibaba entry is not used. The network keeps the newest reading and uses it to choose a model and admit a start. Pace is `ahead`, `on_pace`, `behind`, `unknown`. A provider above 95% of a window is skipped for a loose model name; an exact model id still works, with a warning. A stale or failed reading is shown but never used to choose or refuse. A window may be exhausted. The picker and the worker floors read the worst window that serves the model.
 
 ## Notifications
 

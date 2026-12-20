@@ -59,6 +59,9 @@ type quotaState struct {
 	// path is the quota-axi that produced the last reading. A sign-in recheck
 	// runs it again once the login pane closes.
 	path string
+	// blState is the bl outcome last logged. bl is absent or signed out on
+	// many machines, so the same state is not logged every run.
+	blState string
 }
 
 func (q *quotaState) lock()   { q.mu.Lock() }
@@ -206,6 +209,7 @@ func (d *Daemon) refreshQuota(ctx context.Context, path string) *protocol.Quotas
 	if version, err := quotaaxi.InstalledVersion(path); err == nil {
 		q.Copy = &protocol.QuotaCopy{Version: version, Dir: filepath.Dir(path), Private: path == quotaaxi.Binary()}
 	}
+	d.applyBlQuota(ctx, q)
 	d.quota.set(q)
 	d.quota.setPath(path)
 	return q
