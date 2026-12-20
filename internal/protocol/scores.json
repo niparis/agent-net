@@ -169,8 +169,92 @@
   },
   {
     "match": "gemini-4-carbon",
+    "effort": "low",
+    "score": 50,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "gemini-4-carbon",
+    "effort": "medium",
+    "score": 53,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "gemini-4-carbon",
     "effort": "high",
-    "score": 59.4,
+    "score": 55,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "gemini-4-hydrogen",
+    "effort": "low",
+    "score": 22,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "gemini-4-hydrogen",
+    "effort": "medium",
+    "score": 36,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "gemini-4-hydrogen",
+    "effort": "high",
+    "score": 47,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "gemini-4-hydrogen",
+    "effort": "xhigh",
+    "score": 50,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "gemini-4-neon",
+    "effort": "low",
+    "score": 39,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "gemini-4-neon",
+    "effort": "medium",
+    "score": 51,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "gemini-4-neon",
+    "effort": "high",
+    "score": 57,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "gemini-4-neon",
+    "effort": "xhigh",
+    "score": 59,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "gemini-helium",
+    "effort": "low",
+    "score": 25,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "gemini-helium",
+    "effort": "medium",
+    "score": 40,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "gemini-helium",
+    "effort": "high",
+    "score": 50,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "gemini-helium",
+    "effort": "xhigh",
+    "score": 55,
     "source": "artificialanalysis"
   },
   {

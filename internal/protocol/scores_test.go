@@ -97,8 +97,29 @@ func TestScoreEffort(t *testing.T) {
 			}
 		})
 	}
-	if n := len(EmbeddedModelScores()); n != 85 {
+	if n := len(EmbeddedModelScores()); n != 99 {
 		t.Fatalf("got %d scores", n)
+	}
+}
+
+// The agy Gemini models get their score from the effort the owner asked for,
+// whether the effort is a separate field or the id's dash suffix.
+func TestAgyGeminiEffortScores(t *testing.T) {
+	for _, tt := range []struct {
+		model, effort string
+		score         float64
+	}{
+		{"gemini-4-hydrogen", "high", 47}, {"gemini-4-hydrogen-high", "", 47}, {"gemini-4-hydrogen", "xhigh", 50},
+		{"gemini-4-neon", "high", 57}, {"gemini-4-neon-medium", "", 51},
+		{"gemini-helium", "high", 50}, {"gemini-helium-low", "", 25},
+		{"gemini-4-carbon", "low", 50}, {"gemini-4-carbon", "medium", 53}, {"gemini-4-carbon", "high", 55},
+	} {
+		t.Run(tt.model+":"+tt.effort, func(t *testing.T) {
+			got, ok := LookupModelScoreWithDefaultEffort(tt.model, tt.effort, nil)
+			if !ok || got.Score != tt.score || got.FallbackEffort != "" {
+				t.Fatalf("got %+v, %v; want score %v", got, ok, tt.score)
+			}
+		})
 	}
 }
 

@@ -114,6 +114,18 @@ func claudeModelArguments(s ModelSelection) ([]string, error) {
 	}
 	return args, nil
 }
+
+// ResolveAgyEffortModel is the one agy id that runs model at effort. agy has
+// one id per effort, so a loose match would take another effort by rank: it
+// is refused with the efforts the list has instead.
+func ResolveAgyEffortModel(model, effort string, models []string) (string, error) {
+	args, err := ModelSelection{Harness: "agy", Model: model, Effort: effort}.Arguments(models)
+	if err != nil {
+		return "", err
+	}
+	return args[1], nil
+}
+
 func agyModelArguments(s ModelSelection, models []string) ([]string, error) {
 	if s.Effort != "" {
 		var valid []string
