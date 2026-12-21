@@ -151,10 +151,10 @@ esac`})
 	}
 	d.wmu.Lock()
 	d.workers["w"].turnActive = false
-	d.workers["w"].turnHandbackIdle = true
+	d.workers["w"].doneStatus = protocol.StatusDone
 	d.wmu.Unlock()
 	if d.harnessBusy("codex") {
-		t.Fatal("idle worker considered busy")
+		t.Fatal("a worker that handed back considered busy")
 	}
 }
 

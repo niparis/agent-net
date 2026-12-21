@@ -87,7 +87,9 @@ func (codexLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
 		cc.close()
 		return fmt.Errorf("codex answered without a thread ID: %s", truncate(string(raw), 200))
 	}
+	cc.mu.Lock()
 	cc.thread = started.Thread.ID
+	cc.mu.Unlock()
 	cc.effort = effort
 	if effort != "" {
 		// The worker shows the model it was started with, and its effort.
@@ -98,7 +100,7 @@ func (codexLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
 	d.wmu.Lock()
 	w.codex = cc
 	d.wmu.Unlock()
-	if err := d.bindWorkerNative(w, cc.thread); err != nil {
+	if err := d.bindWorkerNative(w, started.Thread.ID); err != nil {
 		cc.close()
 		return err
 	}
@@ -233,7 +235,9 @@ func (codexLauncher) resume(ctx context.Context, d *Daemon, w *worker) error {
 	if json.Unmarshal(raw, &resumed) == nil && effort == "" {
 		cc.model = firstNonEmpty(resumed.Thread.Model, name)
 	}
+	cc.mu.Lock()
 	cc.thread = w.nativeID
+	cc.mu.Unlock()
 	d.wmu.Lock()
 	w.codex = cc
 	d.wmu.Unlock()
@@ -293,7 +297,9 @@ func (codexLauncher) adopt(ctx context.Context, d *Daemon, w *worker) error {
 	if err != nil {
 		return err
 	}
+	cc.mu.Lock()
 	cc.thread = w.nativeID
+	cc.mu.Unlock()
 	// The in-flight turn belongs to the last recorded request. Restore it
 	// before subscribing: completion can arrive as soon as resume starts.
 	if w.taskMsg == "" || w.owner == "" {
@@ -514,7 +520,12 @@ func codexWorkerText(m protocol.Message) string {
 
 // ---- the connection ----
 
-type codexJob struct{ from, msgID, text string }
+type codexJob struct {
+	from, msgID, text string
+	// seq is the order the daemon took the job in, under cc.mu. It tells a job
+	// that waited before the turn end from one that came after it.
+	seq uint64
+}
 
 type codexConn struct {
 	d *Daemon
@@ -523,15 +534,20 @@ type codexConn struct {
 
 	wmu sync.Mutex // writes
 
-	mu            sync.Mutex
-	next          int
-	pending       map[int]chan codexAnswer
-	thread        string
-	model         string
-	effort        string // reasoning effort on every turn, from "model:effort"
-	running       bool
-	cur           *codexJob
-	queue         []codexJob
+	mu      sync.Mutex
+	next    int
+	pending map[int]chan codexAnswer
+	thread  string
+	model   string
+	effort  string // reasoning effort on every turn, from "model:effort"
+	running bool
+	cur     *codexJob
+	queue   []codexJob
+	// seq counts the jobs the daemon took in; turnEndSeq is where the last
+	// turn ended. A queue job at or before it waited across the hand-back and
+	// is retired instead of run.
+	seq           uint64
+	turnEndSeq    uint64
 	sb            codexSandbox // the permissions of the worker (decision 0020)
 	final         string
 	texts         []string
@@ -808,6 +824,8 @@ func (cc *codexConn) submit(j codexJob) bool {
 		cc.mu.Unlock()
 		return false
 	}
+	cc.seq++
+	j.seq = cc.seq
 	if cc.running {
 		cc.queue = append(cc.queue, j)
 		cc.mu.Unlock()
@@ -857,6 +875,10 @@ func (cc *codexConn) finishTurn(turnStatus, errMsg string) {
 	cc.cur = nil
 	final, texts, denied := cc.final, cc.texts, cc.sandboxDenied || sandboxDenial(errMsg)
 	cc.final, cc.texts = "", nil
+	// The turn end is this daemon's cut between ending and waking: jobs below
+	// it are in the queue already and waited for this hand-back, and jobs after
+	// it arrived once the turn was over. submit takes the same lock.
+	cc.turnEndSeq = cc.seq
 	cc.mu.Unlock()
 	if final == "" && len(texts) > 0 {
 		final = texts[len(texts)-1]
@@ -883,8 +905,19 @@ func (cc *codexConn) finishTurn(turnStatus, errMsg string) {
 		if denied && status == protocol.StatusFailed {
 			note = "blocked by the sandbox (" + protocol.WorkerPermissionsOrDefault(cc.w.permissions) + ")"
 		}
+		// The jobs already queued at the turn end are the ones this hand-back
+		// retires below. Their seq is fixed, so reading them now names exactly
+		// what the queue will lose, even if another job arrives meanwhile.
+		cc.mu.Lock()
+		var retiringIDs []string
+		for _, q := range cc.queue {
+			if q.seq <= cc.turnEndSeq {
+				retiringIDs = append(retiringIDs, q.msgID)
+			}
+		}
+		cc.mu.Unlock()
 		req := protocol.WorkerHandbackRequest{Report: report, Status: status, Complete: complete}
-		_, err := cc.d.handbackToNote(context.Background(), cc.w, req, j.from, j.msgID, note, false)
+		_, err := cc.d.handbackToNote(context.Background(), cc.w, req, j.from, j.msgID, note, false, retiringIDs)
 		if errors.Is(err, errHandbackDeferred) {
 			// The daemon stopped while the hand-back waited for the gateway
 			// link. Nothing marks the turn handled, so the next daemon hands
@@ -900,6 +933,19 @@ func (cc *codexConn) finishTurn(turnStatus, errMsg string) {
 			cc.d.codexRefused(cc.w, req, final, err)
 		}
 		cc.mu.Lock()
+		// The hand-back retires the jobs that waited behind the turn it ends.
+		// A job the daemon took in after the turn end runs, so a message that
+		// arrives while the hand-back is in flight still continues the worker.
+		var retired []codexJob
+		kept := cc.queue[:0]
+		for _, q := range cc.queue {
+			if q.seq > cc.turnEndSeq {
+				kept = append(kept, q)
+			} else {
+				retired = append(retired, q)
+			}
+		}
+		cc.queue = kept
 		var next *codexJob
 		var idleSession *localSession
 		if len(cc.queue) > 0 {
@@ -913,6 +959,12 @@ func (cc *codexConn) finishTurn(turnStatus, errMsg string) {
 			cc.ending = make(chan struct{})
 		}
 		cc.mu.Unlock()
+		cc.d.wmu.Lock()
+		sid := cc.w.sessionID
+		cc.d.wmu.Unlock()
+		for _, q := range retired {
+			cc.d.retireQueuedMessage(context.Background(), sid, q.msgID, q.from)
+		}
 		if next == nil && err != nil {
 			if idleSession != nil {
 				cc.d.persistActivity(idleSession)

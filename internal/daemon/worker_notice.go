@@ -265,17 +265,17 @@ func (d *Daemon) handback(ctx context.Context, sessionID string, req protocol.Wo
 		}
 		return out, err
 	}
-	return d.handbackFlow(ctx, w, req, "", "", "", true, nil)
+	return d.handbackFlow(ctx, w, req, "", "", "", true, nil, nil)
 }
 
-func (d *Daemon) handbackToNote(ctx context.Context, w *worker, req protocol.WorkerHandbackRequest, to, replyTo, sandboxNote string, end bool) (*protocol.WorkerHandbackResult, error) {
-	return d.handbackToNoteWithFiles(ctx, w, req, to, replyTo, sandboxNote, end, nil)
+func (d *Daemon) handbackToNote(ctx context.Context, w *worker, req protocol.WorkerHandbackRequest, to, replyTo, sandboxNote string, end bool, retiredIDs []string) (*protocol.WorkerHandbackResult, error) {
+	return d.handbackToNoteWithFiles(ctx, w, req, to, replyTo, sandboxNote, end, nil, retiredIDs)
 }
 
 // An Antigravity handback carries its already checked snapshot until its
 // result event. A recovered stream without one prepares it again.
-func (d *Daemon) handbackToNoteWithFiles(ctx context.Context, w *worker, req protocol.WorkerHandbackRequest, to, replyTo, sandboxNote string, end bool, files *OutgoingFiles) (*protocol.WorkerHandbackResult, error) {
-	return d.handbackFlow(ctx, w, req, to, replyTo, sandboxNote, end, files)
+func (d *Daemon) handbackToNoteWithFiles(ctx context.Context, w *worker, req protocol.WorkerHandbackRequest, to, replyTo, sandboxNote string, end bool, files *OutgoingFiles, retiredIDs []string) (*protocol.WorkerHandbackResult, error) {
+	return d.handbackFlow(ctx, w, req, to, replyTo, sandboxNote, end, files, retiredIDs)
 }
 
 // handbackTail is what a hand-back carries from its record step to its notice.
@@ -285,6 +285,10 @@ type handbackTail struct {
 	end                             bool
 	files                           *OutgoingFiles
 	sessionID, committed, wipDetail string
+	// retiredIDs names the messages the harness's own queue held when the
+	// turn ended. The tail carries them because the harness decides them
+	// before the hand-back, and the notice names them.
+	retiredIDs []string
 	// committedFrom is the branch head before the daemon committed the
 	// hand-back's leftovers, so a claimed head stays the change's head.
 	committedFrom string
@@ -298,13 +302,35 @@ type handbackTail struct {
 	noticeKey string
 }
 
-// handbackFlow records a hand-back and sends its notice.
-func (d *Daemon) handbackFlow(ctx context.Context, w *worker, req protocol.WorkerHandbackRequest, to, replyTo, sandboxNote string, end bool, files *OutgoingFiles) (*protocol.WorkerHandbackResult, error) {
+// handbackFlow records a hand-back and sends its notice. retiredIDs names the
+// messages the harness withdrew from its own queue for this hand-back; the
+// notice says the worker did not read them.
+func (d *Daemon) handbackFlow(ctx context.Context, w *worker, req protocol.WorkerHandbackRequest, to, replyTo, sandboxNote string, end bool, files *OutgoingFiles, retiredIDs []string) (*protocol.WorkerHandbackResult, error) {
 	d.wmu.Lock()
 	sessionID, stopping := w.sessionID, w.stopping
 	d.wmu.Unlock()
 	if stopping {
 		return nil, errors.New("the worker is ending")
+	}
+	// The hand-back is the cut between a message that waited for the turn it
+	// ends and one that comes after it. Close the turn queue now, so no queued
+	// message can start a turn while the hand-back is being recorded, and none
+	// can slip in between that recording and the end. A hand-back the daemon
+	// continues itself, or refuses, opens the queue again. A caller message
+	// that arrives from now on is not queued: onDeliver waits for the end and
+	// starts the worker again.
+	d.wmu.Lock()
+	w.handingBack = true
+	d.wmu.Unlock()
+	reopen := func() {
+		d.wmu.Lock()
+		w.handingBack = false
+		drain := w.turnIdleDuringHandback && w.hasAutoTurnLocked()
+		w.turnIdleDuringHandback = false
+		d.wmu.Unlock()
+		if drain {
+			d.openCodeTurnIdle(sessionID)
+		}
 	}
 	// Friction is optional: clean a bad entry instead of refusing the whole
 	// hand-back. The caller's notice says how many entries changed.
@@ -313,6 +339,7 @@ func (d *Daemon) handbackFlow(ctx context.Context, w *worker, req protocol.Worke
 	handedOver := false
 	files, err := d.checkHandback(w, &req, files)
 	if err != nil {
+		reopen()
 		return nil, err
 	}
 	if files != nil {
@@ -349,6 +376,7 @@ func (d *Daemon) handbackFlow(ctx context.Context, w *worker, req protocol.Worke
 	// message ourselves, up to the limit, and do not tell the caller yet.
 	if req.Status == protocol.StatusDone && !req.IsComplete() && d.tryAutoContinue(ctx, w) {
 		d.Logf("worker.handback worker=%s session=%s status=%s complete=false auto_continue=1", w.id, sessionID, req.Status)
+		reopen()
 		return &protocol.WorkerHandbackResult{Status: req.Status, Complete: false, AutoContinued: true, Note: handbackKeptRunningNote}, nil
 	}
 	complete := req.Status == protocol.StatusDone && req.IsComplete()
@@ -370,7 +398,8 @@ func (d *Daemon) handbackFlow(ctx context.Context, w *worker, req protocol.Worke
 	// A complete hand-back is a revision of a delivery change (delivery
 	// pipeline build step 1). A partial one records nothing.
 	t := &handbackTail{req: req, to: to, replyTo: replyTo, sandboxNote: sandboxNote, end: end, files: files,
-		sessionID: sessionID, committed: committed, committedFrom: committedFrom, wipDetail: wipDetail, complete: complete, frictionDropped: frictionDropped}
+		sessionID: sessionID, committed: committed, committedFrom: committedFrom, wipDetail: wipDetail, complete: complete, frictionDropped: frictionDropped,
+		retiredIDs: retiredIDs}
 	out, err := d.finishHandback(ctx, w, t)
 	if errors.Is(err, errHandbackDeferred) && harnessKeepsHandback(w.harness) {
 		out, err = d.finishWhenLinked(ctx, w, t)
@@ -378,6 +407,11 @@ func (d *Daemon) handbackFlow(ctx context.Context, w *worker, req protocol.Worke
 	// A hand-back held in the harness state keeps its snapshots for the next
 	// connect.
 	handedOver = errors.Is(err, errHandbackDeferred)
+	// A hand-back that did not end the worker (Codex, which ends itself) or
+	// that failed leaves the worker running, so its queue goes on.
+	if err != nil && !handedOver {
+		reopen()
+	}
 	return out, err
 }
 
@@ -417,6 +451,17 @@ func (d *Daemon) finishWhenLinked(ctx context.Context, w *worker, t *handbackTai
 	}
 }
 
+// retiredNoticeLine names the messages a hand-back retired. The caller must
+// send them again, because the worker never read them, and the notice is the
+// only place it learns that.
+func retiredNoticeLine(ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	return "not read by the worker (sent before its hand-back): " + strings.Join(ids, ", ") +
+		"; send it again to continue the worker"
+}
+
 // finishHandback records the change and sends the notice.
 func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail) (*protocol.WorkerHandbackResult, error) {
 	req, to, replyTo, sandboxNote, end, files := t.req, t.to, t.replyTo, t.sandboxNote, t.end, t.files
@@ -439,13 +484,43 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 	// Friction is best effort and never fails a hand-back.
 	d.reportFriction(ctx, w, req.Friction, changeID)
 	st := d.workerStats(w)
+	// The hand-back is the cut between ending and waking. Anything the daemon
+	// already took into the worker's turn queue waits for a turn that will not
+	// come, so it is retired: marked delivered, kept out of the harness, and
+	// named in the notice. A message that arrives after this point is not
+	// queued (the queue refuses a worker that is handing back), and onDeliver
+	// starts the worker again. The queue and this decision share wmu, so their
+	// order is the daemon's own and no clock on another machine takes part in
+	// it.
 	d.wmu.Lock()
-	pending, cc, owner, worktree := len(w.turnQueue) > 0, w.codex, w.owner, w.worktree
+	var retired []protocol.Message
+	for _, m := range w.turnQueue {
+		if w.autoTurnLocked(m.ID) {
+			continue
+		}
+		retired = append(retired, m)
+	}
+	w.turnQueue = nil
+	if len(retired) > 0 && w.retiredTurns == nil {
+		w.retiredTurns = make(map[string]bool, len(retired))
+	}
+	for _, m := range retired {
+		w.retiredTurns[m.ID] = true
+	}
+	owner, worktree := w.owner, w.worktree
 	d.wmu.Unlock()
-	if cc != nil {
-		cc.mu.Lock()
-		pending = pending || len(cc.queue) > 0
-		cc.mu.Unlock()
+	// A notice that cannot go out leaves the worker running, so its queue has
+	// to come back.
+	restoreQueue := func() {
+		if len(retired) == 0 {
+			return
+		}
+		d.wmu.Lock()
+		w.turnQueue = append(retired, w.turnQueue...)
+		for _, m := range retired {
+			delete(w.retiredTurns, m.ID)
+		}
+		d.wmu.Unlock()
 	}
 	note := "the worker ended after its hand-back; a message from you starts it again"
 	if worktree != "" {
@@ -453,13 +528,18 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 	} else {
 		note += fmt.Sprintf(" until %s after it started", d.workerSettings("").MaxAge)
 	}
-	if pending {
-		note = "the worker will run its queued messages before ending"
-	} else if _, canResume := d.launchers[w.harness].(resumer); !canResume {
+	if _, canResume := d.launchers[w.harness].(resumer); !canResume {
 		note = "the worker ended after its hand-back; this harness cannot be started again (" + cannotResumeReason(w.harness) + ")"
 	}
 	if sandboxNote != "" {
 		note = sandboxNote + "; " + note
+	}
+	retiredIDs := append([]string(nil), t.retiredIDs...)
+	for _, m := range retired {
+		retiredIDs = append(retiredIDs, m.ID)
+	}
+	if line := retiredNoticeLine(retiredIDs); line != "" {
+		note += "\n" + line
 	}
 	n := d.notice(w, req.Status, note, st)
 	n.VisualEvidence = req.VisualEvidence
@@ -528,6 +608,7 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 	d.wmu.Unlock()
 	raw, err := d.sendNoticeToKeyWithFiles(ctx, w, n, req.Report, to, replyTo, noticeKey, true, files)
 	if err != nil {
+		restoreQueue()
 		d.wmu.Lock()
 		w.handingBack = false
 		d.wmu.Unlock()
@@ -535,36 +616,23 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 		return nil, err
 	}
 	d.wmu.Lock()
-	var next *protocol.Message
-	save := func() {}
-	if (w.harness == "opencode" || w.harness == "agy") && len(w.turnQueue) > 0 {
-		w.turnActive = true
-		m := w.turnQueue[0]
-		w.turnQueue = w.turnQueue[1:]
-		w.turnHandbackIdle = w.harness == "opencode"
-		w.turnAwaitingStart = true
-		w.turnMessageID = m.ID
-		next = &m
+	w.doneStatus = req.Status
+	w.donePartial = !req.IsComplete()
+	w.handbackReport = req.Report
+	w.pendingHandback = true
+	w.pendingPartial = !req.IsComplete()
+	if !end {
 		w.handingBack = false
-	} else {
-		w.doneStatus = req.Status
-		w.donePartial = !req.IsComplete()
-		w.handbackReport = req.Report
-		w.pendingHandback = true
-		w.pendingPartial = !req.IsComplete()
-		if !end {
-			w.handingBack = false
-		}
-		save = d.prepareWorkerSaveLocked(w)
+		w.turnIdleDuringHandback = false
 	}
+	save := d.prepareWorkerSaveLocked(w)
 	d.wmu.Unlock()
+	d.retireQueuedMessages(ctx, sessionID, retired)
 	save()
 	d.Logf("worker.handback worker=%s session=%s status=%s complete=%t", w.id, sessionID, req.Status, req.IsComplete())
 	// Like a Claude Code subagent, a worker ends when it hands back (W10). Its
 	// harness session is kept, so the owner's next message starts it again.
-	if next != nil {
-		d.goBackground(func() { d.deliverQueuedWorkerTurn(*next) })
-	} else if end {
+	if end {
 		d.goBackground(func() { d.endWorker(w, protocol.StopHandback) })
 	}
 	out := &protocol.WorkerHandbackResult{Status: req.Status, Complete: req.IsComplete()}
