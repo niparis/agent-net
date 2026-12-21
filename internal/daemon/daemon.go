@@ -2039,8 +2039,21 @@ retryWorker:
 			break
 		}
 		d.wmu.Lock()
-		ending, owner := w.stopping || w.doneStatus != "", w.owner
+		ending, owner := w.stopping || w.handingBack || w.doneStatus != "", w.owner
+		// A repeated push of a message the daemon already took in is the same
+		// arrival. While the worker hands back, the queue or the hand-back
+		// decides its state; it must not wait for an end that is blocked on it.
+		waiting := ending && w.waitsForTurnLocked(m.ID)
+		retired := w.retiredTurnLocked(m.ID)
 		d.wmu.Unlock()
+		if retired {
+			d.finishDelivery(ctx, m, Result{Delivered: true, Detail: "retired at the worker's hand-back"})
+			return
+		}
+		if waiting {
+			d.finishDelivery(ctx, m, Result{Queued: true, Detail: "queued behind the worker's turn"})
+			return
+		}
 		if ending {
 			if m.From != owner && m.FromHarness != protocol.OwnerHarness {
 				d.finishDelivery(ctx, m, Result{Detail: "only the worker's owner can start it again"})
