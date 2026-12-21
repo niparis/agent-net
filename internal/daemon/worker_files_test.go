@@ -373,7 +373,12 @@ func remoteDiffRig(t *testing.T, isolations ...string) (*workerNode, *node, stri
 	g := startGateway(t, t.TempDir(), "")
 	a := startWorkerNode(t, g, shortSet, func(c *Config) { c.Files.Home = t.TempDir() })
 	remote := &fakeAdapter{harness: "fake"}
-	b := startNode(t, g, nodeOpts{adapter: remote, cfg: func(c *Config) { c.Files.Home = t.TempDir() }})
+	b := startNode(t, g, nodeOpts{adapter: remote, cfg: func(c *Config) {
+		c.Files.Home = t.TempDir()
+		// The notice reaches b before its files finish uploading. Poll like the
+		// other file tests, not on the 2s-to-30s production backoff.
+		c.Files.Poll, c.Files.PollMax = 20*time.Millisecond, 50*time.Millisecond
+	}})
 	remote.setSessions(protocol.SessionInfo{Harness: "fake", NativeID: "caller", PID: 1, Cwd: t.TempDir(), Status: "idle"})
 	var caller string
 	eventually(t, "remote caller", func() bool { caller = remote.host.SessionID("fake", "caller"); return caller != "" })
