@@ -3,14 +3,16 @@ package daemon
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func separateGroupWorker(t *testing.T) (*workerNode, protocol.WorkerStartResult, fakeOCRecord) {
+func separateGroupWorker(t *testing.T, settings ...WorkerSettings) (*workerNode, protocol.WorkerStartResult, fakeOCRecord) {
 	t.Helper()
 	childDir := t.TempDir()
 	t.Setenv("FAKE_OC_SEPARATE_CHILD_DIR", childDir)
@@ -30,7 +32,12 @@ func separateGroupWorker(t *testing.T) (*workerNode, protocol.WorkerStartResult,
 	}
 	t.Cleanup(func() { processList, processTable = oldList, oldTable })
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, shortSet, nil)
+	set := shortSet
+	set.Tick = time.Hour
+	if len(settings) > 0 {
+		set = settings[0]
+	}
+	w := startWorkerNode(t, g, set, nil)
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
 	res := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1", Task: "say ok"})
@@ -69,4 +76,68 @@ func TestWorkerHandbackKillsChildInSeparateProcessGroup(t *testing.T) {
 	w.d.endWorker(worker, protocol.StopHandback)
 	eventually(t, "child in a separate group is gone", func() bool { return !alive(rec.ChildPid) })
 	eventually(t, "worker is gone", func() bool { return !alive(rec.Pid) })
+}
+
+func TestWorkerStopKeepsDescendantsWhenHarnessExitsDuringStats(t *testing.T) {
+	gate := filepath.Join(t.TempDir(), "exit-on-stats")
+	t.Setenv("FAKE_OC_EXIT_ON_STATS_FILE", gate)
+	set := shortSet
+	set.Tick = time.Hour
+	w, res, rec := separateGroupWorker(t, set)
+	worker := w.d.workerBySession(res.SessionID)
+	if worker == nil {
+		t.Fatal("worker is missing")
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	releaseWrite := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(releaseWrite)
+	w.d.wmu.Lock()
+	hold := w.d.workerWrites.next(func() { close(entered); <-release })
+	w.d.wmu.Unlock()
+	go hold()
+	<-entered
+	stopped := make(chan error, 1)
+	go func() {
+		_, err := w.cli.call("worker_stop", protocol.WorkerStopRequest{Session: res.SessionID})
+		stopped <- err
+	}()
+	eventually(t, "the worker begins stopping", func() bool {
+		w.d.wmu.Lock()
+		defer w.d.wmu.Unlock()
+		return worker.stopping
+	})
+	if err := os.WriteFile(gate, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	releaseWrite()
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the worker end completes", func() bool { return w.d.workerCount() == 0 })
+	if alive(rec.Pid) {
+		t.Fatalf("harness %d did not exit during stats", rec.Pid)
+	}
+	if alive(rec.ChildPid) {
+		t.Fatalf("child %d survived when its harness exited during stats", rec.ChildPid)
+	}
+}
+
+func TestWorkerEndKillsDescendantsAfterHarnessExits(t *testing.T) {
+	gate := filepath.Join(t.TempDir(), "exit-on-stats")
+	t.Setenv("FAKE_OC_EXIT_ON_STATS_FILE", gate)
+	set := shortSet
+	set.Tick = time.Hour
+	w, _, rec := separateGroupWorker(t, set)
+	w.d.checkWorkers(t.Context())
+	if err := os.WriteFile(gate, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	w.d.checkWorkers(t.Context())
+	eventually(t, "the harness exits", func() bool { return !alive(rec.Pid) })
+	w.d.checkWorkers(t.Context())
+	eventually(t, "the worker end completes", func() bool { return w.d.workerCount() == 0 })
+	if alive(rec.ChildPid) {
+		t.Fatalf("child %d survived after its harness exited", rec.ChildPid)
+	}
 }
