@@ -72,6 +72,10 @@ func TestWorkerHandbackCombinesCallerStepTask(t *testing.T) {
 		t.Fatalf("hand-back messages=%d, want 1: %v", len(bodies), bodies)
 	}
 	body := bodies[0]
+	if strings.Contains(body, protocol.ChecklistMarker) || !strings.Contains(body, "Report with agent_step_report.") {
+		t.Fatalf("unexpected hand-back text: %s", body)
+	}
+	t.Logf("Combined notice lines: %d", strings.Count(body, "\n")+1)
 	contract := strings.Split(r.s.stepContract("demo", protocol.StepAccept), "\n  Project rules")[0]
 	for _, want := range []string{c.ID, "step:", "Checked the login.", "complete: yes", "worktree:", contract} {
 		if !strings.Contains(body, want) {

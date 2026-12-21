@@ -1309,13 +1309,16 @@ func FormatWorkerNoticeWithSettings(n WorkerNotice, report string, snap settings
 		b.WriteString(fmt.Sprintf("early quit: %d %s, %d lines after %ds; the task was not attempted\n", e.FilesChanged, files, e.LinesChanged, e.RunSeconds))
 	}
 	if n.Tokens != "" {
-		b.WriteString("tokens: " + n.Tokens + "\n")
+		b.WriteString("tokens: " + n.Tokens)
+		if cost := workerNoticeCost(n); cost != "" {
+			b.WriteString("; " + cost)
+		}
+		b.WriteString("\n")
+	} else if cost := workerNoticeCost(n); cost != "" {
+		b.WriteString(cost + "\n")
 	}
 	if n.Context != "" {
 		b.WriteString("context at end: " + n.Context + "\n")
-	}
-	if cost := workerNoticeCost(n); cost != "" {
-		b.WriteString(cost + "\n")
 	}
 	if n.Continue > 0 || n.Fix > 0 {
 		// A first run has no rework; the line appears once there is one.

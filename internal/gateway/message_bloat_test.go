@@ -75,7 +75,7 @@ func TestBatchAcceptReviewDeduplicatesInstructions(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("batch bytes: %d", len(m.Body))
-	for _, phrase := range []string{"check each:", protocol.FrictionReportLine} {
+	for _, phrase := range []string{"check each:", "Report with agent_step_report."} {
 		if n := strings.Count(m.Body, phrase); n != 1 {
 			t.Errorf("%q appears %d times in %s", phrase, n, m.Body)
 		}

@@ -29,9 +29,6 @@ func (d *Daemon) remoteHandbackCaller(ctx context.Context, caller string) bool {
 // prepareRemoteDiff snapshots and scans the patch just like any other sent file.
 func (d *Daemon) prepareRemoteDiff(ctx context.Context, w *worker, existing *OutgoingFiles) (*OutgoingFiles, string) {
 	if existing != nil {
-		if len(existing.Files) >= protocol.MaxFilesPerMessage {
-			return nil, "the message already has the maximum number of files"
-		}
 		for _, f := range existing.Files {
 			if f.Entry.Name == "diff.patch" {
 				return nil, "a file is already named diff.patch"
@@ -97,7 +94,7 @@ func (d *Daemon) prepareRemoteDiff(ctx context.Context, w *worker, existing *Out
 		return nil, "the diff failed the secret scan or could not be prepared"
 	}
 	if existing != nil {
-		out.Files[0].Entry.ID = fmt.Sprintf("f%d", len(existing.Files)+1)
+		out.Files[0].Entry.ID = fmt.Sprintf("f%d", min(len(existing.Files)+1, protocol.MaxFilesPerMessage))
 	}
 	return out, ""
 }
