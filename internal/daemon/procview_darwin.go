@@ -78,7 +78,9 @@ func readProcViewPS(pid int) (procView, error) {
 // readProcTable reads every process with one `ps` call, so a list of processes
 // starts no process per process.
 func readProcTable() (map[int]procView, error) {
-	out, err := exec.Command("ps", "-A", "-ww", "-o", psTableFormat).Output()
+	cmd := exec.Command("ps", "-A", "-ww", "-o", psTableFormat)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := cmd.Output()
 	if err != nil {
 		return nil, err
 	}

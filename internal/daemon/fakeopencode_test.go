@@ -109,6 +109,11 @@ func runFakeOpenCode() {
 		rec.Env[k] = os.Getenv(k)
 	}
 	child := exec.Command("sleep", "600")
+	if outside := os.Getenv("FAKE_OC_SEPARATE_CHILD_DIR"); outside != "" {
+		child = exec.Command("sh", "-c", `trap '' TERM; : > "$1"; exec sleep 600`, "fake-worker-child", filepath.Join(outside, "ready"))
+		child.Dir = outside
+		child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
 	if child.Start() == nil {
 		rec.ChildPid = child.Process.Pid
 		go child.Wait()
@@ -232,6 +237,11 @@ func runFakeOpenCode() {
 		if !auth(r) {
 			http.Error(w, `{"_tag":"UnauthorizedError"}`, 401)
 			return
+		}
+		if path := os.Getenv("FAKE_OC_EXIT_ON_STATS_FILE"); path != "" {
+			if _, err := os.Stat(path); err == nil {
+				os.Exit(0)
+			}
 		}
 		if fakeOCFailed.Load() || fakeOCLocalFailed.Load() || fakeOCUnavailable.Load() != nil {
 			fmt.Fprint(w, `{"data":{"outcome":"failed","cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}},"model":{"providerID":"fake","id":"m1"}}}`)

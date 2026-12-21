@@ -318,11 +318,16 @@ type worker struct {
 	piLimit             int64
 	piLimitReading      string
 	claudeTranscriptOff int64
-	exited              chan struct{} // closed when an own child is reaped; nil if adopted
-	backgroundStart     bool          // a start whose response was sent before launch
-	startDone           chan struct{} // closed after deferred task delivery
-	ready               chan struct{} // closed when the session has a gateway ID
-	readyOnce           sync.Once
+	// The last live descendants survive a harness exit that reparents them.
+	treePID         int
+	treeToken       string
+	treeProcesses   []procView
+	treeScan        chan struct{}
+	exited          chan struct{} // closed when an own child is reaped; nil if adopted
+	backgroundStart bool          // a start whose response was sent before launch
+	startDone       chan struct{} // closed after deferred task delivery
+	ready           chan struct{} // closed when the session has a gateway ID
+	readyOnce       sync.Once
 }
 
 // launcher starts one kind of harness for a worker.
@@ -1201,7 +1206,11 @@ func (d *Daemon) beginWorkerEnd(w *worker, reason string, when func() bool) <-ch
 	})
 	sid, harness, project, id, dir, started := w.sessionID, w.harness, w.project, w.id, w.dir, w.startedAt
 	done := w.doneStatus != ""
+	scan := w.treeScan
 	d.wmu.Unlock()
+	// A stats read or an earlier state write can outlast the harness. Take the
+	// tree first, while its parent links still identify the worker's children.
+	descendants := d.workerEndDescendants(w, scan)
 	forgetIdle()
 	// A hand-back ends the worker with its session kept, and so does any end
 	// that races the hand-back's own end, except a stop: a stop is final.
@@ -1227,10 +1236,13 @@ func (d *Daemon) beginWorkerEnd(w *worker, reason string, when func() bool) <-ch
 	if life, ok := d.treeLife(w.pid); ok {
 		d.recordWorkerCost(w.harness, w.model, life, time.Since(started))
 	}
+	deadline := time.Now().Add(d.workerSettings("").KillGrace)
+	signalWorkerDescendants(descendants, syscall.SIGTERM)
 	if st, ok := d.launchers[w.harness].(stopper); ok && w.pid != 0 {
 		st.stop(d, w)
 	}
 	d.killGroup(w)
+	d.finishWorkerDescendants(descendants, deadline)
 	if time.Since(started) < workerGapHoldMinAge {
 		d.clearGapAfterShortWorker(w)
 	}
@@ -1722,6 +1734,10 @@ func (d *Daemon) checkWorkers(ctx context.Context) {
 		}
 	}
 	d.wmu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
+	d.observeWorkerTrees(list)
 	now := time.Now()
 	for _, w := range list {
 		set := d.workerSettingsWith(snap, w.project)

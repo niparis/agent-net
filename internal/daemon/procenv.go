@@ -50,6 +50,9 @@ var processParentPID = parentPID
 // processList lists the processes that can be looked at.
 var processList = osProcessList
 
+// processTable is replaceable so tests only inspect their own processes.
+var processTable = readProcTable
+
 // processCWDs reads the working directory of each process in pids. A process
 // that is gone, or that this user may not look at, is left out. It is
 // replaceable so tests never read the real machine.

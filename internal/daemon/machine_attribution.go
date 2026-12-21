@@ -35,6 +35,10 @@ const (
 // roster is nil when the Claude roster is not fresh. probe, when set, limits
 // which processes have their working directory read.
 func (d *Daemon) attributeProcs(procs []usage.MachineProc, roster *claudeRoster, probe func(pid int) bool) []procOwner {
+	return d.attributeProcsWithCWD(procs, roster, probe, processCWDs)
+}
+
+func (d *Daemon) attributeProcsWithCWD(procs []usage.MachineProc, roster *claudeRoster, probe func(pid int) bool, readCWDs func([]int) map[int]string) []procOwner {
 	owners := d.procOwners()
 	d.addRosterOwners(owners, roster)
 	out := make([]procOwner, len(procs))
@@ -48,7 +52,7 @@ func (d *Daemon) attributeProcs(procs []usage.MachineProc, roster *claudeRoster,
 	if len(unknown) == 0 || d.worktreesDir() == "" {
 		return out
 	}
-	cwds := processCWDs(unknown)
+	cwds := readCWDs(unknown)
 	for i, p := range procs {
 		if out[i].kind != protocol.ProcOwnerOther {
 			continue
