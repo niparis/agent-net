@@ -10,6 +10,7 @@ import { TOOL_CATALOG } from "../agent-net/tools.gen.js";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { join } from "node:path";
 
 type Context = Plugin.Context;
@@ -1720,7 +1721,27 @@ export default {
       // An OpenCode without this hook gets urgent messages at the turn end.
     }
 
+    // The shared service launches shells outside the terminal client's tree.
+    // Async context keeps simultaneous tool calls in the same folder distinct.
+    const shellOwner = new AsyncLocalStorage<string>();
+    if (typeof ctx.shell?.hook === "function") {
+      await ctx.shell.hook("create.before", async (shell) => {
+        const owner = shellOwner.getStore();
+        if (owner) shell.env.AGENT_NET_SESSION = "opencode:" + owner;
+      });
+    }
     ctx.tool.transform((editor) => {
+      if (typeof ctx.shell?.hook === "function" && typeof editor.list === "function" && typeof editor.update === "function") {
+        for (const tool of editor.list()) {
+          editor.update(tool.id, (current) => {
+            const execute = current.execute;
+            current.execute = async (input, context) => {
+              const root = await rootSession(String(context.sessionID));
+              return shellOwner.run(root?.id ?? String(context.sessionID), () => execute(input, context));
+            };
+          });
+        }
+      }
       for (const def of ALL_TOOLS) {
         const workerRole = isWorker();
         const generated = TOOL_CATALOG.find((tool) => tool.name === def.name);

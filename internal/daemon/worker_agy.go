@@ -613,7 +613,7 @@ func (agyLauncher) end(d *Daemon, w *worker) {
 	}
 	d.mu.Unlock()
 	if sid != "" {
-		d.call(context.Background(), "session.remove", protocol.SessionRemove{SessionID: sid})
+		d.removeSession(protocol.SessionRemove{SessionID: sid}, "")
 	}
 }
 

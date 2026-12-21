@@ -160,6 +160,8 @@ CREATE TABLE IF NOT EXISTS session_activity (harness TEXT NOT NULL, native_id TE
 CREATE TABLE IF NOT EXISTS session_announced (harness TEXT NOT NULL, native_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
 CREATE TABLE IF NOT EXISTS charter_sent (session_id TEXT PRIMARY KEY, hash TEXT NOT NULL, notes_hash TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS session_owner_stopped (harness TEXT NOT NULL, native_id TEXT NOT NULL, at_ms INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
+CREATE TABLE IF NOT EXISTS cleanup_sessions (marker TEXT PRIMARY KEY, session_id TEXT NOT NULL, ended_at INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS cleanup_sessions_session ON cleanup_sessions(session_id);
 CREATE TABLE IF NOT EXISTS cleanup_worktrees (
  worker_id TEXT PRIMARY KEY, project TEXT NOT NULL, path TEXT NOT NULL,
  branch TEXT NOT NULL, ended_at INTEGER NOT NULL, harness TEXT NOT NULL DEFAULT '');

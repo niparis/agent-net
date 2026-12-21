@@ -78,6 +78,10 @@ func claudeBackgroundArgs(s claudeBackground) []string {
 // claudeSessionPATH reaches the session even when its background service was
 // started earlier with a different environment.
 func claudeSessionPATH(settings, path string) string {
+	return claudeSessionEnv(settings, "PATH", path)
+}
+
+func claudeSessionEnv(settings, name, value string) string {
 	doc := map[string]json.RawMessage{}
 	if strings.TrimSpace(settings) != "" && json.Unmarshal([]byte(settings), &doc) != nil {
 		return settings
@@ -92,7 +96,7 @@ func claudeSessionPATH(settings, path string) string {
 	if env == nil {
 		env = map[string]json.RawMessage{}
 	}
-	env["PATH"], _ = json.Marshal(path)
+	env[name], _ = json.Marshal(value)
 	doc["env"], _ = json.Marshal(env)
 	out, _ := json.Marshal(doc)
 	return string(out)

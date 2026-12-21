@@ -21,12 +21,16 @@ import (
 
 // The real OpenCode service uses a local fake model and a temporary home.
 func TestOpenCodeRolePermissionsRealServer(t *testing.T) {
-	if os.Getenv("AGENT_NET_TEST_REAL_OPENCODE") != "1" {
-		t.Skip("set AGENT_NET_TEST_REAL_OPENCODE=1 to run the real OpenCode check")
+	bin := os.Getenv("AGENT_NET_TEST_REAL_OPENCODE")
+	if bin == "" {
+		t.Skip("set AGENT_NET_TEST_REAL_OPENCODE to 1 or a binary path")
 	}
-	bin, err := exec.LookPath("opencode")
-	if err != nil {
-		t.Skip("opencode is not on PATH")
+	if bin == "1" {
+		var err error
+		bin, err = exec.LookPath("opencode")
+		if err != nil {
+			t.Skip("opencode is not on PATH")
+		}
 	}
 	root := shortDir(t)
 	for _, key := range []string{"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
@@ -36,6 +40,12 @@ func TestOpenCodeRolePermissionsRealServer(t *testing.T) {
 		}
 		t.Setenv(key, dir)
 	}
+	t.Setenv("SHELL", "/bin/sh")
+	installRealOpenCodePlugin(t)
+	for _, key := range []string{"AGENT_NET_WORKER", "AGENT_NET_CTO"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("AGENT_NET_SOCKET", filepath.Join(root, "missing.sock"))
 	t.Setenv("OPENCODE_CONFIG_CONTENT", "")
 	t.Setenv("OPENAI_API_KEY", "")
 	provider := newCTOProbeProvider(t)
@@ -57,6 +67,19 @@ func TestOpenCodeRolePermissionsRealServer(t *testing.T) {
 	}
 	const password = "probe-password"
 	serve := exec.Command(bin, "serve", "--hostname", "127.0.0.1", "--port", strconv.Itoa(port))
+	logPath := filepath.Join(root, "opencode.log")
+	logFile, err := os.Create(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		logFile.Close()
+		if t.Failed() {
+			data, _ := os.ReadFile(logPath)
+			t.Logf("OpenCode log: %s", data)
+		}
+	})
+	serve.Stdout, serve.Stderr = logFile, logFile
 	serve.Dir = cwd
 	serve.Env = append(os.Environ(), "OPENCODE_SERVER_PASSWORD="+password)
 	if err := serve.Start(); err != nil {
@@ -85,6 +108,13 @@ func TestOpenCodeRolePermissionsRealServer(t *testing.T) {
 	if err := json.Unmarshal(body, &created); err != nil || created.Data.ID == "" || len(created.Data.Permissions) != 1 || created.Data.Permissions[0] != rules[0] {
 		t.Fatalf("created session = %s: %v", body, err)
 	}
+	firstID := created.Data.ID
+	t.Cleanup(func() {
+		if t.Failed() {
+			body, _, _ := probeAPI(base, password, http.MethodGet, "/api/session/"+firstID+"/message", nil)
+			t.Logf("OpenCode messages: %s", body)
+		}
+	})
 	text := fmt.Sprintf(`CALL read {"path":%q}`, secret)
 	if _, status, err := probeAPI(base, password, http.MethodPost, "/api/session/"+created.Data.ID+"/prompt", map[string]string{"text": text, "delivery": "queue"}); err != nil || status/100 != 2 {
 		t.Fatalf("prompt = %d %v", status, err)
@@ -94,6 +124,15 @@ func TestOpenCodeRolePermissionsRealServer(t *testing.T) {
 		t.Fatalf("role has a pending permission: %s", pending)
 	}
 	t.Log("new role: protected file read returned, no permission request")
+	markerFile := filepath.Join(cwd, "session-marker")
+	shellArgs, _ := json.Marshal(map[string]string{"command": "printf '%s' \"$AGENT_NET_SESSION\" > " + shellQuote(markerFile), "description": "Record the session marker"})
+	shellText := "CALL shell " + string(shellArgs)
+	if _, status, err := probeAPI(base, password, http.MethodPost, "/api/session/"+created.Data.ID+"/prompt", map[string]string{"text": shellText, "delivery": "queue"}); err != nil || status/100 != 2 {
+		t.Fatalf("shell prompt: %d %v", status, err)
+	}
+	eventually(t, "real shell inherits its session marker", func() bool { data, _ := os.ReadFile(markerFile); return string(data) == "opencode:"+created.Data.ID })
+	t.Log("shared service: shell inherited its own session marker")
+
 	old, status, err := probeAPI(base, password, http.MethodPost, "/api/session", map[string]any{
 		"title": "adopted role probe", "location": map[string]string{"directory": cwd},
 		"model": map[string]string{"providerID": "openai", "id": "probe-model"},
@@ -169,15 +208,13 @@ func newCTOProbeProvider(t *testing.T) *ctoProbeProvider {
 		}
 		var body struct {
 			Input []struct {
-				Type    string `json:"type"`
-				Role    string `json:"role"`
-				Content []struct {
-					Type string `json:"type"`
-					Text string `json:"text"`
-				} `json:"content"`
+				Type    string          `json:"type"`
+				Role    string          `json:"role"`
+				Content json.RawMessage `json:"content"`
 			} `json:"input"`
 		}
-		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Input) == 0 {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Input) == 0 {
+			t.Logf("probe request decode: %v", err)
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
@@ -191,9 +228,19 @@ func newCTOProbeProvider(t *testing.T) *ctoProbeProvider {
 			return
 		}
 		prompt := ""
-		for _, c := range last.Content {
-			if c.Type == "input_text" {
-				prompt = c.Text
+		if json.Unmarshal(last.Content, &prompt) != nil {
+			var content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			}
+			if json.Unmarshal(last.Content, &content) != nil {
+				http.Error(w, "bad content", http.StatusBadRequest)
+				return
+			}
+			for _, c := range content {
+				if c.Type == "input_text" {
+					prompt = c.Text
+				}
 			}
 		}
 		if rest, ok := strings.CutPrefix(prompt, "CALL "); ok {

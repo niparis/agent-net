@@ -28,6 +28,10 @@ func TestSessionStartPiUsesLoginShellPATH(t *testing.T) {
 	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "pi"}), &r)
 	requireHerdrOpened(t, log, "shop", bins["pi"])
 	requirePaneLoginPATH(t, log, login, daemonPath)
+	if env := string(mustRead(t, paneEnvFile(t, log))); !strings.Contains(env, "export AGENT_NET_SESSION="+r.ID) {
+		t.Fatalf("session marker missing: %s", env)
+	}
+
 }
 
 func TestSessionResumePiUsesLoginShellPATH(t *testing.T) {

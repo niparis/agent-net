@@ -409,7 +409,7 @@ func (codexLauncher) end(d *Daemon, w *worker) {
 	delete(d.sessions, key("codex", native))
 	d.mu.Unlock()
 	if ls != nil && ls.sessionID != "" {
-		d.call(context.Background(), "session.remove", protocol.SessionRemove{SessionID: ls.sessionID})
+		d.removeSession(protocol.SessionRemove{SessionID: ls.sessionID}, "")
 	}
 }
 

@@ -157,7 +157,7 @@ func TestSessionStartAgyOpensInProjectAndFindsSession(t *testing.T) {
 		t.Fatalf("no pane environment in %s", rawLog)
 	}
 	envData, err := os.ReadFile(envFile)
-	if err != nil || !strings.Contains(string(envData), "export "+AgyStartEnv+"="+r.ID) {
+	if err != nil || !strings.Contains(string(envData), "export "+AgyStartEnv+"="+r.ID) || !strings.Contains(string(envData), "export AGENT_NET_SESSION="+r.ID) {
 		t.Fatalf("pane environment does not carry the start: %q err %v", envData, err)
 	}
 

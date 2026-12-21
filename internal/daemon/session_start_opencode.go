@@ -548,6 +548,7 @@ func (opencodeSessionHarness) stop(ctx context.Context, d *Daemon, in sessionSto
 		d.liftOpenCodeStop("opencode", info.NativeID)
 		return no(err)
 	}
+	d.recordSessionEnd(id)
 	in.result.Note = "Closed " + name + ". The conversation is kept; press v to see ended sessions and Enter to reopen it."
 	return in.result, nil
 }

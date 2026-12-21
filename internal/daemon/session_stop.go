@@ -56,6 +56,7 @@ func (d *Daemon) sessionStopLocal(ctx context.Context, id string) (protocol.Sess
 	if err != nil {
 		return res, err
 	}
+	d.recordSessionEnd(id)
 	// A suite the session started runs in a process group of its own, so the
 	// stop of the harness leaves it running. A refused stop ends nothing.
 	d.endTestRunsOf(ctx, id)

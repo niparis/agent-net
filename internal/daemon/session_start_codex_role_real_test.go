@@ -37,6 +37,8 @@ func TestCodexMergerRealServerRunsWithoutApproval(t *testing.T) {
 	server := httptest.NewServer(model)
 	t.Cleanup(server.Close)
 	config := fmt.Sprintf("model_provider = \"mock\"\nmodel = \"mock-model\"\n[model_providers.mock]\nname = \"mock\"\nbase_url = %q\nwire_api = \"responses\"\nrequires_openai_auth = false\n", server.URL+"/v1")
+	t.Setenv("AGENT_NET_EXCLUDED", "must-not-reach-shell")
+	config += "\n[shell_environment_policy]\ninherit = \"all\"\nexclude = [\"AGENT_NET_EXCLUDED\"]\n[shell_environment_policy.set]\nOWNER_KEEP = \"owner-value\"\n"
 	if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +73,7 @@ func TestCodexMergerRealServerRunsWithoutApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := protocol.StartedSession{Type: "merger", Path: dir}
+	r := protocol.StartedSession{ID: "launch_codex_probe", Type: "merger", Path: dir}
 	params := map[string]any{"cwd": dir, "model": "mock-model"}
 	params["config"] = n.d.codexOwnerRolePolicy(context.Background(), r, params)
 	raw, err := rpc.call(context.Background(), "thread/start", params)
@@ -90,7 +92,10 @@ func TestCodexMergerRealServerRunsWithoutApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := "printf ok > '" + filepath.Join(cache, "probe") + "' && printf ok > cache.txt; git add cache.txt; git -c user.name=test -c user.email=test@example.invalid commit -m test"
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		t.Fatal(err)
+	}
+	command := "test \"$OWNER_KEEP\" = owner-value && test -z \"$AGENT_NET_EXCLUDED\" && printf \"%s\" \"$AGENT_NET_SESSION\" > marker.txt; printf ok > '" + filepath.Join(cache, "probe") + "' && printf ok > cache.txt; git add cache.txt; git -c user.name=test -c user.email=test@example.invalid commit -m test"
 	args, _ := json.Marshal(map[string]string{"cmd": command})
 	model.inner.setArgs(string(args))
 	_, err = rpc.call(context.Background(), "turn/start", map[string]any{"threadId": started.Thread.ID, "input": []map[string]any{{"type": "text", "text": "CALLTOOL exec_command", "text_elements": []any{}}}})
@@ -99,6 +104,9 @@ func TestCodexMergerRealServerRunsWithoutApproval(t *testing.T) {
 	}
 	waitFor(t, "shell result reaches the model", 90*time.Second, func() bool { return len(model.outputs()) > 0 })
 	out := model.outputs()[0]
+	if marker, err := os.ReadFile(filepath.Join(dir, "marker.txt")); err != nil || string(marker) != r.ID {
+		t.Fatalf("shell session marker = %q, err %v", marker, err)
+	}
 	if got, err := os.ReadFile(filepath.Join(cache, "probe")); err != nil || string(got) != "ok" {
 		t.Fatalf("the merger cannot write its cache folder: %q, err = %v; tool output %s", got, err, out)
 	}
