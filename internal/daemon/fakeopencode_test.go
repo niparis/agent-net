@@ -238,6 +238,11 @@ func runFakeOpenCode() {
 			http.Error(w, `{"_tag":"UnauthorizedError"}`, 401)
 			return
 		}
+		if path := os.Getenv("FAKE_OC_EXIT_ON_STATS_FILE"); path != "" {
+			if _, err := os.Stat(path); err == nil {
+				os.Exit(0)
+			}
+		}
 		if fakeOCFailed.Load() || fakeOCLocalFailed.Load() || fakeOCUnavailable.Load() != nil {
 			fmt.Fprint(w, `{"data":{"outcome":"failed","cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}},"model":{"providerID":"fake","id":"m1"}}}`)
 			return
