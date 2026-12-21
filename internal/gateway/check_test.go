@@ -40,6 +40,14 @@ func checks(t *testing.T, s *Store) []protocol.Message {
 	return ms
 }
 
+func clearCheckAnnounce(t *testing.T, s *Store, id string) {
+	t.Helper()
+	// Model stored task text from before announce fingerprints were recorded.
+	if _, err := s.db.Exec("UPDATE sessions SET check_fingerprint='' WHERE id=?", id); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCheckFiresOnceAfterIdleWithOpenWork(t *testing.T) {
 	t.Parallel()
 	s, c := newTestStore(t)
@@ -73,6 +81,47 @@ func TestCheckNeedsOpenWork(t *testing.T) {
 	idleSince(t, s, c, b, 21*time.Minute)
 	if got := checks(t, s); len(got) != 0 {
 		t.Fatalf("check without open work: %+v", got)
+	}
+}
+
+func TestCheckDoesNotRecheckAnnouncedBlockedTask(t *testing.T) {
+	t.Parallel()
+	s, c := newTestStore(t)
+	_, b := twoSessions(t, s)
+	announce(t, s, b, protocol.ProfileAnnounce{Task: "blocked on v0.6.150 tag"})
+	clearCheckAnnounce(t, s, b)
+	idleSince(t, s, c, b, 21*time.Minute)
+	if got := checks(t, s); len(got) != 0 {
+		t.Fatalf("check for announced blocked task: %+v", got)
+	}
+}
+
+func TestCheckDoesNotPromptWhileWorkerRuns(t *testing.T) {
+	t.Parallel()
+	s, c := newTestStore(t)
+	_, b := twoSessions(t, s)
+	node := mustNode(t, s, b)
+	if _, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "running-worker",
+		Worker: &protocol.WorkerInfo{ID: "w_running", Owner: b, StartedAt: c.t.Add(-time.Hour).Unix()}}); err != nil {
+		t.Fatal(err)
+	}
+	announce(t, s, b, protocol.ProfileAnnounce{Task: "finish the worker's change"})
+	clearCheckAnnounce(t, s, b)
+	idleSince(t, s, c, b, 21*time.Minute)
+	if got := checks(t, s); len(got) != 0 {
+		t.Fatalf("check while worker runs: %+v", got)
+	}
+}
+
+func TestCheckPromptsForOrdinaryAnnouncedTask(t *testing.T) {
+	t.Parallel()
+	s, c := newTestStore(t)
+	_, b := twoSessions(t, s)
+	announce(t, s, b, protocol.ProfileAnnounce{Task: "finish the migration"})
+	clearCheckAnnounce(t, s, b)
+	idleSince(t, s, c, b, 21*time.Minute)
+	if got := checks(t, s); len(got) != 1 {
+		t.Fatalf("check for ordinary announced task = %+v, want 1", got)
 	}
 }
 

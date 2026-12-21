@@ -70,12 +70,12 @@ func (s *Store) readCheckState(id string) (checkState, error) {
 
 // checkOpenWork counts what an idle check treats as work left: requests it
 // owes an answer, running workers it started, and a non-empty announced task.
-// A task that reads as the answer "done" is not work: the session announces
-// it after a check, and counting it re-arms the check on every announce.
+// Answers "done" and "blocked" do not need another check. Counting either
+// as work would wake a session after it has already said what stops it.
 func checkOpenWork(a protocol.AgentView, workers int) int {
 	n := workers
 	if task := strings.TrimSpace(a.Profile.Task); task != "" {
-		if kind, _ := parseCheckAnswer(task); kind != "done" {
+		if kind, _ := parseCheckAnswer(task); kind != "done" && kind != "blocked" {
 			n++
 		}
 	}
@@ -213,6 +213,10 @@ func (s *Store) checkIdle() ([]protocol.Message, error) {
 		if blocked, err := s.ownerBlocked(a.SessionID); err != nil {
 			return nil, err
 		} else if blocked {
+			continue
+		}
+		// A running worker reports back to its caller when it hands back.
+		if workers[a.SessionID] > 0 {
 			continue
 		}
 		open := checkOpenWork(a, workers[a.SessionID])
