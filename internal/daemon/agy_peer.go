@@ -678,6 +678,7 @@ func (a *agyAdapter) releaseSubagent(ctx context.Context, native string) (releas
 		if _, err := a.d.call(ctx, "session.remove", protocol.SessionRemove{SessionID: v.SessionID, Subagent: true}); err != nil {
 			return false, err
 		}
+		a.d.recordSessionEnd(v.SessionID)
 		released = true
 	}
 	return released, nil

@@ -911,3 +911,12 @@ func (d *Daemon) notifyRequesterStartFailed(requester string, r protocol.Started
 		d.Logf("session start %s: requester was not told of failure: %v", r.ID, err)
 	}
 }
+
+func (d *Daemon) recordSessionEnd(id string) {
+	if d.st == nil || id == "" {
+		return
+	}
+	if _, err := d.st.db.Exec(`UPDATE cleanup_sessions SET ended_at=? WHERE session_id=? AND ended_at=0`, time.Now().UnixNano(), id); err != nil {
+		d.Logf("process.session_record error=%q", err)
+	}
+}

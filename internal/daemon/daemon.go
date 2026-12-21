@@ -1696,6 +1696,9 @@ func (d *Daemon) pushSessionMode(ls *localSession, force bool) {
 		ls.sessionID = r.SessionID
 		removed := d.sessions[k] != ls
 		d.mu.Unlock()
+		if info.Status == "exited" {
+			d.recordSessionEnd(r.SessionID)
+		}
 		// Discovery can also remove it while the registration is in flight,
 		// before it has an ID to take offline. Finish that removal now, unless
 		// another local session has taken over the gateway identity.
@@ -1745,6 +1748,9 @@ func (d *Daemon) lastUpsertError(ls *localSession) string {
 // may hold that session's pushMu (pushSession does), so the re-push runs in
 // its own goroutine, which pushMu still orders.
 func (d *Daemon) removeSession(r protocol.SessionRemove, k string) {
+	if !r.Reopen {
+		d.recordSessionEnd(r.SessionID)
+	}
 	d.call(context.Background(), "session.remove", r)
 	if ls := d.sessionForRemoval(r.SessionID, k); ls != nil {
 		go d.pushSession(ls)

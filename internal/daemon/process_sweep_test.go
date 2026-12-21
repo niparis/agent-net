@@ -266,6 +266,29 @@ func TestSweepRechecksSessionEndBeforeEscalation(t *testing.T) {
 	}
 }
 
+func TestLiveSessionUpsertDoesNotWriteCleanupSessions(t *testing.T) {
+	f := newSweepFixture(t)
+	r := protocol.StartedSession{ID: "launch_live", SessionID: "s_live", Harness: "claude"}
+	f.d.recordStartedSession(r)
+	f.d.sessions = map[string]*localSession{"live": {sessionID: r.SessionID}}
+	if _, err := f.d.st.db.Exec(`CREATE TABLE cleanup_writes(n INTEGER); CREATE TRIGGER count_cleanup_update AFTER UPDATE ON cleanup_sessions BEGIN INSERT INTO cleanup_writes VALUES(1); END`); err != nil {
+		t.Fatal(err)
+	}
+	var writes int
+	f.d.cfg.testGatewayCall = func(context.Context, string, any) (json.RawMessage, bool, error) {
+		return json.RawMessage(`{"session_id":"s_live"}`), true, nil
+	}
+	if _, err := f.d.call(context.Background(), "session.upsert", protocol.SessionUpsert{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.d.st.db.QueryRow(`SELECT count(*) FROM cleanup_writes`).Scan(&writes); err != nil {
+		t.Fatal(err)
+	}
+	if writes != 0 {
+		t.Fatalf("live upsert attempted %d cleanup writes", writes)
+	}
+}
+
 func TestSessionProcessMarkerTracksEndAndResume(t *testing.T) {
 	f := newSweepFixture(t)
 	r := protocol.StartedSession{ID: "launch_old", SessionID: "s_old", Harness: "claude"}
@@ -273,9 +296,7 @@ func TestSessionProcessMarkerTracksEndAndResume(t *testing.T) {
 	f.d.cfg.testGatewayCall = func(context.Context, string, any) (json.RawMessage, bool, error) {
 		return json.RawMessage(`{"session_id":"s_old"}`), true, nil
 	}
-	if _, err := f.d.call(context.Background(), "session.remove", protocol.SessionRemove{SessionID: r.SessionID}); err != nil {
-		t.Fatal(err)
-	}
+	f.d.removeSession(protocol.SessionRemove{SessionID: r.SessionID}, "")
 	readEnd := func() int64 {
 		t.Helper()
 		var ended int64
@@ -293,9 +314,8 @@ func TestSessionProcessMarkerTracksEndAndResume(t *testing.T) {
 		t.Fatal("repeated start outcome erased the end")
 	}
 	f.d.sessions = map[string]*localSession{"live": {sessionID: r.SessionID}}
-	if _, err := f.d.call(context.Background(), "session.upsert", protocol.SessionUpsert{}); err != nil {
-		t.Fatal(err)
-	}
+	r.Resumes = r.SessionID
+	f.d.recordStartedSession(r)
 	if readEnd() != 0 {
 		t.Fatal("live registration did not clear the end")
 	}
