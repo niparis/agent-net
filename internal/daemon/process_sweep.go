@@ -293,7 +293,7 @@ func (d *Daemon) sessionMarkerLive(id string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, s := range d.sessions {
-		if s.sessionID == id && !s.ownerStopped {
+		if s.sessionID == id && !s.ownerStopped && s.info.Status != "exited" {
 			return true
 		}
 	}

@@ -300,3 +300,26 @@ func TestSessionProcessMarkerTracksEndAndResume(t *testing.T) {
 		t.Fatal("live registration did not clear the end")
 	}
 }
+
+func TestExitedSessionRecordsOrphanCleanupEnd(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	c := startClaudeNode(t, g, shortSet)
+	repo := newRepo(t, "shop")
+	c.register(t, repo)
+	native := "44444444-0000-4000-8000-000000000000"
+	pid := fakeClaudeProcess(t)
+	seedClaudeSessionFile(t, c.sessions, pid, native, repo, "idle")
+	var id string
+	eventually(t, "live session discovered", func() bool { id = c.d.SessionID("claude", native); return id != "" })
+	c.d.rememberSessionProcess(protocol.StartedSession{ID: "launch_exited", SessionID: id, Harness: "claude", NativeID: native})
+	seedClaudeSessionFile(t, c.sessions, pid, native, repo, "exited")
+	eventually(t, "exited session reported offline", func() bool { a := c.agentOf(t, id); return a != nil && !a.Online && a.Status == "exited" })
+	if c.d.sessionMarkerLive(id) {
+		t.Fatal("exited session still protects its orphans")
+	}
+	eventually(t, "session end persisted", func() bool {
+		var at int64
+		err := c.d.st.db.QueryRow(`SELECT ended_at FROM cleanup_sessions WHERE marker='launch_exited'`).Scan(&at)
+		return err == nil && at > 0
+	})
+}

@@ -1724,14 +1724,14 @@ export default {
     // The shared service launches shells outside the terminal client's tree.
     // Async context keeps simultaneous tool calls in the same folder distinct.
     const shellOwner = new AsyncLocalStorage<string>();
-    if (ctx.shell?.hook) {
+    if (typeof ctx.shell?.hook === "function") {
       await ctx.shell.hook("create.before", async (shell) => {
         const owner = shellOwner.getStore();
         if (owner) shell.env.AGENT_NET_SESSION = "opencode:" + owner;
       });
     }
     ctx.tool.transform((editor) => {
-      if (ctx.shell?.hook && typeof editor.list === "function" && typeof editor.update === "function") {
+      if (typeof ctx.shell?.hook === "function" && typeof editor.list === "function" && typeof editor.update === "function") {
         for (const tool of editor.list()) {
           editor.update(tool.id, (current) => {
             const execute = current.execute;

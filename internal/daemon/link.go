@@ -285,6 +285,9 @@ func (d *Daemon) call(ctx context.Context, typ string, params any) (out json.Raw
 			if json.Unmarshal(out, &r) == nil {
 				id = r.SessionID
 			}
+			if p, ok := params.(protocol.SessionUpsert); ok && p.Session.Status == "exited" {
+				ended = time.Now().UnixNano()
+			}
 		}
 		if id != "" && (ended != 0 || d.sessionMarkerLive(id)) {
 			query := `UPDATE cleanup_sessions SET ended_at=? WHERE session_id=?`
