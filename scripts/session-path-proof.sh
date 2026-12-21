@@ -15,4 +15,4 @@ export AGENT_NET_SOCKET="$root/socket" AGENT_NET_GATEWAY_DATA="$root/gateway" AG
 mkdir -p "$HOME" "$AGENT_NET_CONFIG_DIR" "$AGENT_NET_STATE_DIR" "$AGENT_NET_GATEWAY_DATA" "$AGENT_NET_CLAUDE_SESSIONS_DIR"
 printf 'build: %s\n' "$(git rev-parse HEAD)"
 printf 'scenario: session environments and orphan cleanup, 120x34, locale C\n'
-go test ./internal/daemon -run '^(TestAgySessionPATHScenario|TestSessionStartClaude|TestSweepStopsOnlyOldMarkedSessionOrphans)$' -count=1 -v
+go test ./internal/daemon -run '^(TestAgySessionPATHScenario|TestSessionStartClaude|TestSweepStopsOnlyOldMarkedSessionOrphans|TestExitedSessionRecordsOrphanCleanupEnd|TestSessionResumeExitedClaudeSession|TestSweepRechecksSessionEndBeforeEscalation|TestSessionProcessMarkerTracksEndAndResume)$' -count=1 -v
