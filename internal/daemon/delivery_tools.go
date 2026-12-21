@@ -954,6 +954,7 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 		return fail(err)
 	}
 	var pushProblem string
+	var failedPush *handbackPushJob
 	var plan protocol.DeliveryNeedsPushResult
 	if err := d.deliveryCall(ctx, protocol.FrameDeliveryNeedsPush, protocol.DeliveryNeedsPushRequest{Project: project, CallerSessionID: owner}, &plan); err != nil {
 		pushProblem = "could not check whether a remote step owner needs the branch"
@@ -962,16 +963,15 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 			pushProblem = handbackUncommittedPushProblem
 		} else {
 			tracked, _ := gitOut(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch)
+			pushJob := handbackPushJob{dir: dir, branch: branch, head: head, tracked: tracked,
+				lease:        tracked != "" && strings.HasPrefix(branch, "agent-net/") && branch != cleanupDefaultBranch(ctx, dir, ""),
+				workerPushed: tracked == head}
 			pushCtx, stopPush := context.WithTimeout(ctx, timeout/2)
-			pushArgs := []string{"push", "origin"}
-			if tracked != "" && strings.HasPrefix(branch, "agent-net/") && branch != cleanupDefaultBranch(ctx, dir, "") {
-				pushArgs = append(pushArgs, "--force-with-lease=refs/heads/"+branch+":"+tracked)
-			}
-			pushArgs = append(pushArgs, "refs/heads/"+branch+":refs/heads/"+branch)
-			_, pushErr := gitOut(pushCtx, dir, pushArgs...)
+			pushErr := d.pushHandbackBranch(pushCtx, pushJob)
 			stopPush()
 			if pushErr != nil {
 				pushProblem = "could not push the branch to origin for the remote step owner"
+				failedPush = &pushJob
 			} else if tracked != head {
 				// This push is the daemon's, not one the worker made.
 				markDaemonPush(ctx, dir, branch, head)
@@ -999,6 +999,10 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	d.wmu.Unlock()
 	d.Logf("worker.delivery_record worker=%s session=%s change=%s revision=%d head=%s claimed=%s", w.id, sid, id, out.Change.Change.Revision, head, pick.claimed)
 	rec.changeID, rec.problem = id, pushProblem
+	if failedPush != nil {
+		failedPush.changeID = id
+		d.scheduleHandbackPushRetry(w, *failedPush)
+	}
 	return rec
 }
 

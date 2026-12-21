@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/repoinfo"
@@ -25,6 +26,8 @@ func handbackRecordDaemon(t *testing.T) (*Daemon, *fakeDeliveryGateway) {
 	}
 	t.Cleanup(func() { st.close() })
 	d := commitTestDaemon(t)
+	// Existing tests keep one attempt unless they opt into retries.
+	d.cfg.testHandbackPushRetryDelays = []time.Duration{}
 	f := newFakeDeliveryGateway()
 	f.answer(protocol.FrameDeliveryNeedsPush, func(json.RawMessage) (any, error) { return protocol.DeliveryNeedsPushResult{}, nil })
 	d.st, d.repo, d.cfg.testGatewayCall = st, repoinfo.New(), f.call
