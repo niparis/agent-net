@@ -184,7 +184,14 @@ func TestAgyLostTypedTurnIsTypedAgain(t *testing.T) {
 	if res := r.deliver("m_notice", "worker handed back"); !res.Queued {
 		t.Fatalf("notice during the typed turn: %+v", res)
 	}
-	r.overdue()
+	// A discovery pass after the confirmation window reclaims the idle pane.
+	// Its loop can type the retry after the pass this test starts has returned.
+	a := r.adapter()
+	a.skew.Add(int64(agyTurnConfirm + time.Second))
+	a.wake()
+	eventually(t, "the lost message typed again", func() bool {
+		return strings.Count(r.typed(), "\x1b[200~first message") >= 2
+	})
 	if n := strings.Count(r.typed(), "\x1b[200~first message"); n != 2 {
 		t.Fatalf("typed %d times, want 2:\n%s", n, r.typed())
 	}
