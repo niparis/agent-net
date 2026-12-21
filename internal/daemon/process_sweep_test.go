@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +15,90 @@ import (
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
+
+type sweepFixture struct {
+	d       *Daemon
+	ops     workerCleanupOps
+	now     time.Time
+	root    string
+	path    string
+	proc    procView
+	signals []syscall.Signal
+}
+
+func newSweepFixture(t *testing.T) *sweepFixture {
+	t.Helper()
+	d, st, root := newStateCleanupDaemon(t)
+	d.cfg.claudeRosterPath = os.DevNull
+	f := &sweepFixture{d: d, now: time.Now(), root: root, path: filepath.Join(root, "worktrees", "w_old")}
+	if err := os.MkdirAll(f.path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at) VALUES(?,?,?,?,?)`, "w_old", root, f.path, "agent-net/w_old", f.now.Add(-2*time.Hour).UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	f.proc = procView{PID: 401, PPID: 1, UID: os.Getuid(), EUID: os.Getuid(), Token: "run", Started: f.now.Add(-3 * time.Hour), Command: "fake process"}
+	f.ops = workerCleanupOps{
+		self: os.Getpid(), uid: os.Getuid(),
+		table:  func() (map[int]procView, error) { return map[int]procView{401: f.proc}, nil },
+		cwds:   func([]int) map[int]string { return map[int]string{401: f.path} },
+		view:   func(int) (procView, error) { return f.proc, nil },
+		token:  func(int) (string, bool) { return f.proc.Token, true },
+		signal: func(_ int, sig syscall.Signal) error { f.signals = append(f.signals, sig); return nil },
+		log:    func(string, ...any) {},
+	}
+	return f
+}
+
+func TestSweepProtectsSessionUsingSymlinkedWorktree(t *testing.T) {
+	f := newSweepFixture(t)
+	link := filepath.Join(t.TempDir(), "state-link")
+	if err := os.Symlink(f.root, link); err != nil {
+		t.Fatal(err)
+	}
+	f.d.sessions = map[string]*localSession{"live": {info: protocol.SessionInfo{PID: 499, Cwd: filepath.Join(link, "worktrees", "w_old")}}}
+	f.d.sweepOrphansWith(context.Background(), f.now, f.ops)
+	if len(f.signals) != 0 {
+		t.Fatalf("live session's worktree was signalled: %v", f.signals)
+	}
+}
+
+func TestSweepMatchesResolvedWorktreePath(t *testing.T) {
+	f := newSweepFixture(t)
+	link := filepath.Join(t.TempDir(), "state-link")
+	if err := os.Symlink(f.root, link); err != nil {
+		t.Fatal(err)
+	}
+	f.d.cfg.StateDir = link
+	path := filepath.Join(link, "worktrees", "w_old")
+	if _, err := f.d.st.db.Exec(`UPDATE cleanup_worktrees SET path=? WHERE worker_id=?`, path, "w_old"); err != nil {
+		t.Fatal(err)
+	}
+	alive := true
+	f.ops.token = func(int) (string, bool) { return f.proc.Token, alive }
+	f.ops.signal = func(_ int, sig syscall.Signal) error { f.signals = append(f.signals, sig); alive = false; return nil }
+	f.d.sweepOrphansWith(context.Background(), f.now, f.ops)
+	if !reflect.DeepEqual(f.signals, []syscall.Signal{syscall.SIGTERM}) {
+		t.Fatalf("signals for resolved worktree: %v", f.signals)
+	}
+}
+
+func TestSweepRechecksClaudeRosterBeforeEscalation(t *testing.T) {
+	f := newSweepFixture(t)
+	roster := claudeRoster{UpdatedAt: f.now.UnixMilli(), Workers: map[string]claudeWorker{}}
+	f.d.cfg.readClaudeRosterFile = func(string) ([]byte, error) { return json.Marshal(roster) }
+	f.ops.signal = func(_ int, sig syscall.Signal) error {
+		f.signals = append(f.signals, sig)
+		if sig == syscall.SIGTERM {
+			roster.Workers["live"] = claudeWorker{PID: f.proc.PID}
+		}
+		return nil
+	}
+	f.d.sweepOrphansWith(context.Background(), f.now, f.ops)
+	if !reflect.DeepEqual(f.signals, []syscall.Signal{syscall.SIGTERM}) {
+		t.Fatalf("signals after session became live: %v", f.signals)
+	}
+}
 
 func TestSweepStopsOnlyOldOrphansOfEndedWorkers(t *testing.T) {
 	d, st, root := newStateCleanupDaemon(t)
