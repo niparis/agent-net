@@ -15,6 +15,9 @@ import (
 // service. Confirm the session belongs to that server before trusting absence
 // from its active map: other OpenCode servers may have their own sessions.
 func (d *Daemon) reconcileSharedOpenCode(ctx context.Context) {
+	if err := d.refreshOpenCodeService(ctx); err != nil {
+		return
+	}
 	d.mu.Lock()
 	var sessions []*localSession
 	for _, ls := range d.sessions {

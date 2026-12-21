@@ -498,6 +498,12 @@ type Daemon struct {
 	notifySend          func()
 	// mouseMu guards mouseNotices, the last report of each Claude mouse
 	// problem (claude_mouse.go), when the daemon has no state database.
+	openCodeServiceChecking  atomic.Bool
+	openCodeServiceRestarted string
+	openCodeServiceTestOps   *openCodeServiceOps
+	deadOpenCodeMu           sync.Mutex
+	deadOpenCode             map[int]deadOpenCodeClient
+
 	mouseMu           sync.Mutex
 	mouseNotices      map[string]time.Time
 	outboxWake        chan struct{} // a queued message wakes the link's outbox loop

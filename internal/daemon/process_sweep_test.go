@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -342,4 +344,68 @@ func TestExitedSessionRecordsOrphanCleanupEnd(t *testing.T) {
 		err := c.d.st.db.QueryRow(`SELECT ended_at FROM cleanup_sessions WHERE marker='launch_exited'`).Scan(&at)
 		return err == nil && at > 0
 	})
+}
+
+func newDeadOpenCodeSweepFixture(t *testing.T) *sweepFixture {
+	t.Helper()
+	f := newSweepFixture(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "http://" + listener.Addr().String()
+	listener.Close()
+	f.proc.Command = "opencode --server " + base
+	f.ops.args = func(int) []string { return []string{"opencode", "--server", base} }
+	old := setProcessEnviron(func(int) []string { return []string{"AGENT_NET_SESSION=launch_dead"} })
+	t.Cleanup(func() { setProcessEnviron(old) })
+	alive := true
+	f.ops.cwds = func([]int) map[int]string { return map[int]string{401: f.root} }
+	f.ops.token = func(int) (string, bool) { return f.proc.Token, alive }
+	f.ops.signal = func(_ int, sig syscall.Signal) error { f.signals = append(f.signals, sig); alive = false; return nil }
+
+	return f
+}
+
+func TestSweepStopsMarkedDeadOpenCodeClients(t *testing.T) {
+	f := newDeadOpenCodeSweepFixture(t)
+	f.d.sweepOrphansWith(context.Background(), f.now, f.ops)
+	if len(f.signals) != 0 {
+		t.Fatal("stopped before an hour without a listener")
+	}
+	f.d.sweepOrphansWith(context.Background(), f.now.Add(orphanGrace+time.Second), f.ops)
+	if !reflect.DeepEqual(f.signals, []syscall.Signal{syscall.SIGTERM}) {
+		t.Fatalf("signals: %v, want TERM", f.signals)
+	}
+}
+
+func TestSweepLeavesUnmarkedDeadOpenCodeClient(t *testing.T) {
+	f := newDeadOpenCodeSweepFixture(t)
+	f.ops.cwds = func([]int) map[int]string { return map[int]string{401: f.path} }
+	old := setProcessEnviron(func(int) []string { return nil })
+	t.Cleanup(func() { setProcessEnviron(old) })
+	f.d.sweepOrphansWith(context.Background(), f.now, f.ops)
+	f.d.sweepOrphansWith(context.Background(), f.now.Add(2*orphanGrace), f.ops)
+	if len(f.signals) != 0 {
+		t.Fatalf("unmarked client signalled: %v", f.signals)
+	}
+}
+
+func TestSweepRestartsDeadClientGraceAfterListenerReturns(t *testing.T) {
+	f := newDeadOpenCodeSweepFixture(t)
+	f.d.sweepOrphansWith(context.Background(), f.now, f.ops)
+	u, err := url.Parse(openCodeClientBase(f.ops.args(401)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", u.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.d.sweepOrphansWith(context.Background(), f.now.Add(orphanGrace), f.ops)
+	listener.Close()
+	f.d.sweepOrphansWith(context.Background(), f.now.Add(2*orphanGrace), f.ops)
+	if len(f.signals) != 0 {
+		t.Fatalf("client signalled without a continuous dead hour: %v", f.signals)
+	}
 }

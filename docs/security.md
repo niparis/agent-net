@@ -1633,3 +1633,19 @@ and are never allowed by a scope. Only the owner sets scopes (`scope.set`,
 without a question and uninstall removes it.
 
 Scopes also lift three agent-net holds and answer Codex and OpenCode permission requests. Folder trust, whole-tool rules and never-list commands always stay with the owner. The OpenCode reply is `once` only. The table, the holds and the wiring are in [reference.md](reference.md#delegated-authority).
+
+### OpenCode service and client cleanup
+
+The daemon only refreshes a shared OpenCode service identified by a single
+same-user `opencode serve --service` process in the owner's state directory.
+It checks live sessions, workers, attached clients and the service's active turns
+again before asking OpenCode to restart its service. Missing process evidence or
+an unreadable active-turn response prevents a restart. No process signal is used
+for the service restart.
+
+Automatic dead-server client cleanup requires `AGENT_NET_SESSION` or
+`AGENT_NET_WORKER`, the same real and effective user, and a loopback `--server`
+address. The port must refuse connections for more than an hour of observations.
+Before each signal, cleanup rechecks process identity, markers, server address,
+port absence and the existing process refusal checks. Owner-started unmarked
+clients are never selected, including clients in an ended worker worktree.

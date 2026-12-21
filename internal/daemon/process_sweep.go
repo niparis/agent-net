@@ -24,7 +24,7 @@ func (d *Daemon) sweepOrphans(ctx context.Context, now time.Time) {
 		return
 	}
 	d.sweepOrphansWith(ctx, now, workerCleanupOps{
-		self: os.Getpid(), uid: os.Getuid(), table: processTable, cwds: processCWDs,
+		self: os.Getpid(), uid: os.Getuid(), table: processTable, cwds: processCWDs, args: processArgs,
 		view: readProcView, token: procToken, signal: syscall.Kill, log: d.Logf,
 		grace: d.workerSettings("").KillGrace,
 	})
@@ -155,7 +155,7 @@ func (d *Daemon) sweepOrphansWith(ctx context.Context, now time.Time, ops worker
 			sessions[r.id] = r
 		}
 	}
-	if (len(ended) == 0 && len(sessions) == 0) || ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return
 	}
 	table, err := ops.table()
@@ -170,10 +170,11 @@ func (d *Daemon) sweepOrphansWith(ctx context.Context, now time.Time, ops worker
 		return procView{}, os.ErrNotExist
 	}
 	roster, _ := d.claudeRosterStatus(now, lookup)
+	dead := d.deadOpenCodeCandidates(ctx, now, table, ops)
 	var candidates []usage.MachineProc
 	var pids []int
 	for pid, p := range table {
-		if pid > 1 && pid != ops.self && p.PPID == 1 && p.UID == ops.uid && p.EUID == ops.uid && !p.Zombie && p.Token != "" {
+		if pid > 1 && pid != ops.self && (p.PPID == 1 || dead[pid].base != "") && p.UID == ops.uid && p.EUID == ops.uid && !p.Zombie && p.Token != "" {
 			candidates = append(candidates, usage.MachineProc{PID: pid, PPID: p.PPID, Args: p.Command})
 			pids = append(pids, pid)
 		}
@@ -187,10 +188,19 @@ func (d *Daemon) sweepOrphansWith(ctx context.Context, now time.Time, ops worker
 		temp    bool
 		session bool
 		owner   string
+		dead    deadOpenCodeClient
 	}
 	var targets []target
 	for i, p := range candidates {
 		v := table[p.PID]
+		if unmarkedOpenCodeClient(p.PID, ops) {
+			continue
+		}
+		if c := dead[p.PID]; c.base != "" && d.processRefusalWith(v, roster, lookup) == "" {
+			v.Token = startToken(v.Token)
+			targets = append(targets, target{proc: v, dead: c, owner: "opencode_client"})
+			continue
+		}
 		marker := processEnvVar(p.PID, "AGENT_NET_SESSION")
 		if marker != "" {
 			if r, ok := sessions[marker]; ok && !v.Started.IsZero() && !v.Started.After(r.ended) && !d.sessionMarkerLive(r.sessionID) && d.processRefusalWith(v, roster, lookup) == "" {
@@ -221,8 +231,20 @@ func (d *Daemon) sweepOrphansWith(ctx context.Context, now time.Time, ops worker
 	// Re-read identity, cwd, live ownership and the end record before each
 	// signal, because a session may have resumed since the snapshot.
 	valid := func(t target) bool {
-		if ctx.Err() != nil || (t.session && d.sessionMarkerLive(t.row.sessionID)) || (!t.session && d.liveWorktree(t.row)) {
+		if ctx.Err() != nil || unmarkedOpenCodeClient(t.proc.PID, ops) || (t.session && d.sessionMarkerLive(t.row.sessionID)) || (!t.session && t.dead.base == "" && d.liveWorktree(t.row)) {
 			return false
+		}
+		if t.dead.base != "" {
+			v, err := ops.view(t.proc.PID)
+			if err != nil || startToken(v.Token) != t.proc.Token || v.UID != ops.uid || v.EUID != ops.uid || v.Zombie || !t.dead.matches(v.PID, ops) {
+				return false
+			}
+			currentRoster, _ := d.claudeRosterStatus(time.Now(), ops.view)
+			if d.processRefusalWith(v, currentRoster, ops.view) != "" || !openCodePortDead(ctx, t.dead.base) {
+				return false
+			}
+			tok, alive := ops.token(v.PID)
+			return alive && tok == t.proc.Token
 		}
 		var path string
 		var endedAt int64

@@ -3459,3 +3459,20 @@ The owner delegates authority to role nodes with scopes ([decision 0166](decisio
 - **Codex.** A Codex worker's command approval request (`item/commandExecution/requestApproval`) is answered through `tool_decide` with the worker's caller's scopes: on allow the command is accepted once; on anything else it is declined as before. File changes and other requests are still declined.
 - **OpenCode.** OpenCode 2.3 has no permission hook that can answer allow. The plugin forwards each shell permission request (`permission.asked` with action `bash` and one resource) to the daemon with `tool_decide` (`request_id` and `request_session` set). On allow the daemon replies `once` through OpenCode's own route, `POST /api/session/{sessionID}/permission/{requestID}/reply` with `{"decision": "once"}`, on the service that runs the session (a worker's own service, else the owner's). It never sends `always` or `reject`. On no decision, or a service without the route, nothing is sent and the request waits for the owner as before. Pi never asks permission and needs nothing.
 
+
+### Stale OpenCode services
+
+Before an OpenCode worker starts, and during session reconciliation, the daemon
+checks the owner's shared service. A changed binary version, a replaced or
+missing executable, or a plugin file newer than the service marks it stale.
+The daemon restarts a stale service only when it can confirm there are no live
+OpenCode sessions, workers, attached clients or running turns. An unknown turn
+state prevents a restart. A worker start against a stale service still in use
+names the service and reason. The daemon retries the check during reconciliation
+and logs one line after a successful restart.
+
+The process sweep also checks OpenCode clients launched with agent-net's session
+or worker marker. A loopback server must refuse connections for more than an
+hour of observed checks before cleanup. A listener returning, an uncertain
+connection error or a changed process identity resets that interval. Clients
+without either marker are left alone. Restarting the daemon resets the interval.

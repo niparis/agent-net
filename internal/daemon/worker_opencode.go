@@ -59,6 +59,9 @@ type opencodeLauncher struct{}
 type opencodeAPI func(method, path string, body any, headers ...string) ([]byte, int, error)
 
 func (opencodeLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
+	if err := d.refreshOpenCodeService(ctx); err != nil {
+		return err
+	}
 	readyWait := d.openCodeReadyWait(ctx, w)
 	ctx, cancel := openCodeWaitContext(ctx)
 	defer cancel()
