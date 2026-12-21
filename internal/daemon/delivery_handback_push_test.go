@@ -1,11 +1,14 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -150,5 +153,232 @@ func TestHandbackPushDoesNotForceOtherOrDefaultBranches(t *testing.T) {
 				t.Errorf("notice does not report the rejected push:\n%s", notice)
 			}
 		})
+	}
+}
+
+// originPushHook makes origin's pre-receive hook record every push attempt and
+// refuse the first rejectThrough attempts. A 1 means the first push fails and
+// later ones succeed. It returns the number of attempts so far.
+func originPushHook(t *testing.T, repo string, rejectThrough int) func() int {
+	t.Helper()
+	origin := gitOutT(t, repo, "config", "--get", "remote.origin.url")
+	counter := filepath.Join(t.TempDir(), "pushes")
+	hook := filepath.Join(origin, "hooks", "pre-receive")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\n" +
+		"echo push >> " + testShellQuote(counter) + "\n" +
+		"n=$(wc -l < " + testShellQuote(counter) + " | tr -d ' ')\n" +
+		"if [ \"$n\" -le " + strconv.Itoa(rejectThrough) + " ]; then\n" +
+		"  echo 'push refused by test hook' >&2\n" +
+		"  exit 1\n" +
+		"fi\n" +
+		"exit 0\n"
+	if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return func() int {
+		data, err := os.ReadFile(counter)
+		if err != nil {
+			return 0
+		}
+		return strings.Count(string(data), "\n")
+	}
+}
+
+func handbackPushRetryRig(t *testing.T, rejectThrough int, delays []time.Duration) (*Daemon, *fakeDeliveryGateway, *worker, string, string, func() int) {
+	t.Helper()
+	d, f, w, repo, wt := workerPushRig(t, "feat/x")
+	// A new commit beyond the pushed origin head makes the hand-back push run.
+	if err := os.WriteFile(filepath.Join(wt, "retry.txt"), []byte("retry\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, wt, "add", "retry.txt")
+	gitIn(t, wt, "commit", "-q", "-m", "retry work")
+	pushes := originPushHook(t, repo, rejectThrough)
+	d.cfg.testHandbackPushRetryDelays = delays
+	return d, f, w, repo, wt, pushes
+}
+
+func handBackRetryNotice(t *testing.T, d *Daemon, w *worker, req protocol.WorkerHandbackRequest) string {
+	t.Helper()
+	if _, err := d.handbackFlow(context.Background(), w, req, "", "", "", false, nil); err != nil {
+		t.Fatalf("hand-back: %v", err)
+	}
+	queued, err := d.st.outbox()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range queued {
+		if !strings.HasPrefix(q.msg.IdempotencyKey, handbackPushNoticeKeyPrefix) {
+			return q.msg.Body
+		}
+	}
+	t.Fatal("the hand-back notice is not in the outbox")
+	return ""
+}
+
+func waitRetryNotice(t *testing.T, d *Daemon) protocol.MsgSend {
+	t.Helper()
+	eventually(t, "the retry notice in the outbox", func() bool {
+		queued, err := d.st.outbox()
+		return err == nil && len(queued) == 2
+	})
+	queued, err := d.st.outbox()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var retry protocol.MsgSend
+	found := 0
+	for _, q := range queued {
+		if strings.HasPrefix(q.msg.IdempotencyKey, handbackPushNoticeKeyPrefix) {
+			retry, found = q.msg, found+1
+		}
+	}
+	if len(queued) != 2 || found != 1 {
+		t.Fatalf("outbox has %d messages and %d retry notices, want the hand-back notice and one retry notice", len(queued), found)
+	}
+	return retry
+}
+
+func requireRetryNoticeForCaller(t *testing.T, w *worker, msg protocol.MsgSend) {
+	t.Helper()
+	if msg.Recipient != w.owner {
+		t.Errorf("retry notice goes to %q, want the caller %q", msg.Recipient, w.owner)
+	}
+	if msg.Sender != w.sessionID || !msg.WorkerNotice {
+		t.Errorf("retry notice sender=%q worker_notice=%t, want the worker session and a worker notice", msg.Sender, msg.WorkerNotice)
+	}
+}
+
+func TestHandbackPushRetryLandsBranchAndSendsOneNotice(t *testing.T) {
+	delays := []time.Duration{10 * time.Millisecond, 10 * time.Millisecond}
+	d, _, w, repo, wt, pushes := handbackPushRetryRig(t, 1, delays)
+	head := gitHead(t, wt, w.branch)
+
+	notice := handBackRetryNotice(t, d, w, handbackDone)
+	if !strings.Contains(notice, "could not push the branch to origin for the remote step owner") {
+		t.Fatalf("the hand-back notice did not report the refused push:\n%s", notice)
+	}
+	eventually(t, "the retried push reaches origin", func() bool {
+		return gitRemoteHead(t, repo, w.branch) == head
+	})
+	retry := waitRetryNotice(t, d)
+	requireRetryNoticeForCaller(t, w, retry)
+	if !strings.Contains(retry.Body, w.branch) || !strings.Contains(retry.Body, shortHash(head)) ||
+		!strings.Contains(retry.Body, "remote step owner") || strings.Contains(retry.Body, "status: failed") {
+		t.Errorf("retry success notice does not name the branch, head and remote step owner:\n%s", retry.Body)
+	}
+	if got := pushes(); got != 2 {
+		t.Errorf("push attempts = %d, want the refused first push and one retry", got)
+	}
+	if retry.Recipient == w.sessionID {
+		t.Error("the retry notice went to the worker session and would start a new turn")
+	}
+}
+
+func TestHandbackPushRetrySeesHeadAlreadyOnOriginWithoutPushing(t *testing.T) {
+	d, _, w, repo, wt, pushes := handbackPushRetryRig(t, 1, []time.Duration{})
+	head := gitHead(t, wt, w.branch)
+
+	handBackRetryNotice(t, d, w, handbackDone)
+	if got := pushes(); got != 1 {
+		t.Fatalf("setup push attempts = %d, want 1", got)
+	}
+	origin := gitOutT(t, repo, "config", "--get", "remote.origin.url")
+	// Put the head on origin as if the refused push had completed there.
+	hook := filepath.Join(origin, "hooks", "pre-receive")
+	hookOff := hook + ".off"
+	if err := os.Rename(hook, hookOff); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "push", "-q", origin, head+":refs/heads/"+w.branch)
+	if err := os.Rename(hookOff, hook); err != nil {
+		t.Fatal(err)
+	}
+
+	d.cfg.testHandbackPushRetryDelays = []time.Duration{0}
+	d.retryHandbackPush(context.Background(), w, handbackPushJob{dir: wt, branch: w.branch, head: head, changeID: "ch_1"})
+	if got := pushes(); got != 1 {
+		t.Errorf("push attempts = %d, want no push when origin already has the head", got)
+	}
+	retry := waitRetryNotice(t, d)
+	requireRetryNoticeForCaller(t, w, retry)
+	if !strings.Contains(retry.Body, w.branch) || !strings.Contains(retry.Body, shortHash(head)) || strings.Contains(retry.Body, "status: failed") {
+		t.Errorf("retry success notice does not name the branch and head:\n%s", retry.Body)
+	}
+}
+
+func TestHandbackPushRetryStopsAfterLastRetryAndSendsOneNotice(t *testing.T) {
+	delays := []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}
+	d, _, w, repo, wt, pushes := handbackPushRetryRig(t, 99, delays)
+	head := gitHead(t, wt, w.branch)
+
+	notice := handBackRetryNotice(t, d, w, handbackDone)
+	if !strings.Contains(notice, "could not push the branch to origin for the remote step owner") {
+		t.Fatalf("the hand-back notice did not report the refused push:\n%s", notice)
+	}
+	retry := waitRetryNotice(t, d)
+	requireRetryNoticeForCaller(t, w, retry)
+	if !strings.Contains(retry.Body, "status: failed") || !strings.Contains(retry.Body, w.branch) ||
+		!strings.Contains(retry.Body, "could not push") {
+		t.Errorf("retry failure notice does not report the failed branch push:\n%s", retry.Body)
+	}
+	if got := pushes(); got != 1+len(delays) {
+		t.Errorf("push attempts = %d, want the first push and %d retries", got, len(delays))
+	}
+	if got := gitRemoteHead(t, repo, w.branch); got == head {
+		t.Error("the branch reached origin despite the refused pushes")
+	}
+	if retry.Recipient == w.sessionID {
+		t.Error("the retry notice went to the worker session and would start a new turn")
+	}
+}
+
+func TestHandbackPushesBranchWhenNeedsPushCheckErrors(t *testing.T) {
+	d, f, w, repo, wt := workerPushRig(t, "feat/x")
+	if err := os.WriteFile(filepath.Join(wt, "checked.txt"), []byte("checked\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, wt, "add", "checked.txt")
+	gitIn(t, wt, "commit", "-q", "-m", "work after check error")
+	head := gitHead(t, wt, w.branch)
+	f.answer(protocol.FrameDeliveryNeedsPush, func(json.RawMessage) (any, error) {
+		return nil, context.DeadlineExceeded
+	})
+
+	notice := handBack(t, d, w, handbackDone)
+	if got := gitRemoteHead(t, repo, w.branch); got != head {
+		t.Errorf("origin has %s, want head %s", got, head)
+	}
+	if strings.Contains(notice, "could not push the branch to origin for the remote step owner") ||
+		strings.Contains(notice, "could not check whether a remote step owner needs the branch") {
+		t.Errorf("notice reports a delivery problem:\n%s", notice)
+	}
+	if q := submitted(t, f); q.Branch != w.branch || q.HeadCommit != head {
+		t.Errorf("submitted branch=%q head=%q, want %s at %s", q.Branch, q.HeadCommit, w.branch, head)
+	}
+}
+
+func TestHandbackPushRetryWhenNeedsPushCheckErrors(t *testing.T) {
+	delays := []time.Duration{10 * time.Millisecond}
+	d, f, w, repo, wt, pushes := handbackPushRetryRig(t, 1, delays)
+	f.answer(protocol.FrameDeliveryNeedsPush, func(json.RawMessage) (any, error) {
+		return nil, context.DeadlineExceeded
+	})
+	head := gitHead(t, wt, w.branch)
+
+	notice := handBackRetryNotice(t, d, w, handbackDone)
+	if !strings.Contains(notice, "could not push the branch to origin for the remote step owner") {
+		t.Fatalf("the hand-back notice did not report the refused push:\n%s", notice)
+	}
+	eventually(t, "the retried push reaches origin", func() bool {
+		return gitRemoteHead(t, repo, w.branch) == head
+	})
+	retry := waitRetryNotice(t, d)
+	requireRetryNoticeForCaller(t, w, retry)
+	if got := pushes(); got != 2 {
+		t.Errorf("push attempts = %d, want the refused first push and one retry", got)
 	}
 }

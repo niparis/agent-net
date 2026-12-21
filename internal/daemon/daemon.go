@@ -107,6 +107,9 @@ type Config struct {
 	// testDeliveryRecordTimeout replaces deliveryRecordTimeout, how long a
 	// hand-back waits for the gateway to record its change.
 	testDeliveryRecordTimeout time.Duration
+	// testHandbackPushRetryDelays replaces the hand-back push retry waits. An
+	// empty non-nil slice turns the retries off.
+	testHandbackPushRetryDelays []time.Duration
 	// testResumeWait replaces resumeAnswerWait, how long a worker.resume
 	// from the gateway may take before this daemon answers.
 	testResumeWait time.Duration
