@@ -707,7 +707,7 @@ func (d *Daemon) reconcileOpenCode(ctx context.Context) {
 			d.wmu.Lock()
 			d.mu.Lock()
 			changed := d.workers[w.id] == w && !w.stopping && d.sessions[key("opencode", native)] == ls && ls.statusRevision == rev && ls.info.Status == status && status != "busy"
-			if d.workers[w.id] == w && !w.stopping && ls.statusRevision == rev {
+			if d.workers[w.id] == w && !w.stopping && !w.turnHandbackIdle && ls.statusRevision == rev {
 				w.turnAwaitingStart = false
 			}
 			if changed {
@@ -729,13 +729,15 @@ func (d *Daemon) reconcileOpenCode(ctx context.Context) {
 
 		d.wmu.Lock()
 		d.mu.Lock()
-		if d.workers[w.id] != w || w.stopping || w.handingBack || w.doneStatus != "" || w.turnAwaitingStart || d.sessions[key("opencode", native)] != ls || ls.statusRevision != rev || ls.info.Status != "busy" {
+		if d.workers[w.id] != w || w.stopping || w.doneStatus != "" || (w.turnAwaitingStart && !w.turnHandbackIdle) || d.sessions[key("opencode", native)] != ls || ls.statusRevision != rev || ls.info.Status != "busy" {
 			d.mu.Unlock()
 			d.wmu.Unlock()
 			continue
 		}
 		var next *protocol.Message
-		if len(w.turnQueue) > 0 {
+		if w.turnHandbackIdle {
+			w.turnHandbackIdle = false
+		} else if len(w.turnQueue) > 0 {
 			m := w.turnQueue[0]
 			w.turnQueue = w.turnQueue[1:]
 			w.turnAwaitingStart = true

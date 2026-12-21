@@ -32,9 +32,6 @@ func TestHandbackEndsTheWorkerAndOwnerFollowUpResumesIt(t *testing.T) {
 	if !strings.Contains(first.Body, "status: done") || !strings.Contains(first.Body, "ended after its hand-back") {
 		t.Errorf("the notice does not say the worker ended:\n%s", first.Body)
 	}
-	if strings.Contains(first.Body, "not read by the worker") {
-		t.Errorf("a hand-back with nothing queued names a retired message:\n%s", first.Body)
-	}
 	eventually(t, "the worker ends after its hand-back", func() bool {
 		return w.d.workerCount() == 0 && !alive(rec.Pid) && len(w.workers(t)) == 0
 	})
@@ -73,10 +70,6 @@ func TestHandbackEndsTheWorkerAndOwnerFollowUpResumesIt(t *testing.T) {
 	})
 }
 
-// A message that reached the daemon while the turn still ran waits in the
-// worker's own turn queue. The hand-back retires it: it is marked delivered,
-// and it does not start a turn. A message sent after the hand-back starts the
-// worker again.
 func TestOpenCodeWorkerQueuedDeliveryAfterHandback(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
@@ -103,23 +96,14 @@ func TestOpenCodeWorkerQueuedDeliveryAfterHandback(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := w.replyTo(t, owner, res.Task.ID)
-	if !strings.Contains(first.Body, "first report") || !strings.Contains(first.Body, "ended after its hand-back") {
+	if !strings.Contains(first.Body, "first report") || !strings.Contains(first.Body, "queued messages before ending") {
 		t.Fatalf("first report: %s", first.Body)
 	}
-	if !strings.Contains(first.Body, "not read by the worker (sent before its hand-back): "+sent.Message.ID+"; send it again to continue the worker") {
-		t.Fatalf("the notice does not name the retired message %s:\n%s", sent.Message.ID, first.Body)
+	second := w.replyTo(t, owner, sent.Message.ID)
+	if !strings.Contains(second.Body, "second report") {
+		t.Fatalf("second report: %s", second.Body)
 	}
-	eventually(t, "worker ends with the waiting notification retired", func() bool {
-		return w.d.workerCount() == 0 && w.d.st.isDelivered(sent.Message.ID)
-	})
-	if len(w.logs.lines("worker.message_retired", "message="+sent.Message.ID)) != 1 {
-		t.Errorf("the queued message was not retired: %v", w.logs.lines("worker.message_retired"))
-	}
-	var followup protocol.MessageSent
-	mustJSON(t, w.cli.mustCall("owner_send", protocol.OwnerSendRequest{To: res.SessionID, Body: "one more thing"}), &followup)
-	if r := w.replyTo(t, owner, followup.Message.ID); !strings.HasPrefix(r.Body, "ok from worker") {
-		t.Fatalf("follow-up: %+v", r)
-	}
+	eventually(t, "worker ends after the second report", func() bool { return w.d.workerCount() == 0 })
 }
 
 // A Pi worker cannot be started again: Pi's rpc mode has no resume, so the

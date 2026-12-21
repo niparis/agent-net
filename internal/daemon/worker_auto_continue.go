@@ -131,7 +131,7 @@ func (d *Daemon) deliverAutoContinue(ctx context.Context, w *worker, m protocol.
 		}
 		return nil
 	}
-	if queued, retry := d.queueAutoTurn(w, m); retry {
+	if queued, retry := d.queueOpenCodeTurn(w, m); retry {
 		return errors.New("the worker is ending")
 	} else if queued {
 		return nil

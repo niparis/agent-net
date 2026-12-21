@@ -107,7 +107,7 @@ func (c *agyConn) publishHandback(req protocol.WorkerHandbackRequest) {
 		if !d.waitForLink(ctx) {
 			return // leave the saved pending report for the next adoption
 		}
-		if out, err := d.handbackToNoteWithFiles(ctx, w, req, "", "", "", true, files, nil); err != nil {
+		if out, err := d.handbackToNoteWithFiles(ctx, w, req, "", "", "", true, files); err != nil {
 			d.Logf("worker %s: Antigravity handback: %v", w.id, err)
 			if ctx.Err() != nil || errors.Is(err, errHandbackDeferred) {
 				return // the next adoption publishes the saved report

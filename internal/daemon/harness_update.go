@@ -124,7 +124,7 @@ func (d *Daemon) harnessBusy(name string) bool {
 	d.wmu.Lock()
 	defer d.wmu.Unlock()
 	for _, w := range d.workers {
-		if w.harness == name && (w.turnActive || w.doneStatus == "") {
+		if w.harness == name && (w.turnActive || (w.doneStatus == "" && !w.turnHandbackIdle)) {
 			return true
 		}
 	}

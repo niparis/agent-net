@@ -886,9 +886,6 @@ func TestCodexWorkerLifecycle(t *testing.T) {
 	}
 }
 
-// A message that waits in the Codex worker's own queue when the turn hands
-// back is retired, not run. The owner's next message, sent after the
-// hand-back, starts the worker again.
 func TestCodexWorkerQueuedTurnAfterHandback(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
@@ -905,25 +902,24 @@ func TestCodexWorkerQueuedTurnAfterHandback(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := w.replyTo(t, owner, res.Task.ID)
-	if !strings.Contains(first.Body, "codex done") || !strings.Contains(first.Body, "ended after its hand-back") {
+	if !strings.Contains(first.Body, "codex done") || !strings.Contains(first.Body, "queued messages before ending") {
 		t.Fatalf("first report: %s", first.Body)
 	}
-	if !strings.Contains(first.Body, "not read by the worker (sent before its hand-back): "+sent.Message.ID+"; send it again to continue the worker") {
-		t.Fatalf("the notice does not name the retired message %s:\n%s", sent.Message.ID, first.Body)
+	rec := readCodex(t, repo, func(r fakeCodexRecord) bool { return len(r.Turns) == 2 })
+	if !strings.Contains(rec.Turns[1], "second turn") {
+		t.Fatalf("second turn: %q", rec.Turns[1])
 	}
-	eventually(t, "the worker ends with the queued turn retired", func() bool { return w.d.workerCount() == 0 })
-	if len(w.logs.lines("worker.message_retired", "message="+sent.Message.ID)) != 1 {
-		t.Errorf("the queued message was not retired: %v", w.logs.lines("worker.message_retired"))
+	if w.d.workerCount() != 1 {
+		t.Fatal("worker ended before the queued turn reported")
 	}
-	if rec := readCodex(t, repo, func(fakeCodexRecord) bool { return true }); len(rec.Turns) != 1 {
-		t.Fatalf("the queued turn ran: %q", rec.Turns)
+	if err := os.WriteFile(filepath.Join(repo, "fake-codex-finish-second"), nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	// A message sent after the hand-back starts the thread again.
-	var followup protocol.MessageSent
-	mustJSON(t, w.cli.mustCall("owner_send", protocol.OwnerSendRequest{To: res.SessionID, Body: "and run the tests"}), &followup)
-	if r := w.replyTo(t, owner, followup.Message.ID); !strings.Contains(r.Body, "codex done") {
-		t.Fatalf("follow-up: %s", r.Body)
+	second := w.replyTo(t, owner, sent.Message.ID)
+	if !strings.Contains(second.Body, "codex done") {
+		t.Fatalf("second report: %s", second.Body)
 	}
+	eventually(t, "worker ends after the second report", func() bool { return w.d.workerCount() == 0 })
 }
 
 // An approval request is declined: agent-net never approves for a worker, since

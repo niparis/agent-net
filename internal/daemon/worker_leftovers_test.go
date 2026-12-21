@@ -80,7 +80,7 @@ var handbackDone = protocol.WorkerHandbackRequest{Report: "done", Status: protoc
 // notice it sent. With no gateway link the notice waits in the outbox.
 func handBack(t *testing.T, d *Daemon, w *worker, req protocol.WorkerHandbackRequest) string {
 	t.Helper()
-	if _, err := d.handbackFlow(context.Background(), w, req, "", "", "", false, nil, nil); err != nil {
+	if _, err := d.handbackFlow(context.Background(), w, req, "", "", "", false, nil); err != nil {
 		t.Fatalf("hand-back: %v", err)
 	}
 	queued, err := d.st.outbox()
@@ -375,7 +375,7 @@ func TestCodexHandbackWhileGatewayDownLeavesTheTurnToTheThread(t *testing.T) {
 	stop()
 	d.workerStreamCtx = stopped
 
-	if _, err := d.handbackFlow(context.Background(), w, handbackDone, "", "", "", false, nil, nil); !errors.Is(err, errHandbackDeferred) {
+	if _, err := d.handbackFlow(context.Background(), w, handbackDone, "", "", "", false, nil); !errors.Is(err, errHandbackDeferred) {
 		t.Fatalf("hand-back while the gateway is down and the daemon stops: %v", err)
 	}
 	if queued, _ := d.st.outbox(); len(queued) != 0 {
