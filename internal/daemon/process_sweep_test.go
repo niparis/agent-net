@@ -166,3 +166,137 @@ func TestSweepStopsOnlyOldOrphansOfEndedWorkers(t *testing.T) {
 		t.Log(line)
 	}
 }
+
+func TestSweepStopsOnlyOldMarkedSessionOrphans(t *testing.T) {
+	t.Setenv("LC_ALL", "C")
+	t.Setenv("COLUMNS", "120")
+	t.Setenv("LINES", "34")
+	f := newSweepFixture(t)
+	f.now = time.Unix(1800000000, 0)
+	f.proc.Started = f.now.Add(-3 * time.Hour)
+	if _, err := f.d.st.db.Exec(`UPDATE cleanup_worktrees SET ended_at=?`, f.now.Add(-2*time.Hour).UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []struct {
+		marker, session string
+		ended           time.Time
+	}{
+		{"launch_old", "s_old", f.now.Add(-2 * time.Hour)},
+		{"launch_live", "s_live", time.Time{}},
+		{"launch_recent", "s_recent", f.now.Add(-30 * time.Minute)},
+	} {
+		var ended int64
+		if !r.ended.IsZero() {
+			ended = r.ended.UnixNano()
+		}
+		if _, err := f.d.st.db.Exec(`INSERT INTO cleanup_sessions(marker,session_id,ended_at) VALUES(?,?,?)`, r.marker, r.session, ended); err != nil {
+			t.Fatal(err)
+		}
+	}
+	table := map[int]procView{}
+	paths := map[int]string{}
+	markers := map[int]string{401: "launch_old", 402: "launch_live", 403: "", 404: "launch_recent"}
+	alive := map[int]bool{}
+	for pid := range markers {
+		p := f.proc
+		p.PID = pid
+		table[pid] = p
+		paths[pid] = f.root
+		alive[pid] = true
+	}
+	paths[402] = f.path
+	oldEnv := setProcessEnviron(func(pid int) []string {
+		if markers[pid] == "" {
+			return nil
+		}
+		return []string{"AGENT_NET_SESSION=" + markers[pid]}
+	})
+	t.Cleanup(func() { setProcessEnviron(oldEnv) })
+	f.ops.table = func() (map[int]procView, error) { return table, nil }
+	f.ops.cwds = func([]int) map[int]string { return paths }
+	f.ops.view = func(pid int) (procView, error) { return table[pid], nil }
+	f.ops.token = func(pid int) (string, bool) { return table[pid].Token, alive[pid] }
+	var signalled []int
+	f.ops.signal = func(pid int, sig syscall.Signal) error {
+		signalled = append(signalled, pid)
+		alive[pid] = false
+		return nil
+	}
+	frame := func(step string) {
+		lines := []string{step, "PID    SESSION             STATE", "401    ended 2 hours ago   ", "402    live                ", "403    unmarked            ", "404    ended 30 minutes ago"}
+		for i, pid := range []int{401, 402, 403, 404} {
+			state := "running"
+			if !alive[pid] {
+				state = "stopped"
+			}
+			lines[i+2] = fmt.Sprintf("%-40s%s", lines[i+2], state)
+		}
+		lines = append(lines, "errors: none")
+		for len(lines) < 34 {
+			lines = append(lines, "")
+		}
+		for i := range lines {
+			lines[i] = fmt.Sprintf("%-120s", lines[i])
+		}
+		t.Logf("frame 120x34, locale C, fixture clock 1800000000\n%s", strings.Join(lines, "\n"))
+	}
+	frame("step 1 - open process list")
+	f.d.sweepOrphansWith(context.Background(), f.now, f.ops)
+	frame("step 2 - run hourly cleanup")
+	if !reflect.DeepEqual(signalled, []int{401}) {
+		t.Fatalf("signalled %v, want only old marked session orphan", signalled)
+	}
+}
+
+func TestSweepRechecksSessionEndBeforeEscalation(t *testing.T) {
+	f := newSweepFixture(t)
+	if _, err := f.d.st.db.Exec(`INSERT INTO cleanup_sessions(marker,session_id,ended_at) VALUES(?,?,?)`, "launch_old", "s_old", f.now.Add(-2*time.Hour).UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	old := setProcessEnviron(func(int) []string { return []string{"AGENT_NET_SESSION=launch_old"} })
+	t.Cleanup(func() { setProcessEnviron(old) })
+	f.ops.signal = func(_ int, sig syscall.Signal) error {
+		f.signals = append(f.signals, sig)
+		_, err := f.d.st.db.Exec(`UPDATE cleanup_sessions SET ended_at=0 WHERE marker='launch_old'`)
+		return err
+	}
+	f.d.sweepOrphansWith(context.Background(), f.now, f.ops)
+	if !reflect.DeepEqual(f.signals, []syscall.Signal{syscall.SIGTERM}) {
+		t.Fatalf("signals after resume: %v", f.signals)
+	}
+}
+
+func TestSessionProcessMarkerTracksEndAndResume(t *testing.T) {
+	f := newSweepFixture(t)
+	r := protocol.StartedSession{ID: "launch_old", SessionID: "s_old", Harness: "claude"}
+	f.d.recordStartedSession(r)
+	f.d.cfg.testGatewayCall = func(context.Context, string, any) (json.RawMessage, bool, error) {
+		return json.RawMessage(`{"session_id":"s_old"}`), true, nil
+	}
+	if _, err := f.d.call(context.Background(), "session.remove", protocol.SessionRemove{SessionID: r.SessionID}); err != nil {
+		t.Fatal(err)
+	}
+	readEnd := func() int64 {
+		t.Helper()
+		var ended int64
+		if err := f.d.st.db.QueryRow(`SELECT ended_at FROM cleanup_sessions WHERE marker=?`, r.ID).Scan(&ended); err != nil {
+			t.Fatal(err)
+		}
+		return ended
+	}
+	ended := readEnd()
+	if ended == 0 {
+		t.Fatal("missing durable end")
+	}
+	f.d.recordStartedSession(r)
+	if readEnd() != ended {
+		t.Fatal("repeated start outcome erased the end")
+	}
+	f.d.sessions = map[string]*localSession{"live": {sessionID: r.SessionID}}
+	if _, err := f.d.call(context.Background(), "session.upsert", protocol.SessionUpsert{}); err != nil {
+		t.Fatal(err)
+	}
+	if readEnd() != 0 {
+		t.Fatal("live registration did not clear the end")
+	}
+}

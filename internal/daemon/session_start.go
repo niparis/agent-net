@@ -650,12 +650,33 @@ func (d *Daemon) reservePendingStartAgent(ctx context.Context, r protocol.Starte
 
 // recordStartedSession keeps the state of a start for those who ask for it.
 func (d *Daemon) recordStartedSession(r protocol.StartedSession) {
+	d.rememberSessionProcess(r)
+
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.startedSessions == nil {
 		d.startedSessions = make(map[string]protocol.StartedSession)
 	}
 	d.startedSessions[r.ID] = r
+}
+
+// The launch marker exists before the gateway assigns a session ID. Keep the
+// link on disk so losing a process's parent chain does not lose its owner.
+func (d *Daemon) rememberSessionProcess(r protocol.StartedSession) {
+	if d.st != nil && r.SessionID != "" && r.ID != "" {
+		marker := r.ID
+		if r.Harness == "opencode" {
+			marker = "opencode:" + r.NativeID
+		}
+		if _, err := d.st.db.Exec(`INSERT INTO cleanup_sessions(marker,session_id,ended_at) VALUES(?,?,0) ON CONFLICT(marker) DO UPDATE SET session_id=excluded.session_id,ended_at=CASE WHEN cleanup_sessions.session_id=excluded.session_id THEN cleanup_sessions.ended_at ELSE 0 END`, marker, r.SessionID); err != nil {
+			d.Logf("process.session_record error=%q", err)
+		}
+		if r.Resumes != "" && d.sessionMarkerLive(r.SessionID) {
+			if _, err := d.st.db.Exec(`UPDATE cleanup_sessions SET session_id=?,ended_at=0 WHERE session_id=?`, r.SessionID, r.Resumes); err != nil {
+				d.Logf("process.session_record error=%q", err)
+			}
+		}
+	}
 }
 
 // awaitSessionID waits until discovery has registered the conversation and
@@ -789,6 +810,7 @@ func (d *Daemon) applyStartName(ctx context.Context, r *protocol.StartedSession)
 // startRegistered is the step every harness takes once the daemon has
 // registered the session of a start.
 func (d *Daemon) startRegistered(ctx context.Context, r *protocol.StartedSession) error {
+	d.rememberSessionProcess(*r)
 	d.applyStartName(ctx, r)
 	if err := d.checkStartAgent(ctx, *r); err != nil || r.Type != "merger" {
 		return err

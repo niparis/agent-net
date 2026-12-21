@@ -15,8 +15,8 @@ import (
 const orphanGrace = time.Hour
 
 type orphanRecord struct {
-	id, path string
-	ended    time.Time
+	id, path, sessionID string
+	ended               time.Time
 }
 
 func (d *Daemon) sweepOrphans(ctx context.Context, now time.Time) {
@@ -138,7 +138,24 @@ func (d *Daemon) sweepOrphansWith(ctx context.Context, now time.Time, ops worker
 			ended[r.id] = r
 		}
 	}
-	if len(ended) == 0 || ctx.Err() != nil {
+	sessionRecords, err := querySlice(d.st.db, `SELECT marker,session_id,ended_at FROM cleanup_sessions WHERE ended_at>0`, func(scan func(...any) error) (orphanRecord, error) {
+		var r orphanRecord
+		var at int64
+		err := scan(&r.id, &r.sessionID, &at)
+		r.ended = time.Unix(0, at)
+		return r, err
+	})
+	if err != nil {
+		ops.log("process.sweep error=%q", err)
+		return
+	}
+	sessions := map[string]orphanRecord{}
+	for _, r := range sessionRecords {
+		if now.Sub(r.ended) > orphanGrace {
+			sessions[r.id] = r
+		}
+	}
+	if (len(ended) == 0 && len(sessions) == 0) || ctx.Err() != nil {
 		return
 	}
 	table, err := ops.table()
@@ -164,13 +181,24 @@ func (d *Daemon) sweepOrphansWith(ctx context.Context, now time.Time, ops worker
 	cwds := ops.cwds(pids)
 	owners := d.attributeProcsWithCWD(candidates, roster, nil, func([]int) map[int]string { return cwds })
 	type target struct {
-		proc   procView
-		row    orphanRecord
-		folder string
-		temp   bool
+		proc    procView
+		row     orphanRecord
+		folder  string
+		temp    bool
+		session bool
+		owner   string
 	}
 	var targets []target
 	for i, p := range candidates {
+		v := table[p.PID]
+		marker := processEnvVar(p.PID, "AGENT_NET_SESSION")
+		if marker != "" {
+			if r, ok := sessions[marker]; ok && !v.Started.IsZero() && !v.Started.After(r.ended) && !d.sessionMarkerLive(r.sessionID) && d.processRefusalWith(v, roster, lookup) == "" {
+				v.Token = startToken(v.Token)
+				targets = append(targets, target{proc: v, row: r, session: true, owner: "session=" + r.sessionID})
+			}
+			continue
+		}
 		o := owners[i]
 		folder, isTemp, id := "", false, ""
 		if o.kind == protocol.ProcOwnerWorker && o.rule == ruleWorktreeCWD {
@@ -181,7 +209,6 @@ func (d *Daemon) sweepOrphansWith(ctx context.Context, now time.Time, ops worker
 			}
 		}
 		r, ok := ended[id]
-		v := table[p.PID]
 		if !isTemp {
 			folder = r.path
 		}
@@ -189,17 +216,25 @@ func (d *Daemon) sweepOrphansWith(ctx context.Context, now time.Time, ops worker
 			continue
 		}
 		v.Token = startToken(v.Token)
-		targets = append(targets, target{v, r, folder, isTemp})
+		targets = append(targets, target{proc: v, row: r, folder: folder, temp: isTemp, owner: "worker=" + r.id})
 	}
 	// Re-read identity, cwd, live ownership and the end record before each
 	// signal, because a session may have resumed since the snapshot.
 	valid := func(t target) bool {
-		if ctx.Err() != nil || d.liveWorktree(t.row) {
+		if ctx.Err() != nil || (t.session && d.sessionMarkerLive(t.row.sessionID)) || (!t.session && d.liveWorktree(t.row)) {
 			return false
 		}
 		var path string
 		var endedAt int64
-		if err := d.st.db.QueryRow(`SELECT path,ended_at FROM cleanup_worktrees WHERE worker_id=?`, t.row.id).Scan(&path, &endedAt); err != nil || filepath.Clean(path) != filepath.Clean(t.row.path) || endedAt != t.row.ended.UnixNano() {
+		query := `SELECT path,ended_at FROM cleanup_worktrees WHERE worker_id=?`
+		if t.session {
+			query = `SELECT session_id,ended_at FROM cleanup_sessions WHERE marker=?`
+		}
+		expected := filepath.Clean(t.row.path)
+		if t.session {
+			expected = t.row.sessionID
+		}
+		if err := d.st.db.QueryRow(query, t.row.id).Scan(&path, &endedAt); err != nil || ((!t.session && filepath.Clean(path) != expected) || (t.session && path != expected)) || endedAt != t.row.ended.UnixNano() {
 			return false
 		}
 		v, err := ops.view(t.proc.PID)
@@ -208,7 +243,7 @@ func (d *Daemon) sweepOrphansWith(ctx context.Context, now time.Time, ops worker
 		}
 		cwd := ops.cwds([]int{v.PID})[v.PID]
 		currentRoster, _ := d.claudeRosterStatus(time.Now(), ops.view)
-		if d.processRefusalWith(v, currentRoster, ops.view) != "" || !processCWDWithin(cwd, t.folder) || (t.temp && (processEnvVar(v.PID, "AGENT_NET_WORKER") != t.row.id || d.liveSessionInCWD(cwd))) {
+		if d.processRefusalWith(v, currentRoster, ops.view) != "" || (t.session && processEnvVar(v.PID, "AGENT_NET_SESSION") != t.row.id) || (!t.session && !processCWDWithin(cwd, t.folder)) || (t.temp && (processEnvVar(v.PID, "AGENT_NET_WORKER") != t.row.id || d.liveSessionInCWD(cwd))) {
 			return false
 		}
 		tok, alive := ops.token(v.PID)
@@ -220,7 +255,7 @@ func (d *Daemon) sweepOrphansWith(ctx context.Context, now time.Time, ops worker
 			if err := ops.signal(t.proc.PID, syscall.SIGTERM); err == nil {
 				sent = append(sent, t)
 			} else {
-				ops.log("process.sweep pid=%d worker=%s command=%q error=%q", t.proc.PID, t.row.id, clipText(cleanLine(t.proc.Command), processCommandMax), err)
+				ops.log("process.sweep pid=%d %s command=%q error=%q", t.proc.PID, t.owner, clipText(cleanLine(t.proc.Command), processCommandMax), err)
 			}
 		}
 	}
@@ -248,6 +283,19 @@ func (d *Daemon) sweepOrphansWith(ctx context.Context, now time.Time, ops worker
 				}
 			}
 		}
-		ops.log("process.sweep pid=%d worker=%s command=%q outcome=%q", t.proc.PID, t.row.id, clipText(cleanLine(t.proc.Command), processCommandMax), outcome)
+		ops.log("process.sweep pid=%d %s command=%q outcome=%q", t.proc.PID, t.owner, clipText(cleanLine(t.proc.Command), processCommandMax), outcome)
 	}
+}
+
+// A reconnected session clears its end record too, but check current ownership
+// before each signal so discovery cannot race a sweep's snapshot.
+func (d *Daemon) sessionMarkerLive(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, s := range d.sessions {
+		if s.sessionID == id && !s.ownerStopped {
+			return true
+		}
+	}
+	return false
 }
