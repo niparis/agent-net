@@ -899,8 +899,19 @@ func (cc *codexConn) finishTurn(turnStatus, errMsg string) {
 		if denied && status == protocol.StatusFailed {
 			note = "blocked by the sandbox (" + protocol.WorkerPermissionsOrDefault(cc.w.permissions) + ")"
 		}
+		// The jobs already queued at the turn end are the ones this hand-back
+		// retires below. Their seq is fixed, so reading them now names exactly
+		// what the queue will lose, even if another job arrives meanwhile.
+		cc.mu.Lock()
+		var retiringIDs []string
+		for _, q := range cc.queue {
+			if q.seq <= cc.turnEndSeq {
+				retiringIDs = append(retiringIDs, q.msgID)
+			}
+		}
+		cc.mu.Unlock()
 		req := protocol.WorkerHandbackRequest{Report: report, Status: status, Complete: complete}
-		_, err := cc.d.handbackToNote(context.Background(), cc.w, req, j.from, j.msgID, note, false)
+		_, err := cc.d.handbackToNote(context.Background(), cc.w, req, j.from, j.msgID, note, false, retiringIDs)
 		if errors.Is(err, errHandbackDeferred) {
 			// The daemon stopped while the hand-back waited for the gateway
 			// link. Nothing marks the turn handled, so the next daemon hands

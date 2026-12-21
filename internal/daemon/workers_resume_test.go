@@ -32,6 +32,9 @@ func TestHandbackEndsTheWorkerAndOwnerFollowUpResumesIt(t *testing.T) {
 	if !strings.Contains(first.Body, "status: done") || !strings.Contains(first.Body, "ended after its hand-back") {
 		t.Errorf("the notice does not say the worker ended:\n%s", first.Body)
 	}
+	if strings.Contains(first.Body, "not read by the worker") {
+		t.Errorf("a hand-back with nothing queued names a retired message:\n%s", first.Body)
+	}
 	eventually(t, "the worker ends after its hand-back", func() bool {
 		return w.d.workerCount() == 0 && !alive(rec.Pid) && len(w.workers(t)) == 0
 	})
@@ -102,6 +105,9 @@ func TestOpenCodeWorkerQueuedDeliveryAfterHandback(t *testing.T) {
 	first := w.replyTo(t, owner, res.Task.ID)
 	if !strings.Contains(first.Body, "first report") || !strings.Contains(first.Body, "ended after its hand-back") {
 		t.Fatalf("first report: %s", first.Body)
+	}
+	if !strings.Contains(first.Body, "not read by the worker (sent before its hand-back): "+sent.Message.ID+"; send it again to continue the worker") {
+		t.Fatalf("the notice does not name the retired message %s:\n%s", sent.Message.ID, first.Body)
 	}
 	eventually(t, "worker ends with the waiting notification retired", func() bool {
 		return w.d.workerCount() == 0 && w.d.st.isDelivered(sent.Message.ID)

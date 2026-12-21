@@ -908,6 +908,9 @@ func TestCodexWorkerQueuedTurnAfterHandback(t *testing.T) {
 	if !strings.Contains(first.Body, "codex done") || !strings.Contains(first.Body, "ended after its hand-back") {
 		t.Fatalf("first report: %s", first.Body)
 	}
+	if !strings.Contains(first.Body, "not read by the worker (sent before its hand-back): "+sent.Message.ID+"; send it again to continue the worker") {
+		t.Fatalf("the notice does not name the retired message %s:\n%s", sent.Message.ID, first.Body)
+	}
 	eventually(t, "the worker ends with the queued turn retired", func() bool { return w.d.workerCount() == 0 })
 	if len(w.logs.lines("worker.message_retired", "message="+sent.Message.ID)) != 1 {
 		t.Errorf("the queued message was not retired: %v", w.logs.lines("worker.message_retired"))
