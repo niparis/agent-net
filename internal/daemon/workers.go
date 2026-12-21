@@ -188,12 +188,15 @@ type worker struct {
 	// the tick must not race it with an end, a nudge or an idle notice.
 	handbackPending bool
 	// endedCh is closed when the worker starts to end (endWorker). Made on first use.
-	endedCh                           chan struct{}
-	turnActive                        bool
-	turnHandbackIdle                  bool
-	turnAwaitingStart                 bool
-	turnMessageID                     string // dequeued turn, retained until its start is observed
-	turnQueue                         []protocol.Message
+	endedCh           chan struct{}
+	turnActive        bool
+	turnAwaitingStart bool
+	turnMessageID     string // dequeued turn, retained until its start is observed
+	turnQueue         []protocol.Message
+	// retiredTurns holds the messages a hand-back took out of turnQueue. A
+	// repeated push of one of them is answered as delivered instead of
+	// starting the worker again.
+	retiredTurns                      map[string]bool
 	idleNoticeSince                   time.Time
 	idleNoticeSent, idleNoticePending bool
 	idleNoticeGeneration              uint64
@@ -1454,15 +1457,15 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 			break
 		}
 		d.wmu.Lock()
-		owner, stopping, done, sandbox := w.owner, w.stopping, w.doneStatus != "", w.osSandbox
+		owner, stopping, handedBack, sandbox := w.owner, w.stopping, w.handingBack || w.doneStatus != "", w.osSandbox
 		d.wmu.Unlock()
 		if owner != requester {
 			return nil, fmt.Errorf("only the session that started worker %s can start it again", sessionID)
 		}
 		// A running worker with no hand-back just gets the message. A worker
-		// that handed back is ending now, even if its end has not started yet:
-		// wait for it, then start the session again.
-		if !stopping && !done {
+		// that is handing back, or has handed back, is ending now, even if its
+		// end has not started yet: wait for it, then start the session again.
+		if !stopping && !handedBack {
 			return &protocol.WorkerResumeResult{OSSandbox: sandbox}, nil
 		}
 		select {

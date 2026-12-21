@@ -803,21 +803,29 @@ func TestAgyWorkerStopClosesInput(t *testing.T) {
 	eventually(t, "worker process stopped", func() bool { rs := agyRecords(dir); return len(rs) == 1 && !alive(rs[0].PID) })
 }
 
-func TestAgyWorkerHandbackKeepsQueuedFollowup(t *testing.T) {
+func TestAgyWorkerHandbackRetiresQueuedFollowup(t *testing.T) {
 	t.Parallel()
 	w, dir, _ := startAgyNode(t, shortSet)
 	res := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "agy", Model: "gemini-3.8-flash-low", Task: "FAKE:gate FAKE:handback"})
 	wk := w.d.workerBySession(res.SessionID)
 	eventually(t, "first turn is running", func() bool { return len(agyRecords(dir)[0].Turns) == 1 })
-	sendAgy(t, w, res.SessionID, "FAKE:handback queued followup")
+	var sent protocol.MessageSent
+	mustJSON(t, w.cli.mustCall(protocol.OpSend, protocol.OwnerSendRequest{To: res.SessionID, Body: "FAKE:handback queued followup"}), &sent)
 	eventually(t, "followup is queued", func() bool { w.d.wmu.Lock(); defer w.d.wmu.Unlock(); return len(wk.turnQueue) == 1 })
 	if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	w.waitNotice(t, 2)
-	eventually(t, "worker ends after both reports", func() bool { return w.d.workerCount() == 0 })
+	if n := w.waitNotice(t, 1)[0]; !strings.Contains(n.Body, "ended after its hand-back") {
+		t.Fatalf("notice: %s", n.Body)
+	}
+	eventually(t, "the worker ends with the queued followup retired", func() bool {
+		return w.d.workerCount() == 0 && w.d.st.isDelivered(sent.Message.ID)
+	})
+	if len(w.logs.lines("worker.message_retired", "message="+sent.Message.ID)) != 1 {
+		t.Errorf("the queued message was not retired: %v", w.logs.lines("worker.message_retired"))
+	}
 	rs := agyRecords(dir)
-	if len(rs) != 1 || len(rs[0].Turns) != 2 || rs[0].MCPError != "" {
+	if len(rs) != 1 || len(rs[0].Turns) != 1 || rs[0].MCPError != "" {
 		t.Fatalf("queued handback: %+v", rs)
 	}
 }
