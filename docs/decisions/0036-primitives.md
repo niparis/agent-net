@@ -103,3 +103,4 @@ A fresh announce is the answer for its current state, with no daily expiry.
 Remember the announce time and a fingerprint of the task text hash, waiting
 field, owed requests and running workers. A changed state can re-arm the
 check. The idle interval, daily cap and autonomy settings stay as they are.
+An announced `blocked on X` task needs no idle check, and running workers suppress checks for their caller because hand-back wakes it.
