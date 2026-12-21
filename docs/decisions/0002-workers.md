@@ -229,6 +229,8 @@ A worker can be started again only while its record is younger than the longest 
 
 The idle time and the longest run time stay as safety nets for workers that are running. The owner-gone grace is unchanged.
 
+**A message that waits when the turn ends.** A message can arrive while a worker runs and wait in the daemon for the turn to end. The daemon used to run that message as another turn, so a notification that reached the worker just before its hand-back started a new turn after the caller had been told the worker ended. The daemon now decides by its own order on the worker's machine: a message it took in before the hand-back is marked delivered, logged as `worker.message_retired`, and does not start a turn; a message it took in after the hand-back starts the worker again. No creation time from the gateway or the sender's machine is compared with a local clock, because clocks on different machines cannot order these two events. The queue and the hand-back decision share the worker lock, so a message cannot slip in between them.
+
 ### W20 - Worker base and project rules
 
 A caller may name an existing local branch as the base for a new worktree. The daemon validates the branch and creates the worker branch from its commit. An optional `.agent-net/worker.md` is read from the project main working tree, so uncommitted local rules take effect. At most 8 KiB of cleaned text goes between the fixed brief and the task.

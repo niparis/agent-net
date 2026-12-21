@@ -306,6 +306,21 @@ func (d *Daemon) handbackFlow(ctx context.Context, w *worker, req protocol.Worke
 	if stopping {
 		return nil, errors.New("the worker is ending")
 	}
+	// The hand-back is the cut between a message that waited for the turn it
+	// ends and one that comes after it. Close the turn queue now, so no queued
+	// message can start a turn while the hand-back is being recorded, and none
+	// can slip in between that recording and the end. A hand-back the daemon
+	// continues itself, or refuses, opens the queue again. A caller message
+	// that arrives from now on is not queued: onDeliver waits for the end and
+	// starts the worker again.
+	d.wmu.Lock()
+	w.handingBack = true
+	d.wmu.Unlock()
+	reopen := func() {
+		d.wmu.Lock()
+		w.handingBack = false
+		d.wmu.Unlock()
+	}
 	// Friction is optional: clean a bad entry instead of refusing the whole
 	// hand-back. The caller's notice says how many entries changed.
 	var frictionDropped int
@@ -313,6 +328,7 @@ func (d *Daemon) handbackFlow(ctx context.Context, w *worker, req protocol.Worke
 	handedOver := false
 	files, err := d.checkHandback(w, &req, files)
 	if err != nil {
+		reopen()
 		return nil, err
 	}
 	if files != nil {
@@ -349,6 +365,7 @@ func (d *Daemon) handbackFlow(ctx context.Context, w *worker, req protocol.Worke
 	// message ourselves, up to the limit, and do not tell the caller yet.
 	if req.Status == protocol.StatusDone && !req.IsComplete() && d.tryAutoContinue(ctx, w) {
 		d.Logf("worker.handback worker=%s session=%s status=%s complete=false auto_continue=1", w.id, sessionID, req.Status)
+		reopen()
 		return &protocol.WorkerHandbackResult{Status: req.Status, Complete: false, AutoContinued: true, Note: handbackKeptRunningNote}, nil
 	}
 	complete := req.Status == protocol.StatusDone && req.IsComplete()
@@ -378,6 +395,11 @@ func (d *Daemon) handbackFlow(ctx context.Context, w *worker, req protocol.Worke
 	// A hand-back held in the harness state keeps its snapshots for the next
 	// connect.
 	handedOver = errors.Is(err, errHandbackDeferred)
+	// A hand-back that did not end the worker (Codex, which ends itself) or
+	// that failed leaves the worker running, so its queue goes on.
+	if err != nil && !handedOver {
+		reopen()
+	}
 	return out, err
 }
 
@@ -440,22 +462,15 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 	d.reportFriction(ctx, w, req.Friction, changeID)
 	st := d.workerStats(w)
 	d.wmu.Lock()
-	pending, cc, owner, worktree := len(w.turnQueue) > 0, w.codex, w.owner, w.worktree
+	owner, worktree := w.owner, w.worktree
 	d.wmu.Unlock()
-	if cc != nil {
-		cc.mu.Lock()
-		pending = pending || len(cc.queue) > 0
-		cc.mu.Unlock()
-	}
 	note := "the worker ended after its hand-back; a message from you starts it again"
 	if worktree != "" {
 		note += " while its worktree and branch exist"
 	} else {
 		note += fmt.Sprintf(" until %s after it started", d.workerSettings("").MaxAge)
 	}
-	if pending {
-		note = "the worker will run its queued messages before ending"
-	} else if _, canResume := d.launchers[w.harness].(resumer); !canResume {
+	if _, canResume := d.launchers[w.harness].(resumer); !canResume {
 		note = "the worker ended after its hand-back; this harness cannot be started again (" + cannotResumeReason(w.harness) + ")"
 	}
 	if sandboxNote != "" {
@@ -528,37 +543,40 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 		// A notice with files needs the link; one without goes to the outbox.
 		return nil, err
 	}
+	// The hand-back is the cut between ending and waking. Anything the daemon
+	// already took into the worker's turn queue waits for a turn that will not
+	// come, so it is retired below: marked delivered, and kept out of the
+	// harness. A message that arrives after this point is not queued (the
+	// queue refuses a worker that is handing back), and onDeliver starts the
+	// worker again. The queue and this decision share wmu, so their order is
+	// the daemon's own and no clock on another machine takes part in it.
 	d.wmu.Lock()
-	var next *protocol.Message
-	save := func() {}
-	if (w.harness == "opencode" || w.harness == "agy") && len(w.turnQueue) > 0 {
-		w.turnActive = true
-		m := w.turnQueue[0]
-		w.turnQueue = w.turnQueue[1:]
-		w.turnHandbackIdle = w.harness == "opencode"
-		w.turnAwaitingStart = true
-		w.turnMessageID = m.ID
-		next = &m
-		w.handingBack = false
-	} else {
-		w.doneStatus = req.Status
-		w.donePartial = !req.IsComplete()
-		w.handbackReport = req.Report
-		w.pendingHandback = true
-		w.pendingPartial = !req.IsComplete()
-		if !end {
-			w.handingBack = false
+	retired := w.turnQueue
+	w.turnQueue = nil
+	if len(retired) > 0 {
+		if w.retiredTurns == nil {
+			w.retiredTurns = make(map[string]bool, len(retired))
 		}
-		save = d.prepareWorkerSaveLocked(w)
+		for _, m := range retired {
+			w.retiredTurns[m.ID] = true
+		}
 	}
+	w.doneStatus = req.Status
+	w.donePartial = !req.IsComplete()
+	w.handbackReport = req.Report
+	w.pendingHandback = true
+	w.pendingPartial = !req.IsComplete()
+	if !end {
+		w.handingBack = false
+	}
+	save := d.prepareWorkerSaveLocked(w)
 	d.wmu.Unlock()
+	d.retireQueuedMessages(ctx, sessionID, retired)
 	save()
 	d.Logf("worker.handback worker=%s session=%s status=%s complete=%t", w.id, sessionID, req.Status, req.IsComplete())
 	// Like a Claude Code subagent, a worker ends when it hands back (W10). Its
 	// harness session is kept, so the owner's next message starts it again.
-	if next != nil {
-		d.goBackground(func() { d.deliverQueuedWorkerTurn(*next) })
-	} else if end {
+	if end {
 		d.goBackground(func() { d.endWorker(w, protocol.StopHandback) })
 	}
 	out := &protocol.WorkerHandbackResult{Status: req.Status, Complete: req.IsComplete()}
