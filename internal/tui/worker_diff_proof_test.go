@@ -13,6 +13,7 @@ import (
 
 func TestWorkerDiffProofScenario(t *testing.T) {
 	for _, step := range []struct{ name, action, worktree, review, note, want string }{
+		{"file-cap", "open the remote notice at the file cap and scroll to the checklist", "/work/demo", "the attached diff.patch", "file-9.txt was not attached to make room for diff.patch", "file-9.txt was not attached"},
 		{"remote", "open the remote worker notice and scroll to the checklist", "/work/demo", "the attached diff.patch", "", "attached diff.patch"},
 		{"fallback", "open a remote notice whose patch was too large and scroll to the checklist", "/work/demo", "the diff on origin branch agent-net/w_demo", "diff.patch was not attached because the diff is too large; see origin branch agent-net/w_demo", "origin branch agent-net/w_demo"},
 		{"local", "open the local worker notice and scroll to the checklist", "/work/demo", "", "", "/work/demo"},
@@ -25,7 +26,10 @@ func TestWorkerDiffProofScenario(t *testing.T) {
 				if step.name == "no-branch" || step.name == "no-worktree" {
 					branch = ""
 				}
-				n := protocol.WorkerNotice{Status: "done", Session: "s_worker", Harness: "fake", Project: "demo", Host: "worker", Worktree: step.worktree, Branch: branch, ReviewDiff: step.review, Note: step.note}
+				n := protocol.WorkerNotice{Status: "done", Session: "s_worker", Harness: "fake", Project: "demo", Host: "worker", Worktree: step.worktree, Branch: branch, ReviewDiff: step.review, Note: step.note, Tokens: "1200 in, 340 out, 90 cache read", Cost: "$0.01"}
+				if step.name == "file-cap" {
+					n.DiffStat = " result.txt | 1 +\n 1 file changed, 1 insertion(+)"
+				}
 				body := protocol.FormatWorkerNotice(n, "done")
 				msg := protocol.Message{ID: "m_notice", Body: body, ConversationID: "c_demo", CreatedAt: t0}
 				src := &fakeSource{snap: fakeSnapshot(), messages: map[string]protocol.Message{msg.ID: msg}}
