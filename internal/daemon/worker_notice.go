@@ -488,7 +488,13 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 			if files == nil {
 				files = patch
 			} else {
-				files = &OutgoingFiles{Files: append(append([]OutgoingFile(nil), files.Files...), patch.Files...)}
+				kept := files.Files
+				if len(kept) >= protocol.MaxFilesPerMessage {
+					dropped := kept[len(kept)-1].Entry.Name
+					kept = kept[:len(kept)-1]
+					n.Note += "; " + dropped + " was not attached to make room for diff.patch"
+				}
+				files = &OutgoingFiles{Files: append(append([]OutgoingFile(nil), kept...), patch.Files...)}
 			}
 			n.ReviewDiff = "the attached diff.patch"
 		} else {

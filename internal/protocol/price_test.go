@@ -130,7 +130,7 @@ func TestWorkerNoticeShowsTheCostAtAPIPrices(t *testing.T) {
 	n := WorkerNotice{Status: StatusDone, Session: "s_1", Harness: "opencode", Model: "m", Project: "p", Host: "h",
 		Tokens: "1000 in, 100 out", Cost: "0.0500 (as OpenCode reports it)", APICost: APICostText(0.4321, true)}
 	out := FormatWorkerNotice(n, "done")
-	if !strings.Contains(out, "tokens: 1000 in, 100 out\n") || !strings.Contains(out, "cost: 0.0500 (as OpenCode reports it), $0.43 at API prices\n") {
+	if !strings.Contains(out, "tokens: 1000 in, 100 out; cost: ") || !strings.Contains(out, "cost: 0.0500 (as OpenCode reports it), $0.43 at API prices\n") {
 		t.Errorf("notice:\n%s", out)
 	}
 	if strings.Count(out, "cost: ") != 1 {
@@ -159,5 +159,13 @@ func TestParseTokenTextReadsTheNoticeLine(t *testing.T) {
 	}
 	if _, ok := ParseTokenText("none"); ok {
 		t.Error("text with no count must not parse")
+	}
+}
+
+func TestWorkerNoticeTelemetryOneLine(t *testing.T) {
+	n := WorkerNotice{Tokens: "1000 in, 100 out, 200 cache read", Cost: "$1", APICost: "$2 at API prices"}
+	out := FormatWorkerNotice(n, "done")
+	if !strings.Contains(out, "tokens: 1000 in, 100 out, 200 cache read; cost: $1, $2 at API prices\n") {
+		t.Fatalf("notice: %s", out)
 	}
 }

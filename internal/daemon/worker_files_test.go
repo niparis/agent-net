@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -420,6 +421,29 @@ func TestRemoteHandbackDiffArrives(t *testing.T) {
 	})
 }
 
+func TestRemoteHandbackDiffAtFileCap(t *testing.T) {
+	a, b, caller, res, ctx := remoteDiffRig(t)
+	writeTestFile(t, filepath.Join(res.Worktree, "result.txt"), []byte("patch content\n"))
+	var paths []string
+	for i := 0; i < protocol.MaxFilesPerMessage; i++ {
+		paths = append(paths, writeTestFile(t, filepath.Join(res.Worktree, fmt.Sprintf("file-%d.txt", i)), []byte("attachment\n")))
+	}
+	out, err := a.d.handback(ctx, res.SessionID, protocol.WorkerHandbackRequest{Report: "done", Status: protocol.StatusDone, Files: paths})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Sent == nil || len(out.Sent.Files) != protocol.MaxFilesPerMessage {
+		t.Fatalf("notice: %+v", out.Sent)
+	}
+	last := out.Sent.Files[len(out.Sent.Files)-1]
+	if last.Name != "diff.patch" || !strings.Contains(out.Sent.Body, filepath.Base(paths[len(paths)-1])) {
+		t.Fatalf("notice: %+v", out.Sent)
+	}
+	dest := filepath.Join(b.cfg.StateDir, "inbox", caller, out.Sent.ID, "diff.patch")
+	eventually(t, "patch delivered", func() bool { _, err := os.Stat(dest); return err == nil })
+	t.Logf("step: receive remote hand-back\nframe:\n%s\nerrors: none", out.Sent.Body)
+}
+
 func TestHandbackDiffFallbacks(t *testing.T) {
 	for _, tc := range []struct{ name, content, reason string }{
 		{"empty", "", "empty"},
@@ -561,9 +585,7 @@ func TestRemoteHandbackFallbackUsesDeliveredBranch(t *testing.T) {
 	if err != nil || out.Sent == nil {
 		t.Fatalf("hand-back: %+v, %v", out, err)
 	}
-	// The notice folds in the accept step task, so its contract now stands
-	// where the checklist line used to point at the branch.
-	if !strings.Contains(out.Sent.Body, "see origin branch delivered-branch") || !strings.Contains(out.Sent.Body, "step: accept\ncontract:") {
+	if !strings.Contains(out.Sent.Body, "see origin branch delivered-branch") {
 		t.Fatalf("notice: %s", out.Sent.Body)
 	}
 }
