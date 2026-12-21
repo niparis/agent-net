@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -49,21 +50,28 @@ func (s *state) orphanWorktrees() ([]orphanRecord, error) {
 // session resumed in the same folder under a different worker id.
 func (d *Daemon) liveWorktree(r orphanRecord) bool {
 	d.wmu.Lock()
-	live := false
+	var worktrees []string
 	for _, w := range d.workers {
-		if w.id == r.id || (w.worktree != "" && sameDir(w.worktree, r.path)) {
-			live = true
-			break
+		if w.id == r.id {
+			d.wmu.Unlock()
+			return true
 		}
+		worktrees = append(worktrees, w.worktree)
 	}
 	d.wmu.Unlock()
-	if live {
-		return true
+	for _, path := range worktrees {
+		if path != "" && sameDir(path, r.path) {
+			return true
+		}
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	var paths []string
 	for _, s := range d.sessions {
-		if sessionLeftover(nil, s.info.Cwd, "", r.path) {
+		paths = append(paths, s.info.Cwd)
+	}
+	d.mu.Unlock()
+	for _, path := range paths {
+		if processCWDWithin(path, r.path) {
 			return true
 		}
 	}
@@ -74,13 +82,33 @@ func (d *Daemon) liveWorktree(r orphanRecord) bool {
 // uses that folder, even if the process has already been reparented.
 func (d *Daemon) liveSessionInCWD(cwd string) bool {
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	var paths []string
 	for _, s := range d.sessions {
-		if s.info.Cwd != "" && (sessionLeftover(nil, cwd, "", s.info.Cwd) || sessionLeftover(nil, s.info.Cwd, "", cwd)) {
+		paths = append(paths, s.info.Cwd)
+	}
+	d.mu.Unlock()
+	for _, path := range paths {
+		if path != "" && (processCWDWithin(cwd, path) || processCWDWithin(path, cwd)) {
 			return true
 		}
 	}
 	return false
+}
+
+// Resolve aliases before comparing folders, so a symlink cannot hide a live
+// session or make a process outside the folder look like it is inside.
+func processCWDWithin(cwd, folder string) bool {
+	if cwd == "" || folder == "" {
+		return false
+	}
+	cwd = strings.TrimSuffix(cwd, " (deleted)")
+	if real, err := filepath.EvalSymlinks(cwd); err == nil {
+		cwd = real
+	}
+	if real, err := filepath.EvalSymlinks(folder); err == nil {
+		folder = real
+	}
+	return sessionLeftover(nil, cwd, "", folder)
 }
 
 func (d *Daemon) workerTempRoot(cwd string) string {
@@ -157,7 +185,7 @@ func (d *Daemon) sweepOrphansWith(ctx context.Context, now time.Time, ops worker
 		if !isTemp {
 			folder = r.path
 		}
-		if !ok || v.Started.IsZero() || v.Started.After(r.ended) || !sessionLeftover(nil, cwds[p.PID], "", folder) || d.liveWorktree(r) || (isTemp && d.liveSessionInCWD(cwds[p.PID])) || d.processRefusalWith(v, roster, lookup) != "" {
+		if !ok || v.Started.IsZero() || v.Started.After(r.ended) || !processCWDWithin(cwds[p.PID], folder) || d.liveWorktree(r) || (isTemp && d.liveSessionInCWD(cwds[p.PID])) || d.processRefusalWith(v, roster, lookup) != "" {
 			continue
 		}
 		v.Token = startToken(v.Token)
@@ -179,7 +207,8 @@ func (d *Daemon) sweepOrphansWith(ctx context.Context, now time.Time, ops worker
 			return false
 		}
 		cwd := ops.cwds([]int{v.PID})[v.PID]
-		if d.processRefusalWith(v, roster, lookup) != "" || !sessionLeftover(nil, cwd, "", t.folder) || (t.temp && (processEnvVar(v.PID, "AGENT_NET_WORKER") != t.row.id || d.liveSessionInCWD(cwd))) {
+		currentRoster, _ := d.claudeRosterStatus(time.Now(), ops.view)
+		if d.processRefusalWith(v, currentRoster, ops.view) != "" || !processCWDWithin(cwd, t.folder) || (t.temp && (processEnvVar(v.PID, "AGENT_NET_WORKER") != t.row.id || d.liveSessionInCWD(cwd))) {
 			return false
 		}
 		tok, alive := ops.token(v.PID)
