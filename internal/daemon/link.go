@@ -268,7 +268,35 @@ func (l *link) readLoop(ctx context.Context, d *Daemon) {
 }
 
 // call sends a request over the current link.
-func (d *Daemon) call(ctx context.Context, typ string, params any) (json.RawMessage, error) {
+func (d *Daemon) call(ctx context.Context, typ string, params any) (out json.RawMessage, callErr error) {
+	defer func() {
+		if callErr != nil || d.st == nil {
+			return
+		}
+		var id string
+		var ended int64
+		if r, ok := params.(protocol.SessionRemove); ok && (typ == "session.remove" || typ == protocol.FrameSessionStopped) && !r.Reopen {
+			id = r.SessionID
+			ended = time.Now().UnixNano()
+		} else if typ == "session.upsert" {
+			var r struct {
+				SessionID string `json:"session_id"`
+			}
+			if json.Unmarshal(out, &r) == nil {
+				id = r.SessionID
+			}
+		}
+		if id != "" && (ended != 0 || d.sessionMarkerLive(id)) {
+			query := `UPDATE cleanup_sessions SET ended_at=? WHERE session_id=?`
+			if ended != 0 {
+				query += ` AND ended_at=0`
+			}
+			if _, err := d.st.db.Exec(query, ended, id); err != nil {
+				d.Logf("process.session_record error=%q", err)
+			}
+		}
+	}()
+
 	if r, ok := params.(protocol.SessionRemove); ok && typ == "session.remove" {
 		// The gateway forgets what it knew of this session. The next report
 		// must go out even when it repeats the last one.

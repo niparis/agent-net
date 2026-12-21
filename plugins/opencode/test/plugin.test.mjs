@@ -183,6 +183,7 @@ function makeContext(directory, sessions, hooks = {}) {
               async reload() { hooks.onAgentReload?.(); },
             },
           }),
+      shell: { async hook(name, fn) { hooks.onShellHook?.(name, fn); return {}; } },
       tool: {
         transform(fn) { hooks.onTransform?.(fn); },
         async hook(name, fn) { hooks.onToolHook?.(name, fn); return {}; },
@@ -231,6 +232,29 @@ async function test(name, fn) {
 function freshHub() {
   delete globalThis[Symbol.for("agent-net.opencode.hub.v1")];
 }
+
+await test("shared service shells inherit only their own session marker", async () => {
+  freshHub();
+  let shellHook, transform;
+  const sessions = new Map(["marker_a", "marker_b"].map(id => [id, session(id, "/project")]));
+  const c = makeContext("/project", sessions, {
+    onShellHook: (name, fn) => { if (name === "create.before") shellHook = fn; },
+    onTransform: fn => { transform = fn; },
+  });
+  const stop = await plugin.setup(c.ctx);
+  try {
+    const tools = new Map([["shell", {name:"shell", execute: async () => {
+      await Promise.resolve();
+      const input={env:{},command:"pwd",cwd:"/project"};
+      await shellHook(input);
+      return input.env.AGENT_NET_SESSION;
+    }}]]);
+    transform({list:()=>[...tools.values()].map(t=>({...t,id:t.name})),update:(id,fn)=>fn(tools.get(id)),add:()=>{}});
+    if (!shellHook) throw new Error("no shell environment hook");
+    const results = await Promise.all(["marker_a","marker_b"].map(sessionID=>tools.get("shell").execute({}, {sessionID})));
+    if (JSON.stringify(results)!==JSON.stringify(["opencode:marker_a","opencode:marker_b"])) throw new Error(`markers crossed sessions: ${results}`);
+  } finally { stop(); }
+});
 
 // One limit covers the whole suite, where every wait used to carry its own. It
 // is far above what the suite needs even on a loaded machine (seconds, not

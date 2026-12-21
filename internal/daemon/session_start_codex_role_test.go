@@ -72,8 +72,8 @@ func TestCodexRoleWakeKeepsUnattendedPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := requireCodexRolePolicy(t, sharedThreadParams(f, a.NativeID))
-	if shell, ok := cfg["shell_environment_policy"]; ok {
-		t.Fatalf("woken merger session sets an environment policy: %v", shell)
+	if shell, ok := cfg["shell_environment_policy"].(map[string]any); !ok || len(shell) != 1 || shell["set"] == nil {
+		t.Fatalf("woken merger session lacks its launch marker: %v", shell)
 	}
 }
 

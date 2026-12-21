@@ -27,25 +27,8 @@ func TestOpenCodeRealDaemonRestart(t *testing.T) {
 	for _, k := range []string{"AGENT_NET_WORKER", "AGENT_NET_CTO", "AGENT_NET_WORKER_SESSION_FILE"} {
 		t.Setenv(k, "")
 	}
+	installRealOpenCodePlugin(t)
 	config := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "opencode", "plugins")
-	catalog := filepath.Join(filepath.Dir(config), "agent-net")
-	for _, dir := range []string{config, catalog} {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, f := range []struct{ name, dir string }{
-		{"agent-net.ts", config},
-		{"tools.gen.ts", catalog},
-	} {
-		data, err := os.ReadFile(filepath.Join("..", "..", "plugins", "opencode", f.name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = os.WriteFile(filepath.Join(f.dir, f.name), data, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if os.Getenv("AGENT_NET_TEST_REAL_OPENCODE_IDLE") == "1" {
 		if err := os.WriteFile(filepath.Join(filepath.Dir(config), "opencode.json"), []byte(`{"experimental":{"location_idle_timeout":"1 second"}}`), 0600); err != nil {
 			t.Fatal(err)
@@ -183,4 +166,27 @@ func TestOpenCodeRealDaemonRestart(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 	t.Log("real OpenCode session stayed online past observation window")
+}
+
+func installRealOpenCodePlugin(t *testing.T) {
+	t.Helper()
+	config := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "opencode", "plugins")
+	catalog := filepath.Join(filepath.Dir(config), "agent-net")
+	for _, dir := range []string{config, catalog} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []struct{ name, dir string }{
+		{"agent-net.ts", config},
+		{"tools.gen.ts", catalog},
+	} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "plugins", "opencode", f.name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(f.dir, f.name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

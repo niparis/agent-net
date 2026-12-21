@@ -169,11 +169,15 @@ func (d *Daemon) prepareOwnerCodexOnWithRefresh(ctx context.Context, r protocol.
 		}
 	}
 	d.noteRequestedModel("codex", r.NativeID, r.Model)
+	d.rememberSessionProcess(r)
 	return r, nil
 }
 
 func (d *Daemon) codexOwnerRolePolicy(ctx context.Context, r protocol.StartedSession, params map[string]any) map[string]any {
 	config := map[string]any{}
+	if r.ID != "" {
+		config["shell_environment_policy"] = map[string]any{"set": map[string]string{"AGENT_NET_SESSION": r.ID}}
+	}
 	profile := toolcatalog.Role(r.MCPProfile)
 	codexFullAccess(params)
 	if profile == toolcatalog.RoleCTO {

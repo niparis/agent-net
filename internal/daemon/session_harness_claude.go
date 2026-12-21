@@ -190,6 +190,7 @@ func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, 
 func (d *Daemon) launchOwnerClaude(r protocol.StartedSession, bin string, spec claudeBackground, view startView, notify bool, first startFirstMessage) protocol.StartedSession {
 	path := d.sessionSearchPATH()
 	spec.Settings = claudeSessionPATH(spec.Settings, path)
+	spec.Settings = claudeSessionEnv(spec.Settings, "AGENT_NET_SESSION", r.ID)
 	resume := spec.Resume
 	d.recordStartedSession(r)
 	// The launch belongs to the daemon, not the requesting socket. Cancelling a
@@ -407,6 +408,7 @@ func (d *Daemon) wakeClaude(ctx context.Context, id, token string, autonomy bool
 	// The MCP choice of the folder goes in the launch settings, as on resume.
 	spec, _ := d.claudeResumeSpec(a)
 	spec.Settings = claudeSessionPATH(spec.Settings, path)
+	spec.Settings = claudeSessionEnv(spec.Settings, "AGENT_NET_SESSION", id)
 	sf, err := d.startBackground(ctx, bin, launchDir, spec, "", nil, nil)
 	if err != nil {
 		return err
@@ -428,6 +430,7 @@ func (d *Daemon) wakeClaude(ctx context.Context, id, token string, autonomy bool
 	defer ticker.Stop()
 	for {
 		if ls := d.sessionByID(id); ls != nil {
+			d.rememberSessionProcess(protocol.StartedSession{ID: id, SessionID: id, Harness: "claude", NativeID: sf.SessionID})
 			return nil
 		}
 		select {

@@ -326,7 +326,7 @@ func (d *Daemon) launchOwnerAgy(ctx context.Context, r protocol.StartedSession, 
 	// agy's own sandbox runs the command with $SHELL and finds bare zsh, git and
 	// python3 on $PATH, so both must name programs that sandbox can exec.
 	path, shell := agySandboxEnv(d.sessionSearchPATH(), os.Getenv("SHELL"))
-	env := map[string]string{"PATH": path}
+	env := map[string]string{"PATH": path, "AGENT_NET_SESSION": r.ID}
 	if shell != "" {
 		env["SHELL"] = shell
 	}

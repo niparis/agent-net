@@ -128,6 +128,9 @@ func TestSessionStartClaude(t *testing.T) {
 				return r.Status == "started" && r.SessionID != ""
 			})
 			rec := readClaude(t, repo)
+			if rec.Env["AGENT_NET_SESSION"] != r.ID {
+				t.Fatalf("session marker = %q, want %q", rec.Env["AGENT_NET_SESSION"], r.ID)
+			}
 			if rec.Cwd != repo || r.Path != repo || r.NativeID != rec.Session {
 				t.Fatalf("record %+v; launch %+v", r, rec)
 			}

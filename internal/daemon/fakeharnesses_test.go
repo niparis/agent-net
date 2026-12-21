@@ -699,7 +699,7 @@ func fakeClaudeSession() {
 	rec := fakeClaudeRecord{Args: in.Args, Cwd: in.Cwd, CommandEnv: in.Env, Pid: os.Getpid(), ID: id, Session: session, Env: map[string]string{}}
 	rec.Pgid, _ = syscall.Getpgid(0)
 	json.Unmarshal([]byte(argValue(in.Args, "--settings")), &rec.Settings)
-	for _, k := range []string{"AGENT_NET_SOCKET", "AGENT_NET_WORKER", "FOO_FROM_COMMAND", "CLAUDE_CODE_DISABLE_MOUSE", "DISABLE_AUTOUPDATER", "PATH"} {
+	for _, k := range []string{"AGENT_NET_SOCKET", "AGENT_NET_WORKER", "AGENT_NET_SESSION", "FOO_FROM_COMMAND", "CLAUDE_CODE_DISABLE_MOUSE", "DISABLE_AUTOUPDATER", "PATH"} {
 		rec.Env[k] = os.Getenv(k)
 	}
 	sleeper := exec.Command("sleep", "600")
