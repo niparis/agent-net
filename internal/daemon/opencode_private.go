@@ -11,6 +11,47 @@ import (
 	"github.com/niparis/agent-net/internal/daemon/opencodeapi"
 )
 
+// openCodeWaitLimit bounds how long a worker start or continue waits for its
+// private OpenCode server. OpenCode loads a large session before it answers,
+// so the wait watches the process instead of using the short start timeout.
+const openCodeWaitLimit = 10 * time.Minute
+
+// openCodeWaitContext gives an OpenCode start or continue wait its generous
+// limit. A cancel of ctx ends the wait, but a shorter deadline does not: the
+// configured StartTimeout is for harnesses that start quickly.
+func openCodeWaitContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	wait, cancel := context.WithTimeout(context.WithoutCancel(ctx), openCodeWaitLimit)
+	if err := ctx.Err(); err != nil {
+		if !errors.Is(err, context.DeadlineExceeded) {
+			cancel()
+		}
+		return wait, cancel
+	}
+	stop := context.AfterFunc(ctx, func() {
+		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			cancel()
+		}
+	})
+	return wait, func() {
+		stop()
+		cancel()
+	}
+}
+
+// openCodeReadyWait is how long the plugin may take to register after the
+// project loads. It keeps the configured start timeout, with a full window of
+// its own because the project load may use most of the caller's deadline. A
+// caller with no deadline gets the generous limit.
+func (d *Daemon) openCodeReadyWait(ctx context.Context, w *worker) time.Duration {
+	if _, ok := ctx.Deadline(); !ok {
+		return openCodeWaitLimit
+	}
+	if s := d.workerSettings(w.project).StartTimeout; s > 0 {
+		return s
+	}
+	return openCodeWaitLimit
+}
+
 // openCodeServe describes one private `opencode serve`: a worker's, or a
 // role's (the CTO). serveOpenCodePrivate is the one place that picks a port,
 // retries a lost port race, and waits until the server answers. What differs
@@ -43,7 +84,7 @@ func (d *Daemon) serveOpenCodePrivate(ctx context.Context, s openCodeServe) (ope
 		if err != nil {
 			return nil, err
 		}
-		api := openCodeWorkerAPI(ctx, base, s.password)
+		api := openCodeWorkerAPIWithTimeout(ctx, base, s.password, openCodeWaitLimit)
 	wait:
 		for {
 			if routes, routeErr := d.discoverOpenCodeRoutes(ctx, base, s.password, version, identity); routeErr == nil {

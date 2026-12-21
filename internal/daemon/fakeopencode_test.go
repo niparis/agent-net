@@ -46,6 +46,8 @@ import (
 //	FAKE_OC_IGNORE_TERM=1  ignore SIGTERM
 //	FAKE_OC_WRONG_SESSION=1  say hello with another session ID than the API gave
 //	FAKE_OC_REQUIRE_LOCATION=1  reload the plugin context before reconnecting
+//	FAKE_OC_LOCATION_DELAY=<duration>  hold GET /api/location for this long
+//	FAKE_OC_LOCATION_EXIT=1  exit when GET /api/location arrives
 
 // fakeOCFailed is set when the fake gets a message with FAKE:modelfail: the
 // session then reports a failed run, as OpenCode 2.2 does when the provider
@@ -167,6 +169,9 @@ func runFakeOpenCode() {
 			http.Error(w, `{"_tag":"UnauthorizedError"}`, 401)
 			return
 		}
+		if os.Getenv("FAKE_OC_LOCATION_EXIT") != "" {
+			os.Exit(3)
+		}
 		mu.Lock()
 		rec.LocationDir = r.Header.Get("x-opencode-directory")
 		id := rec.SessionID
@@ -211,6 +216,15 @@ func runFakeOpenCode() {
 					}
 				})
 			})
+		}
+		if raw := os.Getenv("FAKE_OC_LOCATION_DELAY"); raw != "" {
+			if delay, err := time.ParseDuration(raw); err == nil {
+				select {
+				case <-time.After(delay):
+				case <-r.Context().Done():
+					return
+				}
+			}
 		}
 		fmt.Fprint(w, `{"data":{}}`)
 	})
