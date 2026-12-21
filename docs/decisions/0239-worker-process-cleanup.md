@@ -1,7 +1,7 @@
 # 0239 - Stop worker descendants and sweep recorded worktree orphans
 
 Date: 2026-12-21
-Status: Proposed for the project lead to accept.
+Status: Accepted.
 
 ## Problem
 
