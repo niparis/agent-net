@@ -119,6 +119,8 @@ func TestMain(m *testing.M) {
 	agyProcesses.Store(&scan)
 	// Do not run the programs of the machine the tests run on.
 	defaultDetect = func(context.Context) []protocol.HarnessInfo { return nil }
+	// Tests that need a process tree supply only the processes they started.
+	processTable = func() (map[int]procView, error) { return map[int]procView{}, nil }
 	fakes, err := os.MkdirTemp("", "agent-net-fakes.")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

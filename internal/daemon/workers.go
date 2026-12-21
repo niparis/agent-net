@@ -1227,10 +1227,14 @@ func (d *Daemon) beginWorkerEnd(w *worker, reason string, when func() bool) <-ch
 	if life, ok := d.treeLife(w.pid); ok {
 		d.recordWorkerCost(w.harness, w.model, life, time.Since(started))
 	}
+	descendants := d.workerDescendants(w)
+	deadline := time.Now().Add(d.workerSettings("").KillGrace)
+	signalWorkerDescendants(descendants, syscall.SIGTERM)
 	if st, ok := d.launchers[w.harness].(stopper); ok && w.pid != 0 {
 		st.stop(d, w)
 	}
 	d.killGroup(w)
+	d.finishWorkerDescendants(descendants, deadline)
 	if time.Since(started) < workerGapHoldMinAge {
 		d.clearGapAfterShortWorker(w)
 	}

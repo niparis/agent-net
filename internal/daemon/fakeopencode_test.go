@@ -109,6 +109,11 @@ func runFakeOpenCode() {
 		rec.Env[k] = os.Getenv(k)
 	}
 	child := exec.Command("sleep", "600")
+	if outside := os.Getenv("FAKE_OC_SEPARATE_CHILD_DIR"); outside != "" {
+		child = exec.Command("sh", "-c", `trap '' TERM; : > "$1"; exec sleep 600`, "fake-worker-child", filepath.Join(outside, "ready"))
+		child.Dir = outside
+		child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
 	if child.Start() == nil {
 		rec.ChildPid = child.Process.Pid
 		go child.Wait()
