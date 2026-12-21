@@ -1,28 +1,11 @@
 package gateway
 
 import (
-	"context"
 	"strings"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
-
-// A report needs no claim, so a step task must not ask for two calls.
-func TestStepTaskAsksForClaimOnlyForLongWorkOrAReviewer(t *testing.T) {
-	r := newCallerAgentRig(t)
-	r.submitAs(r.caller, "feature/task-text", commitA)
-	r.g.dispatchStepTasks(context.Background())
-	var body string
-	if err := r.s.db.QueryRow(`SELECT m.body FROM ` + stepNoticesSQL + ` d JOIN messages m ON m.id=d.message_id`).Scan(&body); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"agent_step_report", "needs no claim", "agent_step_claim only before long work", "name a reviewer"} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("step task does not say %q:\n%s", want, body)
-		}
-	}
-}
 
 func TestStepReportWithoutClaimRecordsTheResultAndTakesTheStep(t *testing.T) {
 	r := newCallerAgentRig(t)

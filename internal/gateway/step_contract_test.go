@@ -80,8 +80,8 @@ func TestStepTaskContracts(t *testing.T) {
 			if m.ID == "" || !strings.Contains(m.Body, want) {
 				t.Fatalf("batch=%t step=%s: %q; want %q", batch, step, m.Body, want)
 			}
-			if strings.Index(m.Body, protocol.FrictionReportLine) < strings.Index(m.Body, want) {
-				t.Fatalf("batch=%t step=%s: friction line must follow the contract: %q", batch, step, m.Body)
+			if !strings.HasSuffix(strings.TrimSpace(m.Body), "Report with agent_step_report.") {
+				t.Fatalf("batch=%t step=%s: report line must end the task: %q", batch, step, m.Body)
 			}
 		}
 	}

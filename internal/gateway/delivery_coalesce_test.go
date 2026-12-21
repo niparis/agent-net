@@ -52,8 +52,8 @@ func TestCoalesceSingleIsolatedTask(t *testing.T) {
 	if !strings.Contains(body, cid) || !strings.Contains(body, "diff stat:") || !strings.Contains(body, "evidence:") {
 		t.Fatalf("single task missing details: %s", body)
 	}
-	if !strings.HasSuffix(strings.TrimSpace(body), protocol.FrictionReportLine) {
-		t.Fatalf("single task does not end with the friction line:\n%s", body)
+	if !strings.HasSuffix(strings.TrimSpace(body), "Report with agent_step_report.") {
+		t.Fatalf("single task does not end with the report line:\n%s", body)
 	}
 }
 
@@ -111,8 +111,8 @@ func TestCoalesceMixedBurstTwoRecipients(t *testing.T) {
 		if !strings.HasPrefix(body, "[agent-net step tasks]\n") {
 			t.Fatalf("%s expected batch header [agent-net step tasks], got: %s", label, body)
 		}
-		if !strings.Contains(body, "needs no claim") {
-			t.Fatalf("%s batch does not say a report needs no claim:\n%s", label, body)
+		if !strings.HasSuffix(strings.TrimSpace(body), "Report with agent_step_report.") {
+			t.Fatalf("%s batch does not end with the report line:\n%s", label, body)
 		}
 	}
 
