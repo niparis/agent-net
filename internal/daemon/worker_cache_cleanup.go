@@ -355,6 +355,7 @@ func (d *Daemon) workerCacheCleanupLoop(ctx context.Context) {
 		every = d.cfg.testWorkerCacheCleanEvery
 	}
 	runEvery(ctx, first, every, func() {
+		d.sweepOrphans(ctx, time.Now())
 		d.cleanWorkerCachesAndDisk(ctx, time.Now())
 	})
 }
