@@ -203,7 +203,7 @@ func handbackPushRetryRig(t *testing.T, rejectThrough int, delays []time.Duratio
 
 func handBackRetryNotice(t *testing.T, d *Daemon, w *worker, req protocol.WorkerHandbackRequest) string {
 	t.Helper()
-	if _, err := d.handbackFlow(context.Background(), w, req, "", "", "", false, nil); err != nil {
+	if _, err := d.handbackFlow(context.Background(), w, req, "", "", "", false, nil, nil); err != nil {
 		t.Fatalf("hand-back: %v", err)
 	}
 	queued, err := d.st.outbox()
