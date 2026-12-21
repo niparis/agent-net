@@ -335,3 +335,50 @@ func TestHandbackPushRetryStopsAfterLastRetryAndSendsOneNotice(t *testing.T) {
 		t.Error("the retry notice went to the worker session and would start a new turn")
 	}
 }
+
+func TestHandbackPushesBranchWhenNeedsPushCheckErrors(t *testing.T) {
+	d, f, w, repo, wt := workerPushRig(t, "feat/x")
+	if err := os.WriteFile(filepath.Join(wt, "checked.txt"), []byte("checked\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, wt, "add", "checked.txt")
+	gitIn(t, wt, "commit", "-q", "-m", "work after check error")
+	head := gitHead(t, wt, w.branch)
+	f.answer(protocol.FrameDeliveryNeedsPush, func(json.RawMessage) (any, error) {
+		return nil, context.DeadlineExceeded
+	})
+
+	notice := handBack(t, d, w, handbackDone)
+	if got := gitRemoteHead(t, repo, w.branch); got != head {
+		t.Errorf("origin has %s, want head %s", got, head)
+	}
+	if strings.Contains(notice, "could not push the branch to origin for the remote step owner") ||
+		strings.Contains(notice, "could not check whether a remote step owner needs the branch") {
+		t.Errorf("notice reports a delivery problem:\n%s", notice)
+	}
+	if q := submitted(t, f); q.Branch != w.branch || q.HeadCommit != head {
+		t.Errorf("submitted branch=%q head=%q, want %s at %s", q.Branch, q.HeadCommit, w.branch, head)
+	}
+}
+
+func TestHandbackPushRetryWhenNeedsPushCheckErrors(t *testing.T) {
+	delays := []time.Duration{10 * time.Millisecond}
+	d, f, w, repo, wt, pushes := handbackPushRetryRig(t, 1, delays)
+	f.answer(protocol.FrameDeliveryNeedsPush, func(json.RawMessage) (any, error) {
+		return nil, context.DeadlineExceeded
+	})
+	head := gitHead(t, wt, w.branch)
+
+	notice := handBackRetryNotice(t, d, w, handbackDone)
+	if !strings.Contains(notice, "could not push the branch to origin for the remote step owner") {
+		t.Fatalf("the hand-back notice did not report the refused push:\n%s", notice)
+	}
+	eventually(t, "the retried push reaches origin", func() bool {
+		return gitRemoteHead(t, repo, w.branch) == head
+	})
+	retry := waitRetryNotice(t, d)
+	requireRetryNoticeForCaller(t, w, retry)
+	if got := pushes(); got != 2 {
+		t.Errorf("push attempts = %d, want the refused first push and one retry", got)
+	}
+}

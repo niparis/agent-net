@@ -956,9 +956,16 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	var pushProblem string
 	var failedPush *handbackPushJob
 	var plan protocol.DeliveryNeedsPushResult
+	needsPush := false
 	if err := d.deliveryCall(ctx, protocol.FrameDeliveryNeedsPush, protocol.DeliveryNeedsPushRequest{Project: project, CallerSessionID: owner}, &plan); err != nil {
-		pushProblem = "could not check whether a remote step owner needs the branch"
-	} else if plan.NeedsPush {
+		// Without an answer, a remote step owner may still need the branch.
+		// Push it rather than leave it off origin.
+		d.Logf("worker.delivery_record worker=%s session=%s branch=%s needs_push_error=%q", w.id, sid, branch, err.Error())
+		needsPush = true
+	} else {
+		needsPush = plan.NeedsPush
+	}
+	if needsPush {
 		if uncommitted {
 			pushProblem = handbackUncommittedPushProblem
 		} else {
