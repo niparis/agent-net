@@ -19,9 +19,7 @@ import (
 const callerTaskOwner = "/caller"
 const mergerTaskOwner = "/merger"
 
-// stepClaimLine keeps a finished step to one call: a report takes an unclaimed
-// step, so a claim is for work that others must not start meanwhile.
-const stepClaimLine = "Report from your session with agent_step_report; it needs no claim first. Call agent_step_claim only before long work, so no other session starts it (agent-net test-run records a run only under a claimed test step), or to name a reviewer."
+const stepClaimLine = "Report with agent_step_report."
 
 // runHasTest says whether a handed-out run includes the test step before
 // merge, whose task carries the test history and machine facts.
@@ -630,9 +628,6 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 			if doneLine := changeDoneLine(c, t.session, []protocol.StepRef{t.ref}); doneLine != "" {
 				line += doneLine
 			}
-			if !isBatch {
-				body += "\n" + protocol.FrictionReportLine
-			}
 			line += "\n" + s.stepContract(c.Project, t.ref.Step)
 			notices = append(notices, notice{targets: group, body: body, line: line, doneLine: changeDoneLine(c, t.session, run)})
 			continue
@@ -685,7 +680,6 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 		if doneLine := changeDoneLine(c, t.session, run); doneLine != "" {
 			line += doneLine
 		}
-		body += "\n" + protocol.FrictionReportLine
 		line += "\n" + contracts(c.Project, run)
 		notices = append(notices, notice{targets: group, body: body, line: line, doneLine: changeDoneLine(c, t.session, run), order: order})
 	}
@@ -763,7 +757,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 			}
 			lines = append(lines, prefix+"Report each step in order: "+item.order+".")
 		}
-		lines = append(lines, stepClaimLine+" Use agent_changes_find for change details.", protocol.FrictionReportLine)
+		lines = append(lines, stepClaimLine)
 		m.Body = strings.Join(lines, "\n")
 	}
 	if err = insertNotice(tx, m); err != nil {
