@@ -207,23 +207,30 @@ func TestAgyNoticeWaitsWhileTheLostTurnIsClaimed(t *testing.T) {
 	r.deliver("m_notice", "worker handed back")
 	// The overdue pass reads the pane to check the typed turn, then reads it
 	// again to claim the turn that types the message. That second read is held.
+	// It is the pass's only screen read before the claim.
 	claim := r.screenReads() + 2
 	r.gateRead(t, claim)
-	overdue := make(chan struct{})
-	go func() {
-		defer close(overdue)
-		r.overdue()
-	}()
+	// The pass is the discovery loop's, as every overdue pass is in production,
+	// and not one this test waits on. The loop owns the claim until it types.
+	a := r.adapter()
+	a.skew.Add(int64(agyTurnConfirm + time.Second))
+	a.wake()
 	eventually(t, "the claim of the retyped message is held", func() bool {
 		_, err := os.Stat(r.readFlag("paused", claim))
 		return err == nil
 	})
+	// Another typing pass now finds the first one's claim in progress. It must
+	// leave the notice for that turn's hook.
 	r.adapter().refresh()
-	r.releaseRead(claim)
-	<-overdue
 	if strings.Contains(r.typed(), "worker handed back") {
 		t.Fatalf("the notice was typed into the lost turn:\n%s", r.typed())
 	}
+	r.releaseRead(claim)
+	// The loop outlives this test's refresh, so wait for the retyped message
+	// rather than assume the refresh typed it before it returned.
+	eventually(t, "the lost message typed again", func() bool {
+		return strings.Count(r.typed(), "\x1b[200~first message") >= 2
+	})
 	if n := strings.Count(r.typed(), "\x1b[200~first message"); n != 2 {
 		t.Fatalf("typed %d times, want 2:\n%s", n, r.typed())
 	}
