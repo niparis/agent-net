@@ -59,6 +59,9 @@ type opencodeLauncher struct{}
 type opencodeAPI func(method, path string, body any, headers ...string) ([]byte, int, error)
 
 func (opencodeLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
+	readyWait := d.openCodeReadyWait(ctx, w)
+	ctx, cancel := openCodeWaitContext(ctx)
+	defer cancel()
 	api, err := d.serveOpenCode(ctx, w)
 	if err != nil {
 		return err
@@ -120,7 +123,7 @@ func (opencodeLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
 	if err := d.writeWorkerSessionFile(w, created.Data.ID); err != nil {
 		return err
 	}
-	return d.loadOpenCodeProject(ctx, w, api)
+	return d.loadOpenCodeProject(ctx, w, api, readyWait)
 }
 
 // resume starts a new private server for the same session: the state folder
@@ -130,6 +133,9 @@ func (opencodeLauncher) resume(ctx context.Context, d *Daemon, w *worker) error 
 	if err != nil {
 		return err
 	}
+	readyWait := d.openCodeReadyWait(ctx, w)
+	ctx, cancel := openCodeWaitContext(ctx)
+	defer cancel()
 	api, err := d.serveOpenCode(ctx, w)
 	if err != nil {
 		return err
@@ -140,7 +146,7 @@ func (opencodeLauncher) resume(ctx context.Context, d *Daemon, w *worker) error 
 	if err := d.writeWorkerSessionFile(w, id); err != nil {
 		return err
 	}
-	return d.loadOpenCodeProject(ctx, w, api)
+	return d.loadOpenCodeProject(ctx, w, api, readyWait)
 }
 
 // adopt reconnects to the private server and loads its project so the plugin
@@ -173,7 +179,7 @@ func (opencodeLauncher) adopt(ctx context.Context, d *Daemon, w *worker) error {
 	if err := d.writeWorkerSessionFile(w, w.nativeID); err != nil {
 		return err
 	}
-	return d.loadOpenCodeProject(ctx, w, api)
+	return d.loadOpenCodeProject(ctx, w, api, d.openCodeReadyWait(ctx, w))
 }
 
 // ensureWorkerOpenCodePermissions gives the worker's session its rules when
@@ -203,24 +209,69 @@ func (d *Daemon) ensureWorkerOpenCodePermissions(ctx context.Context, w *worker,
 // loadOpenCodeProject asks for the project folder, which is how OpenCode
 // loads its plugins. The plugin registers the session named in the worker's
 // session file, and the daemon waits until it has.
-func (d *Daemon) loadOpenCodeProject(ctx context.Context, w *worker, api opencodeAPI) error {
+func (d *Daemon) loadOpenCodeProject(ctx context.Context, w *worker, api opencodeAPI, readyWait time.Duration) error {
 	base, pass, version, identity, _ := d.openCodeWorkerConn(w)
 	locPath, err := d.openCodePath(ctx, base, pass, version, identity, opencodeapi.Location, "")
 	if err != nil {
 		return err
 	}
-	if _, code, err := api(opencodeapi.Location.Method(), locPath, nil, "x-opencode-directory", strings.ReplaceAll(url.QueryEscape(w.path), "+", "%20")); err != nil || code != http.StatusOK {
-		return fmt.Errorf("cannot load the project in the worker (HTTP %d): %v", code, err)
+	directory := strings.ReplaceAll(url.QueryEscape(w.path), "+", "%20")
+	if err := d.waitOpenCodeLocation(ctx, w, api, locPath, directory); err != nil {
+		return err
 	}
 	// The plugin registers the session. If it does not, the worker could never
 	// answer, and the error names the plugin's last step. Wait on the channel
 	// itself: the resume must return as soon as the session is ready, not a poll
 	// tick later, or the gateway can deliver the message and its answer first.
-	select {
-	case <-w.ready:
-		return nil
-	case <-ctx.Done():
-		return d.openCodeNotRegistered(w)
+	timer := time.NewTimer(readyWait)
+	defer timer.Stop()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-w.ready:
+			return nil
+		case <-ctx.Done():
+			return d.openCodeNotRegistered(w)
+		case <-timer.C:
+			return d.openCodeNotRegistered(w)
+		case <-ticker.C:
+			if d.gone(w) {
+				return errors.New("opencode serve exited before the session registered")
+			}
+		}
+	}
+}
+
+// waitOpenCodeLocation holds the location request until OpenCode answers or
+// the worker process exits. A large session loads in OpenCode before this
+// request is answered, so a fixed short deadline fails; a dead process fails
+// at once with an error that names the exit.
+func (d *Daemon) waitOpenCodeLocation(ctx context.Context, w *worker, api opencodeAPI, path, directory string) error {
+	for {
+		if d.gone(w) {
+			return errors.New("opencode serve exited while loading the project")
+		}
+		_, code, err := api(opencodeapi.Location.Method(), path, nil, "x-opencode-directory", directory)
+		if err == nil {
+			if code == http.StatusOK {
+				return nil
+			}
+			return fmt.Errorf("cannot load the project in the worker (HTTP %d)", code)
+		}
+		if d.gone(w) {
+			return errors.New("opencode serve exited while loading the project")
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			if errors.Is(ctxErr, context.DeadlineExceeded) {
+				return errors.New("OpenCode did not load the project in time")
+			}
+			return ctxErr
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 }
 
@@ -335,7 +386,11 @@ func (d *Daemon) serveOpenCode(ctx context.Context, w *worker) (opencodeAPI, err
 }
 
 func openCodeWorkerAPI(ctx context.Context, base, password string) opencodeAPI {
-	hc := openCodeHTTPClient(10 * time.Second)
+	return openCodeWorkerAPIWithTimeout(ctx, base, password, 10*time.Second)
+}
+
+func openCodeWorkerAPIWithTimeout(ctx context.Context, base, password string, timeout time.Duration) opencodeAPI {
+	hc := openCodeHTTPClient(timeout)
 	return func(method, path string, body any, headers ...string) ([]byte, int, error) {
 		var rd io.Reader
 		if body != nil {
