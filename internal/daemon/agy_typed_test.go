@@ -187,8 +187,20 @@ func TestAgyLostTypedTurnIsTypedAgain(t *testing.T) {
 	// A discovery pass after the confirmation window reclaims the idle pane.
 	// Its loop can type the retry after the pass this test starts has returned.
 	a := r.adapter()
-	a.skew.Add(int64(agyTurnConfirm + time.Second))
+	// Hold the retyped send-text after its pass claimed the turn. The pass holds
+	// checkMu while it runs, so no later overdue pass can give the message back
+	// while the clock still makes the retyped turn overdue.
+	r.gateText(t, 2)
+	a.skew.Add(int64(time.Hour))
 	a.wake()
+	eventually(t, "the retyped message is held at send-text", func() bool {
+		_, err := os.Stat(r.readFlag("paused-text", 2))
+		return err == nil
+	})
+	// The retype's claim is stamped with the skewed clock. Put the clock back
+	// so the claimed turn stays unconfirmed, and not overdue, until the hook.
+	a.skew.Store(0)
+	r.releaseText(2)
 	eventually(t, "the lost message typed again", func() bool {
 		return strings.Count(r.typed(), "\x1b[200~first message") >= 2
 	})
@@ -217,10 +229,14 @@ func TestAgyNoticeWaitsWhileTheLostTurnIsClaimed(t *testing.T) {
 	// It is the pass's only screen read before the claim.
 	claim := r.screenReads() + 2
 	r.gateRead(t, claim)
+	// Hold the send-text too, after the claim is stamped, so the tested pass
+	// owns both locks while the test puts the clock back and no later overdue
+	// pass can give the retyped message back before the hook.
+	r.gateText(t, 2)
 	// The pass is the discovery loop's, as every overdue pass is in production,
 	// and not one this test waits on. The loop owns the claim until it types.
 	a := r.adapter()
-	a.skew.Add(int64(agyTurnConfirm + time.Second))
+	a.skew.Add(int64(time.Hour))
 	a.wake()
 	eventually(t, "the claim of the retyped message is held", func() bool {
 		_, err := os.Stat(r.readFlag("paused", claim))
@@ -233,6 +249,12 @@ func TestAgyNoticeWaitsWhileTheLostTurnIsClaimed(t *testing.T) {
 		t.Fatalf("the notice was typed into the lost turn:\n%s", r.typed())
 	}
 	r.releaseRead(claim)
+	eventually(t, "the retyped message is held at send-text", func() bool {
+		_, err := os.Stat(r.readFlag("paused-text", 2))
+		return err == nil
+	})
+	a.skew.Store(0)
+	r.releaseText(2)
 	// The loop outlives this test's refresh, so wait for the retyped message
 	// rather than assume the refresh typed it before it returned.
 	eventually(t, "the lost message typed again", func() bool {
@@ -261,8 +283,22 @@ func (r *agyHerdrRig) gateRead(t *testing.T, n int) {
 // releaseRead lets the held screen read number n return.
 func (r *agyHerdrRig) releaseRead(n int) { _ = os.Remove(r.readFlag("gate", n)) }
 
-// readFlag is the file the fake herdr uses for its screen read number n. The
-// script in startAgyInHerdrAt reads the gate and writes the paused flag.
+// gateText holds the fake herdr's send-text number n until releaseText. The
+// hold ends with the test, so a failing test does not leave a send blocked.
+func (r *agyHerdrRig) gateText(t *testing.T, n int) {
+	t.Helper()
+	gate := r.readFlag("gate-text", n)
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(gate) })
+}
+
+// releaseText lets the held send-text number n return.
+func (r *agyHerdrRig) releaseText(n int) { _ = os.Remove(r.readFlag("gate-text", n)) }
+
+// readFlag is the file of name and number n in the fake herdr's folder: a
+// screen read's or send-text's gate, or the paused flag it writes.
 func (r *agyHerdrRig) readFlag(name string, n int) string {
 	return filepath.Join(r.f.dir, fmt.Sprintf("%s-%d", name, n))
 }
