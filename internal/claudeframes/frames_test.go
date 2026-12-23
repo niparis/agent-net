@@ -133,3 +133,14 @@ func TestHeldNoticeWithoutAMatchMarksNothing(t *testing.T) {
 		t.Fatalf("a notice with other counts chose %d", got)
 	}
 }
+
+// A frame the daemon sends itself names no reply socket. FrameIn still returns
+// the exact frame, with an empty socket, so a release can match it by hash.
+func TestFrameInReadsDaemonSentFrameWithoutAReplySocket(t *testing.T) {
+	content := `<cross-session-message from-name="agent-net" from-mode="prompting">` + "\n" +
+		"[agent-net] check: still working?\n</cross-session-message>"
+	got, sock, ok := claudeframes.FrameIn("Another Claude session sent a message:\n" + content)
+	if !ok || got != content || sock != "" {
+		t.Fatalf("FrameIn = %q, %q, %v; want the daemon frame with no reply socket", got, sock, ok)
+	}
+}

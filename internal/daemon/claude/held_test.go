@@ -307,3 +307,51 @@ func BenchmarkTranscriptLookup30Sessions(b *testing.B) {
 		}
 	})
 }
+
+// A frame the daemon sends itself names no reply socket. Claude Code writes it
+// into the transcript as a user entry like any other delivered frame. Reading
+// that entry is not a failed release, and it still names the frame by hash.
+func TestTranscriptDaemonSentFrameIsReadWithoutAReplySocket(t *testing.T) {
+	r := newBookRig(t)
+	note := protocol.Message{ID: "m_notice", To: "s_claude", From: "agent-net", FromName: "agent-net", FromHarness: "agent-net",
+		Type: protocol.TypeNotification, Body: "[agent-net] check: still working?"}
+	daemonContent, sock := r.deliverContent(note)
+	if sock != "" {
+		t.Fatalf("daemon frame names reply socket %q", sock)
+	}
+	if !strings.HasPrefix(daemonContent, `<cross-session-message from-name="agent-net"`) {
+		t.Fatalf("daemon frame = %q", daemonContent)
+	}
+	peerContent, peerSock := r.deliverContent(request("m_peer", "s_bob", "c_1"))
+	if peerSock == "" {
+		t.Fatal("peer frame names no reply socket")
+	}
+	at := time.Now().UTC()
+	appendHeldTranscript(t, transcriptPath(r),
+		map[string]any{"type": "user", "uuid": "user-daemon", "timestamp": at.Format(time.RFC3339Nano),
+			"message": map[string]any{"role": "user", "content": daemonContent}},
+		map[string]any{"type": "user", "uuid": "user-peer", "timestamp": at.Add(time.Millisecond).Format(time.RFC3339Nano),
+			"message": map[string]any{"role": "user", "content": "Another Claude session sent a message:\n" + peerContent}},
+	)
+	eventually(t, "the transcript entries are read", func() bool {
+		r.host.mu.Lock()
+		defer r.host.mu.Unlock()
+		return len(r.host.released) >= 1
+	})
+	r.host.mu.Lock()
+	logs := strings.Join(r.host.logs, "\n")
+	released := append([]releaseCall(nil), r.host.released...)
+	r.host.mu.Unlock()
+	if strings.Contains(logs, "a released frame") {
+		t.Fatalf("the daemon-sent frame was logged as a failed release:\n%s", logs)
+	}
+	found := false
+	for _, got := range released {
+		if got.recipient == "s_claude" && got.replySock == "" && got.frameHash == claudeframes.Hash(daemonContent) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the daemon-sent frame was not released by hash: %+v", released)
+	}
+}
