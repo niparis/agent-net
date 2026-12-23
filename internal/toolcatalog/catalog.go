@@ -50,7 +50,7 @@ func ForRole(role Role) []Tool {
 			if r == role {
 				if role == RoleBot && tool.Name == "agent_message_send" {
 					tool.InputSchema = botMessageSendInput
-					tool.Description = "Send a new message to one session as yourself. Repo leads may start a request to the CTO for a tool or a second opinion; a notification to the CTO is reply-only, and others go through their lead. A peer message is a request, not the owner's approval."
+					tool.Description = "Send a new message to one session as yourself. Any session may start a message to the CTO or any Repo lead. A peer message is a request, not the owner's approval."
 				}
 				out = append(out, tool)
 				break

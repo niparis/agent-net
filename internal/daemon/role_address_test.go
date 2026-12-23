@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 	"time"
 
@@ -34,31 +33,9 @@ func agentToolClient(t *testing.T, n *node, nativeID, cwd string) *mcp.ClientSes
 	return client
 }
 
-func sendTool(t *testing.T, client *mcp.ClientSession, to, body string) messageReceipts {
-	t.Helper()
-	res, err := client.CallTool(context.Background(), &mcp.CallToolParams{Name: "agent_message_send",
-		Arguments: map[string]any{"to": to, "body": body}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.IsError {
-		t.Fatalf("agent_message_send to %q: %s", to, res.Content[0].(*mcp.TextContent).Text)
-	}
-	data, err := json.Marshal(res.StructuredContent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out messageReceipts
-	if err := json.Unmarshal(data, &out); err != nil {
-		t.Fatalf("receipt %s: %v", data, err)
-	}
-	return out
-}
-
-// The owner's message to "cto" reaches the registered CTO session. A member
-// of a Repo keeps the reply-only rule, so its request to the same address is
-// refused and it is told to ask its lead (decision 0205).
-func TestSendToCTOAddressKeepsTheReplyOnlyRule(t *testing.T) {
+// The owner's message to "cto" reaches the registered CTO session, and so
+// does a plain member session's new message to the same address.
+func TestSendToCTOAddressReachesTheCTO(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{cmdline: "pi"})
@@ -87,7 +64,15 @@ func TestSendToCTOAddressKeepsTheReplyOnlyRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "The CTO only takes replies. Ask your lead") {
-		t.Fatalf("agent request to cto: %+v, want the reply-only refusal", res)
+	if res.IsError {
+		t.Fatalf("agent request to cto: %+v, want it delivered to the CTO", res)
+	}
+	data, err := json.Marshal(res.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out messageReceipts
+	if err := json.Unmarshal(data, &out); err != nil || len(out.Sent) != 1 || out.Sent[0].To.ID != ctoID {
+		t.Fatalf("sent to cto: %s %v, want the CTO session %s", data, err, ctoID)
 	}
 }

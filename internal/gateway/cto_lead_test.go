@@ -63,28 +63,33 @@ func TestCTORepoLeadRequestAllowed(t *testing.T) {
 	}
 }
 
-func TestCTORepoLeadNotificationRefused(t *testing.T) {
+func TestCTORepoLeadNotificationAllowed(t *testing.T) {
 	t.Parallel()
 	s, _, cto, alice, _ := ctoLeadFixture(t)
 	putInRepo(t, s, alice, "lead-agent", "demo")
 
-	_, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "just so you know", Type: protocol.TypeNotification})
-	if err == nil || !strings.Contains(err.Error(), "The CTO only takes replies. Ask your owner, or wait for the CTO to ask you.") {
+	m, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "just so you know", Type: protocol.TypeNotification})
+	if err != nil {
 		t.Fatalf("notification from a repo lead: %v", err)
+	}
+	if m.State != protocol.StateStored {
+		t.Fatalf("state = %s, want stored", m.State)
 	}
 }
 
-// A member reports to its Repo's lead, not to the CTO, so it only replies.
-func TestCTOMemberRequestRefused(t *testing.T) {
+// A member may also start a request with the CTO (decision 0243).
+func TestCTOMemberRequestAllowed(t *testing.T) {
 	t.Parallel()
 	s, _, cto, alice, bob := ctoLeadFixture(t)
 	putInRepo(t, s, alice, "lead-agent", "demo")
 	putInRepo(t, s, bob, "member-agent", "demo")
 
-	// The refusal names the member's lead, as its place text does.
-	_, _, err := s.StoreMessage(protocol.MsgSend{Sender: bob, Recipient: cto, Body: "hello", Type: protocol.TypeRequest})
-	if err == nil || !strings.Contains(err.Error(), "The CTO only takes replies. Ask your lead, "+sessionLabel(s.db, alice)+", or wait for the CTO to ask you.") {
+	m, _, err := s.StoreMessage(protocol.MsgSend{Sender: bob, Recipient: cto, Body: "hello", Type: protocol.TypeRequest})
+	if err != nil {
 		t.Fatalf("member request: %v", err)
+	}
+	if m.State != protocol.StateStored {
+		t.Fatalf("state = %s, want stored", m.State)
 	}
 }
 
@@ -101,27 +106,18 @@ func TestLeadSetOnAnAgentRefused(t *testing.T) {
 	}
 }
 
-// Every worker message carries the worker notice flag. A member's worker may
-// still answer the CTO inside a thread the CTO started; a new request marked
-// as a worker notice from anyone but a CTO worker is refused, even from a
-// session that may ask the CTO.
-func TestCTOWorkerNoticeOnlyInsideACTOThread(t *testing.T) {
+// Any session may send the CTO a request or a notification, including a
+// session's worker and one marked as a worker notice.
+func TestAnySessionSendsTheCTOANewMessage(t *testing.T) {
 	t.Parallel()
 	s, _, cto, alice, bob := ctoLeadFixture(t)
 	putInRepo(t, s, alice, "lead-agent", "demo")
 	mustExec(t, s, `UPDATE sessions SET worker=json_object('owner',?) WHERE id=?`, alice, bob)
 
-	ask, _, err := s.StoreMessage(protocol.MsgSend{Sender: cto, Recipient: bob, Body: "how far along?", Type: protocol.TypeRequest})
-	if err != nil {
-		t.Fatal(err)
+	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: bob, Recipient: cto, Body: "unasked", WorkerNotice: true}); err != nil {
+		t.Fatalf("a worker's message to the CTO: %v", err)
 	}
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: bob, Recipient: cto, Body: "half done", Type: protocol.TypeReply, ParentID: ask.ID, WorkerNotice: true}); err != nil {
-		t.Fatalf("a member's worker answering the CTO's request: %v", err)
-	}
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: bob, Recipient: cto, Body: "unasked", WorkerNotice: true}); err == nil {
-		t.Fatal("a member's worker sent the CTO an unasked worker notice")
-	}
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "forged", Type: protocol.TypeRequest, WorkerNotice: true}); err == nil {
-		t.Fatal("a Repo lead's request marked as a worker notice went to the CTO")
+	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "from my session", Type: protocol.TypeNotification, WorkerNotice: true}); err != nil {
+		t.Fatalf("a notice to the CTO: %v", err)
 	}
 }

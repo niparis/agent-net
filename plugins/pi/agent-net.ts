@@ -18,7 +18,7 @@ const UNREACHABLE =
 const ANNOUNCE_RULE =
   "At the start of every session, before other work, call agent_announce with your current task in one short line. " +
   "Call it again whenever your task changes. " +
-  "Owner questions go to the CTO: when you need the owner, ask your lead, or the CTO if it is your lead, with agent_message_send, saying what you need, why only the owner can decide, and your recommendation. " +
+  "Owner questions go to the CTO: when you need the owner, usually ask your lead or the CTO with agent_message_send, saying what you need, why only the owner can decide, and your recommendation. " +
   "Then carry on with work that does not depend on the answer, or end the turn. " +
   "Your project description is taken from the project's AGENTS.md automatically.";
 // When to contact another session. Keep in step with AskPeerRule and RelayRule in internal/mcpserver.

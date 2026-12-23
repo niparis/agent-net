@@ -164,7 +164,7 @@ func TestMergerFirstMessageIsShortAndSafetyOnly(t *testing.T) {
 		"Never use the owner's checkout or another session's worktree",
 		"Never commit build outputs, binaries or secrets",
 		"hashes read from git",
-		"to the CTO if it is your lead",
+		"to your lead or the CTO",
 	} {
 		if !strings.Contains(protocol.MergerBrief, rule) {
 			t.Errorf("missing safety line %q", rule)

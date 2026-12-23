@@ -16,7 +16,7 @@ import (
 
 // OverrideNeedsOwner is the one line that refuses a start with selection
 // fields and no matching owner words.
-const OverrideNeedsOwner = "model choice needs the owner: ask your lead, or the CTO if it is your lead, then start again with owner_words quoting what he typed"
+const OverrideNeedsOwner = "model choice needs the owner: ask your lead or the CTO, then start again with owner_words quoting what he typed"
 
 // How a start with selection fields went ahead, in WorkerStartResult.SelectionPath.
 const (

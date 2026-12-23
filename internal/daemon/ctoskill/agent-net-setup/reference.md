@@ -29,15 +29,15 @@ The defaults above come from the network settings, so they change with them.
 
 ## Leads and the tree
 
-The repo lead is the repo's owner agent unless `lead_set` names another. `lead_session` pins one session. A message from outside to a non-lead session is redirected to a live session of the lead agent; `repo:X` addresses the lead.
+The repo lead is the repo's owner agent unless `lead_set` names another. `lead_session` pins one session. A message goes to the session it addresses; `repo:X` addresses the lead.
 
-The org tree is a three-level pyramid, computed from the Repo leads (decision 0205): the CTO under `owner`, each Repo lead under the CTO, and every other session of a Repo under its lead. A worker sits under the session that started it. A session whose lead is the CTO may start a request with the CTO. `reports_to` edges are labels only. `started_by` says `agent-net` or `owner`.
+The org tree is a three-level pyramid, computed from the Repo leads (decision 0205): the CTO under `owner`, each Repo lead under the CTO, and every other session of a Repo under its lead. A worker sits under the session that started it. Any session may start a message to the CTO or any Repo lead (decision 0243). `reports_to` edges are labels only. `started_by` says `agent-net` or `owner`.
 
 ## Delegation and workers
 
 The permission level of workers started in a project is the repo setting `workers.sandbox_level`: sandboxed.
 
-A worker start leaves harness, model, provider, effort and machine empty to let the picker choose. Naming one needs the owner's words in `owner_words`, or the start is refused: ask your lead, or the CTO if it is your lead, then start again quoting what the owner typed. The difficulty is judged automatically. `isolation` is `worktree` or `none`; `none` is for read-only or non-code work. `fixes` names a shipped change this work fixes with `fixes_severity` from 1 to 4, `continue` names an ended worker to continue, and `base` names a local branch or a remote branch such as `origin/main`; remote branches are fetched before the worker starts. Worker harnesses: opencode, claude, pi, codex, agy.
+A worker start leaves harness, model, provider, effort and machine empty to let the picker choose. Naming one needs the owner's words in `owner_words`, or the start is refused: ask your lead or the CTO, then start again quoting what the owner typed. The difficulty is judged automatically. `isolation` is `worktree` or `none`; `none` is for read-only or non-code work. `fixes` names a shipped change this work fixes with `fixes_severity` from 1 to 4, `continue` names an ended worker to continue, and `base` names a local branch or a remote branch such as `origin/main`; remote branches are fetched before the worker starts. Worker harnesses: opencode, claude, pi, codex, agy.
 
 ## Worker profiles
 
@@ -139,7 +139,7 @@ Fields: `purpose`. A value holds at most 2048 bytes. A charter is public to ever
 
 ## Permissions, tools and the rest
 
-- `cto_op` method `permission_apply` grants Claude Code permission rules or folder trust with the owner's words in `owner_words`. An agent that needs a permission asks its lead, or the CTO if it is its lead, with a message; nothing is stored for later.
+- `cto_op` method `permission_apply` grants Claude Code permission rules or folder trust with the owner's words in `owner_words`. An agent that needs a permission asks its lead or the CTO with a message; nothing is stored for later.
 - `loop_resume` restarts a paused loop by its node id on the owner's words.
 - `session_change` action `trust` for a folder, and `mcp_servers` to approve or disable a folder's `.mcp.json` servers. Shared MCP servers use `mcp_change`.
 - Role models are settings: `cto.models` and `merger.models`. Each is an ordered list of candidates, one per line as harness, provider, model and effort; the first one that can run now is used.
