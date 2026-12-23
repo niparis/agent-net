@@ -124,16 +124,13 @@ func (s *state) saveWorker(w workerRow) error {
 }
 
 func (s *state) cleanupWorktrees(project string) ([]cleanupWorktree, error) {
-	return querySlice(s.db, `SELECT worker_id,project,path,branch,ended_at,harness,retain_until,dirty_logged_at,retain_head FROM cleanup_worktrees WHERE project=?`, func(scan func(...any) error) (cleanupWorktree, error) {
+	return querySlice(s.db, `SELECT worker_id,project,path,branch,ended_at,harness,dirty_logged_at FROM cleanup_worktrees WHERE project=?`, func(scan func(...any) error) (cleanupWorktree, error) {
 		var w cleanupWorktree
-		var ended, retain, dirty int64
-		if err := scan(&w.ID, &w.Project, &w.Path, &w.Branch, &ended, &w.Harness, &retain, &dirty, &w.RetainHead); err != nil {
+		var ended, dirty int64
+		if err := scan(&w.ID, &w.Project, &w.Path, &w.Branch, &ended, &w.Harness, &dirty); err != nil {
 			return cleanupWorktree{}, err
 		}
 		w.EndedAt = time.Unix(0, ended)
-		if retain != 0 {
-			w.RetainUntil = time.Unix(0, retain)
-		}
 		if dirty != 0 {
 			w.DirtyLoggedAt = time.Unix(0, dirty)
 		}

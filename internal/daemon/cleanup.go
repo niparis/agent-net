@@ -225,12 +225,6 @@ func (d *Daemon) cleanupProjects(ctx context.Context) {
 				}
 				continue
 			}
-			if err := d.cleanupPrepareContained(ctx, p.Name, &ready[i]); err != nil {
-				if d.log != nil {
-					d.Logf("worker.worktree_cleanup path=%q prepare_error=%v", ready[i].Path, err)
-				}
-				continue
-			}
 			if err := d.cleanupWorktree(ctx, ready[i], now); err != nil && d.log != nil {
 				if d.shouldLogWorktreeError(ready[i].Path, err.Error(), now) {
 					d.Logf("worker.worktree_cleanup path=%q error=%v", ready[i].Path, err)
@@ -245,13 +239,12 @@ type worktreeErrKey struct {
 }
 
 type cleanupWorktree struct {
-	ID, Project, Path, Branch, Harness, DefaultBranch  string
-	EndedAt, ChangeEndedAt, RetainUntil, DirtyLoggedAt time.Time
-	ChangeState, MergedCommit, RetainHead              string
+	ID, Project, Path, Branch, Harness, DefaultBranch string
+	EndedAt, ChangeEndedAt, DirtyLoggedAt             time.Time
+	ChangeState, MergedCommit                         string
 	// ChangeHead is the branch head the change recorded. A merged change says
 	// nothing about commits made after it.
-	ChangeHead    string
-	ChangeChecked bool
+	ChangeHead string
 	// RemoteDefaultRef is the fetched origin/<default> ref for the project,
 	// resolved once per cleanup pass outside the cleanup locks.
 	RemoteDefaultRef string
@@ -259,11 +252,6 @@ type cleanupWorktree struct {
 	// outside the cleanup locks. Cleanup uses the proof only when the branch
 	// head still equals MergedHead.
 	MergedReason, MergedHead string
-	// ContainedIn and ContainedHead are the proof, computed outside the cleanup
-	// locks, that every commit of a closed change's branch is also on the
-	// branch of another open or merged change. Cleanup uses it only when the
-	// branch head still equals ContainedHead.
-	ContainedIn, ContainedHead string
 	// DefaultRefSHA and RemoteRefSHA are the commits the project's default refs
 	// held when the pass started. cleanupProjects resolves them once per
 	// project, outside the cleanup locks.
@@ -464,9 +452,6 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 			return nil
 		}
 	}
-	if w.RetainHead != "" && head != w.RetainHead {
-		return nil
-	}
 	defaultBranch := w.DefaultBranch
 	if defaultBranch == "" {
 		defaultBranch = cleanupDefaultBranch(ctx, w.Project, "")
@@ -482,17 +467,10 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 	if err != nil {
 		return err
 	}
+	// Only work that is merged frees its folder, and its branch with it. A
+	// folder is never freed on a timer: until the work merges it may be all
+	// there is of it.
 	reason := "merged"
-	// closedSafe marks a closed change whose commits are all kept elsewhere, so
-	// its branch can go with its worktree.
-	closedSafe := false
-	// folderOnly frees the folder and leaves the branch, with no later
-	// deletion: the branch may hold the only copy of the commits.
-	folderOnly := false
-	if w.ChangeState != "" && w.ChangeState != protocol.ChangeMerged && w.ChangeState != protocol.ChangeDone && w.ChangeState != protocol.ChangeStopped {
-		return nil
-	}
-	retainUntil := w.RetainUntil
 	if w.ChangeState != "" {
 		switch w.ChangeState {
 		case protocol.ChangeMerged, protocol.ChangeDone:
@@ -512,8 +490,6 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 			if w.ChangeHead != "" && w.ChangeHead != head && !cleanupOnAny(ctx, w.Project, head, defaults) {
 				return nil
 			}
-			// Disregard deadlines saved by an older cleanup pass.
-			retainUntil = time.Time{}
 		case protocol.ChangeStopped:
 			if w.ChangeEndedAt.IsZero() {
 				return nil
@@ -523,64 +499,23 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 				// A closed change whose work reached the default branch another
 				// way (the merger lands a train, a later change supersedes it)
 				// holds nothing: free it like a merged one.
-				reason, closedSafe, retainUntil = "closed-merged", true, time.Time{}
+				reason = "closed-merged"
 			case w.MergedReason != "" && w.MergedHead == head:
-				reason, closedSafe, retainUntil = "closed-"+w.MergedReason, true, time.Time{}
-			case w.ContainedIn != "" && w.ContainedHead == head && now.Sub(w.ChangeEndedAt) > 3*24*time.Hour:
-				// Every commit is on the branch of another open or merged
-				// change, so deleting this branch loses nothing.
-				reason, closedSafe, retainUntil = "closed-contained", true, time.Time{}
+				reason = "closed-" + w.MergedReason
 			default:
-				if now.Sub(w.ChangeEndedAt) <= 3*24*time.Hour {
-					return nil
-				}
-				reason = "closed"
-				if deadline := w.ChangeEndedAt.Add(30 * 24 * time.Hour); deadline.After(retainUntil) {
-					retainUntil = deadline
-				}
+				return nil
 			}
 		default:
 			return nil
 		}
-	} else if retainUntil.IsZero() && unique != "" {
+	} else if unique != "" {
 		// The merged-elsewhere proof was computed outside the cleanup locks.
 		// Use it only for the branch head it was made for; a branch that moved
 		// waits for the next pass.
-		if w.MergedHead == "" || head != w.MergedHead {
+		if w.MergedHead == "" || head != w.MergedHead || w.MergedReason == "" {
 			return nil
 		}
-		if w.MergedReason != "" {
-			reason = w.MergedReason
-		} else {
-			if !w.ChangeChecked {
-				return nil
-			}
-			// No proof that the work landed. Only the folder goes, never the
-			// branch, so no commit is lost: the branch keeps them. A branch
-			// that another ref already holds (a push, another branch) frees
-			// its folder after three days, as a closed change does; one that
-			// only this branch holds waits 14 days.
-			wait := 14 * 24 * time.Hour
-			others, err := gitOut(ctx, w.Project, "for-each-ref", "--format=%(refname)", "--contains", head, "refs/heads/", "refs/remotes/")
-			if err != nil {
-				return err
-			}
-			for _, ref := range strings.Split(others, "\n") {
-				if ref != "" && ref != branchRef {
-					wait = 3 * 24 * time.Hour
-					break
-				}
-			}
-			if now.Sub(w.EndedAt) <= wait {
-				return nil
-			}
-			reason, folderOnly = "stale", true
-		}
-	}
-	if !retainUntil.IsZero() && d.st != nil {
-		if _, err := d.st.db.Exec(`UPDATE cleanup_worktrees SET retain_until=?,retain_head=? WHERE worker_id=? AND ended_at=?`, retainUntil.UnixNano(), head, w.ID, w.EndedAt.UnixNano()); err != nil {
-			return err
-		}
+		reason = w.MergedReason
 	}
 	var size int64
 	_ = filepath.WalkDir(w.Path, func(_ string, e os.DirEntry, err error) error {
@@ -597,6 +532,10 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		return err
 	}
 	if !missing {
+		// A directory that nobody may read or write (a tool's data folder) makes
+		// git give up half way, and the next try then fails for another reason.
+		// Open every directory first.
+		makeWritable(w.Path)
 		// --force because the dirty check let untracked build output through.
 		// It does not override a lock.
 		if _, err := gitOut(ctx, w.Project, "worktree", "remove", "--force", w.Path); err != nil {
@@ -631,18 +570,6 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 	}
 	if !missing && d.log != nil {
 		d.Logf("worker.worktree_cleanup path=%q branch=%q reason=%s freed=%d", w.Path, w.Branch, reason, size)
-	}
-	if folderOnly {
-		// The branch is not this ledger's to remove any more.
-		if d.st != nil {
-			if _, err := d.st.db.Exec(`DELETE FROM cleanup_worktrees WHERE worker_id=? AND ended_at=?`, w.ID, w.EndedAt.UnixNano()); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	if (w.ChangeState == protocol.ChangeStopped && !closedSafe) || (!retainUntil.IsZero() && now.Before(retainUntil)) {
-		return nil
 	}
 	// A start may have taken this branch as its base while the worktree went.
 	if ok, err := d.cleanupClaim(w, false); err != nil || !ok {
@@ -818,8 +745,8 @@ func cleanupDefaultBranch(ctx context.Context, dir, configured string) string {
 }
 
 // cleanupWantsProof reports whether cleanup may need a merged-elsewhere proof
-// for the row: a branch with no delivery change that is not already waiting on
-// a retention deadline, or a branch whose change was closed. A closed change
+// for the row: a branch with no delivery change, or a branch whose change was
+// closed. A closed change
 // can hold a branch that landed on the default branch under another change.
 func cleanupWantsProof(w *cleanupWorktree) bool {
 	if w.DefaultBranch == "" {
@@ -827,7 +754,7 @@ func cleanupWantsProof(w *cleanupWorktree) bool {
 	}
 	switch w.ChangeState {
 	case "":
-		return w.RetainUntil.IsZero()
+		return true
 	case protocol.ChangeStopped:
 		return true
 	}
@@ -1226,55 +1153,6 @@ func cleanupMergeTreeConflict(err error) bool {
 	return errors.As(err, &exit) && exit.ExitCode() == 1
 }
 
-// cleanupContainedMaxRefs bounds how many branches that contain a closed
-// change's head are looked up at the gateway.
-const cleanupContainedMaxRefs = 10
-
-// cleanupPrepareContained records, outside the cleanup locks, whether the
-// commits of a closed change are all on the branch of another open or merged
-// change. It asks git for the other branches that contain the head, then asks
-// the gateway whether one of them belongs to a live change. Rows that are not
-// closed, or that the default branch already holds, are left alone.
-func (d *Daemon) cleanupPrepareContained(ctx context.Context, project string, w *cleanupWorktree) error {
-	if w.ChangeState != protocol.ChangeStopped || w.DefaultBranch == "" || w.MergedReason != "" {
-		return nil
-	}
-	branchRef := "refs/heads/" + w.Branch
-	head, err := gitOut(ctx, w.Project, "rev-parse", "--verify", branchRef+"^{commit}")
-	if err != nil {
-		return nil
-	}
-	refs, err := gitOut(ctx, w.Project, "for-each-ref", "--format=%(refname)", "--contains", head, "refs/heads/")
-	if err != nil {
-		return err
-	}
-	checked := 0
-	for _, ref := range strings.Split(refs, "\n") {
-		other, ok := strings.CutPrefix(ref, "refs/heads/")
-		if !ok || other == w.Branch || other == w.DefaultBranch {
-			continue
-		}
-		if checked++; checked > cleanupContainedMaxRefs {
-			break
-		}
-		q := protocol.ChangeListRequest{Project: project, Branch: other, Limit: 10}
-		var page protocol.ChangeListResult
-		if err := d.deliveryCall(ctx, protocol.FrameChangeList, q, &page); err != nil {
-			return err
-		}
-		if page.Branch != other {
-			return fmt.Errorf("gateway does not support branch lookup")
-		}
-		for _, c := range page.Changes {
-			if c.Change.Branch == other && c.Change.ID != "" && c.Change.State != protocol.ChangeStopped {
-				w.ContainedIn, w.ContainedHead = c.Change.ID, head
-				return nil
-			}
-		}
-	}
-	return nil
-}
-
 // cleanupChange finds every change that has used the branch. Multiple matches
 // are kept until all references can be resolved safely.
 func (d *Daemon) cleanupChange(ctx context.Context, project string, w *cleanupWorktree) error {
@@ -1286,7 +1164,6 @@ func (d *Daemon) cleanupChange(ctx context.Context, project string, w *cleanupWo
 	if page.Branch != w.Branch {
 		return fmt.Errorf("gateway does not support branch lookup")
 	}
-	w.ChangeChecked = true
 	if page.Next != "" {
 		w.ChangeState = protocol.ChangeOpen
 		return nil

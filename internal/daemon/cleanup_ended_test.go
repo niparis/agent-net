@@ -232,22 +232,15 @@ func cleanupGoneBranch(t *testing.T, repo, branch string) {
 	}
 }
 
-// A worker with no change whose branch is on a remote or another branch keeps
-// nothing in its folder that the branch does not keep. The folder goes after
-// the three days a closed change also waits; the branch stays. Commits on no
-// other ref wait 14 days, and then only the folder goes: the branch is the
-// only copy.
-func TestCleanupNoChangeFreesFolderKeepsBranch(t *testing.T) {
+// A worker with no change keeps its folder and its branch while nothing proves
+// that its work landed, however old it is and whether or not it was pushed.
+func TestCleanupNoChangeKeepsUnmergedWork(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		pushed     bool
-		age        time.Duration
-		wantFolder bool // folder removed
+		name   string
+		pushed bool
 	}{
-		{"pushed, ended an hour ago", true, time.Hour, false},
-		{"pushed, ended four days ago", true, 4 * 24 * time.Hour, true},
-		{"unpushed, ended four days ago", false, 4 * 24 * time.Hour, false},
-		{"unpushed, ended fifteen days ago", false, 15 * 24 * time.Hour, true},
+		{"pushed", true},
+		{"not pushed", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo, _, _ := cleanupRemoteRepo(t, "project")
@@ -258,15 +251,9 @@ func TestCleanupNoChangeFreesFolderKeepsBranch(t *testing.T) {
 				gitIn(t, repo, "push", "-q", "origin", "agent-net/w_nochange")
 			}
 			w := cleanupCandidate("w_nochange", repo, dir)
-			w.EndedAt = time.Now().Add(-tc.age)
+			w.EndedAt = time.Now().Add(-60 * 24 * time.Hour)
 			cleanupRun(t, state, w)
-			_, err := os.Stat(dir)
-			if removed := os.IsNotExist(err); removed != tc.wantFolder {
-				t.Fatalf("folder removed=%v want %v (%v)", removed, tc.wantFolder, err)
-			}
-			if _, err := gitOut(context.Background(), repo, "show-ref", "--verify", "refs/heads/agent-net/w_nochange"); err != nil {
-				t.Fatalf("branch with unique commits removed: %v", err)
-			}
+			cleanupKept(t, dir, "agent-net/w_nochange", repo)
 		})
 	}
 }

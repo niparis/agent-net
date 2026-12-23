@@ -142,25 +142,33 @@ func (d *Daemon) deleteWorkerHarnessSession(ctx context.Context, r workerRow) er
 	return nil
 }
 
-// removeWorkerFolder removes one worker's private folder. Go writes its module
-// cache read-only, and a file can only be unlinked with write permission on the
-// folder that holds it, so make each folder writable first. A walk does not
-// follow symlinks, so nothing outside the folder is changed.
+// removeWorkerFolder removes one worker's private folder, or any folder that
+// the daemon made for a worker.
 func removeWorkerFolder(dir string) error {
+	makeWritable(dir)
+	// The removal reports the real reason, including a folder that could not
+	// be made writable.
+	return os.RemoveAll(dir)
+}
+
+// makeWritable gives the owner full access to every directory under dir. Go
+// writes its module cache read-only, and a tool can leave a directory such as
+// caddy's data folder with no read bit. A file can only be unlinked with write
+// permission on the folder that holds it, and a folder can only be listed with
+// read permission, so one such directory makes every later removal fail for
+// ever. A walk does not follow symlinks, so nothing outside dir is changed.
+func makeWritable(dir string) {
 	_ = filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
 		if err != nil || !e.IsDir() {
 			return nil
 		}
 		info, err := e.Info()
-		if err != nil || info.Mode().Perm()&0o200 != 0 {
+		if err != nil || info.Mode().Perm()&0o700 == 0o700 {
 			return nil
 		}
-		_ = os.Chmod(path, info.Mode().Perm()|0o200)
+		_ = os.Chmod(path, info.Mode().Perm()|0o700)
 		return nil
 	})
-	// The removal reports the real reason, including a folder that could not
-	// be made writable.
-	return os.RemoveAll(dir)
 }
 
 // folderBytes counts the regular files under dir. Shared harness database free

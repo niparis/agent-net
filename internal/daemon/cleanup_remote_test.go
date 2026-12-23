@@ -65,7 +65,7 @@ func cleanupCommit(t *testing.T, dir, name, content string) string {
 // case of a project that does not use the delivery pipeline.
 func cleanupCandidate(id, repo, dir string) cleanupWorktree {
 	return cleanupWorktree{ID: id, Project: repo, Path: dir, Branch: "agent-net/" + id,
-		EndedAt: time.Now(), ChangeChecked: true}
+		EndedAt: time.Now()}
 }
 
 func cleanupRun(t *testing.T, state string, w cleanupWorktree) string {

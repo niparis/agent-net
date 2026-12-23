@@ -1,0 +1,42 @@
+# 0245 - Only merged work frees a worker folder
+
+Date: 2026-12-23
+Status: Accepted. Replaces the closed-change and no-change waits of the worker
+cleanup.
+
+## Problem
+
+The cleanup of ended worker worktrees freed a folder in four ways: at once when
+its work merged, after three days when its change was closed (up to 30 days
+through a retention deadline), after three days when its commits were also on
+another branch, and after 14 days when only the worker branch held them. Each
+way needed its own timer, proof and tests. They also did not free disk fast
+enough: on 2026-12-23 the worktrees folder held 103 folders of 0.7 to 3 GB and
+filled the disk to 95%.
+
+A separate bug: a worker's `tmp` held a directory with no read bit (caddy's
+data folder). The removal of the worker's private folder failed on it, and the
+daemon retried every 10 minutes for ever. Git's removal of a worktree fails the
+same way.
+
+## Decision
+
+1. **Merged work frees the folder, and nothing else does.** When a worker's
+   change is merged or done, or the worker's branch is already on the default
+   branch (a closed change whose work landed another way included), the cleanup
+   removes the folder and the branch, as before.
+2. **No timers.** The three-day closed wait, the 30-day retention deadline
+   (`retain_until`, `retain_head`), the check for another change that holds the
+   commits, and the 3-day and 14-day waits of a branch with no change are
+   deleted, not made settings. A closed, open or unproven worker keeps its
+   folder and its branch. The columns stay in the table, because migrations
+   are append-only, and nothing reads them.
+3. **Removal opens read-only directories first.** Before git removes a worktree
+   and before the daemon removes a worker's private folder, every directory
+   inside gets owner read, write and search access, so one locked directory
+   cannot make a removal fail for ever.
+
+## Not changed
+
+When a branch is deleted, the dirty-folder check and its daily log line, the
+change pipeline and worker placement.
