@@ -333,33 +333,39 @@ func workerFolderStuck(err error, blocked bool) bool {
 	return blocked && errors.Is(err, fs.ErrPermission)
 }
 
-// foreignOwner returns the first path under dir that another user owns. It
-// runs before the removal, because a failed removal may already have deleted
-// the entries it could reach.
-func (d *Daemon) foreignOwner(dir string) (path string, uid int, found bool) {
+// folderUsage counts the regular files under dir, as folderBytes does, and in
+// the same walk finds the first path under dir that another user owns. It runs
+// before the removal: a path another user owns, and the folders above it, can
+// survive a failed removal, but the removal may also delete entries that the
+// daemon's user can reach, so the owner must be read first.
+func (d *Daemon) folderUsage(dir string) (size int64, foreign string, owner int, found bool) {
 	me := os.Getuid()
 	_ = filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
 		if e == nil {
 			return nil
 		}
-		if owner, ok := d.pathOwner(p, e); ok && owner != me {
-			path, uid, found = p, owner, true
-			return filepath.SkipAll
+		info, err := e.Info()
+		if err != nil {
+			return nil
+		}
+		if e.Type().IsRegular() {
+			size += info.Size()
+		}
+		if !found {
+			if uid, ok := d.pathOwner(p, info); ok && uid != me {
+				foreign, owner, found = p, uid, true
+			}
 		}
 		return nil
 	})
-	return path, uid, found
+	return size, foreign, owner, found
 }
 
-// pathOwner is the uid that owns a path. It reads the entry without following
-// a link, so a link does not name its target's owner.
-func (d *Daemon) pathOwner(path string, e fs.DirEntry) (int, bool) {
+// pathOwner is the uid that owns a path. The info is read without following a
+// link, so a link does not name its target's owner.
+func (d *Daemon) pathOwner(path string, info fs.FileInfo) (int, bool) {
 	if d.cfg.testPathOwner != nil {
 		return d.cfg.testPathOwner(path)
-	}
-	info, err := e.Info()
-	if err != nil {
-		return 0, false
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {

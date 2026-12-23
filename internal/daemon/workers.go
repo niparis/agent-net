@@ -1669,8 +1669,7 @@ func (d *Daemon) dropWorkerRow(r workerRow) bool {
 		return true
 	}
 	path := filepath.Join(d.cfg.StateDir, "workers", r.ID)
-	size := folderBytes(path)
-	blocker, blockerUID, blocked := d.foreignOwner(path)
+	size, blocker, blockerUID, blocked := d.folderUsage(path)
 	if err := removeWorkerFolder(path); err != nil {
 		if workerFolderStuck(err, blocked) {
 			// Only the other user can remove that path. Retrying each pass only
