@@ -11,8 +11,9 @@ import (
 )
 
 // liveModelTimeout bounds one live harness read. The daemon bounds each
-// harness probe itself; this is the outer answer limit.
-const liveModelTimeout = 40 * time.Second
+// harness probe itself with harnesses.ModelsTimeout; this leaves room for the
+// slow harness to finish and answer.
+const liveModelTimeout = 90 * time.Second
 
 // modelTestTimeout bounds one real test turn that a profile add may run.
 const modelTestTimeout = 100 * time.Second
@@ -39,12 +40,13 @@ type modelCacheEntry struct {
 func (c *Coordinator) LiveModels(ctx context.Context, node protocol.NodeView, harness, filter string) (protocol.ModelListResult, error) {
 	key := node.NodeID + "\x00" + strings.ToLower(harness)
 	c.modelMu.Lock()
-	if e, ok := c.modelCache[key]; ok && time.Since(e.at) < liveModelTTL {
-		out := e.result
-		c.modelMu.Unlock()
-		return filterModels(out, filter), nil
-	}
+	cached, haveCached := c.modelCache[key]
+	cachedOut := cached.result
+	cachedAt := cached.at
 	c.modelMu.Unlock()
+	if haveCached && time.Since(cachedAt) < liveModelTTL {
+		return filterModels(cachedOut, filter), nil
+	}
 
 	conn := c.conn(node.NodeID)
 	if conn == nil {
@@ -54,11 +56,17 @@ func (c *Coordinator) LiveModels(ctx context.Context, node protocol.NodeView, ha
 	defer cancel()
 	raw, err := conn(cctx, protocol.FrameNodeModels, protocol.ModelListRequest{Harness: harness})
 	if err != nil {
+		if haveCached && protocol.UnknownModelListText(err.Error()) {
+			return filterModels(cachedOut, filter), nil
+		}
 		return protocol.ModelListResult{}, fmt.Errorf("machine %s could not list its models live: %v", node.Hostname, err)
 	}
 	var out protocol.ModelListResult
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return protocol.ModelListResult{}, fmt.Errorf("machine %s answered with a bad live model list: %v", node.Hostname, err)
+	}
+	if liveListUnknown(out) && haveCached {
+		return filterModels(cachedOut, filter), nil
 	}
 	// A failed or empty read is never cached: the next call asks the machine
 	// again, so a login or quota that was just fixed is seen at once.
@@ -73,6 +81,20 @@ func (c *Coordinator) LiveModels(ctx context.Context, node protocol.NodeView, ha
 	return filterModels(out, filter), nil
 }
 
+// liveListUnknown reports whether the live answer has no usable list: no
+// rows, a killed or empty read, or a row marked unknown.
+func liveListUnknown(out protocol.ModelListResult) bool {
+	if len(out.Harnesses) == 0 {
+		return true
+	}
+	for _, h := range out.Harnesses {
+		if protocol.HarnessModelsUnknown(h) {
+			return true
+		}
+	}
+	return false
+}
+
 // cacheableModels reports whether a live answer may be reused. An answer with
 // an error or no models is a failed read, not a list.
 func cacheableModels(out protocol.ModelListResult) bool {
@@ -80,7 +102,7 @@ func cacheableModels(out protocol.ModelListResult) bool {
 		return false
 	}
 	for _, h := range out.Harnesses {
-		if h.Error != "" || len(h.Models) == 0 {
+		if h.Unknown || h.Error != "" || len(h.Models) == 0 {
 			return false
 		}
 	}

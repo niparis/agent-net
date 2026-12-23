@@ -119,6 +119,51 @@ func providerOf(id string) string {
 	return ""
 }
 
+// exactModelPartMatches finds the ids whose part after the provider slash is
+// the query's model part. When the query names a provider, only that provider
+// is considered. When the query names none, a provider preference that has
+// exact matches restricts the answer to those providers. The result keeps the
+// input order.
+func exactModelPartMatches(query string, models, providers []string) []string {
+	name := modelPart(query)
+	if name == "" {
+		return nil
+	}
+	provider := providerOf(query)
+	preferred := func(id string) bool {
+		if len(providers) == 0 {
+			return true
+		}
+		p := providerOf(id)
+		for _, want := range providers {
+			if strings.EqualFold(p, want) {
+				return true
+			}
+		}
+		return false
+	}
+	var out, listed []string
+	for _, m := range models {
+		if !strings.EqualFold(modelPart(m), name) {
+			continue
+		}
+		if provider != "" {
+			if strings.EqualFold(providerOf(m), provider) {
+				out = append(out, m)
+			}
+			continue
+		}
+		out = append(out, m)
+		if preferred(m) {
+			listed = append(listed, m)
+		}
+	}
+	if provider == "" && len(providers) > 0 && len(listed) > 0 {
+		return listed
+	}
+	return out
+}
+
 // ModelVendor is the vendor a model id names for display: the part before the
 // slash, or for a harness whose ids carry no provider part, the family in the
 // id. agy's ids are like that (decision 0049): gemini-* draws on Google,
@@ -237,15 +282,19 @@ func ResolveModelRankedQuota(query string, models []string, usage map[string]int
 	if len(toks) == 0 {
 		return ModelResolution{}, fmt.Errorf("model %q has no letters or digits", query)
 	}
-	var cands []string
-	for _, m := range models {
-		low := strings.ToLower(m)
-		ok := true
-		for _, t := range toks {
-			ok = ok && hasToken(low, t)
-		}
-		if ok {
-			cands = append(cands, m)
+	// An exact model part wins over longer names that merely contain it. The
+	// usual ranking below still chooses between several exact providers.
+	cands := exactModelPartMatches(query, models, providers)
+	if len(cands) == 0 {
+		for _, m := range models {
+			low := strings.ToLower(m)
+			ok := true
+			for _, t := range toks {
+				ok = ok && hasToken(low, t)
+			}
+			if ok {
+				cands = append(cands, m)
+			}
 		}
 	}
 	if len(cands) == 0 {

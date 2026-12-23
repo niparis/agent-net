@@ -194,6 +194,69 @@ func TestResolveModelListsFiveAtMost(t *testing.T) {
 	}
 }
 
+// A bare name that exactly matches the model part of one provider's id wins
+// over longer ids that merely start with it, even when the longer ids have
+// more usage behind them.
+func TestResolveModelPrefersExactModelPart(t *testing.T) {
+	models := []string{
+		"alibaba-token-plan/deepseek-v4.1-flash",
+		"alibaba-token-plan/deepseek-v4.1-flash-1017",
+		"opencode/deepseek-v4.1-flash-free",
+		"ollama-cloud/deepseek-v4.1-flash-1017",
+	}
+	usage := map[string]int{
+		"alibaba-token-plan/deepseek-v4.1-flash-1017": 64,
+		"opencode/deepseek-v4.1-flash-free":           12,
+		"ollama-cloud/deepseek-v4.1-flash-1017":       8,
+	}
+	got, err := ResolveModel("deepseek-v4.1-flash", models, usage, nil)
+	if err != nil || got != "alibaba-token-plan/deepseek-v4.1-flash" {
+		t.Fatalf("got %q, %v; want the exact model part entry", got, err)
+	}
+}
+
+// Several providers with the exact model part are a tie without a provider
+// preference; the longer prefix matches are not offered as answers.
+func TestResolveModelExactModelPartAmbiguousWithoutProvider(t *testing.T) {
+	models := []string{
+		"alibaba-token-plan/deepseek-v4.1-flash",
+		"alibaba-token-plan/deepseek-v4.1-flash-1017",
+		"opencode-go/deepseek-v4.1-flash",
+	}
+	_, err := ResolveModel("deepseek-v4.1-flash", models, nil, nil)
+	if err == nil {
+		t.Fatal("want an ambiguity error")
+	}
+	for _, want := range []string{"alibaba-token-plan/deepseek-v4.1-flash", "opencode-go/deepseek-v4.1-flash"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q: %v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "-1017") {
+		t.Errorf("longer prefix match listed as an exact tie: %v", err)
+	}
+}
+
+// The provider preference chooses between exact model-part matches even when a
+// longer model under another provider has more usage. A full provider/model id
+// always resolves exactly.
+func TestResolveModelExactModelPartWithProviderPreference(t *testing.T) {
+	models := []string{
+		"alibaba-token-plan/deepseek-v4.1-flash",
+		"alibaba-token-plan/deepseek-v4.1-flash-1017",
+		"opencode-go/deepseek-v4.1-flash",
+	}
+	usage := map[string]int{"alibaba-token-plan/deepseek-v4.1-flash-1017": 64}
+	got, err := ResolveModel("deepseek-v4.1-flash", models, usage, []string{"opencode-go"})
+	if err != nil || got != "opencode-go/deepseek-v4.1-flash" {
+		t.Fatalf("provider preference: %q, %v", got, err)
+	}
+	r, err := ResolveWorkerModelRankedQuota("opencode", "opencode-go/deepseek-v4.1-flash", models, nil, nil, nil, nil, nil)
+	if err != nil || r.Model != "opencode-go/deepseek-v4.1-flash" || !r.Exact {
+		t.Fatalf("full id: %+v, %v", r, err)
+	}
+}
+
 func TestNoticeEndsWithTheChecklist(t *testing.T) {
 	n := WorkerNotice{Status: StatusDone, Session: "s_1", Harness: "opencode", Project: "shop", Host: "h", Worktree: "/wt/w_1", Branch: "agent-net/w_1"}
 	body := FormatWorkerNotice(n, "I did it.")

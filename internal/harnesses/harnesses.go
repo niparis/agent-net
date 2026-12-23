@@ -29,7 +29,7 @@ var Names = []string{"claude", "opencode", "pi", "codex", "agy"}
 // Limits.
 const (
 	VersionTimeout = 5 * time.Second
-	ModelsTimeout  = 20 * time.Second
+	ModelsTimeout  = 60 * time.Second
 	ShellTimeout   = 3 * time.Second
 	MaxModels      = 2000
 	maxVersionLen  = 80

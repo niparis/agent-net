@@ -279,6 +279,7 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 			models []string
 		}
 		var lists []liveList
+		unknown := false
 		checkCtx, cancel := context.WithCancel(ctx)
 		if limit := c.profileCheckLimit(); limit > 0 {
 			cancel()
@@ -295,14 +296,30 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 		for _, node := range targets {
 			live, err := c.LiveModels(checkCtx, node, harness, "")
 			if err != nil {
+				if limit := c.profileCheckLimit(); limit > 0 && checkCtx.Err() != nil {
+					return nil, checkErr(err)
+				}
+				if protocol.UnknownModelListText(err.Error()) {
+					unknown = true
+					continue
+				}
 				return nil, checkErr(err)
 			}
 			if len(live.Harnesses) == 0 {
-				return nil, reject("machine %s did not answer with a live %s model list", node.Hostname, harness)
+				unknown = true
+				continue
 			}
 			listed := live.Harnesses[0]
 			if listed.Error != "" {
+				if protocol.HarnessModelsUnknown(listed) {
+					unknown = true
+					continue
+				}
 				return nil, reject("machine %s could not list %s models live: %s", node.Hostname, harness, listed.Error)
+			}
+			if len(listed.Models) == 0 {
+				unknown = true
+				continue
 			}
 			lists = append(lists, liveList{node: node, models: listed.Models})
 			used, err := c.deps.ModelUsage(node.NodeID, harness, protocol.ModelUsageDays*24*time.Hour)
@@ -345,10 +362,16 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 			}
 		}
 		if len(models) == 0 {
-			return nil, reject("no online machine lists models for %s", harness)
+			if !unknown {
+				return nil, reject("no online machine lists models for %s", harness)
+			}
+			// The live list is unknown on every target. Leave the exact
+			// model as written instead of refusing the profile change.
 		}
 		var resolved string
-		if harness == "agy" && effort != "" {
+		if len(models) == 0 {
+			resolved = model
+		} else if harness == "agy" && effort != "" {
 			id, err := protocol.ResolveAgyEffortModel(model, effort, models)
 			if err != nil {
 				return nil, reject("model: %v", err)

@@ -2,11 +2,13 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -27,6 +29,43 @@ func TestListModelsLiveCachesForFiveMinutes(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("harness listed %d times, want 1", calls.Load())
+	}
+}
+
+// A killed or empty live read is unknown, so the last good list is served
+// instead of an error. No sleep: the cache entry is aged directly.
+func TestListModelsLiveFallsBackToLastGoodList(t *testing.T) {
+	var calls atomic.Int32
+	var mode atomic.Int32
+	d := &Daemon{cfg: Config{ListModels: func(context.Context, string) ([]string, error) {
+		calls.Add(1)
+		switch mode.Load() {
+		case 1:
+			return nil, errors.New("opencode models: signal: killed")
+		case 2:
+			return []string{}, nil
+		}
+		return []string{"opencode-go/deepseek-v4.1-flash"}, nil
+	}}}
+	const model = "opencode-go/deepseek-v4.1-flash"
+	first := d.listModelsLive(context.Background(), "opencode", "")
+	if len(first.Harnesses) != 1 || len(first.Harnesses[0].Models) != 1 || first.Harnesses[0].Models[0] != model || first.Harnesses[0].Error != "" {
+		t.Fatalf("first read: %+v", first)
+	}
+	for _, m := range []int32{1, 2} {
+		d.modelMu.Lock()
+		e := d.modelCache["opencode"]
+		e.fetched = time.Now().Add(-2 * ModelListTTL)
+		d.modelCache["opencode"] = e
+		d.modelMu.Unlock()
+		mode.Store(m)
+		got := d.listModelsLive(context.Background(), "opencode", "")
+		if len(got.Harnesses) != 1 || len(got.Harnesses[0].Models) != 1 || got.Harnesses[0].Models[0] != model || got.Harnesses[0].Error != "" {
+			t.Fatalf("mode %d did not serve the last good list: %+v", m, got)
+		}
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("harness listed %d times, want 3", calls.Load())
 	}
 }
 
