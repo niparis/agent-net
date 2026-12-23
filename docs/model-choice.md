@@ -383,7 +383,7 @@ decisions [0103](decisions/0103-agent-net-records-late-defects.md) and
   `not_family` or machine on a worker start unless the owner's words back it: a
   quote (`owner_words`) that appears in what he typed in any session in the last
   three hours. Without a match the start is refused with one line that tells the
-  agent to ask its lead, or the CTO if the CTO is its lead. Nothing is held and no ask is filed.
+  agent to ask its lead or the CTO. Nothing is held and no ask is filed.
 - **Exception.** A caller whose role node holds admin scope over the project
   has the choice delegated (decision 0166). Its start goes ahead without owner
   words.

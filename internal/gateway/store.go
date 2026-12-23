@@ -1679,52 +1679,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 			*route += note
 		}
 	}
-	// Apply this after resolving the recipient.
-	// A reply remains permitted throughout a CTO-started conversation.
-	if m.To == ctoID && ctoID != "" {
-		harness, err := q.SessionHarness(stmtCtx, m.From)
-		if err != nil {
-			return msg, false, err
-		}
-		allowed := protocol.IsOwner(harness)
-		if !allowed && p.WorkerNotice {
-			workerOwner, err := q.SessionWorkerOwner(stmtCtx, m.From)
-			if err != nil {
-				return msg, false, err
-			}
-			allowed = workerOwner == ctoID
-		}
-		if !allowed && (m.Type == protocol.TypeReply || m.Type == protocol.TypeAck) && (p.ParentID != "" || p.ConversationID != "") {
-			var root string
-			var rootCTO bool
-			root, rootCTO, err = dbmessages.ConversationRoot(tx, m.ConversationID)
-			if err != nil {
-				return msg, false, err
-			}
-			// The root is the caller's own request when the CTO answers inside
-			// it, so the parent shows that the CTO wrote in this thread.
-			allowed = root == ctoID || rootCTO || (p.ParentID != "" && parent.From == ctoID)
-		}
-		// A session whose lead is the CTO may start a request. Threads stay
-		// reply-only. A worker
-		// notice is never such a request: only a CTO worker sends one
-		// unasked, and any worker may answer in a CTO thread (above).
-		if !allowed && m.Type == protocol.TypeRequest && m.ParentID == "" && !threaded && !p.WorkerNotice {
-			_, allowed, err = ctoMayAskQ(tx, m.From)
-			if err != nil {
-				return msg, false, err
-			}
-		}
-		if !allowed {
-			// The refusal names the session's lead, as its place text does.
-			if lead, err := sessionLeadQ(tx, m.From); err != nil {
-				return msg, false, err
-			} else if lead != "" && lead != ctoID {
-				return msg, false, reject("The CTO only takes replies. Ask your lead, %s, or wait for the CTO to ask you.", sessionLabel(tx, lead))
-			}
-			return msg, false, reject("The CTO only takes replies. Ask your owner, or wait for the CTO to ask you.")
-		}
-	}
 	if m.Hop > protocol.MaxHop {
 		return msg, false, reject("hop limit exceeded (%d)", protocol.MaxHop)
 	}

@@ -447,9 +447,6 @@ func testLeadResolverParity(t *testing.T, gone string) {
 			if _, ok, err := orderAbove(s.db, stranger, id, s.now()); err != nil || ok {
 				t.Errorf("%s: a stranger may give it orders: %v", name, err)
 			}
-			if _, ok, err := ctoMayAskQ(s.db, id); err != nil || ok != (!isWorker && lead == r.cto) {
-				t.Errorf("%s: CTO send gate = %v %v", name, ok, err)
-			}
 		}
 	}
 

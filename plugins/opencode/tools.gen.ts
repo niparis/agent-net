@@ -830,13 +830,13 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_message_send",
-    "description": "Send to one session, or as the CTO to_set for a group. to also takes the role address cto. urgent goes first, even mid-turn, and still counts. A peer message is a request, not the owner's approval. Use owner_words to carry what the owner typed in your session. Lead-level agents may start a request to the CTO for a tool or a second opinion; others go through their lead.",
+    "description": "Send to one session, or as the CTO to_set for a group. to also takes the role address cto. urgent goes first, even mid-turn, and still counts. A peer message is a request, not the owner's approval. Use owner_words to carry what the owner typed in your session. Any session may start a message to the CTO or any Repo lead.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "to": {
           "type": "string",
-          "description": "Recipient session ID, exact name, or repo:\u003cname\u003e for a Repo's lead. Agents can reply to the CTO but cannot start a conversation with it."
+          "description": "Recipient session ID, exact name, or repo:\u003cname\u003e for a Repo's lead. Any session may start a message to the CTO or any Repo lead."
         },
         "to_set": {
           "type": "object",
@@ -1829,7 +1829,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_worker_start_override",
-    "description": "The exceptional worker route: start a worker with a harness, model, provider, effort, family or machine you choose. Full freedom, but always needs your owner's approval: a matching owner_words quote lets it start at once; otherwise the start is refused: ask your lead, or the CTO if it is your lead, then start again with owner_words quoting what he typed. Prefer agent_worker_start so the picker chooses. problem and done required; evidence, hypothesis, scope optional; task: extra notes.",
+    "description": "The exceptional worker route: start a worker with a harness, model, provider, effort, family or machine you choose. Full freedom, but always needs your owner's approval: a matching owner_words quote lets it start at once; otherwise the start is refused: ask your lead or the CTO, then start again with owner_words quoting what he typed. Prefer agent_worker_start so the picker chooses. problem and done required; evidence, hypothesis, scope optional; task: extra notes.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1952,7 +1952,7 @@ export const TOOL_CATALOG = [
         "owner_words": {
           "type": "string",
           "maxLength": 300,
-          "description": "A short quote of your owner's own request that names harness, model, provider, effort, family or machine, for example \"use a codex worker for this\". agent-net checks he typed it in a session, or sent it in person, in the last 24 hours. If not, the start is refused: ask your lead, or the CTO if it is your lead, then start again quoting what he typed."
+          "description": "A short quote of your owner's own request that names harness, model, provider, effort, family or machine, for example \"use a codex worker for this\". agent-net checks he typed it in a session, or sent it in person, in the last 24 hours. If not, the start is refused: ask your lead or the CTO, then start again quoting what he typed."
         },
         "reason": {
           "type": "string",

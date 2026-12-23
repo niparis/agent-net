@@ -1,12 +1,12 @@
 package gateway
 
 import (
-	"github.com/niparis/agent-net/internal/protocol"
-	"strings"
 	"testing"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func TestCTOOnlyAcceptsReplies(t *testing.T) {
+func TestCTOAcceptsNewMessagesFromAnySession(t *testing.T) {
 	s, _ := newTestStore(t)
 	node, agent, _ := conversationFixture(t, s)
 	orchestrator, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "orchestrator", Name: "orchestrator"})
@@ -34,9 +34,13 @@ func TestCTOOnlyAcceptsReplies(t *testing.T) {
 	putInRepo(t, s, agent, "member-a", "demo")
 	putInRepo(t, s, orchestrator, "member-b", "demo")
 	for _, sender := range []string{agent, orchestrator, merger} {
-		_, _, err := s.StoreMessage(protocol.MsgSend{Sender: sender, Recipient: cto, Body: "hello"})
-		if err == nil || !strings.Contains(err.Error(), "The CTO only takes replies.") {
+		m, _, err := s.StoreMessage(protocol.MsgSend{Sender: sender, Recipient: cto, Body: "hello"})
+		if err != nil {
 			t.Errorf("new message from %s: %v", sender, err)
+			continue
+		}
+		if m.State != protocol.StateStored {
+			t.Errorf("new message from %s: state = %s, want stored", sender, m.State)
 		}
 	}
 	root, _, err := s.StoreMessage(protocol.MsgSend{Sender: cto, Recipient: agent, Body: "question", FromCTO: true})
@@ -47,8 +51,8 @@ func TestCTOOnlyAcceptsReplies(t *testing.T) {
 		{Sender: agent, Recipient: cto, Body: "threaded request", ParentID: root.ID, Type: protocol.TypeRequest},
 		{Sender: agent, Recipient: cto, Body: "threaded notice", ConversationID: root.ConversationID, Type: protocol.TypeNotification},
 	} {
-		if _, _, err = s.StoreMessage(request); err == nil || !strings.Contains(err.Error(), "The CTO only takes replies.") {
-			t.Errorf("threaded non-reply accepted: %v", err)
+		if _, _, err = s.StoreMessage(request); err != nil {
+			t.Errorf("threaded message to the CTO refused: %v", err)
 		}
 	}
 	first, _, err := s.StoreMessage(protocol.MsgSend{Sender: agent, Recipient: cto, Body: "answer", ParentID: root.ID})
@@ -64,7 +68,7 @@ func TestCTOOnlyAcceptsReplies(t *testing.T) {
 	}
 }
 
-func TestCTOOwnerAndWorkerNotice(t *testing.T) {
+func TestCTOOwnerAndWorkerMessages(t *testing.T) {
 	s, _ := newTestStore(t)
 	node, agent, _ := conversationFixture(t, s)
 	cto, err := s.RegisterCTOSession(node)
@@ -75,24 +79,25 @@ func TestCTOOwnerAndWorkerNotice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.SetEdge(protocol.Edge{From: "*", To: protocol.CTONodeName, Kind: "depends", Rule: "never"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err = s.StoreMessage(protocol.MsgSend{Sender: owner, Recipient: cto, Body: "owner"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err = s.StoreMessage(protocol.MsgSend{Sender: agent, Recipient: cto, Body: "forged notice", WorkerNotice: true}); err == nil {
-		t.Fatal("agent forged worker notice")
+	for _, send := range []protocol.MsgSend{
+		{Sender: owner, Recipient: cto, Body: "owner"},
+		{Sender: agent, Recipient: cto, Body: "notice", WorkerNotice: true},
+	} {
+		if _, _, err = s.StoreMessage(send); err != nil {
+			t.Errorf("%s to the CTO: %v", send.Body, err)
+		}
 	}
 	worker, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "worker", Worker: &protocol.WorkerInfo{ID: "w_test", Owner: cto}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = s.StoreMessage(protocol.MsgSend{Sender: worker, Recipient: cto, Body: "unsolicited worker message"}); err == nil {
-		t.Fatal("worker started a conversation")
-	}
-	if _, _, err = s.StoreMessage(protocol.MsgSend{Sender: worker, Recipient: cto, Body: "worker notice", WorkerNotice: true}); err != nil {
-		t.Fatal(err)
+	for _, send := range []protocol.MsgSend{
+		{Sender: worker, Recipient: cto, Body: "worker message"},
+		{Sender: worker, Recipient: cto, Body: "worker notice", WorkerNotice: true},
+	} {
+		if _, _, err = s.StoreMessage(send); err != nil {
+			t.Errorf("%s to the CTO: %v", send.Body, err)
+		}
 	}
 }
 
@@ -151,8 +156,8 @@ func TestCTOAnswerInCallerThreadCanBeReplied(t *testing.T) {
 	}
 }
 
-// Neither reply is in a thread the CTO wrote, so both stay refused and
-// nothing from the lead reaches the CTO.
+// Neither message answers a message from the CTO, so the general reply
+// checks refuse them and nothing from the lead reaches the CTO.
 func TestCTOReplyOutsideCTOThreadStaysRefused(t *testing.T) {
 	t.Parallel()
 	s, _, cto, alice, bob := ctoLeadFixture(t)

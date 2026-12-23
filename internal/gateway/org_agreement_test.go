@@ -8,9 +8,9 @@ import (
 )
 
 // Every reader of a session's lead gives the same answer (decision 0205): the
-// Sessions tree, sessionLeadQ, the place text, the CTO send gate, the hint
-// hook and owner-question routing, order rights, lead waits, the member loop
-// and message routing.
+// Sessions tree, sessionLeadQ, the place text, the hint hook and
+// owner-question routing, order rights, lead waits, the member loop and
+// message routing.
 func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
@@ -121,9 +121,6 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 			if !strings.Contains(text, "Your lead: "+sessionLabel(s.db, lead)+".") {
 				t.Errorf("%s: place text %q", name, text)
 			}
-		}
-		if _, ok, err := ctoMayAskQ(s.db, id); err != nil || ok != (lead == r.cto) {
-			t.Errorf("%s: CTO send gate ok=%v %v", name, ok, err)
 		}
 		// Owner-question routing reads the same lookup.
 		ask, asks, err := s.askLeadOf(id)

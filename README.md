@@ -71,7 +71,7 @@ Ranked by how much they set it apart:
 
 ### Your supervisor
 
-- **The CTO** runs the swarm on your instructions. Ask it in plain words to add a machine, write a charter, set a rule between two projects or start a worker. Every change it makes is logged, and most can be undone. It also takes the questions meant for you: a session asks its lead, the lead asks the CTO, and the CTO asks you in its chat.
+- **The CTO** runs the swarm on your instructions. Ask it in plain words to add a machine, write a charter, set a rule between two projects or start a worker. Every change it makes is logged, and most can be undone. It also takes the questions meant for you: a session asks its lead or the CTO, and the CTO asks you in its chat.
 
 It is yours to shape. You choose its harness, model and rules. For example, run the CTO in Claude Code on Opus with the charter rule "never remove a machine without asking me".
 
@@ -134,7 +134,7 @@ Example. The forge lead approves a deploy. A member asks the operator agent to d
 
 Now the agents work on their own, and you respond instead of prompting.
 
-- **The CTO** takes everything that needs you: irreversible actions, money, secrets, and choices only you can make. A session asks its lead, and the lead sends the question to the CTO as a message. The CTO answers what it can and asks you in its chat only what is yours to decide. *"Buy 2 TB of backup space? Recommended: yes."* Most asks bring a recommendation, so most answers are one line.
+- **The CTO** takes everything that needs you: irreversible actions, money, secrets, and choices only you can make. A session asks its lead or the CTO as a message. The CTO answers what it can and asks you in its chat only what is yours to decide. *"Buy 2 TB of backup space? Recommended: yes."* Most asks bring a recommendation, so most answers are one line.
 - **Your memory** keeps what you decide, so the swarm asks you less next time. Rules such as *"never deploy on Fridays"* live in the charters, and the notes your agents keep stay at the gateway.
 - **Agents can do what you can do.** Almost every control in the TUI has a matching tool for the CTO, so you can run the whole network by asking. Quote your own words and the change runs at once, with the words checked against what you typed ([decision 0165](docs/decisions/0165-cto-owner-words-are-approval.md)). The decisions that stay yours, it prepares but does not make.
 - **Stalls reach you once.** A busy session with no progress, or an idle one with a message stuck in delivery, is logged, and its lead or the CTO gets one message, not a stream of alerts. Every harness confirms a delivery when the message lands in the session.

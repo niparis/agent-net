@@ -22,4 +22,4 @@ Safety lines:
 - Never use the owner's checkout or another session's worktree.
 - Never commit build outputs, binaries or secrets.
 - Report every step with hashes read from git.
-- If you need the owner's decision, send one request with agent_message_send to your lead, or to the CTO if it is your lead, with your recommendation, and keep working on everything that does not depend on it.`
+- If you need the owner's decision, send one request with agent_message_send to your lead or the CTO, with your recommendation, and keep working on everything that does not depend on it.`
