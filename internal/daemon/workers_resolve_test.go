@@ -62,8 +62,33 @@ func TestWorkerSeenOnlyFoldersStayAmbiguous(t *testing.T) {
 // registered folder with the same name exists.
 func TestWorkerEmptyProjectUsesTheCallersFolderExactly(t *testing.T) {
 	t.Parallel()
-	_, _, r2, pi, piID := twoShops(t)
-	res := mustWorker(t, pi.mustCall("worker_start", protocol.WorkerStartRequest{Model: "fake/m1", Harness: "opencode", Task: "x", Isolation: protocol.IsolationNone}))
+	w, _, r2, pi, piID := twoShops(t)
+	res := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Harness: "opencode", Task: "x", Isolation: protocol.IsolationNone})
+	if res.Status == "accepted" {
+		// On a loaded machine the 5 s answer budget can run out before the
+		// launch ends. Wait for the worker the accepted start began.
+		eventually(t, "the worker for the caller's folder is listed", func() bool {
+			for _, v := range w.workers(t) {
+				if v.Owner == piID && v.SessionID != "" {
+					res.SessionID, res.Path = v.SessionID, v.Path
+					return true
+				}
+			}
+			return false
+		})
+	}
+	if res.Task == nil {
+		eventually(t, "the caller's task reaches the worker", func() bool {
+			for _, m := range w.messagesOf(t, piID) {
+				if m.From == piID && m.To == res.SessionID && m.Type == protocol.TypeRequest {
+					task := m
+					res.Task = &task
+					return true
+				}
+			}
+			return false
+		})
+	}
 	if res.Path != r2 || res.Task == nil || res.Task.From != piID {
 		t.Errorf("worker for the caller's folder: %+v", res)
 	}

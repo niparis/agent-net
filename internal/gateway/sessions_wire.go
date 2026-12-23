@@ -233,9 +233,16 @@ func (s *Store) ArchiveSessions(q protocol.SessionsArchiveRequest) (protocol.Ses
 }
 
 func (s *Store) UpsertSessionReport(nodeID string, in protocol.SessionInfo) (id string, relevant bool, err error) {
-	id, relevant, err = s.sessions().UpsertSessionReport(nodeID, in)
+	id, relevant, _, err = s.UpsertSessionReportOnline(nodeID, in)
+	return id, relevant, err
+}
+
+// UpsertSessionReportOnline is UpsertSessionReport that also says whether the
+// session came online with this report.
+func (s *Store) UpsertSessionReportOnline(nodeID string, in protocol.SessionInfo) (id string, relevant, cameOnline bool, err error) {
+	id, relevant, cameOnline, err = s.sessions().UpsertSessionReportOnline(nodeID, in)
 	// A status, waiting or heartbeat report rebinds nothing, so it tells nobody.
-	return id, relevant, s.bindingWrote(relevant, wrapSessionsErr(err))
+	return id, relevant, cameOnline, s.bindingWrote(relevant, wrapSessionsErr(err))
 }
 
 func (s *Store) ReserveRepoStart(node string, p protocol.RepoStartReservation) (protocol.RepoStartResult, error) {

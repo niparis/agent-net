@@ -499,6 +499,10 @@ func TestWorkerIdleWithoutHandbackNotice(t *testing.T) {
 // daemon adopts it after a restart (nothing of the session belongs to the old
 // daemon process), so the notice must come from the adopted worker too.
 func TestClaudeWorkerIdleNoticeAfterDaemonRestart(t *testing.T) {
+	// The fake session starts as a running turn, as Claude does while it works.
+	// An idle session could fire the short idle notice before the test gets to
+	// mark it busy on a loaded machine.
+	t.Setenv(envFakeClaudeStatus, "busy")
 	g := startGateway(t, t.TempDir(), "")
 	set := shortSet
 	set.IdleNotice = time.Second
@@ -518,7 +522,6 @@ func TestClaudeWorkerIdleNoticeAfterDaemonRestart(t *testing.T) {
 		`{"type":"assistant","message":{"id":"m1","model":"claude-haiku-5-5","content":[{"type":"text","text":"I stopped before finishing."}]}}`)
 
 	// A turn is running, so the worker is not idle yet.
-	setFakeClaudeStatus(t, c.sessions, rec.Pid, "busy")
 	eventually(t, "the Claude session is busy", func() bool {
 		ls := c.d.sessionByID(res.SessionID)
 		return ls != nil && c.d.infoOf(ls).Status == "busy"

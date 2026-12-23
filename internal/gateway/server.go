@@ -1046,8 +1046,16 @@ func (g *Gateway) answer(ctx context.Context, nc *nodeConn, h protocol.Header, r
 		g.wakePending(ctx, nc.id)
 	}
 	if (h.Type == "session.upsert" || h.Type == "session.agent.reserve") && err == nil {
-		// Cheap, and a stored message may wait for exactly this report.
-		g.dispatchPending(ctx, nc.id, false)
+		// Cheap, and a stored message may wait for exactly this report. A
+		// session that was offline and registers now missed the sync's resend:
+		// the machine reconnected before it had found the session. What went to
+		// the old link for it and was never reported goes out again, as the
+		// sync does for the sessions it lists.
+		came := false
+		if r, ok := data.(sessionUpsertResult); ok {
+			came = r.cameOnline
+		}
+		g.dispatchPending(ctx, nc.id, came)
 	}
 	return nil
 }
@@ -1057,6 +1065,8 @@ func (g *Gateway) answer(ctx context.Context, nc *nodeConn, h protocol.Header, r
 type sessionUpsertResult struct {
 	SessionID string `json:"session_id"`
 	relevant  bool
+	// cameOnline: the session was offline before this report.
+	cameOnline bool
 }
 
 // deliveryMessageOnNode reads the message a delivery report names and checks
@@ -1377,7 +1387,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if err != nil {
 			return nil, reject("bad session.upsert")
 		}
-		id, relevant, err := st.UpsertSessionReport(nc.id, p.Session)
+		id, relevant, cameOnline, err := st.UpsertSessionReportOnline(nc.id, p.Session)
 		if err != nil {
 			return nil, err
 		}
@@ -1388,7 +1398,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			g.releaseBusyHold(ctx, id, false)
 			g.requestStepTasks(ctx)
 		}
-		return sessionUpsertResult{SessionID: id, relevant: relevant}, nil
+		return sessionUpsertResult{SessionID: id, relevant: relevant, cameOnline: cameOnline}, nil
 
 	case "session.remove":
 		p, err := decode[protocol.SessionRemove](raw)

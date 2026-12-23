@@ -62,41 +62,50 @@ func (s *Store) skipSessionReport(key string, hash [sha256.Size]byte) (string, b
 // a new status, wait, project, folder or limit). A report that only moves the
 // activity time does not, and the caller may skip those sweeps.
 func (s *Store) UpsertSessionReport(nodeID string, in protocol.SessionInfo) (id string, relevant bool, err error) {
+	id, relevant, _, err = s.UpsertSessionReportOnline(nodeID, in)
+	return id, relevant, err
+}
+
+// UpsertSessionReportOnline is UpsertSessionReport that also says whether the
+// session was offline before this report and is online now. A machine that has
+// just reconnected reports such a session after its sync, and the messages sent
+// to the old link for it are still waiting.
+func (s *Store) UpsertSessionReportOnline(nodeID string, in protocol.SessionInfo) (id string, relevant, cameOnline bool, err error) {
 	raw, err := json.Marshal(in)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	key, hash := sessionSeenKey(nodeID, in), sha256.Sum256(raw)
 	if id, ok := s.skipSessionReport(key, hash); ok {
-		return id, false, nil
+		return id, false, false, nil
 	}
 	if _, err := s.ExpireSessionAgentStarts(); err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	started := s.now().UnixNano()
 	tx, err := s.db.Begin()
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	defer tx.Rollback()
 	before, err := dbsessions.ReportColumns(tx, nodeID, in.Harness, in.NativeID)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	id, created, err := s.upsertSessionTx(tx, nodeID, in)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	after, err := dbsessions.ReportColumns(tx, nodeID, in.Harness, in.NativeID)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	lastSeen, err := dbsessions.On(tx).SessionLastSeen(stmtCtx, id)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	if err = tx.Commit(); err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	if created {
 		s.logNewSession(id, nodeID, in)
@@ -106,5 +115,15 @@ func (s *Store) UpsertSessionReport(nodeID string, in protocol.SessionInfo) (id 
 	} else {
 		s.upsertSeen.Delete(key)
 	}
-	return id, created || before != after, nil
+	return id, created || before != after, !created && !reportOnline(before) && reportOnline(after), nil
+}
+
+// reportOnline reads the online flag from the columns of reportColumns, a JSON
+// array that holds the session ID first and the online flag second.
+func reportOnline(columns string) bool {
+	var cols []json.RawMessage
+	if json.Unmarshal([]byte(columns), &cols) != nil || len(cols) < 2 {
+		return false
+	}
+	return string(cols[1]) == "1"
 }

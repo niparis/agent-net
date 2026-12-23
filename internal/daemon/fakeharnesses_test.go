@@ -77,12 +77,15 @@ const (
 	envFakeFenceOther = "FAKE_FENCE_OTHER"
 
 	// Variables that change what the fakes do.
-	envFakeClaudeSessions = "FAKE_CLAUDE_SESSIONS"     // the folder of the session files
-	envFakeClaudeLog      = "FAKE_CLAUDE_LOG"          // one line per `claude stop`
-	envFakeClaudeSockets  = "FAKE_CLAUDE_SOCKETS"      // the folder of the inbox sockets
-	envFakeStopIgnored    = "FAKE_CLAUDE_STOP_IGNORED" // `claude stop` does nothing
-	envFakeIgnoreTerm     = "FAKE_IGNORE_TERM"
-	envFakeStartFails     = "FAKE_START_FAILS" // the fake exits at once
+	envFakeClaudeSessions = "FAKE_CLAUDE_SESSIONS" // the folder of the session files
+	envFakeClaudeLog      = "FAKE_CLAUDE_LOG"      // one line per `claude stop`
+	envFakeClaudeSockets  = "FAKE_CLAUDE_SOCKETS"  // the folder of the inbox sockets
+	// envFakeClaudeStatus is the status the session file starts with, "idle"
+	// when empty. A test of a turn already running sets "busy".
+	envFakeClaudeStatus = "FAKE_CLAUDE_STATUS"
+	envFakeStopIgnored  = "FAKE_CLAUDE_STOP_IGNORED" // `claude stop` does nothing
+	envFakeIgnoreTerm   = "FAKE_IGNORE_TERM"
+	envFakeStartFails   = "FAKE_START_FAILS" // the fake exits at once
 	// envFakeResumeSettleGate makes a resume write its session file first
 	// under a fresh conversation ID, and switch to the resumed one only when
 	// this file exists.
@@ -735,7 +738,7 @@ func fakeClaudeSession() {
 		fakeClaudeTranscriptLine(dir, in.Cwd, session, fakeClaudeNoResponseLine)
 	}
 	sf := map[string]any{"pid": os.Getpid(), "sessionId": session, "jobId": id, "cwd": in.Cwd, "kind": "bg",
-		"name": argValue(in.Args, "--name"), "status": "idle", "messagingSocketPath": sock,
+		"name": argValue(in.Args, "--name"), "status": cmp.Or(os.Getenv(envFakeClaudeStatus), "idle"), "messagingSocketPath": sock,
 		"startedAt": time.Now().UnixMilli()}
 	if os.Getenv("FAKE_CLAUDE_NO_JOB_ID") != "" {
 		sf["jobId"] = ""
@@ -1142,7 +1145,13 @@ func setFakeClaudeStatus(t *testing.T, sessions string, pid int, status string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, b, 0o600); err != nil {
+	// Replace the file in one rename: the adapter polls it and must never read
+	// a half-written session file.
+	tmp := filepath.Join(sessions, "."+strconv.Itoa(pid)+".tmp")
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
 		t.Fatal(err)
 	}
 }
