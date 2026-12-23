@@ -70,6 +70,66 @@ func TestOpenCodeFreshServiceLeftAlone(t *testing.T) {
 	}
 }
 
+// A worker start that lands during the periodic service refresh waits for it
+// instead of failing with "refresh is in progress". The refresh is maintenance
+// of the owner's shared service; the worker runs its own private server.
+func TestOpenCodeWorkerStartWaitsForServiceRefresh(t *testing.T) {
+	t.Parallel()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	waited := make(chan struct{})
+	var inOnce, waitOnce, releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	ops := &openCodeServiceOps{inspect: func(context.Context) (openCodeServiceState, error) {
+		inOnce.Do(func() { close(entered) })
+		<-release
+		return openCodeServiceState{identity: "svc", name: "OpenCode service pid 401"}, nil
+	}, restart: func(context.Context) error { t.Error("restarted a fresh service"); return nil }}
+	g := startGateway(t, t.TempDir(), "")
+	w := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.testOpenCodeServiceOps = ops
+		c.testOpenCodeRefreshWait = func() { waitOnce.Do(func() { close(waited) }) }
+	})
+	repo := newRepo(t, "shop")
+	w.register(t, repo)
+	t.Cleanup(unblock)
+
+	select {
+	case <-entered:
+	case <-time.After(scaled(2 * time.Second)):
+		t.Fatal("the periodic service refresh did not start")
+	}
+	type outcome struct {
+		res protocol.WorkerStartResult
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		res, err := w.start(protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1",
+			Task: "FAKE:wait-handback", Isolation: protocol.IsolationNone})
+		done <- outcome{res, err}
+	}()
+	select {
+	case <-waited:
+	case o := <-done:
+		t.Fatalf("worker start answered during the service refresh instead of waiting: err=%v res=%+v", o.err, o.res)
+	case <-time.After(scaled(2 * time.Second)):
+		t.Fatal("worker start did not reach the service refresh")
+	}
+	unblock()
+	select {
+	case o := <-done:
+		if o.err != nil {
+			t.Fatalf("worker_start during the service refresh: %v", o.err)
+		}
+		if o.res.SessionID == "" {
+			t.Fatalf("no session in %+v", o.res)
+		}
+	case <-time.After(scaled(10 * time.Second)):
+		t.Fatal("worker start did not finish after the refresh")
+	}
+}
+
 func TestOpenCodeWorkerNamesStaleBusyService(t *testing.T) {
 	d := &Daemon{}
 	d.openCodeServiceTestOps = &openCodeServiceOps{inspect: func(context.Context) (openCodeServiceState, error) {

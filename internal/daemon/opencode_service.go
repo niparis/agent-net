@@ -59,11 +59,66 @@ func (d *Daemon) refreshOpenCodeService(ctx context.Context) error {
 	}})
 }
 
-func (d *Daemon) maintainOpenCodeService(ctx context.Context, ops openCodeServiceOps) error {
-	if !d.openCodeServiceChecking.CompareAndSwap(false, true) {
-		return errors.New("OpenCode service refresh is in progress; retry the start")
+type openCodeRefreshRun struct {
+	done chan struct{}
+	err  error
+}
+
+// openCodeRefreshWait bounds how long a caller waits for a refresh already in
+// progress. A fresh check takes about a second; a restart of the idle shared
+// service can take longer, and a worker's private server need not wait for it.
+const openCodeRefreshWait = 5 * time.Second
+
+func (d *Daemon) maintainOpenCodeService(ctx context.Context, ops openCodeServiceOps) (err error) {
+	run, mine := d.beginOpenCodeRefresh()
+	if !mine {
+		return d.waitOpenCodeRefresh(ctx, run)
 	}
-	defer d.openCodeServiceChecking.Store(false)
+	defer func() { d.finishOpenCodeRefresh(run, err) }()
+	return d.maintainOpenCodeServiceOnce(ctx, ops)
+}
+
+func (d *Daemon) beginOpenCodeRefresh() (run *openCodeRefreshRun, mine bool) {
+	d.openCodeRefreshMu.Lock()
+	defer d.openCodeRefreshMu.Unlock()
+	if run = d.openCodeRefresh; run != nil {
+		return run, false
+	}
+	run = &openCodeRefreshRun{done: make(chan struct{})}
+	d.openCodeRefresh = run
+	return run, true
+}
+
+func (d *Daemon) finishOpenCodeRefresh(run *openCodeRefreshRun, err error) {
+	d.openCodeRefreshMu.Lock()
+	run.err = err
+	if d.openCodeRefresh == run {
+		d.openCodeRefresh = nil
+	}
+	d.openCodeRefreshMu.Unlock()
+	close(run.done)
+}
+
+// waitOpenCodeRefresh gives a caller the result of the refresh already running.
+// If it is still running after the bound, the caller goes on without it.
+func (d *Daemon) waitOpenCodeRefresh(ctx context.Context, run *openCodeRefreshRun) error {
+	if f := d.cfg.testOpenCodeRefreshWait; f != nil {
+		f()
+	}
+	timer := time.NewTimer(openCodeRefreshWait)
+	defer timer.Stop()
+	select {
+	case <-run.done:
+		return run.err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		d.Logf("opencode.service.refresh_wait_timeout waited=%s", openCodeRefreshWait)
+		return nil
+	}
+}
+
+func (d *Daemon) maintainOpenCodeServiceOnce(ctx context.Context, ops openCodeServiceOps) error {
 	s, err := ops.inspect(ctx)
 	if err != nil {
 		return err

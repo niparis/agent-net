@@ -176,6 +176,9 @@ type Config struct {
 	// first pass. A test that sets the withhold itself would otherwise lose it
 	// to the periodic check, which finds no service and reports opencode again.
 	testOpenCodeServiceOps *openCodeServiceOps
+	// testOpenCodeRefreshWait runs when a start finds a refresh already in
+	// progress and waits for it before releasing the held refresh.
+	testOpenCodeRefreshWait func()
 	// testAssess replaces the difficulty judge at worker start.
 	testAssess func(ctx context.Context, project, task string) *protocol.WorkerAssessment
 	// testStartBudget replaces workerStartAnswerBudget.
@@ -503,7 +506,11 @@ type Daemon struct {
 	notifySend          func()
 	// mouseMu guards mouseNotices, the last report of each Claude mouse
 	// problem (claude_mouse.go), when the daemon has no state database.
-	openCodeServiceChecking  atomic.Bool
+	// openCodeRefreshMu guards openCodeRefresh, the shared service refresh in
+	// progress, nil when none. A start that lands during a refresh waits for it
+	// instead of failing: the refresh is maintenance, not a refusal.
+	openCodeRefreshMu        sync.Mutex
+	openCodeRefresh          *openCodeRefreshRun
 	openCodeServiceRestarted string
 	// openCodeServiceRestartedAt is when each stale reason last restarted the
 	// service. Only the service check touches it.
