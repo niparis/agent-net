@@ -228,7 +228,7 @@ func TestDetectFindsToolsUnderNvmWithNoPath(t *testing.T) {
 	bin := filepath.Join(home, ".nvm", "versions", "node", "v22.23.3", "bin")
 	script(t, bin, "opencode", `echo 2.2.0`)
 	script(t, bin, "pi", `echo 0.7.0`)
-	got := Detect(context.Background(), Options{PATH: "/nonexistent", Home: home, LoginShellPATH: func(context.Context) string { return "" }})
+	got := Detect(context.Background(), Options{PATH: "/nonexistent", Dirs: versionManagerDirs(home), Home: home, LoginShellPATH: func(context.Context) string { return "" }})
 	if len(got) != 2 || got[0].Name != "opencode" || got[0].Version != "2.2.0" || got[1].Name != "pi" || got[1].Path != filepath.Join(bin, "pi") {
 		t.Fatalf("got %+v", got)
 	}

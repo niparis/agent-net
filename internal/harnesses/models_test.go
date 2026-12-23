@@ -2,6 +2,7 @@ package harnesses
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -24,5 +25,25 @@ exit 1`)
 	}
 	if !strings.Contains(err.Error(), "stderr line") {
 		t.Fatalf("err = %v, want the server's stderr in it", err)
+	}
+}
+
+// An empty list or a process killed by a signal is an unknown list, not a
+// harness login error, so a caller may fall back to its cached list.
+func TestListModelsMarksEmptyAndKilledAsUnknown(t *testing.T) {
+	for _, tt := range []struct{ name, body string }{
+		{"empty", "exit 0"},
+		{"killed", "kill -KILL $$"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := script(t, root, "opencode", tt.body)
+			models, err := ListModels(context.Background(), "opencode", path, Options{
+				PATH: root, Dirs: []string{}, LoginShellPATH: func(context.Context) string { return "" },
+			})
+			if models != nil || !errors.Is(err, ErrModelsUnknown) {
+				t.Fatalf("models %v, err %v; want nil and ErrModelsUnknown", models, err)
+			}
+		})
 	}
 }

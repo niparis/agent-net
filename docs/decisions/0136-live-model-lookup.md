@@ -39,8 +39,10 @@ test of a model is a start. The owner asked for checks at the moment of use.
 ## Consequences
 
 - `opencode models`, `pi --list-models` and `agy models` run when a caller asks,
-  so a call can take as long as the harness probe (bounded by the existing 20
-  second limit).
+  so a call can take as long as the harness probe (bounded by a 60 second
+  limit). A live read that prints no models or is killed is unknown: the
+  daemon and the gateway use the last good list for that machine and harness,
+  and a profile add with no list keeps its exact model id unchecked.
 - A model that a stored list lacks is launched anyway. When the harness rejects
   it, the notice explains why instead of a pre-launch refusal.
 - No new setting was added. Quota checks are unchanged.

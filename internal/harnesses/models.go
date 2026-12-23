@@ -14,8 +14,48 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
+
+// ErrModelsUnknown marks a live model list that could not be read because the
+// harness printed no models or its process was killed. A caller may serve its
+// last good list or leave an exact model id unchecked.
+var ErrModelsUnknown = errors.New("model list unknown")
+
+type unknownModelsError struct{ err error }
+
+func (e *unknownModelsError) Error() string { return e.err.Error() }
+func (e *unknownModelsError) Unwrap() error { return e.err }
+func (e *unknownModelsError) Is(target error) bool {
+	return target == ErrModelsUnknown
+}
+
+func markModelsUnknown(err error) error {
+	if err == nil || errors.Is(err, ErrModelsUnknown) {
+		return err
+	}
+	return &unknownModelsError{err: err}
+}
+
+func modelsRunUnknown(ctx context.Context, err error) bool {
+	if err == nil {
+		return false
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return true
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+			return true
+		}
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "signal: killed")
+}
 
 // Model lists for the harnesses (decision 0002, W17). OpenCode prints its list
 // with `opencode models`. Pi prints a table with `pi --list-models`. Codex's
@@ -267,11 +307,15 @@ func ListModels(ctx context.Context, name, path string, o Options) ([]string, er
 		defer cancel()
 		out, err := o.Run(mctx, path, "models")
 		if err != nil {
-			return nil, withHarnessOutput(fmt.Errorf("opencode models: %w", err), out)
+			werr := withHarnessOutput(fmt.Errorf("opencode models: %w", err), out)
+			if modelsRunUnknown(mctx, err) {
+				return nil, markModelsUnknown(werr)
+			}
+			return nil, werr
 		}
 		models := ParseModels(out)
 		if len(models) == 0 {
-			return nil, withHarnessOutput(errors.New("opencode models listed no models"), out)
+			return nil, markModelsUnknown(withHarnessOutput(errors.New("opencode models listed no models"), out))
 		}
 		return models, nil
 	case "pi":
@@ -279,22 +323,32 @@ func ListModels(ctx context.Context, name, path string, o Options) ([]string, er
 		defer cancel()
 		out, err := o.Run(mctx, path, "--list-models")
 		if err != nil {
-			return nil, withHarnessOutput(fmt.Errorf("pi --list-models: %w", err), out)
+			werr := withHarnessOutput(fmt.Errorf("pi --list-models: %w", err), out)
+			if modelsRunUnknown(mctx, err) {
+				return nil, markModelsUnknown(werr)
+			}
+			return nil, werr
 		}
 		models := ParsePiModels(out)
 		if len(models) == 0 {
-			return nil, withHarnessOutput(errors.New("pi --list-models listed no models"), out)
+			return nil, markModelsUnknown(withHarnessOutput(errors.New("pi --list-models listed no models"), out))
 		}
 		return models, nil
 	case "agy":
 		mctx, cancel := context.WithTimeout(ctx, ModelsTimeout)
 		defer cancel()
 		models, _, err := agyModels(mctx, path, s.path)
+		if err != nil && (errors.Is(err, context.DeadlineExceeded) || modelsRunUnknown(mctx, err)) {
+			return nil, markModelsUnknown(err)
+		}
 		return models, err
 	case "codex":
 		mctx, cancel := context.WithTimeout(ctx, ModelsTimeout)
 		defer cancel()
 		models, _, err := codexModels(mctx, path, s.path)
+		if err != nil && (errors.Is(err, context.DeadlineExceeded) || modelsRunUnknown(mctx, err)) {
+			return nil, markModelsUnknown(err)
+		}
 		return models, err
 	}
 	return nil, fmt.Errorf("unknown harness %q", name)

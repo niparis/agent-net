@@ -39,7 +39,7 @@ func (d *Daemon) listModelsLive(ctx context.Context, harness, filter string) pro
 		}
 	}
 	for _, name := range names {
-		models, cached, err := d.modelsForHarness(ctx, name)
+		models, cached, unknown, err := d.modelsForHarness(ctx, name)
 		if filter != "" {
 			kept := models[:0]
 			for _, id := range models {
@@ -49,7 +49,7 @@ func (d *Daemon) listModelsLive(ctx context.Context, harness, filter string) pro
 			}
 			models = kept
 		}
-		row := protocol.HarnessModels{Name: name, Models: models, Cached: cached}
+		row := protocol.HarnessModels{Name: name, Models: models, Cached: cached, Unknown: unknown}
 		if err != nil {
 			row.Error = err.Error()
 		}
@@ -59,17 +59,37 @@ func (d *Daemon) listModelsLive(ctx context.Context, harness, filter string) pro
 	return out
 }
 
-func (d *Daemon) modelsForHarness(ctx context.Context, name string) ([]string, bool, error) {
+func (d *Daemon) modelsForHarness(ctx context.Context, name string) ([]string, bool, bool, error) {
 	if models, ok := d.cachedHarnessModels(name); ok {
-		return models, true, nil
+		return models, true, false, nil
 	}
-	models, err := d.readHarnessModels(ctx, name)
-	if err != nil || len(models) == 0 {
-		// A failed or empty read is never cached: the next call asks the
-		// harness again, so a login or quota that was just fixed is seen.
-		return nil, false, err
+	models, err := d.readHarnessModelsLive(ctx, name)
+	unknown := false
+	if err != nil {
+		if errors.Is(err, harnesses.ErrModelsUnknown) || protocol.UnknownModelListText(err.Error()) {
+			unknown = true
+		}
+	} else if len(models) == 0 {
+		unknown = true
 	}
-	return models, false, nil
+	if unknown {
+		if models, ok := d.lastHarnessModels(name); ok {
+			return models, true, false, nil
+		}
+		return nil, false, true, err
+	}
+	if err != nil {
+		// A failed read that is not unknown is never cached: the next call
+		// asks the harness again, so a login or quota just fixed is seen.
+		return nil, false, false, err
+	}
+	d.modelMu.Lock()
+	if d.modelCache == nil {
+		d.modelCache = map[string]modelCacheEntry{}
+	}
+	d.modelCache[name] = modelCacheEntry{models: append([]string(nil), models...), fetched: time.Now()}
+	d.modelMu.Unlock()
+	return models, false, false, nil
 }
 
 // cachedHarnessModels is the cached live list of one harness, without holding modelMu across a read.
@@ -82,27 +102,24 @@ func (d *Daemon) cachedHarnessModels(name string) ([]string, bool) {
 	return nil, false
 }
 
+// lastHarnessModels is the last good live list of one harness, even after its
+// short cache TTL. It is the fallback when a later read is unknown.
+func (d *Daemon) lastHarnessModels(name string) ([]string, bool) {
+	d.modelMu.Lock()
+	defer d.modelMu.Unlock()
+	if e, ok := d.modelCache[name]; ok && len(e.models) > 0 {
+		return append([]string(nil), e.models...), true
+	}
+	return nil, false
+}
+
 // readHarnessModels is the live model list of one harness, kept for
 // ModelListTTL so a settings read does not start a harness process every time.
 // The cache lives here, not only in modelsForHarness, because the settings and
 // role readers call it directly.
 func (d *Daemon) readHarnessModels(ctx context.Context, name string) ([]string, error) {
-	if models, ok := d.cachedHarnessModels(name); ok {
-		return models, nil
-	}
-	models, err := d.readHarnessModelsLive(ctx, name)
-	if err != nil || len(models) == 0 {
-		// An empty or failed read is never kept: a login or quota that was
-		// just fixed is seen on the next call.
-		return models, err
-	}
-	d.modelMu.Lock()
-	if d.modelCache == nil {
-		d.modelCache = map[string]modelCacheEntry{}
-	}
-	d.modelCache[name] = modelCacheEntry{models: append([]string(nil), models...), fetched: time.Now()}
-	d.modelMu.Unlock()
-	return models, nil
+	models, _, _, err := d.modelsForHarness(ctx, name)
+	return models, err
 }
 
 func (d *Daemon) readHarnessModelsLive(ctx context.Context, name string) ([]string, error) {

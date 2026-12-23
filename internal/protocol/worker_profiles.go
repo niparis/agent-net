@@ -40,23 +40,32 @@ type WorkerProfileMachineAvailability struct {
 // ResolveWorkerProfileModel resolves a registered profile against one
 // machine's model list. It prefers an exact ID. If the profile and a listed
 // ID have different providers but the same name after the first slash, that
-// listed ID is used when it is the only match. Ambiguous contains all listed
-// IDs when more than one provider has that name.
+// listed ID is used when it is the only match. A bare profile model resolves
+// to the one provider-qualified ID with that exact model part. Ambiguous
+// contains all listed IDs when more than one provider has that name.
 func ResolveWorkerProfileModel(model string, models []string) (resolved string, ambiguous []string) {
 	for _, candidate := range models {
 		if candidate == model {
 			return candidate, nil
 		}
 	}
-	separator := strings.IndexByte(model, '/')
-	if separator <= 0 || separator == len(model)-1 {
+	provider, name := "", model
+	if separator := strings.IndexByte(model, '/'); separator > 0 {
+		if separator == len(model)-1 {
+			return "", nil
+		}
+		provider, name = model[:separator], model[separator+1:]
+	}
+	if name == "" {
 		return "", nil
 	}
-	provider, name := model[:separator], model[separator+1:]
 	seen := map[string]bool{}
 	for _, candidate := range models {
 		i := strings.IndexByte(candidate, '/')
-		if i <= 0 || i == len(candidate)-1 || candidate[:i] == provider || candidate[i+1:] != name || seen[candidate] {
+		if i <= 0 || i == len(candidate)-1 || candidate[i+1:] != name || seen[candidate] {
+			continue
+		}
+		if provider != "" && candidate[:i] == provider {
 			continue
 		}
 		seen[candidate] = true
