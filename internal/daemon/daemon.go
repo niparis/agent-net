@@ -172,6 +172,10 @@ type Config struct {
 	// daemons set it, because their fake harnesses cannot answer the judge;
 	// the assessment tests turn it off again.
 	testNoDifficulty bool
+	// testOpenCodeServiceOps replaces the shared OpenCode service check from the
+	// first pass. A test that sets the withhold itself would otherwise lose it
+	// to the periodic check, which finds no service and reports opencode again.
+	testOpenCodeServiceOps *openCodeServiceOps
 	// testAssess replaces the difficulty judge at worker start.
 	testAssess func(ctx context.Context, project, task string) *protocol.WorkerAssessment
 	// testStartBudget replaces workerStartAnswerBudget.
@@ -864,7 +868,7 @@ func New(cfg Config) (*Daemon, error) {
 		mcpHello: map[string]time.Time{}, mcpRepair: repairs, workers: map[string]*worker{}, recent: map[string]recentWorker{}, launchers: map[string]launcher{"opencode": opencodeLauncher{}, "claude": claudeLauncher{},
 			"pi": piLauncher{}, "codex": codexLauncher{}, "agy": agyLauncher{}}, sessionHarnesses: defaultSessionHarnesses(),
 		adapters: map[string]Adapter{}, inflight: map[string]chan struct{}{}, lanes: map[string]*lane{}, cmdline: procCmdline, exe: procExe,
-		client: http.DefaultClient}
+		client: http.DefaultClient, openCodeServiceTestOps: cfg.testOpenCodeServiceOps}
 	if err := d.loadSettingsSnapshot(); err != nil {
 		st.close()
 		return nil, err
