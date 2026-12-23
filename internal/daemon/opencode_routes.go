@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -91,6 +92,19 @@ func (d *Daemon) compactOpenCodeSession(ctx context.Context, base, password, ver
 		return fmt.Errorf("OpenCode compact answered %s", resp.Status)
 	}
 	return nil
+}
+
+// openCodeRelease is the major.minor.patch inside a version text. The CLI
+// prints "opencode v2.5.1" and the service reports "2.5.1": the same release in
+// two spellings. A prerelease or build suffix is not compared.
+var openCodeRelease = regexp.MustCompile(`\d+\.\d+\.\d+`)
+
+// openCodeVersionsDiffer says whether two version texts name different
+// releases. A text with no release in it cannot say, so it never differs: a
+// service must not look stale for good over a spelling.
+func openCodeVersionsDiffer(running, installed string) bool {
+	r, i := openCodeRelease.FindString(running), openCodeRelease.FindString(installed)
+	return r != "" && i != "" && r != i
 }
 
 func parseOpenCodeInfoVersion(raw []byte) string {

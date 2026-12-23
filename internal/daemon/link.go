@@ -422,7 +422,7 @@ func (d *Daemon) runLink(ctx context.Context) (up bool, err error) {
 
 	hctx, hcancel := context.WithTimeout(ctx, 20*time.Second)
 	defer hcancel()
-	inv, gen := d.inventory()
+	inv, gen := d.reportedInventory()
 	var sleeps []protocol.NodeSleep
 	if d.sleep != nil {
 		// A wake often reconnects before the next ticker fires. Observe now so
@@ -515,7 +515,7 @@ func (d *Daemon) runLink(ctx context.Context) (up bool, err error) {
 		}
 	}
 	d.scheduleCTOPresence()
-	if _, now := d.inventory(); now != gen {
+	if _, now := d.reportedInventory(); now != gen {
 		// Detection ended while the handshake ran, so hello did not carry it.
 		d.publishHarnesses(rctx)
 	}

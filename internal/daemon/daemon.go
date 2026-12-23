@@ -500,9 +500,15 @@ type Daemon struct {
 	// problem (claude_mouse.go), when the daemon has no state database.
 	openCodeServiceChecking  atomic.Bool
 	openCodeServiceRestarted string
-	openCodeServiceTestOps   *openCodeServiceOps
-	deadOpenCodeMu           sync.Mutex
-	deadOpenCode             map[int]deadOpenCodeClient
+	// openCodeServiceRestartedAt is when each stale reason last restarted the
+	// service. Only the service check touches it.
+	openCodeServiceRestartedAt map[string]time.Time
+	// openCodeServiceLogged is the key of the last stale-service line, so the
+	// same cause is logged once. Only the service check touches it.
+	openCodeServiceLogged  string
+	openCodeServiceTestOps *openCodeServiceOps
+	deadOpenCodeMu         sync.Mutex
+	deadOpenCode           map[int]deadOpenCodeClient
 
 	mouseMu           sync.Mutex
 	mouseNotices      map[string]time.Time
@@ -751,6 +757,9 @@ type Daemon struct {
 	hdetectMu sync.Mutex             // serializes inventory probes and publication
 	installed []protocol.HarnessInfo // nil until the first detection ends
 	hgen      int
+	// openCodeWithheld leaves opencode out of what the machine reports while
+	// its shared service is stale and cannot restart. Guarded by hmu.
+	openCodeWithheld bool
 	// modelMu guards modelCache, the short-lived live model reads.
 	modelMu    sync.Mutex
 	modelCache map[string]modelCacheEntry
