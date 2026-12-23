@@ -140,8 +140,9 @@ func ParseNotice(text string) (Notice, bool) {
 }
 
 // FrameIn returns the exact cross-session wrapper in a released entry and the
-// reply socket it names. Claude Code may put text before it, but the frame
-// itself is written back unchanged.
+// reply socket it names. The socket is empty for a frame the daemon sent
+// itself. Claude Code may put text before it, but the frame itself is written
+// back unchanged.
 func FrameIn(text string) (content, replySock string, ok bool) {
 	i := strings.Index(text, "<cross-session-message")
 	if i < 0 {
@@ -161,7 +162,7 @@ func FrameIn(text string) (content, replySock string, ok bool) {
 			return content, strings.TrimSuffix(strings.TrimPrefix(field, `from="uds:`), `"`), true
 		}
 	}
-	return "", "", false
+	return content, "", true
 }
 
 // Hash is the SHA-256 of one frame content.

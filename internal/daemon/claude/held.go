@@ -309,7 +309,6 @@ func (a *Adapter) handleHeldLine(ctx context.Context, recipient, native string, 
 		}
 		content, sock, ok := claudeframes.FrameIn(text)
 		if !ok {
-			a.host.Logf("claude: a released frame in %s names no reply socket", native)
 			return
 		}
 		a.host.ClaudeHeldReleased(ctx, recipient, sock, claudeframes.Hash(content), parseTranscriptTime(e.Timestamp))
