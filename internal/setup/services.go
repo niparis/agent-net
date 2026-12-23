@@ -7,9 +7,11 @@ import (
 	"encoding/xml"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/niparis/agent-net/internal/loginpath"
+	"github.com/niparis/agent-net/internal/lowprio"
 	"github.com/niparis/agent-net/internal/quotaaxi"
 )
 
@@ -230,4 +232,28 @@ func EnsureDaemonServiceEnvironment(path string, plist bool, values []string) (b
 		return false, nil
 	}
 	return true, os.WriteFile(path, []byte(text), 0644)
+}
+
+// physicalMemory is the memory of this machine, replaced by a test.
+var physicalMemory = lowprio.MemTotal
+
+// writeWorkersSlice writes the user unit of the workers' slice in dir, with
+// memory limits computed from this machine's memory (decision 0242). With
+// replace false an existing file stays, as the owner may have edited it: the
+// daemon calls it that way at its start for a machine that an older setup
+// wrote. A machine whose memory is unknown gets no file, and so no limit.
+func writeWorkersSlice(dir string, replace bool) (changed bool, err error) {
+	path := filepath.Join(dir, lowprio.Slice)
+	if !replace && exists(path) {
+		return false, nil
+	}
+	ram, err := physicalMemory()
+	if err != nil || ram == 0 {
+		return false, nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return false, err
+	}
+	changed, _, err = writeIfChanged(path, []byte(lowprio.SliceUnit(ram)), 0o644)
+	return changed, err
 }

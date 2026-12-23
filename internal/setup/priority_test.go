@@ -3,7 +3,6 @@ package setup
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -96,10 +95,7 @@ func TestGatewayNiceIsWrittenOnlyWhereSystemdTakesIt(t *testing.T) {
 	}
 }
 
-func TestRemovingTheDaemonServiceDropsTheSliceWeights(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("systemd is Linux only")
-	}
+func TestRemovingTheDaemonServiceDropsTheSliceUnitAndItsWeights(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	calls := filepath.Join(home, "calls")
@@ -111,14 +107,99 @@ func TestRemovingTheDaemonServiceDropsTheSliceWeights(t *testing.T) {
 	if err := os.MkdirAll(systemdDir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(systemdDir(), daemon.UnitName()), nil, 0o644); err != nil {
-		t.Fatal(err)
+	slice := filepath.Join(systemdDir(), lowprio.Slice)
+	for _, path := range []string{filepath.Join(systemdDir(), daemon.UnitName()), slice} {
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := (&runner{}).removeService(daemon); err != nil {
+	if _, err := removeSystemd(daemon); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(calls)
 	if want := "--user revert " + lowprio.Slice; !strings.Contains(string(raw), want) {
 		t.Errorf("systemctl calls lack %q:\n%s", want, raw)
+	}
+	if exists(slice) {
+		t.Error("uninstall left the slice unit")
+	}
+}
+
+func fakeMemory(t *testing.T, bytes uint64) {
+	t.Helper()
+	old := physicalMemory
+	physicalMemory = func() (uint64, error) { return bytes, nil }
+	t.Cleanup(func() { physicalMemory = old })
+}
+
+func TestInstallingTheDaemonWritesTheWorkersSlice(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	calls := filepath.Join(home, "calls")
+	if err := os.WriteFile(filepath.Join(home, "systemctl"), []byte("#!/bin/sh\necho \"$@\" >> '"+calls+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", home)
+	fakeMemory(t, 16<<30)
+	if _, err := (&runner{Exe: "/x/agent-net"}).installSystemd(Service{Name: "daemon", Args: []string{"daemon"}}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(systemdDir(), lowprio.Slice))
+	if err != nil {
+		t.Fatalf("no slice unit: %v", err)
+	}
+	for _, want := range []string{"MemoryHigh=8192M\n", "MemoryMax=9830M\n"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("slice unit lacks %q:\n%s", want, raw)
+		}
+	}
+	// The gateway's setup does not touch it.
+	if err := os.Remove(filepath.Join(systemdDir(), lowprio.Slice)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&runner{Exe: "/x/agent-net"}).installSystemd(Service{Name: "gateway", Args: []string{"gateway"}}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(systemdDir(), lowprio.Slice)) {
+		t.Error("the gateway install wrote the workers slice")
+	}
+}
+
+// A machine set up by an older version gets the slice at the next daemon start
+// without a restart of the daemon, and a file the owner edited stays.
+func TestRefreshGivesAnOldDaemonMachineTheWorkersSlice(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	calls := filepath.Join(dir, "calls")
+	if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte("#!/bin/sh\necho \"$@\" >> '"+calls+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	fakeMemory(t, 16<<30)
+	unit := filepath.Join(dir, "agent-net-daemon.service")
+	if err := os.WriteFile(unit, []byte("[Service]\nKillMode=process\nExecStart=/x/agent-net daemon\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshDaemonService("linux", unit, nil); err != nil {
+		t.Fatal(err)
+	}
+	slice := filepath.Join(dir, lowprio.Slice)
+	if raw, _ := os.ReadFile(slice); !strings.Contains(string(raw), "MemoryMax=9830M") {
+		t.Errorf("no slice written:\n%s", raw)
+	}
+	if raw, _ := os.ReadFile(calls); string(raw) != "--user daemon-reload\n" {
+		t.Errorf("systemctl calls = %q, want a reload and no restart", raw)
+	}
+	if err := os.WriteFile(slice, []byte("[Slice]\nMemoryMax=1G\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(calls); err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshDaemonService("linux", unit, nil); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(slice); !strings.Contains(string(raw), "MemoryMax=1G") {
+		t.Errorf("the owner's slice was replaced:\n%s", raw)
 	}
 }

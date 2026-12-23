@@ -30,6 +30,11 @@ func refreshDaemonService(platform, path string, environment []string) error {
 		if err != nil {
 			return err
 		}
+		sliceChanged, err := writeWorkersSlice(filepath.Dir(path), false)
+		if err != nil {
+			return err
+		}
+		unitChanged = unitChanged || sliceChanged
 	}
 	if platform == "darwin" {
 		var err error

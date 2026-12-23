@@ -1038,6 +1038,7 @@ func (d *Daemon) spawnWorkerIO(w *worker, bin string, args []string, env []strin
 	w.exitErr = nil
 	d.wmu.Unlock()
 	lowprio.Lower(cmd.Process.Pid)
+	d.containWorker(w, cmd.Process.Pid)
 	go func() {
 		err := cmd.Wait()
 		logf.Close()
@@ -1254,6 +1255,8 @@ func (d *Daemon) beginWorkerEnd(w *worker, reason string, when func() bool) <-ch
 	}
 	d.killGroup(w)
 	d.finishWorkerDescendants(descendants, deadline)
+	// What left the group and the captured tree dies with the scope.
+	lowprio.StopScope(w.id)
 	if time.Since(started) < workerGapHoldMinAge {
 		d.clearGapAfterShortWorker(w)
 	}
