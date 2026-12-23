@@ -208,6 +208,7 @@ func (d *Daemon) startClaude(ctx context.Context, w *worker, resume string) erro
 	// and not at a spawn. The `claude --bg` command itself keeps its priority:
 	// it may start that service, which the owner's sessions share.
 	lowprio.Lower(sf.PID)
+	d.containWorker(w, sf.PID)
 	// The adapter discovers the session from the same file. Wait until the
 	// daemon has it, with the worker flag, and the gateway has given it an ID.
 	// The task is sent when the start returns, so the MCP server must be there

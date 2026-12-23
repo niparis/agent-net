@@ -45,6 +45,12 @@ func (r *runner) installSystemd(s Service) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if s.Name == "daemon" {
+		// Before the reload, so the daemon starts with the slice in place.
+		if _, err := writeWorkersSlice(systemdDir(), true); err != nil {
+			return "", err
+		}
+	}
 	for _, args := range [][]string{
 		{"daemon-reload"},
 		{"enable", s.UnitName()},
@@ -142,24 +148,7 @@ func RefreshDaemonUnit() {
 func (r *runner) removeService(s Service) (string, error) {
 	switch runtime.GOOS {
 	case "linux":
-		path := filepath.Join(systemdDir(), s.UnitName())
-		if !exists(path) {
-			return "skipped (not installed)", nil
-		}
-		if _, err := exec.LookPath("systemctl"); err == nil {
-			runCmd("", "systemctl", "--user", "disable", "--now", s.UnitName())
-		}
-		if err := os.Remove(path); err != nil {
-			return "", err
-		}
-		if _, err := exec.LookPath("systemctl"); err == nil {
-			// The daemon set the weights of the workers' slice at run time.
-			if s.Name == "daemon" {
-				runCmd("", "systemctl", "--user", "revert", lowprio.Slice)
-			}
-			runCmd("", "systemctl", "--user", "daemon-reload")
-		}
-		return "ok (removed)", nil
+		return removeSystemd(s)
 	case "darwin":
 		path := filepath.Join(launchAgentsDir(), s.PlistName())
 		if !exists(path) {
@@ -172,6 +161,32 @@ func (r *runner) removeService(s Service) (string, error) {
 		return "ok (removed)", nil
 	}
 	return "skipped (no service support)", nil
+}
+
+func removeSystemd(s Service) (string, error) {
+	path := filepath.Join(systemdDir(), s.UnitName())
+	if !exists(path) {
+		return "skipped (not installed)", nil
+	}
+	if _, err := exec.LookPath("systemctl"); err == nil {
+		runCmd("", "systemctl", "--user", "disable", "--now", s.UnitName())
+	}
+	if err := os.Remove(path); err != nil {
+		return "", err
+	}
+	if s.Name == "daemon" {
+		if err := os.Remove(filepath.Join(systemdDir(), lowprio.Slice)); err != nil && !os.IsNotExist(err) {
+			return "", err
+		}
+	}
+	if _, err := exec.LookPath("systemctl"); err == nil {
+		// Older daemons set the weights of the workers' slice at run time.
+		if s.Name == "daemon" {
+			runCmd("", "systemctl", "--user", "revert", lowprio.Slice)
+		}
+		runCmd("", "systemctl", "--user", "daemon-reload")
+	}
+	return "ok (removed)", nil
 }
 
 // serviceResult describes a service step. Both platforms always restart the

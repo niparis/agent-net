@@ -1062,6 +1062,16 @@ The Messages tab reads the stored history with the daemon methods `conversations
 
 For the owner the two methods cover the whole gateway: `conversations` lists every stored conversation from every machine, newest activity first, and `conversation_messages` returns the stored messages of one conversation even when neither side is a session of the asking machine. This is wider than the node-scoped `query.messages` read that agents use; it is the owner's view of the gateway's stored history. The list row carries one cleaned first line per conversation (control characters removed, at most 200 characters) with the message count, type, state and last activity time; the full bodies come only from `conversation_messages`. As with every gateway frame, the gateway trusts enrolled daemons, so a machine that is compromised can ask for the owner's whole stored history through these frames. Enroll only machines you would give a shell on the others.
 
+## Worker memory limit
+
+One worker can use all the memory of a machine: a Rust test suite that starts one process per core took a 16 core, 15 GB machine down on 2026-12-23, and the gateway on it was unreachable for minutes ([decision 0242](decisions/0242-workers-get-a-memory-limit-and-the-first-oom-kill.md)). On Linux with a systemd user manager:
+
+- The workers share `app-agentnetworkers.slice`, a user unit with `MemoryHigh` at 50% and `MemoryMax` at 60% of the physical memory. Beyond the max the kernel kills inside the slice, so the work is what dies. The gateway, the daemon and journald are outside the slice.
+- Each worker process has `oom_score_adj` 500, so the kernel's own out-of-memory killer picks workers first. The limit needs the `memory` controller in the user manager; the score needs nothing. A user service cannot lower its own score below 0, so the services are protected by raising the work above them.
+- Each worker has a scope in the slice. Ending the worker stops the scope and kills every process in it, also the ones that left its process group or that a daemon restart left behind.
+- A machine with no user systemd keeps the old behavior with the score only. The daemon logs `worker.scope_unavailable` once. macOS is unchanged.
+- The setup writes `~/.config/systemd/user/app-agentnetworkers.slice` and uninstall deletes it. The numbers are in the file. The daemon never overwrites a file that exists, so you can change them.
+
 ## Session text and resource figures
 
 Decision [0007](decisions/0007-usage-and-session-text.md). Two kinds of data are for the owner only.

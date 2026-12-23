@@ -2,7 +2,9 @@ package lowprio
 
 import (
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"testing"
 )
@@ -23,4 +25,18 @@ func SkipIfDenied(t testing.TB) {
 	if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
 		t.Skip("priority changes are refused here (agent sandbox)")
 	}
+}
+
+// UseFakeSystemd lets the code under test call the systemd tools on PATH, as
+// if process 1 were init. The test puts fake tools on PATH first, and never
+// the real ones.
+func UseFakeSystemd(t testing.TB, init string) {
+	t.Helper()
+	comm := filepath.Join(t.TempDir(), "comm")
+	if err := os.WriteFile(comm, []byte(init+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldComm, oldAllow := initComm, allowSystemdInTests
+	initComm, allowSystemdInTests = comm, true
+	t.Cleanup(func() { initComm, allowSystemdInTests = oldComm, oldAllow })
 }

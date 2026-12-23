@@ -2,7 +2,6 @@ package lowprio
 
 import (
 	"syscall"
-	"testing"
 )
 
 const (
@@ -20,8 +19,5 @@ func lowerPlatform(pid int, leader bool) {
 		who = ioprioWhoPgrp
 	}
 	_, _, _ = syscall.Syscall(syscall.SYS_IOPRIO_SET, uintptr(who), uintptr(pid), ioprioIdle)
-	// Tests must not change the real user's systemd.
-	if !testing.Testing() {
-		moveToSlice(pid)
-	}
+	raiseOOMScore(pid)
 }
