@@ -3474,7 +3474,10 @@ missing executable, or a plugin file newer than the service marks it stale.
 The daemon restarts a stale service only when it can confirm there are no live
 OpenCode sessions, workers, attached clients or running turns. An unknown turn
 state prevents a restart. A worker start against a stale service still in use
-names the service and reason. The daemon retries the check during reconciliation
+names the service and reason. A start that lands while a refresh is already
+running waits for its result, for up to five seconds, instead of failing; it
+goes on with its own private server if a service restart takes longer. The
+daemon retries the check during reconciliation
 and logs one line after a successful restart.
 
 The process sweep also checks OpenCode clients launched with agent-net's session
