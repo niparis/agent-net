@@ -99,7 +99,8 @@ func (d *Daemon) cleanEndedWorkerState(now time.Time) uint64 {
 	folders := 0
 	for _, entry := range entries {
 		id := entry.Name()
-		if !entry.IsDir() || !strings.HasPrefix(id, "w_") || live[id] {
+		// A folder given up by dropWorkerRow would fail the same removal again.
+		if !entry.IsDir() || !strings.HasPrefix(id, "w_") || live[id] || d.workerFolderIsStuck(id) {
 			continue
 		}
 		dir := filepath.Join(d.workerStateRoot(), id)

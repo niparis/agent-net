@@ -1668,8 +1668,17 @@ func (d *Daemon) dropWorkerRow(r workerRow) bool {
 		d.releaseWorkerReport(r.ID)
 		return true
 	}
-	size := folderBytes(filepath.Join(d.cfg.StateDir, "workers", r.ID))
-	if err := removeWorkerFolder(filepath.Join(d.cfg.StateDir, "workers", r.ID)); err != nil {
+	path := filepath.Join(d.cfg.StateDir, "workers", r.ID)
+	size := folderBytes(path)
+	blocker, blockerUID, blocked := d.foreignOwner(path)
+	if err := removeWorkerFolder(path); err != nil {
+		if workerFolderStuck(err, blocked) {
+			// Only the other user can remove that path. Retrying each pass only
+			// repeats the same failure, so the folder is left for that user.
+			d.markWorkerFolderStuck(r.ID)
+			d.Logf("worker.cleanup gave_up worker=%s path=%s owned by %s; remove it by hand: %v", r.ID, blocker, ownerName(blockerUID), err)
+			return false
+		}
 		d.Logf("worker.cleanup retry worker=%s: %v", r.ID, err)
 		return false
 	}

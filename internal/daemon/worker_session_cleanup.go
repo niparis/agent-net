@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -285,7 +286,8 @@ func (d *Daemon) cleanupWorkerSessions(ctx context.Context) {
 	attempted := 0
 	for i := 0; i < len(rows) && attempted < 10 && ctx.Err() == nil; i++ {
 		r := rows[(start+i)%len(rows)]
-		if workerWorktreeRetained(&r) || r.EndedReason == "" || !r.Reported || r.StartedAt.Add(set.MaxAge).After(time.Now()) {
+		// A folder given up by dropWorkerRow stays skipped until a restart.
+		if workerWorktreeRetained(&r) || r.EndedReason == "" || !r.Reported || r.StartedAt.Add(set.MaxAge).After(time.Now()) || d.workerFolderIsStuck(r.ID) {
 			continue
 		}
 		attempted++
@@ -322,4 +324,72 @@ func (d *Daemon) cleanupWorkerSessionRow(ctx context.Context, r workerRow) bool 
 		}
 	}
 	return d.dropWorkerRow(r)
+}
+
+// workerFolderStuck says whether a failed removal can never succeed for the
+// daemon's user: a permission error while another user owns a path in the
+// folder, which only that user can change. Any other error may pass on a retry.
+func workerFolderStuck(err error, blocked bool) bool {
+	return blocked && errors.Is(err, fs.ErrPermission)
+}
+
+// foreignOwner returns the first path under dir that another user owns. It
+// runs before the removal, because a failed removal may already have deleted
+// the entries it could reach.
+func (d *Daemon) foreignOwner(dir string) (path string, uid int, found bool) {
+	me := os.Getuid()
+	_ = filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+		if e == nil {
+			return nil
+		}
+		if owner, ok := d.pathOwner(p, e); ok && owner != me {
+			path, uid, found = p, owner, true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return path, uid, found
+}
+
+// pathOwner is the uid that owns a path. It reads the entry without following
+// a link, so a link does not name its target's owner.
+func (d *Daemon) pathOwner(path string, e fs.DirEntry) (int, bool) {
+	if d.cfg.testPathOwner != nil {
+		return d.cfg.testPathOwner(path)
+	}
+	info, err := e.Info()
+	if err != nil {
+		return 0, false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, false
+	}
+	return int(st.Uid), true
+}
+
+// ownerName names a uid for a log line, and falls back to the number.
+func ownerName(uid int) string {
+	if u, err := user.LookupId(strconv.Itoa(uid)); err == nil {
+		return u.Username
+	}
+	return "uid " + strconv.Itoa(uid)
+}
+
+// markWorkerFolderStuck records a worker folder that the daemon's user cannot
+// remove, so the record pass and the folder sweep stop retrying it. The record
+// is kept in memory: after a restart the folder is tried once more.
+func (d *Daemon) markWorkerFolderStuck(id string) {
+	d.workerFoldersStuckMu.Lock()
+	defer d.workerFoldersStuckMu.Unlock()
+	if d.workerFoldersStuck == nil {
+		d.workerFoldersStuck = map[string]bool{}
+	}
+	d.workerFoldersStuck[id] = true
+}
+
+func (d *Daemon) workerFolderIsStuck(id string) bool {
+	d.workerFoldersStuckMu.Lock()
+	defer d.workerFoldersStuckMu.Unlock()
+	return d.workerFoldersStuck[id]
 }

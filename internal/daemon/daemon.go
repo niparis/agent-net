@@ -390,6 +390,8 @@ type Config struct {
 	testWorkerCacheCleanEvery time.Duration
 	// testTrimRoot replaces /tmp as the root of the agent-net-* temp folder sweep.
 	testTrimRoot string
+	// testPathOwner replaces the owner lookup of a path under a worker folder in tests.
+	testPathOwner func(path string) (uid int, ok bool)
 }
 
 type localSession struct {
@@ -723,6 +725,10 @@ type Daemon struct {
 	// The independent retention loop owns the cursor while its pass is active.
 	workerSessionCleanupRunning atomic.Bool
 	workerSessionCleanupCursor  string
+	// workerFoldersStuck holds the worker folders the daemon's user cannot
+	// remove; guarded by workerFoldersStuckMu (worker_session_cleanup.go).
+	workerFoldersStuckMu sync.Mutex
+	workerFoldersStuck   map[string]bool
 	// reportMu guards reporting: the worker IDs that one caller is reporting
 	// now. The gateway link and the worker loop may report ended workers at the
 	// same time, and each worker must be reported once.
