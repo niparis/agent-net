@@ -81,6 +81,98 @@ func (r *tagRig) start(t *testing.T, p protocol.WorkerStartFrame) (protocol.Work
 	return r.c.StartFrame(t.Context(), "n1", p)
 }
 
+func (r *tagRig) queueEarlier(t *testing.T, id string, p protocol.WorkerStartFrame) {
+	t.Helper()
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.db.Exec(`INSERT INTO gateway_worker_queue(id,caller,owner,request,created_at) VALUES(?,?,?, ?,0)`, id, "n1", p.Owner, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	r.c.queueCount().Add(1)
+}
+
+func (r *tagRig) nodeByID(id string) *protocol.NodeView {
+	launch := true
+	hosts := map[string]string{"n1": "near", "n2": "far"}
+	if host, ok := hosts[id]; ok {
+		return &protocol.NodeView{NodeID: id, Hostname: host, Online: true, Launch: &launch,
+			Harnesses: []protocol.HarnessInfo{{Name: "codex", Models: []string{"gpt-6.1-terra"}}}}
+	}
+	return nil
+}
+
+// A queued tag requirement reserves only its tagged machine, leaving room on
+// another machine available to an untagged start.
+func TestQueuedTagRequirementOnlyBlocksTaggedMachine(t *testing.T) {
+	t.Parallel()
+	r := openTagRig(t, map[string]int{"n1": 8, "n2": 0})
+	r.machineSettings(t, map[string][]string{"n1": {"godot"}})
+	earlier := protocol.WorkerStartFrame{Owner: "s_owner", WorkerStartRequest: protocol.WorkerStartRequest{
+		Project: "demo", Task: "tagged work", Requires: []string{"godot"},
+	}}
+	r.queueEarlier(t, "q_tagged", earlier)
+
+	ans, err := r.start(t, protocol.WorkerStartFrame{})
+	if err != nil || ans.Queued || ans.NodeID != "n2" || ans.SessionID != "s_new" {
+		t.Fatalf("untagged start = %+v, %v", ans, err)
+	}
+}
+
+// A queued request that can run on the candidate still holds its place in line.
+func TestQueuedStartStillBlocksMatchingCandidate(t *testing.T) {
+	t.Parallel()
+	r := openTagRig(t, map[string]int{})
+	earlier := protocol.WorkerStartFrame{Owner: "s_owner", WorkerStartRequest: protocol.WorkerStartRequest{
+		Project: "demo", Task: "far work", Machine: "far",
+	}}
+	r.queueEarlier(t, "q_far", earlier)
+	keep, err := r.c.WorkerQueueCandidates(t.Context(), []protocol.ProjectView{{Name: "demo", NodeID: "n2", Hostname: "far"}}, r.nodeByID)
+	if err != nil || len(keep) != 0 {
+		t.Fatalf("matching candidate = %+v, %v", keep, err)
+	}
+}
+
+// Failed capability filters and requests with no project candidates do not
+// reserve any machine.
+func TestQueuedStartWithFailedOrEmptyCapabilitiesBlocksNothing(t *testing.T) {
+	t.Parallel()
+	r := openTagRig(t, map[string]int{})
+	r.machineSettings(t, map[string][]string{"n1": {"cpu"}, "n2": {"cpu"}})
+	for _, earlier := range []protocol.WorkerStartFrame{
+		{Owner: "s_owner", WorkerStartRequest: protocol.WorkerStartRequest{Project: "demo", Task: "missing tag", Requires: []string{"godot"}}},
+		{Owner: "s_owner", WorkerStartRequest: protocol.WorkerStartRequest{Project: "unknown", Task: "missing project"}},
+	} {
+		r.queueEarlier(t, "q_skip", earlier)
+		keep, err := r.c.WorkerQueueCandidates(t.Context(), []protocol.ProjectView{
+			{Name: "demo", NodeID: "n1", Hostname: "near"},
+			{Name: "demo", NodeID: "n2", Hostname: "far"},
+		}, r.nodeByID)
+		if err != nil || len(keep) != 2 {
+			t.Fatalf("earlier request %+v blocked candidates: %+v, %v", earlier.WorkerStartRequest, keep, err)
+		}
+		if _, err := r.c.store.db.Exec(`DELETE FROM gateway_worker_queue WHERE id='q_skip'`); err != nil {
+			t.Fatal(err)
+		}
+		r.c.queueCount().Add(-1)
+	}
+}
+
+// A generic queued request does not reserve a machine excluded by its
+// reservation setting.
+func TestQueuedStartCapabilityFilterExcludesReservedMachine(t *testing.T) {
+	t.Parallel()
+	r := openTagRig(t, map[string]int{})
+	r.machineSettings(t, nil, "n2")
+	earlier := protocol.WorkerStartFrame{Owner: "s_owner", WorkerStartRequest: protocol.WorkerStartRequest{Project: "demo", Task: "generic"}}
+	r.queueEarlier(t, "q_reserved_machine", earlier)
+	keep, err := r.c.WorkerQueueCandidates(t.Context(), []protocol.ProjectView{{Name: "demo", NodeID: "n2", Hostname: "far"}}, r.nodeByID)
+	if err != nil || len(keep) != 1 || keep[0].NodeID != "n2" {
+		t.Fatalf("reserved candidate = %+v, %v", keep, err)
+	}
+}
+
 // A reserved machine is out of a generic start, so placement does not send a
 // worker there even when it has the most room.
 func TestReservedMachineIsSkippedByAGenericStart(t *testing.T) {
