@@ -215,13 +215,27 @@ func keepMissingHarnesses(prev, next []protocol.HarnessInfo, logf func(string, .
 
 // publishHarnesses sends the current inventory if the link is up. If it is
 // not, the next hello carries it.
+//
+// Several callers publish at once (detection, a harness update, the OpenCode
+// withhold), and nothing orders their calls after the snapshot. A report with
+// an older snapshot can land after a newer one and leave the gateway with a
+// stale list. No lock may be held across the call, so each publisher checks
+// afterwards that the inventory did not change while its call was out, and
+// sends again if it did. The last report the gateway hears is then current.
 func (d *Daemon) publishHarnesses(ctx context.Context) {
-	list, _ := d.reportedInventory()
-	if list == nil {
-		return
-	}
-	if _, err := d.call(ctx, "node.harnesses", protocol.NodeHarnesses{Harnesses: list, Launch: d.launchFlag(), Health: d.machineHealth()}); err != nil &&
-		err != errNotConnected && ctx.Err() == nil {
-		d.Logf("node.harnesses: %v", err)
+	for {
+		list, gen := d.reportedInventory()
+		if list == nil {
+			return
+		}
+		if _, err := d.call(ctx, "node.harnesses", protocol.NodeHarnesses{Harnesses: list, Launch: d.launchFlag(), Health: d.machineHealth()}); err != nil {
+			if err != errNotConnected && ctx.Err() == nil {
+				d.Logf("node.harnesses: %v", err)
+			}
+			return
+		}
+		if _, now := d.reportedInventory(); now == gen {
+			return
+		}
 	}
 }

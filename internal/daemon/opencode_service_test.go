@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -441,10 +443,21 @@ func TestOpenCodeServiceVersionSpellings(t *testing.T) {
 
 // The picker reads the gateway's copy of the machine's harnesses, so the proof
 // that a stale, busy service takes opencode out of the picker's reach is that
-// the gateway stops listing it, and lists it again after the restart.
+// the gateway stops listing it, and lists it again after the service is fresh.
+// The service check runs on its own timer and owns the withhold, so the test
+// feeds that check a service it can make stale and fresh. Setting the withhold
+// by hand lost to the next pass, which found no service and reported opencode.
 func TestWithheldOpenCodeLeavesTheGatewayInventoryAndComesBack(t *testing.T) {
+	var stale atomic.Bool
+	ops := &openCodeServiceOps{inspect: func(context.Context) (openCodeServiceState, error) {
+		s := openCodeServiceState{identity: "svc", name: "OpenCode service pid 401"}
+		if stale.Load() {
+			s.stale, s.holds = "plugin changed", []string{"session ses_a"}
+		}
+		return s, nil
+	}, restart: func(context.Context) error { t.Error("restarted a service that is in use"); return nil }}
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, shortSet, nil)
+	w := startWorkerNode(t, g, shortSet, func(c *Config) { c.testOpenCodeServiceOps = ops })
 	listed := func() string {
 		raw, err := w.cli.callWithin(scaled(2*time.Second), "nodes", nil)
 		if err != nil {
@@ -464,13 +477,63 @@ func TestWithheldOpenCodeLeavesTheGatewayInventoryAndComesBack(t *testing.T) {
 		return "?"
 	}
 	eventually(t, "the gateway lists opencode", func() bool { return strings.Contains(listed(), "opencode") })
-	w.d.withholdOpenCode(context.Background(), true, "test")
+	stale.Store(true)
+	if err := w.d.refreshOpenCodeService(context.Background()); err == nil || !strings.Contains(err.Error(), "still in use") {
+		t.Fatalf("refresh of a stale, busy service: %v", err)
+	}
 	eventually(t, "the gateway drops opencode", func() bool {
 		l := listed()
 		return l != "?" && !strings.Contains(l, "opencode") && strings.Contains(l, "claude")
 	})
-	w.d.withholdOpenCode(context.Background(), false, "")
+	stale.Store(false)
+	if err := w.d.refreshOpenCodeService(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	eventually(t, "the gateway lists opencode again", func() bool { return strings.Contains(listed(), "opencode") })
+}
+
+// Two reports can be in flight at once: one that took its snapshot before the
+// withhold, and the withhold's own. If the old one reaches the gateway last,
+// the gateway lists opencode until the next change. The last report the
+// gateway hears must be the current one, whatever order the calls land in.
+func TestStaleHarnessReportDoesNotOverwriteTheWithheldOne(t *testing.T) {
+	var mu sync.Mutex
+	var heard []string
+	first, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	d := &Daemon{installed: []protocol.HarnessInfo{{Name: "claude", Path: "/x/claude"}, {Name: "opencode", Path: "/x/opencode"}}}
+	d.cfg.testGatewayCall = func(_ context.Context, typ string, params any) (json.RawMessage, bool, error) {
+		if typ != "node.harnesses" {
+			return nil, false, nil
+		}
+		var names []string
+		for _, h := range params.(protocol.NodeHarnesses).Harnesses {
+			names = append(names, h.Name)
+		}
+		// The first report took its snapshot before the withhold. It is held
+		// here, after the snapshot, until the withhold's report has gone out.
+		held := false
+		once.Do(func() { held = true })
+		if held {
+			close(first)
+			<-release
+		}
+		mu.Lock()
+		heard = append(heard, strings.Join(names, ","))
+		mu.Unlock()
+		return nil, true, nil
+	}
+	done := make(chan struct{})
+	go func() { d.publishHarnesses(context.Background()); close(done) }()
+	<-first
+	d.withholdOpenCode(context.Background(), true, "test")
+	close(release)
+	<-done
+	mu.Lock()
+	defer mu.Unlock()
+	if len(heard) < 2 || heard[len(heard)-1] != "claude" {
+		t.Fatalf("the gateway heard %q, want the last report to leave opencode out", heard)
+	}
 }
 
 // Each restart gives the service a new pid, so a stale reason that a restart
