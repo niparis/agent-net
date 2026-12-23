@@ -423,6 +423,14 @@ func (c *Coordinator) WorkerQueueCandidates(ctx context.Context, cands []protoco
 			if err != nil {
 				return nil, err
 			}
+			if len(earlier) == 0 {
+				continue
+			}
+			filtered, err := c.filterMachineCapabilities(earlier[0].Name, earlier, p)
+			if err != nil || len(filtered) == 0 {
+				continue
+			}
+			earlier = filtered
 		}
 		for _, v := range earlier {
 			n := nodeByID(v.NodeID)
