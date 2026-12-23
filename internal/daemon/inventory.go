@@ -25,6 +25,25 @@ func (d *Daemon) inventory() ([]protocol.HarnessInfo, int) {
 	return append([]protocol.HarnessInfo{}, d.installed...), d.hgen
 }
 
+// reportedInventory is the inventory the gateway hears of: inventory without
+// opencode while its shared service is stale and cannot restart
+// (withholdOpenCode). The daemon's own reads use inventory.
+func (d *Daemon) reportedInventory() ([]protocol.HarnessInfo, int) {
+	d.hmu.Lock()
+	defer d.hmu.Unlock()
+	if d.installed == nil {
+		return nil, d.hgen
+	}
+	out := make([]protocol.HarnessInfo, 0, len(d.installed))
+	for _, h := range d.installed {
+		if h.Name == "opencode" && d.openCodeWithheld {
+			continue
+		}
+		out = append(out, h)
+	}
+	return out, d.hgen
+}
+
 // harnessLoop detects the installed harnesses at start and tells the gateway.
 // Full detection runs every harness's version and model probes, so after that
 // the loop only looks for a binary that was missing, and detects again when one
@@ -197,7 +216,7 @@ func keepMissingHarnesses(prev, next []protocol.HarnessInfo, logf func(string, .
 // publishHarnesses sends the current inventory if the link is up. If it is
 // not, the next hello carries it.
 func (d *Daemon) publishHarnesses(ctx context.Context) {
-	list, _ := d.inventory()
+	list, _ := d.reportedInventory()
 	if list == nil {
 		return
 	}
