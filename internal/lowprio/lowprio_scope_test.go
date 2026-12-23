@@ -111,15 +111,19 @@ func TestSliceUnitSetsTheMemoryLimitsFromThePhysicalMemory(t *testing.T) {
 	const gib = 1 << 30
 	unit := SliceUnit(16 * gib)
 	for _, want := range []string{
+		"# agent-net slice unit v1 sha256=",
 		"[Slice]\n",
 		"CPUWeight=1\n",
 		"IOWeight=1\n",
-		"MemoryHigh=8192M\n", // 50% of 16384 MiB
-		"MemoryMax=9830M\n",  // 60%, rounded down
+		"MemoryMax=9830M\n", // 60% of 16384 MiB, rounded down
+		"MemorySwapMax=0\n",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("slice unit lacks %q:\n%s", want, unit)
 		}
+	}
+	if strings.Contains(unit, "MemoryHigh=") {
+		t.Errorf("slice unit sets MemoryHigh:\n%s", unit)
 	}
 }
 

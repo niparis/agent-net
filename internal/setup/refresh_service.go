@@ -30,7 +30,7 @@ func refreshDaemonService(platform, path string, environment []string) error {
 		if err != nil {
 			return err
 		}
-		sliceChanged, err := writeWorkersSlice(filepath.Dir(path), false)
+		sliceChanged, err := writeWorkersSlice(filepath.Dir(path))
 		if err != nil {
 			return err
 		}

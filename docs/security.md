@@ -1066,11 +1066,11 @@ For the owner the two methods cover the whole gateway: `conversations` lists eve
 
 One worker can use all the memory of a machine: a Rust test suite that starts one process per core took a 16 core, 15 GB machine down on 2026-12-23, and the gateway on it was unreachable for minutes ([decision 0242](decisions/0242-workers-get-a-memory-limit-and-the-first-oom-kill.md)). On Linux with a systemd user manager:
 
-- The workers share `app-agentnetworkers.slice`, a user unit with `MemoryHigh` at 50% and `MemoryMax` at 60% of the physical memory. Beyond the max the kernel kills inside the slice, so the work is what dies. The gateway, the daemon and journald are outside the slice.
+- The workers share `app-agentnetworkers.slice`, a user unit with `MemoryMax` at 60% of the physical memory and `MemorySwapMax=0`. The slice cannot swap, and beyond the max the kernel kills inside the slice, so the work is what dies instead of pushing the machine into swap. The gateway, the daemon and journald are outside the slice.
 - Each worker process has `oom_score_adj` 500, so the kernel's own out-of-memory killer picks workers first. The limit needs the `memory` controller in the user manager; the score needs nothing. A user service cannot lower its own score below 0, so the services are protected by raising the work above them.
 - Each worker has a scope in the slice. Ending the worker stops the scope and kills every process in it, also the ones that left its process group or that a daemon restart left behind.
 - A machine with no user systemd keeps the old behavior with the score only. The daemon logs `worker.scope_unavailable` once. macOS is unchanged.
-- The setup writes `~/.config/systemd/user/app-agentnetworkers.slice` and uninstall deletes it. The numbers are in the file. The daemon never overwrites a file that exists, so you can change them.
+- The setup writes `~/.config/systemd/user/app-agentnetworkers.slice` and uninstall deletes it. The numbers are in the file. The file has an agent-net marker and a checksum. Setup and a daemon start replace an unedited agent-net slice when it differs from the current unit, including the older unmarked one, and reload systemd. A file you wrote or edited is never overwritten, so you can change the limits.
 
 ## Session text and resource figures
 
