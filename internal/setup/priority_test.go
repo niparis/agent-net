@@ -95,14 +95,22 @@ func TestGatewayNiceIsWrittenOnlyWhereSystemdTakesIt(t *testing.T) {
 	}
 }
 
+// fakeSystemctl puts a fake systemctl on PATH that records its arguments, and
+// returns the file with the calls. It never reaches the real user manager.
+func fakeSystemctl(t *testing.T, dir string) string {
+	t.Helper()
+	calls := filepath.Join(dir, "calls")
+	if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte("#!/bin/sh\necho \"$@\" >> '"+calls+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	return calls
+}
+
 func TestRemovingTheDaemonServiceDropsTheSliceUnitAndItsWeights(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	calls := filepath.Join(home, "calls")
-	if err := os.WriteFile(filepath.Join(home, "systemctl"), []byte("#!/bin/sh\necho \"$@\" >> '"+calls+"'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", home)
+	calls := fakeSystemctl(t, home)
 	daemon := Service{Name: "daemon"}
 	if err := os.MkdirAll(systemdDir(), 0o755); err != nil {
 		t.Fatal(err)
@@ -135,11 +143,7 @@ func fakeMemory(t *testing.T, bytes uint64) {
 func TestInstallingTheDaemonWritesTheWorkersSlice(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	calls := filepath.Join(home, "calls")
-	if err := os.WriteFile(filepath.Join(home, "systemctl"), []byte("#!/bin/sh\necho \"$@\" >> '"+calls+"'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", home)
+	fakeSystemctl(t, home)
 	fakeMemory(t, 16<<30)
 	if _, err := (&runner{Exe: "/x/agent-net"}).installSystemd(Service{Name: "daemon", Args: []string{"daemon"}}); err != nil {
 		t.Fatal(err)
@@ -148,10 +152,13 @@ func TestInstallingTheDaemonWritesTheWorkersSlice(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no slice unit: %v", err)
 	}
-	for _, want := range []string{"MemoryHigh=8192M\n", "MemoryMax=9830M\n"} {
+	for _, want := range []string{"MemoryMax=9830M\n", "MemorySwapMax=0\n", "# agent-net slice unit v1 sha256="} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("slice unit lacks %q:\n%s", want, raw)
 		}
+	}
+	if strings.Contains(string(raw), "MemoryHigh=") {
+		t.Errorf("slice unit sets MemoryHigh:\n%s", raw)
 	}
 	// The gateway's setup does not touch it.
 	if err := os.Remove(filepath.Join(systemdDir(), lowprio.Slice)); err != nil {
@@ -170,11 +177,7 @@ func TestInstallingTheDaemonWritesTheWorkersSlice(t *testing.T) {
 func TestRefreshGivesAnOldDaemonMachineTheWorkersSlice(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	calls := filepath.Join(dir, "calls")
-	if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte("#!/bin/sh\necho \"$@\" >> '"+calls+"'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir)
+	calls := fakeSystemctl(t, dir)
 	fakeMemory(t, 16<<30)
 	unit := filepath.Join(dir, "agent-net-daemon.service")
 	if err := os.WriteFile(unit, []byte("[Service]\nKillMode=process\nExecStart=/x/agent-net daemon\n"), 0o644); err != nil {
@@ -200,6 +203,132 @@ func TestRefreshGivesAnOldDaemonMachineTheWorkersSlice(t *testing.T) {
 		t.Fatal(err)
 	}
 	if raw, _ := os.ReadFile(slice); !strings.Contains(string(raw), "MemoryMax=1G") {
+		t.Errorf("the owner's slice was replaced:\n%s", raw)
+	}
+}
+
+const oldWorkersSlice = `[Unit]
+Description=agent-net workers: the heavy work runs below the gateway
+
+[Slice]
+CPUWeight=1
+IOWeight=1
+MemoryHigh=8192M
+MemoryMax=9830M
+`
+
+// A machine that already has the slice that agent-net wrote before the swap
+// limit gets the current unit at the next daemon start, and systemd reloads it.
+func TestRefreshRewritesAnOldAgentNetSlice(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	calls := fakeSystemctl(t, dir)
+	fakeMemory(t, 16<<30)
+	unit := filepath.Join(dir, "agent-net-daemon.service")
+	if err := os.WriteFile(unit, []byte("[Service]\nKillMode=process\nExecStart=/x/agent-net daemon\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	slice := filepath.Join(dir, lowprio.Slice)
+	if err := os.WriteFile(slice, []byte(oldWorkersSlice), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshDaemonService("linux", unit, nil); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(slice)
+	for _, want := range []string{"MemoryMax=9830M\n", "MemorySwapMax=0\n", "# agent-net slice unit v1 sha256="} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("slice unit lacks %q:\n%s", want, raw)
+		}
+	}
+	if strings.Contains(string(raw), "MemoryHigh=") {
+		t.Errorf("slice unit still sets MemoryHigh:\n%s", raw)
+	}
+	if got, _ := os.ReadFile(calls); string(got) != "--user daemon-reload\n" {
+		t.Errorf("systemctl calls = %q, want a reload and no restart", got)
+	}
+}
+
+// An owner edit to an agent-net-written slice keeps the marker, but its
+// content no longer matches. The daemon must leave it alone.
+func TestRefreshLeavesAnOwnerEditedAgentNetSliceAlone(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	calls := fakeSystemctl(t, dir)
+	fakeMemory(t, 16<<30)
+	unit := filepath.Join(dir, "agent-net-daemon.service")
+	if err := os.WriteFile(unit, []byte("[Service]\nKillMode=process\nExecStart=/x/agent-net daemon\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	current := lowprio.SliceUnit(16 << 30)
+	marker, _, _ := strings.Cut(current, "\n")
+	if !strings.HasPrefix(marker, "# agent-net slice unit ") {
+		t.Fatalf("slice unit has no agent-net marker: %q", marker)
+	}
+	edited := strings.Replace(current, "MemoryMax=9830M", "MemoryMax=1G", 1)
+	if edited == current {
+		t.Fatal("test edit changed nothing")
+	}
+	slice := filepath.Join(dir, lowprio.Slice)
+	if err := os.WriteFile(slice, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshDaemonService("linux", unit, nil); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(slice); string(raw) != edited {
+		t.Errorf("the owner's editable slice was replaced:\n%s", raw)
+	}
+	if got, err := os.ReadFile(calls); err == nil && len(got) != 0 {
+		t.Errorf("systemctl was called for an owner-edited slice: %q", got)
+	}
+}
+
+// Setup refreshes a slice that agent-net wrote before the swap limit.
+func TestInstallingTheDaemonRefreshesAnOldAgentNetSlice(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	fakeSystemctl(t, home)
+	fakeMemory(t, 16<<30)
+	if err := os.MkdirAll(systemdDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	slice := filepath.Join(systemdDir(), lowprio.Slice)
+	if err := os.WriteFile(slice, []byte(oldWorkersSlice), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&runner{Exe: "/x/agent-net"}).installSystemd(Service{Name: "daemon", Args: []string{"daemon"}}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(slice)
+	for _, want := range []string{"MemoryMax=9830M\n", "MemorySwapMax=0\n", "# agent-net slice unit v1 sha256="} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("slice unit lacks %q:\n%s", want, raw)
+		}
+	}
+	if strings.Contains(string(raw), "MemoryHigh=") {
+		t.Errorf("slice unit still sets MemoryHigh:\n%s", raw)
+	}
+}
+
+// Setup leaves a slice the owner wrote or edited alone.
+func TestInstallingTheDaemonLeavesAnOwnerEditedSliceAlone(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	fakeSystemctl(t, home)
+	fakeMemory(t, 16<<30)
+	if err := os.MkdirAll(systemdDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const owner = "[Slice]\nMemoryMax=1G\n"
+	slice := filepath.Join(systemdDir(), lowprio.Slice)
+	if err := os.WriteFile(slice, []byte(owner), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&runner{Exe: "/x/agent-net"}).installSystemd(Service{Name: "daemon", Args: []string{"daemon"}}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(slice); string(raw) != owner {
 		t.Errorf("the owner's slice was replaced:\n%s", raw)
 	}
 }

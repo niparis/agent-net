@@ -238,22 +238,28 @@ func EnsureDaemonServiceEnvironment(path string, plist bool, values []string) (b
 var physicalMemory = lowprio.MemTotal
 
 // writeWorkersSlice writes the user unit of the workers' slice in dir, with
-// memory limits computed from this machine's memory (decision 0242). With
-// replace false an existing file stays, as the owner may have edited it: the
-// daemon calls it that way at its start for a machine that an older setup
-// wrote. A machine whose memory is unknown gets no file, and so no limit.
-func writeWorkersSlice(dir string, replace bool) (changed bool, err error) {
+// the memory limit computed from this machine's memory (decisions 0242 and
+// 0243). A file that agent-net wrote and nobody edited is rewritten when it
+// differs, so setup and the daemon start give a machine the current unit; a
+// file the owner wrote or edited stays. A machine whose memory is unknown gets
+// no new file, and so no limit.
+func writeWorkersSlice(dir string) (changed bool, err error) {
 	path := filepath.Join(dir, lowprio.Slice)
-	if !replace && exists(path) {
-		return false, nil
-	}
 	ram, err := physicalMemory()
 	if err != nil || ram == 0 {
 		return false, nil
 	}
+	want := []byte(lowprio.SliceUnit(ram))
+	if raw, err := os.ReadFile(path); err == nil {
+		if bytes.Equal(raw, want) || !lowprio.IsAgentNetSliceUnit(raw, ram) {
+			return false, nil
+		}
+	} else if !os.IsNotExist(err) {
+		return false, err
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false, err
 	}
-	changed, _, err = writeIfChanged(path, []byte(lowprio.SliceUnit(ram)), 0o644)
+	changed, _, err = writeIfChanged(path, want, 0o644)
 	return changed, err
 }

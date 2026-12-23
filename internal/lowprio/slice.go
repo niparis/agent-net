@@ -3,6 +3,7 @@ package lowprio
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -25,14 +26,11 @@ const Slice = "app-agentnetworkers.slice"
 // lowering them (decision 0242).
 const OOMScoreAdjust = 500
 
-// Memory limits of the slice, as a share of the physical memory (decision
-// 0242). The kernel throttles the work above the high mark and kills inside
-// the slice above the max mark, so the work cannot push the machine into the
+// Memory limit of the slice, as a share of the physical memory (decisions
+// 0242 and 0243). The slice may not swap and the kernel kills inside the slice
+// above the max mark, so the work cannot push the machine into swap or the
 // global OOM killer.
-const (
-	memoryHighPercent = 50
-	memoryMaxPercent  = 60
-)
+const memoryMaxPercent = 60
 
 // stopTimeoutUSec is how long a stopped worker scope may take to die after
 // SIGTERM, in microseconds. systemd then sends SIGKILL.
@@ -160,10 +158,29 @@ func MemTotal() (uint64, error) {
 	return 0, errors.New("no MemTotal in " + meminfoPath)
 }
 
-// SliceUnit is the user unit of Slice for a machine with this much physical
-// memory. The limits are absolute and computed here: they do not depend on a
-// systemd that reads percentages, and the owner sees the numbers.
-func SliceUnit(ramBytes uint64) string {
+// sliceUnitVersion is the version of the marker and the unit content. A newer
+// binary may replace an older marked unit; an older binary leaves a newer
+// marker alone.
+const sliceUnitVersion = 1
+
+const sliceMarkerPrefix = "# agent-net slice unit v"
+
+func sliceUnitBody(ramBytes uint64) string {
+	mib := ramBytes >> 20
+	return fmt.Sprintf(`[Unit]
+Description=agent-net workers: the heavy work runs below the gateway
+
+[Slice]
+CPUWeight=1
+IOWeight=1
+MemoryMax=%dM
+MemorySwapMax=0
+`, mib*memoryMaxPercent/100)
+}
+
+// legacySliceUnit is the unit that decision 0242 shipped before decision 0243
+// added the swap limit and the marker.
+func legacySliceUnit(ramBytes uint64) string {
 	mib := ramBytes >> 20
 	return fmt.Sprintf(`[Unit]
 Description=agent-net workers: the heavy work runs below the gateway
@@ -173,5 +190,45 @@ CPUWeight=1
 IOWeight=1
 MemoryHigh=%dM
 MemoryMax=%dM
-`, mib*memoryHighPercent/100, mib*memoryMaxPercent/100)
+`, mib*50/100, mib*memoryMaxPercent/100)
+}
+
+// SliceUnit is the user unit of Slice for a machine with this much physical
+// memory. The limits are absolute and computed here: they do not depend on a
+// systemd that reads percentages, and the owner sees the numbers. The first
+// line marks the file as agent-net's and checksums the rest, so setup and the
+// daemon can refresh an unedited unit of an older version without touching one
+// the owner changed.
+func SliceUnit(ramBytes uint64) string {
+	body := sliceUnitBody(ramBytes)
+	sum := sha256.Sum256([]byte(body))
+	return fmt.Sprintf("%s%d sha256=%x\n%s", sliceMarkerPrefix, sliceUnitVersion, sum, body)
+}
+
+// IsAgentNetSliceUnit reports whether raw is a slice unit that agent-net wrote
+// and the owner did not edit. It accepts the marked format when the marker
+// version is no newer than this binary and the content matches the checksum,
+// and the unmarked format of decision 0242 as first shipped for a machine with
+// ramBytes, so a machine that already has the old file gets the current one.
+// Anything else, including an edited file that still has the marker, belongs
+// to the owner and stays.
+func IsAgentNetSliceUnit(raw []byte, ramBytes uint64) bool {
+	text := string(raw)
+	if text == legacySliceUnit(ramBytes) {
+		return true
+	}
+	head, body, ok := strings.Cut(text, "\n")
+	if !ok || !strings.HasPrefix(head, sliceMarkerPrefix) {
+		return false
+	}
+	versionText, digest, ok := strings.Cut(strings.TrimPrefix(head, sliceMarkerPrefix), " sha256=")
+	if !ok {
+		return false
+	}
+	version, err := strconv.Atoi(versionText)
+	if err != nil || version < 1 || version > sliceUnitVersion {
+		return false
+	}
+	sum := sha256.Sum256([]byte(body))
+	return digest == fmt.Sprintf("%x", sum)
 }

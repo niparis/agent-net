@@ -47,7 +47,7 @@ func (r *runner) installSystemd(s Service) (string, error) {
 	}
 	if s.Name == "daemon" {
 		// Before the reload, so the daemon starts with the slice in place.
-		if _, err := writeWorkersSlice(systemdDir(), true); err != nil {
+		if _, err := writeWorkersSlice(systemdDir()); err != nil {
 			return "", err
 		}
 	}
