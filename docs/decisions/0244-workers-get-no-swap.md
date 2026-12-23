@@ -1,4 +1,4 @@
-# 0243 - Workers may not swap
+# 0244 - Workers may not swap
 
 Date: 2026-12-23
 Status: Accepted. Amends decision 0242.

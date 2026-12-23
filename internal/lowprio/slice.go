@@ -27,7 +27,7 @@ const Slice = "app-agentnetworkers.slice"
 const OOMScoreAdjust = 500
 
 // Memory limit of the slice, as a share of the physical memory (decisions
-// 0242 and 0243). The slice may not swap and the kernel kills inside the slice
+// 0242 and 0244). The slice may not swap and the kernel kills inside the slice
 // above the max mark, so the work cannot push the machine into swap or the
 // global OOM killer.
 const memoryMaxPercent = 60
@@ -178,7 +178,7 @@ MemorySwapMax=0
 `, mib*memoryMaxPercent/100)
 }
 
-// legacySliceUnit is the unit that decision 0242 shipped before decision 0243
+// legacySliceUnit is the unit that decision 0242 shipped before decision 0244
 // added the swap limit and the marker.
 func legacySliceUnit(ramBytes uint64) string {
 	mib := ramBytes >> 20

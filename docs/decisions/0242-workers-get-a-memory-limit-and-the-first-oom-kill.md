@@ -1,7 +1,7 @@
 # 0242 - Workers get a memory limit and the first OOM kill
 
 Date: 2026-12-23
-Status: Accepted. Amended by [0243](0243-workers-get-no-swap.md).
+Status: Accepted. Amended by [0244](0244-workers-get-no-swap.md).
 
 ## Problem
 

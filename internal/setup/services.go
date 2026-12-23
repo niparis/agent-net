@@ -239,7 +239,7 @@ var physicalMemory = lowprio.MemTotal
 
 // writeWorkersSlice writes the user unit of the workers' slice in dir, with
 // the memory limit computed from this machine's memory (decisions 0242 and
-// 0243). A file that agent-net wrote and nobody edited is rewritten when it
+// 0244). A file that agent-net wrote and nobody edited is rewritten when it
 // differs, so setup and the daemon start give a machine the current unit; a
 // file the owner wrote or edited stays. A machine whose memory is unknown gets
 // no new file, and so no limit.
