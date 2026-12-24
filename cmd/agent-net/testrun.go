@@ -10,9 +10,11 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/niparis/agent-net/internal/client"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -26,6 +28,14 @@ const testRunTimeoutExit = 124
 
 // testSlotPoll is how often a queued suite asks the daemon again.
 var testSlotPoll = 2 * time.Second
+
+// daemonRedialEvery is how often test-run tries the daemon again after the
+// connection broke, for example while an upgrade restarts it.
+var daemonRedialEvery = time.Second
+
+// daemonRedialFor is how long test-run keeps trying to reach a daemon that
+// went away. An upgrade restart takes seconds; this covers a slow one.
+var daemonRedialFor = 5 * time.Minute
 
 // exitCodeError makes the process exit with a command's own exit code.
 type exitCodeError struct{ code int }
@@ -100,12 +110,117 @@ func cmdRunSlot(ctx context.Context, args []string) error {
 	})
 }
 
+// slotLink is test-run's connection to the daemon. The daemon restarts for an
+// upgrade, often several times an hour, and a suite must not be lost to it:
+// when the connection breaks the link dials again and the caller asks again.
+type slotLink struct {
+	mu sync.Mutex
+	cl *client.Client
+}
+
+func (l *slotLink) current() *client.Client {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.cl
+}
+
+func (l *slotLink) close() {
+	if cl := l.current(); cl != nil {
+		cl.Close()
+	}
+}
+
+// redial replaces the connection bad with a new one, unless another caller
+// already did. It tries until the daemon answers, for at most daemonRedialFor.
+func (l *slotLink) redial(ctx context.Context, bad *client.Client) error {
+	deadline := time.Now().Add(daemonRedialFor)
+	for {
+		l.mu.Lock()
+		if l.cl != bad {
+			l.mu.Unlock()
+			return nil
+		}
+		l.mu.Unlock()
+		cl, err := dialCLI(ctx)
+		if err == nil {
+			l.mu.Lock()
+			if l.cl == bad {
+				l.cl = cl
+				l.mu.Unlock()
+				bad.Close()
+			} else {
+				l.mu.Unlock()
+				cl.Close()
+			}
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(daemonRedialEvery):
+		}
+	}
+}
+
+// call makes one request. When the connection broke, it dials again and
+// builds the request again: what the daemon must be told after a restart can
+// differ from the first ask.
+func (l *slotLink) call(ctx context.Context, method string, params func() any) (json.RawMessage, error) {
+	for {
+		cl := l.current()
+		raw, err := cl.Call(ctx, method, params())
+		if !client.IsConnError(err) {
+			return raw, err
+		}
+		if rerr := l.redial(ctx, cl); rerr != nil {
+			return nil, rerr
+		}
+	}
+}
+
+// keepSlot gives the suite its slot back after a daemon restart. The slot
+// lives on the connection, so the new daemon knows nothing of the suite that
+// runs. Asking again with Resume makes it hold the slot for the suite, so the
+// next suite waits for it, as it did before the restart. It returns when ctx
+// ends, which is when the suite does.
+func (l *slotLink) keepSlot(ctx context.Context, req protocol.TestSlotRequest, slot protocol.TestSlotResult, label string) {
+	req.Class, req.Resume, req.Parallel = slot.Class, true, slot.Parallel
+	for {
+		cl := l.current()
+		select {
+		case <-ctx.Done():
+			return
+		case <-cl.Done():
+		}
+		if err := l.redial(ctx, cl); err != nil {
+			if ctx.Err() == nil {
+				fmt.Fprintf(os.Stderr, "%s: the daemon is gone and the suite keeps running without its slot: %v\n", label, err)
+			}
+			return
+		}
+		raw, err := l.current().Call(ctx, protocol.OpTestSlot, req)
+		if client.IsConnError(err) {
+			continue // it broke again; wait for the next restart
+		}
+		var answer protocol.TestSlotResult
+		if err != nil || json.Unmarshal(raw, &answer) != nil || !answer.Admitted {
+			fmt.Fprintf(os.Stderr, "%s: the restarted daemon did not hand the suite its slot back; the suite keeps running\n", label)
+			continue
+		}
+		fmt.Fprintf(os.Stderr, "%s: the daemon restarted; the suite keeps its slot\n", label)
+	}
+}
+
 func runWithSlot(ctx context.Context, opts slotRunOpts) error {
 	cl, err := dialCLI(ctx)
 	if err != nil {
 		return err
 	}
-	defer cl.Close()
+	link := &slotLink{cl: cl}
+	defer link.close()
 	cwd, _ := os.Getwd()
 
 	poll := time.NewTicker(testSlotPoll)
@@ -114,7 +229,7 @@ func runWithSlot(ctx context.Context, opts slotRunOpts) error {
 	last := 0
 	req := protocol.TestSlotRequest{Cwd: cwd, Class: opts.class, Requires: opts.requires}
 	for {
-		raw, err := cl.Call(ctx, protocol.OpTestSlot, req)
+		raw, err := link.call(ctx, protocol.OpTestSlot, func() any { return req })
 		if err != nil {
 			return err
 		}
@@ -147,13 +262,22 @@ func runWithSlot(ctx context.Context, opts slotRunOpts) error {
 	}
 	fmt.Fprintf(os.Stderr, "%s: you may use %d cores on %s, timeout %s\n", opts.label, slot.Parallel, slot.Hostname, wait)
 	started := time.Now()
+	keepCtx, stopKeeping := context.WithCancel(ctx)
+	var kept sync.WaitGroup
+	kept.Add(1)
+	go func() {
+		defer kept.Done()
+		link.keepSlot(keepCtx, req, slot, opts.label)
+	}()
 	code, err := runTestCommand(ctx, opts.argv, wait, os.Stdout, os.Stderr)
+	stopKeeping()
+	kept.Wait()
 	if err != nil {
 		return fmt.Errorf("cannot run %s: %w", opts.argv[0], err)
 	}
 	if opts.record {
 		record := testRunRecord(opts.argv, cwd, code, started, time.Since(started))
-		raw, err := cl.Call(ctx, protocol.OpTestRun, record)
+		raw, err := link.call(ctx, protocol.OpTestRun, func() any { return record })
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "test-run: the run was not recorded: %v\n", err)
 		} else {
