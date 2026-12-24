@@ -37,7 +37,7 @@ func TestDetectFindsToolsInPathAndKnownDirs(t *testing.T) {
 	if len(got) != 2 || got[0].Name != "claude" || got[1].Name != "opencode" {
 		t.Fatalf("got %+v", got)
 	}
-	if got[0].Path != claude || got[0].Version != "2.1.0 (Claude Code)" || len(got[0].Models) == 0 {
+	if got[0].Path != claude || got[0].Version != "2.1.0 (Claude Code)" || len(got[0].Models) != 0 {
 		t.Fatalf("claude: %+v", got[0])
 	}
 	if got[1].Path != oc || got[1].Version != "v9.9.9" || !reflect.DeepEqual(got[1].Models, []string{"a/one", "b/two"}) {
@@ -368,20 +368,6 @@ esac`)
 	}
 	if want := []string{"local/llama-9", "openai/gpt-5"}; !reflect.DeepEqual(got[0].Models, want) {
 		t.Fatalf("pi models: %v, want %v", got[0].Models, want)
-	}
-}
-
-func TestDetectClaudeModels(t *testing.T) {
-	root := t.TempDir()
-	script(t, root, "claude", `echo "2.1.0 (Claude Code)"`)
-	got := Detect(context.Background(), Options{PATH: root, Dirs: []string{}, LoginShellPATH: func(context.Context) string { return "" }})
-	if len(got) != 1 || len(got[0].Models) == 0 {
-		t.Fatalf("got %+v", got)
-	}
-	for _, want := range []string{"haiku", "sonnet", "opus", "fable", "claude-sonnet-5"} {
-		if !contains(got[0].Models, want) {
-			t.Errorf("claude models lack %q: %v", want, got[0].Models)
-		}
 	}
 }
 

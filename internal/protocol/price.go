@@ -78,10 +78,12 @@ func NewPriceBook(list []ModelPrice) *PriceBook {
 			continue
 		}
 		b.all = append(b.all, p)
+	}
+	sort.Slice(b.all, func(i, j int) bool { return b.all[i].ID < b.all[j].ID })
+	for _, p := range b.all {
 		name := p.ID[strings.LastIndexByte(p.ID, '/')+1:]
 		b.byName[name] = append(b.byName[name], p)
 	}
-	sort.Slice(b.all, func(i, j int) bool { return b.all[i].ID < b.all[j].ID })
 	return b
 }
 
@@ -115,22 +117,6 @@ func priceNames(model string) []string {
 	return names
 }
 
-// priceVendor is the OpenRouter vendor of a model family, used only to pick
-// between two listings of the same name.
-func priceVendor(name string) string {
-	switch {
-	case strings.HasPrefix(name, "claude"):
-		return "anthropic"
-	case strings.HasPrefix(name, "gpt"), strings.HasPrefix(name, "o1"), strings.HasPrefix(name, "o3"), strings.HasPrefix(name, "o4"):
-		return "openai"
-	case strings.HasPrefix(name, "gemini"):
-		return "google"
-	case strings.HasPrefix(name, "deepseek"):
-		return "deepseek"
-	}
-	return ""
-}
-
 // Len is how many priced models the book holds.
 func (b *PriceBook) Len() int {
 	if b == nil {
@@ -139,24 +125,17 @@ func (b *PriceBook) Len() int {
 	return len(b.all)
 }
 
-// Lookup finds the price of one of our model ids. ok is false when no listed
-// model has that name.
+// Lookup finds the price of one of our model ids by its name after the vendor
+// prefix. When two vendors list the same name, the first id in order wins. ok
+// is false when no listed model has that name.
 func (b *PriceBook) Lookup(model string) (ModelPrice, bool) {
 	if b == nil {
 		return ModelPrice{}, false
 	}
 	for _, name := range priceNames(model) {
-		list := b.byName[name]
-		if len(list) == 0 {
-			continue
+		if list := b.byName[name]; len(list) > 0 {
+			return list[0], true
 		}
-		vendor := priceVendor(name)
-		for _, p := range list {
-			if strings.HasPrefix(p.ID, vendor+"/") {
-				return p, true
-			}
-		}
-		return list[0], true
 	}
 	return ModelPrice{}, false
 }

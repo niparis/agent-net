@@ -400,6 +400,22 @@ func TestClaudeWorkerWaitsForItsMCPServer(t *testing.T) {
 	}
 }
 
+// A model agent-net has never seen gets the one default context window.
+func TestClaudeTranscriptNewModelGetsDefaultWindow(t *testing.T) {
+	dir := t.TempDir()
+	proj := filepath.Join(dir, "-work-shop")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-9-1","usage":{"input_tokens":3,"output_tokens":4}}}`
+	if err := os.WriteFile(filepath.Join(proj, "abc.jsonl"), []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if st := claudeTranscriptStats(dir, "abc"); st.ContextLimit != protocol.DefaultContextLimit {
+		t.Errorf("context limit = %d, want %d", st.ContextLimit, protocol.DefaultContextLimit)
+	}
+}
+
 func TestClaudeTranscriptStats(t *testing.T) {
 	dir := t.TempDir()
 	proj := filepath.Join(dir, "-work-shop")
@@ -428,12 +444,6 @@ func TestClaudeTranscriptStats(t *testing.T) {
 	// A haiku 5 has a 1M context window.
 	if st.ContextTokens != 3 || st.ContextLimit != 1000000 || st.TotalTokens != 24 {
 		t.Errorf("context stats: %+v", st)
-	}
-	if got := claudeContextLimit("claude-sonnet-4-5"); got != 200000 {
-		t.Errorf("sonnet 4.5 limit = %d", got)
-	}
-	if got := claudeContextLimit("gpt-5"); got != 0 {
-		t.Errorf("unknown model limit = %d", got)
 	}
 	if st := claudeTranscriptStats(dir, "missing"); st != (workerStats{}) {
 		t.Errorf("stats of a missing transcript: %+v", st)
@@ -1220,6 +1230,20 @@ func TestClaudeWorkerModelEffort(t *testing.T) {
 	c.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "claude", Model: "claude-opus-5-5:xhigh", Task: "FAKE:handback say ok"})
 	rec := readClaude(t, repo)
 	if argValue(rec.Args, "--model") != "claude-opus-5-5" || argValue(rec.Args, "--effort") != "xhigh" {
+		t.Fatalf("args: %v", rec.Args)
+	}
+}
+
+// A Claude model id that agent-net has never seen goes to Claude Code as given:
+// no list or table decides whether it may run.
+func TestClaudeWorkerPassesNewModelIdThrough(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	c := startClaudeNode(t, g, shortSet)
+	repo := newRepo(t, "shop")
+	c.register(t, repo)
+	c.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "claude", Model: "claude-sonnet-9-1", Task: "FAKE:handback say ok"})
+	rec := readClaude(t, repo)
+	if argValue(rec.Args, "--model") != "claude-sonnet-9-1" {
 		t.Fatalf("args: %v", rec.Args)
 	}
 }
