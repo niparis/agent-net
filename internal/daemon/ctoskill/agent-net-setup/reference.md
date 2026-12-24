@@ -43,6 +43,8 @@ A worker start leaves harness, model, provider, effort and machine empty to let 
 
 A worker profile is a named harness, model and effort in the network roster, added with `worker_profile_add` and removed with `worker_profile_remove`. Fields: `name`, `harness`, `model`, `effort`, `machines` (empty means any machine with the harness) and `test` (a short real start before saving). Harnesses: `opencode`, `claude`, `pi`, `codex`, `agy`. A profile resolves on a machine by exact model id, then by the same model name under another provider when that match is unique. The picker scores a profile from its model and effort.
 
+An owner score override is set with `settings_change` area `score`, with `model`, optional `effort` and optional `score`. An override with effort applies only to that effort; without effort it applies to every effort of the model. Each model and effort pair is stored separately, and omitting `score` clears only that model and effort.
+
 ## Worker providers and protected providers
 
 A start's provider is the quota provider of its model id, or the harness name when the id names none. With no explicit allowlist, workers may use the subscription providers: the `claude`, `codex` and `agy` harnesses, the `codex`, `opencode-go` and `alibaba` quota providers, and any provider with a fresh quota reading. Pay-per-use providers, such as `openrouter` and the `opencode/` provider, need an explicit list. `settings_change` area `worker_providers` sets the list; an empty list restores the defaults. `settings_change` area `protected_providers` reserves providers for the owner's orchestrator, with a reason; a protected provider is never chosen for a worker.

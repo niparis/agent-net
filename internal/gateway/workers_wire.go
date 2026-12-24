@@ -336,8 +336,8 @@ func (s *Store) quotaBudgets(provider string) ([]protocol.QuotaBudget, error) {
 
 func (s *Store) scores() ([]protocol.ModelScore, error) { return s.workers().Scores() }
 
-func (s *Store) setModelScore(model string, score *float64, actor string) ([]protocol.ModelScore, error) {
-	out, err := s.workers().SetModelScore(model, score, actor)
+func (s *Store) setModelScore(model, effort string, score *float64, actor string) ([]protocol.ModelScore, error) {
+	out, err := s.workers().SetModelScore(model, effort, score, actor)
 	return out, wrapWorkersErr(err)
 }
 

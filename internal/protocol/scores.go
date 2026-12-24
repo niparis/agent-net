@@ -429,10 +429,12 @@ func DifficultyFit(score float64, level string, minimums map[string]float64) (st
 	}
 }
 
-// ScoreSetRequest changes one owner override; nil Score clears it.
+// ScoreSetRequest changes one owner override for a model and optional effort;
+// nil Score clears it. An empty Effort covers every effort of the model.
 type ScoreSetRequest struct {
-	Model string   `json:"model"`
-	Score *float64 `json:"score,omitempty"`
+	Model  string   `json:"model"`
+	Effort string   `json:"effort,omitempty"`
+	Score  *float64 `json:"score,omitempty"`
 }
 
 const (

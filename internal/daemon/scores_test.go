@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -23,6 +24,56 @@ func TestScoresOwnerGate(t *testing.T) {
 	raw := cli.mustCall(protocol.OpScoresGet, nil)
 	if err := json.Unmarshal(raw, &out); err != nil || len(out) != 1 || out[0].Score != score {
 		t.Fatalf("scores: %+v %v", out, err)
+	}
+}
+
+func TestCTOScoreSetByEffort(t *testing.T) {
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{})
+	cli := cliClient(t, n)
+	ctx := context.Background()
+	if err := n.d.registerCTOSession(ctx); err != nil {
+		t.Fatal(err)
+	}
+	words := "set the sonnet effort scores"
+	ctoOwnerSays(t, n.d, "please "+words)
+	for _, body := range []string{
+		`{"area":"score","model":"claude-sonnet-5-6","effort":"medium","score":49,"owner_words":"` + words + `"}`,
+		`{"area":"score","model":"claude-sonnet-5-6","effort":"high","score":54,"owner_words":"` + words + `"}`,
+		`{"area":"score","model":"claude-sonnet-5-6","effort":"xhigh","score":57,"owner_words":"` + words + `"}`,
+	} {
+		if _, err := n.d.runCTOToolRaw(ctx, "settings_change", json.RawMessage(body)); err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+	}
+	var scores []protocol.ModelScore
+	if err := json.Unmarshal(cli.mustCall(protocol.OpScoresGet, nil), &scores); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]float64{"medium": 49, "high": 54, "xhigh": 57}
+	if len(scores) != len(want) {
+		t.Fatalf("scores = %+v", scores)
+	}
+	for _, s := range scores {
+		if s.Match != "claude-sonnet-5-6" || s.Score != want[s.Effort] || s.Source != "owner" {
+			t.Fatalf("score = %+v", s)
+		}
+	}
+	body := `{"area":"score","model":"claude-sonnet-5-6","effort":"high","owner_words":"` + words + `"}`
+	if _, err := n.d.runCTOToolRaw(ctx, "settings_change", json.RawMessage(body)); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(cli.mustCall(protocol.OpScoresGet, nil), &scores); err != nil {
+		t.Fatal(err)
+	}
+	if len(scores) != 2 {
+		t.Fatalf("after clearing high, scores = %+v", scores)
+	}
+	for _, s := range scores {
+		if s.Effort == "high" {
+			t.Fatalf("high was not cleared: %+v", scores)
+		}
 	}
 }
 

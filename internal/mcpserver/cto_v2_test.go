@@ -392,6 +392,17 @@ func TestCTOSessionChangeMCPServersAction(t *testing.T) {
 	}
 }
 
+func TestCTOScoreActionAcceptsEffort(t *testing.T) {
+	for _, args := range []string{
+		`{"area":"score","model":"claude-sonnet-5-6","score":54,"effort":"high"}`,
+		`{"area":"score","model":"claude-sonnet-5-6","effort":"high"}`,
+	} {
+		if err := ValidateCTOActionSchema("settings_change", json.RawMessage(args)); err != nil {
+			t.Errorf("%s: %v", args, err)
+		}
+	}
+}
+
 func TestCTOV2ProcessStopNeedsAMachineAndPids(t *testing.T) {
 	for _, args := range []string{
 		`{"area":"process_stop","node_id":"n_1","pids":[1234,5678]}`,

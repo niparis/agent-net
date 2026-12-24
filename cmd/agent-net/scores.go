@@ -13,17 +13,31 @@ import (
 )
 
 func scoreArguments(args []string) (string, *protocol.ScoreSetRequest, error) {
-	usage := errors.New("usage: agent-net scores [set <model> <score> | clear <model>]")
+	usage := errors.New("usage: agent-net scores [set <model> <score> [effort] | clear <model> [effort]]")
 	if len(args) == 0 {
 		return protocol.OpScoresGet, nil, nil
 	}
-	if len(args) == 2 && args[0] == "clear" && strings.TrimSpace(args[1]) != "" {
-		return protocol.OpScoresSet, &protocol.ScoreSetRequest{Model: args[1]}, nil
+	if (len(args) == 2 || len(args) == 3) && args[0] == "clear" && strings.TrimSpace(args[1]) != "" {
+		effort := ""
+		if len(args) == 3 {
+			effort = strings.TrimSpace(args[2])
+			if effort == "" {
+				return "", nil, usage
+			}
+		}
+		return protocol.OpScoresSet, &protocol.ScoreSetRequest{Model: args[1], Effort: effort}, nil
 	}
-	if len(args) == 3 && args[0] == "set" && strings.TrimSpace(args[1]) != "" {
+	if (len(args) == 3 || len(args) == 4) && args[0] == "set" && strings.TrimSpace(args[1]) != "" {
 		score, err := strconv.ParseFloat(args[2], 64)
 		if err == nil && !math.IsNaN(score) && score >= 0 && score <= 100 {
-			return protocol.OpScoresSet, &protocol.ScoreSetRequest{Model: args[1], Score: &score}, nil
+			effort := ""
+			if len(args) == 4 {
+				effort = strings.TrimSpace(args[3])
+				if effort == "" {
+					return "", nil, usage
+				}
+			}
+			return protocol.OpScoresSet, &protocol.ScoreSetRequest{Model: args[1], Effort: effort, Score: &score}, nil
 		}
 	}
 	return "", nil, usage
@@ -52,6 +66,10 @@ func cmdScores(ctx context.Context, args []string) error {
 	}
 	fmt.Println("Owner overrides:")
 	for _, s := range scores {
+		if s.Effort != "" {
+			fmt.Printf("%s (%s)  %g\n", s.Match, s.Effort, s.Score)
+			continue
+		}
 		fmt.Printf("%s  %g\n", s.Match, s.Score)
 	}
 	fmt.Println("Embedded scores:")

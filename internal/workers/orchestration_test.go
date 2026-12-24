@@ -244,7 +244,7 @@ func TestRepickContinueRules(t *testing.T) {
 		t.Fatalf("a qualifying model: %+v, %v", kept, err)
 	}
 	zero := 0.0
-	if _, err := o.s.SetModelScore("gpt-6.1-terra", &zero, "owner"); err != nil {
+	if _, err := o.s.SetModelScore("gpt-6.1-terra", "", &zero, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	moved, err := o.c.repickContinue(listedBox(), nil, "codex", "gpt-6.1-terra:high", "", false)

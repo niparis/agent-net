@@ -145,6 +145,41 @@ func TestOwnerEffortOverrideUsesHarnessDefault(t *testing.T) {
 	}
 }
 
+func TestOwnerEffortOverridesAreSeparate(t *testing.T) {
+	overrides := []ModelScore{
+		{Match: "claude-sonnet-5-6", Effort: "medium", Score: 49, Source: "owner"},
+		{Match: "claude-sonnet-5-6", Effort: "high", Score: 54, Source: "owner"},
+		{Match: "claude-sonnet-5-6", Effort: "xhigh", Score: 57, Source: "owner"},
+	}
+	for _, tt := range []struct {
+		model, effort string
+		score         float64
+	}{
+		{"claude-sonnet-5-6", "medium", 49},
+		{"claude-sonnet-5-6:medium", "", 49},
+		{"claude-sonnet-5-6", "high", 54},
+		{"claude-sonnet-5-6:high", "", 54},
+		{"claude-sonnet-5-6", "xhigh", 57},
+	} {
+		t.Run(tt.model+":"+tt.effort, func(t *testing.T) {
+			got, ok := LookupModelScoreWithDefaultEffort(tt.model, tt.effort, overrides)
+			if !ok || got.Score != tt.score || got.Effort != tt.effort && tt.effort != "" {
+				t.Fatalf("got %+v, %v; want %v", got, ok, tt.score)
+			}
+		})
+	}
+}
+
+func TestOwnerOverrideWithoutEffortAppliesToEveryEffort(t *testing.T) {
+	overrides := []ModelScore{{Match: "claude-sonnet-5-6", Score: 45, Source: "owner"}}
+	for _, effort := range []string{"low", "medium", "high", "xhigh"} {
+		got, ok := LookupModelScoreWithDefaultEffort("claude-sonnet-5-6", effort, overrides)
+		if !ok || got.Score != 45 || got.Source != "owner" {
+			t.Errorf("%s: got %+v, %v", effort, got, ok)
+		}
+	}
+}
+
 func TestRegisteredProfileScores(t *testing.T) {
 	for _, tt := range []struct {
 		model, effort string

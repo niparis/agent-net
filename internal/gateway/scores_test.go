@@ -39,6 +39,9 @@ func TestScoresRoutes(t *testing.T) {
 	if got := request(http.MethodPut, token, `{"model":"test/model","score":101}`); got.Code != http.StatusBadRequest {
 		t.Fatalf("invalid: %d", got.Code)
 	}
+	if got := request(http.MethodPut, token, `{"model":"test/model","effort":" high ","score":42}`); got.Code != http.StatusBadRequest {
+		t.Fatalf("invalid effort: %d", got.Code)
+	}
 	if got := request(http.MethodPut, token, `{"model":"test/model"}`); got.Code != http.StatusOK || bytes.Contains(got.Body.Bytes(), []byte(`"score":42`)) {
 		t.Fatalf("clear: %d %s", got.Code, got.Body)
 	}

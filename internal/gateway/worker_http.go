@@ -49,11 +49,11 @@ func (g *Gateway) handleScoresSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var q protocol.ScoreSetRequest
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&q) != nil || strings.TrimSpace(q.Model) != q.Model || q.Model == "" || len(q.Model) > 256 || strings.IndexFunc(q.Model, unicode.IsControl) >= 0 || q.Score != nil && (*q.Score < 0 || *q.Score > 100) {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&q) != nil || strings.TrimSpace(q.Model) != q.Model || q.Model == "" || len(q.Model) > 256 || strings.IndexFunc(q.Model, unicode.IsControl) >= 0 || strings.TrimSpace(q.Effort) != q.Effort || len(q.Effort) > 64 || strings.IndexFunc(q.Effort, unicode.IsControl) >= 0 || q.Score != nil && (*q.Score < 0 || *q.Score > 100) {
 		http.Error(w, "bad score", http.StatusBadRequest)
 		return
 	}
-	out, err := g.store.setModelScore(q.Model, q.Score, ownerWriteActor(r))
+	out, err := g.store.setModelScore(q.Model, q.Effort, q.Score, ownerWriteActor(r))
 	if err == nil {
 		g.store.Event("scores.set", node, "", "", "")
 	}

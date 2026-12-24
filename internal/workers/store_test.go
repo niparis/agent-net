@@ -136,7 +136,7 @@ func TestSetModelScoreAndProfilesSingleTx(t *testing.T) {
 	t.Parallel()
 	s := openTestStore(t, nil)
 	score := 42.0
-	out, err := s.SetModelScore("pi/m", &score, "owner")
+	out, err := s.SetModelScore("pi/m", "", &score, "owner")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestSetModelScoreAndProfilesSingleTx(t *testing.T) {
 	if err != nil || len(stored) != 1 || stored[0].Score != 42 {
 		t.Fatalf("stored scores = %+v, %v", stored, err)
 	}
-	if out, err := s.SetModelScore("pi/m", nil, "owner"); err != nil || len(out) != 0 {
+	if out, err := s.SetModelScore("pi/m", "", nil, "owner"); err != nil || len(out) != 0 {
 		t.Fatalf("clearing the score = %+v, %v", out, err)
 	}
 	profile := protocol.WorkerProfile{Name: "pi m", Harness: "pi", Model: "m"}
@@ -166,6 +166,62 @@ func TestSetModelScoreAndProfilesSingleTx(t *testing.T) {
 	}
 }
 
+// Owner score overrides are keyed by model and effort, so setting one effort
+// leaves the others, and clearing one effort removes only that one.
+func TestSetModelScoreByEffort(t *testing.T) {
+	t.Parallel()
+	s := openTestStore(t, nil)
+	scores := map[string]float64{"medium": 49, "high": 54, "xhigh": 57}
+	for effort, value := range scores {
+		score := value
+		if _, err := s.SetModelScore("claude-sonnet-5-6", effort, &score, "owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.Scores()
+	if err != nil || len(got) != 3 {
+		t.Fatalf("stored scores = %+v, %v", got, err)
+	}
+	for _, entry := range got {
+		if entry.Match != "claude-sonnet-5-6" || scores[entry.Effort] == 0 || entry.Score != scores[entry.Effort] || entry.Source != "owner" {
+			t.Fatalf("stored score = %+v", entry)
+		}
+	}
+	// A new score for one effort replaces only that effort.
+	score := 55.0
+	if _, err := s.SetModelScore("claude-sonnet-5-6", "high", &score, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.Scores()
+	if err != nil || len(got) != 3 {
+		t.Fatalf("after updating high = %+v, %v", got, err)
+	}
+	// Clearing high leaves medium and xhigh.
+	if out, err := s.SetModelScore("claude-sonnet-5-6", "high", nil, "owner"); err != nil || len(out) != 2 {
+		t.Fatalf("clearing high = %+v, %v", out, err)
+	}
+	got, err = s.Scores()
+	if err != nil || len(got) != 2 {
+		t.Fatalf("after clearing high = %+v, %v", got, err)
+	}
+	for _, entry := range got {
+		if entry.Effort == "high" {
+			t.Fatalf("high was not cleared: %+v", got)
+		}
+	}
+	// An override with no effort is its own entry and does not replace an effort.
+	any := 45.0
+	if _, err := s.SetModelScore("claude-sonnet-5-6", "", &any, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Scores(); err != nil || len(got) != 3 {
+		t.Fatalf("with a no-effort override = %+v, %v", got, err)
+	}
+	if out, err := s.SetModelScore("claude-sonnet-5-6", "medium", nil, "owner"); err != nil || len(out) != 2 {
+		t.Fatalf("clearing medium = %+v, %v", out, err)
+	}
+}
+
 // A changed model score tells settings watchers once after the commit. Writing
 // the same score again changes nothing, so it stays quiet.
 func TestSetModelScoreNotifiesOnlyWhenChanged(t *testing.T) {
@@ -175,13 +231,13 @@ func TestSetModelScoreNotifiesOnlyWhenChanged(t *testing.T) {
 		d.SettingsNotify = func() { notified++ }
 	})
 	score := 42.0
-	if _, err := s.SetModelScore("pi/m", &score, "owner"); err != nil {
+	if _, err := s.SetModelScore("pi/m", "", &score, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if notified != 1 {
 		t.Fatalf("notified %d times after a changed score, want 1", notified)
 	}
-	if _, err := s.SetModelScore("pi/m", &score, "owner"); err != nil {
+	if _, err := s.SetModelScore("pi/m", "", &score, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if notified != 1 {

@@ -67,6 +67,101 @@ func TestWorkerProfileListIncludesModelScore(t *testing.T) {
 	}
 }
 
+// Each profile gets the owner override for its own effort. A score set for
+// one effort does not replace the others, and clearing one leaves the rest.
+func TestWorkerProfileListPerEffortOwnerScores(t *testing.T) {
+	t.Parallel()
+	gw, err := New(Options{DataDir: seededDataDir(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	s := gw.Store()
+	node, token, err := s.CreateNode("host", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetNodeHello(node, "host", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetNodeHarnesses(node, []protocol.HarnessInfo{{Name: "claude", SignedIn: "yes", Models: []string{"claude-sonnet-5-6"}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []struct {
+		name, effort string
+	}{
+		{"sonnet 5.6 medium", "medium"},
+		{"sonnet 5.6 high", "high"},
+		{"sonnet 5.6 xhigh", "xhigh"},
+	} {
+		if err := s.AddWorkerProfile(protocol.WorkerProfile{Name: p.name, Harness: "claude", Model: "claude-sonnet-5-6", Effort: p.effort}, "owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put := func(body string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPut, "/v1/scores", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		gw.Handler().ServeHTTP(w, r)
+		return w
+	}
+	for _, body := range []string{
+		`{"model":"claude-sonnet-5-6","effort":"medium","score":49}`,
+		`{"model":"claude-sonnet-5-6","effort":"high","score":54}`,
+		`{"model":"claude-sonnet-5-6","effort":"xhigh","score":57}`,
+	} {
+		if w := put(body); w.Code != http.StatusOK {
+			t.Fatalf("PUT %s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	list := func() map[string]protocol.WorkerProfile {
+		t.Helper()
+		v, err := gw.workerProfileAction(context.Background(), node, "worker.profile.list", protocol.WorkerProfileFrame{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := map[string]protocol.WorkerProfile{}
+		for _, p := range v.([]protocol.WorkerProfile) {
+			rows[p.Name] = p
+		}
+		return rows
+	}
+	want := map[string]float64{"sonnet 5.6 medium": 49, "sonnet 5.6 high": 54, "sonnet 5.6 xhigh": 57}
+	rows := list()
+	for name, score := range want {
+		row := rows[name]
+		if row.Score == nil || *row.Score != score || row.ScoreSource != "owner" {
+			t.Fatalf("%s profile score = %+v, want %v", name, row, score)
+		}
+	}
+	if w := put(`{"model":"claude-sonnet-5-6","effort":"high"}`); w.Code != http.StatusOK {
+		t.Fatalf("clear high: %d %s", w.Code, w.Body)
+	}
+	scores, err := s.scores()
+	if err != nil || len(scores) != 2 {
+		t.Fatalf("after clearing high, stored scores = %+v, %v", scores, err)
+	}
+	rows = list()
+	for name, score := range map[string]float64{"sonnet 5.6 medium": 49, "sonnet 5.6 xhigh": 57} {
+		row := rows[name]
+		if row.Score == nil || *row.Score != score {
+			t.Fatalf("%s after clearing high = %+v", name, row)
+		}
+	}
+	// An override with no effort applies to any effort without replacing one.
+	if w := put(`{"model":"claude-sonnet-5-6","score":45}`); w.Code != http.StatusOK {
+		t.Fatalf("set no effort: %d %s", w.Code, w.Body)
+	}
+	rows = list()
+	if row := rows["sonnet 5.6 high"]; row.Score == nil || *row.Score != 45 || row.ScoreSource != "owner" {
+		t.Fatalf("high did not get the no-effort override: %+v", row)
+	}
+	if row := rows["sonnet 5.6 medium"]; row.Score == nil || *row.Score != 49 {
+		t.Fatalf("medium lost its effort override: %+v", row)
+	}
+}
+
 // A model row lists every score effort that matches it.
 func TestMachineGetListsModelScores(t *testing.T) {
 	s, _ := newTestStore(t)

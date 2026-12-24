@@ -99,7 +99,7 @@ var ctoActionSpecs = func() []CTOActionSpec {
 	add("settings_change", "worker_profile_remove", "worker_profile_remove", []string{"name"})
 	add("settings_change", "worker_providers", "worker_providers_set", []string{"providers"})
 	add("settings_change", "protected_providers", "protected_providers_set", []string{"protected_providers"})
-	add("settings_change", "score", "score_set", []string{"model", "score"}, "model")
+	add("settings_change", "score", "score_set", []string{"model", "effort", "score"}, "model")
 	add("settings_change", "integrations", "integrations_set", []string{"peer_messages", "codex_tools", "policy_hook", "needs_hook", "workers_mod", "quota_axi"})
 	add("settings_change", "notifications", "notification_settings", []string{"disabled"}, "disabled")
 	add("settings_change", "cto", "cto_settings", []string{"title", "harness", "model"})
