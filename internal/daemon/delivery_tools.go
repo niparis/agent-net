@@ -736,14 +736,9 @@ func deliveryDiffStat(stat string) string {
 
 const handbackUncommittedPushProblem = "the branch was not pushed for the remote step owner because the worktree has uncommitted changes"
 
-// openChangeAtBase returns the open change of project whose head is the commit
-// the worker started from: that commit is the head of the change's branch. Only
-// a change of the same caller can take the work, because the gateway refuses a
-// submit from another session's change.
-func (d *Daemon) openChangeAtBase(ctx context.Context, project, base, owner string) string {
-	return d.changeAtHead(ctx, project, base, owner, protocol.ChangeOpen)
-}
-
+// changeAtHead returns the change of project at head, in state, whose caller is
+// owner. A hand-back that commits nothing beyond a recorded head records
+// nothing.
 func (d *Daemon) changeAtHead(ctx context.Context, project, base, owner, state string) string {
 	if project == "" || owner == "" || !protocol.ValidCommit(base) {
 		return ""
@@ -927,13 +922,12 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	if head == base && !uncommitted && d.changeAtHead(ctx, project, head, owner, protocol.ChangeListAny) != "" {
 		return handbackRecord{}
 	}
-	// A worker started on the branch of an open change continues that change:
-	// its hand-back is its next revision, not a second change. Only a change of
-	// the same caller can take the work. A kept change that this branch does not
-	// build on stays where it is: the work is another change.
-	if kept == "" {
-		kept = d.openChangeAtBase(ctx, project, base, owner)
-	} else if !d.keptChangeFollows(ctx, dir, kept, project, branch, head) {
+	// Only a worker that carries a change revises it: a continue, which keeps
+	// the change ID on the worker record, or a worker back on its own change's
+	// branch. A worker started from another open change's branch records its
+	// work as a change of its own, so that change keeps its revision, head,
+	// title and accept.
+	if kept != "" && !d.keptChangeFollows(ctx, dir, kept, project, branch, head) {
 		kept = ""
 	}
 	q := protocol.ChangeSubmitRequest{WithWorkerNotice: true, SessionID: owner, ChangeID: kept, Project: project, Branch: branch, BaseCommit: diffBase,

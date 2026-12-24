@@ -11,10 +11,11 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// A fix-round worker started on the branch of an open change hands its work
-// back to that change, as its next revision, not as a second change.
-func TestHandbackOnAnOpenChangeBranchIsTheNextRevision(t *testing.T) {
-	c, _, repo := deliveryHandbackNode(t, nil)
+// A worker started from the branch of another open change hands its work back
+// as a change of its own. That change keeps its revision, head, title and
+// accept: only a continue moves an existing change on.
+func TestHandbackOnAnotherOpenChangeBranchIsAnotherChange(t *testing.T) {
+	c, g, repo := deliveryHandbackNode(t, nil)
 	caller, callerID := deliveryCaller(t, c)
 	first := startDeliveryWorker(t, c, caller, callerID, protocol.WorkerStartRequest{Model: "sonnet", Project: "shop", Harness: "claude",
 		Title: "Add the dirty file", Task: "FAKE:dirty FAKE:handback", Isolation: protocol.IsolationWorktree, AutoContinue: autoContinueOff()})
@@ -24,25 +25,36 @@ func TestHandbackOnAnOpenChangeBranchIsTheNextRevision(t *testing.T) {
 		t.Fatalf("the first worker recorded %d changes: %+v", len(before.Items), before.Items)
 	}
 	ch := before.Items[0].Change
-	if base := gitOutT(t, repo, "rev-parse", first.Branch); ch.HeadCommit != base {
-		t.Fatalf("the change head %s is not the branch head %s", ch.HeadCommit, base)
+	headA := gitOutT(t, repo, "rev-parse", first.Branch)
+	if ch.HeadCommit != headA {
+		t.Fatalf("the change head %s is not the branch head %s", ch.HeadCommit, headA)
 	}
+	reportStep(t, caller, protocol.StepReportArgs{Change: ch.ID, StepRef: protocol.StepRef{Step: protocol.StepAccept},
+		Result: protocol.StepResultPass, Commit: headA, Note: "read the diff"})
+	eventually(t, "the first worker ended", func() bool { return c.d.workerCount() == 0 })
 
-	fix := startDeliveryWorker(t, c, caller, callerID, protocol.WorkerStartRequest{Model: "sonnet", Project: "shop", Harness: "claude",
-		Title: "Fix the test", Task: "FAKE:edit FAKE:handback", Isolation: protocol.IsolationWorktree, Base: first.Branch, AutoContinue: autoContinueOff()})
-	n := handbackNotice(t, c, callerID, fix.SessionID)
-	head := gitOutT(t, repo, "rev-parse", fix.Branch)
+	// Another worker starts on that change's branch, as a caller does to build
+	// on work that is still open.
+	build := startDeliveryWorker(t, c, caller, callerID, protocol.WorkerStartRequest{Model: "sonnet", Project: "shop", Harness: "claude",
+		Title: "Build on the first shape", Task: "FAKE:edit FAKE:handback", Isolation: protocol.IsolationWorktree, Base: first.Branch, AutoContinue: autoContinueOff()})
+	n := handbackNotice(t, c, callerID, build.SessionID)
+	headB := gitOutT(t, repo, "rev-parse", build.Branch)
 
 	all := findChanges(t, caller, protocol.ChangesFindArgs{Project: "shop", State: protocol.ChangeListAny})
-	if len(all.Items) != 1 {
-		t.Fatalf("the fix round made another change instead of a revision: %+v", all.Items)
+	if len(all.Items) != 2 {
+		t.Fatalf("the start on %s recorded %d changes, want its own: %+v", first.Branch, len(all.Items), all.Items)
 	}
-	got := all.Items[0].Change
-	if got.ID != ch.ID || got.Revision != 2 || got.Branch != fix.Branch || got.HeadCommit != head {
-		t.Errorf("the fix round recorded %+v, want change %s revision 2 on %s at %s", got, ch.ID, fix.Branch, head)
+	y := changeOnBranch(t, caller, build.Branch)
+	if y.ID == ch.ID || y.Revision != 1 || y.HeadCommit != headB || !strings.Contains(n.Body, "\nchange: "+y.ID) {
+		t.Errorf("the hand-back on the other branch: change %+v\n%s", y, n.Body)
 	}
-	if !strings.Contains(n.Body, "\nchange: "+ch.ID) {
-		t.Errorf("the notice does not name change %s:\n%s", ch.ID, n.Body)
+	kept, err := g.gw.Store().GetChange(ch.ID)
+	if err != nil || kept.Change.Branch != first.Branch || kept.Change.HeadCommit != headA || kept.Change.Revision != 1 ||
+		kept.Change.Title != "Add the dirty file" {
+		t.Errorf("the first change moved: %+v %v", kept.Change, err)
+	}
+	if len(kept.Evidence) != 1 || kept.Evidence[0].Step != protocol.StepAccept || kept.Evidence[0].Commit != headA {
+		t.Errorf("the first change lost its accept: %+v", kept.Evidence)
 	}
 }
 
