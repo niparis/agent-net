@@ -158,16 +158,16 @@ func isGitWorktree(ctx context.Context, dir string) bool {
 // locally. An empty base and the default branch named as the base both take
 // the fetched origin tip, so a stale local default branch never holds a worker
 // back. Any other base is the local commit it names.
-func (d *Daemon) workerStartBase(ctx context.Context, main, name, localBase string) string {
+func (d *Daemon) workerStartBase(ctx context.Context, main, name, localBase string) (string, string) {
 	target := cleanupDefaultBranch(ctx, main, "")
 	if name != "" && name != target {
-		return localBase
+		return localBase, ""
 	}
 	return d.freshUpstreamBase(ctx, main, target, name, localBase)
 }
 
 // worktreeFetchTimeout bounds the fetch that looks for a newer upstream tip.
-const worktreeFetchTimeout = 10 * time.Second
+const worktreeFetchTimeout = 60 * time.Second
 
 // freshUpstreamBase returns the commit a new worktree should start from when
 // the owner asked for no base or named target, the default branch. localHead is
@@ -179,10 +179,10 @@ const worktreeFetchTimeout = 10 * time.Second
 // own work on the default branch, so the worker starts from localHead and gets
 // them. Another branch, a detached HEAD or a diverged default branch starts
 // from the tip, because its commits would otherwise come with the worker's work
-// and show up as unrelated files. A missing origin or a failed fetch starts
-// from localHead. It never moves the owner's checkout or any local branch: a
-// fetch only updates refs/remotes.
-func (d *Daemon) freshUpstreamBase(ctx context.Context, main, target, name, localHead string) string {
+// and show up as unrelated files. A missing origin starts from localHead. A
+// failed fetch uses the locally known remote tip when available. A fetch only
+// updates refs/remotes and never moves a local branch or checkout.
+func (d *Daemon) freshUpstreamBase(ctx context.Context, main, target, name, localHead string) (string, string) {
 	keep := func(why string) string {
 		if d.log != nil {
 			d.log.Printf("worktree base: starting from local HEAD %s in %s: %s", shortCommit(localHead), main, why)
@@ -190,26 +190,66 @@ func (d *Daemon) freshUpstreamBase(ctx context.Context, main, target, name, loca
 		return localHead
 	}
 	if target == "" {
-		return keep("there is no origin default branch, local main or local master")
+		return keep("there is no origin default branch, local main or local master"), ""
 	}
 	if _, err := gitOut(ctx, main, "remote", "get-url", "origin"); err != nil {
-		return keep("the repository has no origin remote")
+		return keep("the repository has no origin remote"), ""
 	}
 	remoteRef := "refs/remotes/origin/" + target
-	fctx, cancel := context.WithTimeout(ctx, worktreeFetchTimeout)
-	defer cancel()
-	if _, err := gitOutWithContext(fctx, main, "fetch", "--quiet", "--no-tags", "origin", "+refs/heads/"+target+":"+remoteRef); err != nil {
-		return keep("fetch of origin/" + target + " failed: " + err.Error())
+	common, err := gitOut(ctx, main, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		common = main
+	}
+	result := d.workerFetches.DoChan(resolved(common)+"\x00"+target, func() (any, error) {
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), worktreeFetchTimeout)
+		defer cancel()
+		return gitOutWithContext(fctx, main, "fetch", "--quiet", "--no-tags", "origin", "+refs/heads/"+target+":"+remoteRef)
+	})
+	if d.cfg.testFetchJoined != nil {
+		d.cfg.testFetchJoined()
+	}
+	// Leave part of the start deadline for checkout and harness launch if the
+	// fetch stalls. The shared fetch may still serve another start.
+	waitCtx := ctx
+	cancelWait := func() {}
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining := time.Until(deadline)
+		reserve := min(10*time.Second, remaining/4)
+		waitCtx, cancelWait = context.WithDeadline(ctx, deadline.Add(-reserve))
+	}
+	defer cancelWait()
+	var fetchErr error
+	select {
+	case r := <-result:
+		fetchErr = r.Err
+	case <-waitCtx.Done():
+		fetchErr = waitCtx.Err()
 	}
 	tip, err := gitOut(ctx, main, "rev-parse", "--verify", remoteRef+"^{commit}")
 	if err != nil {
-		return keep("cannot read " + remoteRef + ": " + err.Error())
+		if fetchErr != nil {
+			return keep("fetch of origin/" + target + " failed: " + fetchErr.Error()), "Fetch of origin/" + target + " failed; this worktree starts at " + localHead + "."
+		}
+		return keep("cannot read " + remoteRef + ": " + err.Error()), ""
+	}
+	note := ""
+	if fetchErr != nil {
+		note = "Fetch of origin/" + target + " failed; this worktree may not include the latest remote commits."
+		if d.log != nil {
+			d.log.Printf("worktree base: fetch of origin/%s failed: %v; using locally known refs", target, fetchErr)
+		}
+	}
+	finish := func(base string) (string, string) {
+		if note != "" {
+			note += " Base commit: " + base + "."
+		}
+		return base, note
 	}
 	if _, err := gitOut(ctx, main, "merge-base", "--is-ancestor", localHead, tip); err == nil {
 		if tip != localHead && d.log != nil {
 			d.log.Printf("worktree base: starting from origin/%s %s (local %s is behind) in %s", target, shortCommit(tip), shortCommit(localHead), main)
 		}
-		return tip
+		return finish(tip)
 	}
 	branch := name
 	if branch == "" {
@@ -220,7 +260,7 @@ func (d *Daemon) freshUpstreamBase(ctx context.Context, main, target, name, loca
 			if d.log != nil {
 				d.log.Printf("worktree base: starting from local %s %s, %d commits not yet pushed in %s", target, shortCommit(localHead), commitCount(ctx, main, tip+".."+localHead), main)
 			}
-			return localHead
+			return finish(localHead)
 		}
 	}
 	why := "local HEAD is detached"
@@ -234,7 +274,7 @@ func (d *Daemon) freshUpstreamBase(ctx context.Context, main, target, name, loca
 	if d.log != nil {
 		d.log.Printf("worktree base: starting from origin/%s %s (%s) in %s", target, shortCommit(tip), why, main)
 	}
-	return tip
+	return finish(tip)
 }
 
 // commitCount counts the commits in a rev range. It returns 0 when git cannot

@@ -27,6 +27,7 @@ import (
 	"github.com/niparis/agent-net/internal/repoinfo"
 	"github.com/niparis/agent-net/internal/settings"
 	"github.com/niparis/agent-net/internal/usage"
+	"golang.org/x/sync/singleflight"
 )
 
 // Result is an adapter's report on one delivery.
@@ -249,6 +250,7 @@ type Config struct {
 	// testOSSandboxWrap replaces the wrapper's command line, so a test sees
 	// which workers are wrapped without starting a real sandbox.
 	testOSSandboxWrap func(workerID, bin string, args []string) (string, []string)
+	testFetchJoined   func()
 
 	// Version is the agent-net version of this process (sent in hello).
 	Version string
@@ -465,6 +467,7 @@ type testSlotWaiter struct {
 }
 
 type Daemon struct {
+	workerFetches       singleflight.Group
 	harnessUpdatesDone  chan struct{}
 	urgentHeld          sync.Map       // session ID -> an urgent message is held for it at the gateway (decision 0180)
 	inlineCaptures      sync.Map       // message ID -> *inlineCapture, a hook is collecting this message

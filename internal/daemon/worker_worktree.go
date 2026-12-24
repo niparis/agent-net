@@ -59,7 +59,7 @@ func (d *Daemon) createWorktree(ctx context.Context, w *worker, requestedBase ..
 		}
 	}
 	if !remoteBase {
-		base = d.workerStartBase(ctx, main, requestedName, base)
+		base, w.baseNote = d.workerStartBase(ctx, main, requestedName, base)
 	}
 	w.gitFetchMS = time.Since(fetchBegan).Milliseconds()
 	dir := filepath.Join(d.cfg.StateDir, "worktrees", w.id)
@@ -107,6 +107,11 @@ func (d *Daemon) createWorktree(ctx context.Context, w *worker, requestedBase ..
 		return fmt.Errorf("cannot make a worktree: %w", err)
 	}
 	w.worktreeMS = time.Since(addBegan).Milliseconds()
+	if reuse && w.baseNote != "" {
+		if head, err := gitOut(ctx, dir, "rev-parse", "HEAD"); err == nil {
+			w.baseNote = strings.ReplaceAll(w.baseNote, base, head)
+		}
+	}
 	if err := setWorktreeUpstream(ctx, main, branch); err != nil {
 		d.Logf("worker %s: branch upstream: %v", w.id, err) // the worker can still push with an explicit branch
 	}

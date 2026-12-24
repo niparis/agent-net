@@ -27,7 +27,7 @@ func (d *Daemon) workerBriefRepo(ctx context.Context, p protocol.WorkerBriefRepo
 	if err != nil {
 		return repo, err
 	}
-	base = d.workerStartBase(ctx, repo.Root, p.Base, base)
+	base, _ = d.workerStartBase(ctx, repo.Root, p.Base, base)
 	files, err := gitOut(ctx, repo.Root, "ls-tree", "-r", "--name-only", "-z", base)
 	if err != nil {
 		return repo, err

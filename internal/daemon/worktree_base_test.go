@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -502,5 +503,129 @@ func TestWorktreeStaleConfigLockRemoved(t *testing.T) {
 				t.Fatalf("log claims a removal: %q", logs.String())
 			}
 		})
+	}
+}
+
+func TestWorktreeBaseFailedFetchUsesNewerRemote(t *testing.T) {
+	repo, bare, other := baseTestRepo(t)
+	tip := baseTestCommit(t, other, "newer.txt")
+	gitIn(t, other, "push", "-q", "origin", "main")
+	gitIn(t, repo, "fetch", "-q", "origin")
+	if err := os.RemoveAll(bare); err != nil {
+		t.Fatal(err)
+	}
+	d, w, _ := baseTestWorker(t, repo)
+	if err := d.createWorktree(context.Background(), w); err != nil {
+		t.Fatal(err)
+	}
+	if got := baseTestHead(t, w.worktree); got != tip {
+		t.Fatalf("base = %s, want remote %s", got, tip)
+	}
+	if !strings.Contains(w.baseNote, tip) || !strings.Contains(strings.ToLower(w.baseNote), "fetch") {
+		t.Fatalf("base note = %q", w.baseNote)
+	}
+}
+
+func baseTestBlockedFetch(t *testing.T) (string, string) {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	fifo, calls := filepath.Join(dir, "gate"), filepath.Join(dir, "calls")
+	if err := syscall.Mkfifo(fifo, 0600); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nif [ \"$3\" = fetch ]; then\n echo fetch >> '" + calls + "'\n read line < '" + fifo + "'\nfi\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return fifo, calls
+}
+
+func TestConcurrentWorktreeStartsShareFetch(t *testing.T) {
+	repo, _, _ := baseTestRepo(t)
+	fifo, calls := baseTestBlockedFetch(t)
+	d, first, _ := baseTestWorker(t, repo)
+	second := &worker{id: protocol.NewID("w"), harness: "codex", project: "base-project", path: repo}
+	joined := make(chan struct{}, 2)
+	d.cfg.testFetchJoined = func() { joined <- struct{}{} }
+	results := make(chan error, 2)
+	go func() { results <- d.createWorktree(context.Background(), first) }()
+	<-joined
+	go func() { results <- d.createWorktree(context.Background(), second) }()
+	<-joined
+	gate, err := os.OpenFile(fifo, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = gate.WriteString("go\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate.Close()
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(data), "fetch\n"); got != 1 {
+		t.Fatalf("fetches = %d, want 1", got)
+	}
+}
+
+func TestWorktreeBaseKilledFetchUsesNewerRemote(t *testing.T) {
+	repo, _, other := baseTestRepo(t)
+	tip := baseTestCommit(t, other, "landed.txt")
+	gitIn(t, other, "push", "-q", "origin", "main")
+	gitIn(t, repo, "fetch", "-q", "origin")
+	baseTestKilledFetch(t)
+	d, w, _ := baseTestWorker(t, repo)
+	if err := d.createWorktree(context.Background(), w); err != nil {
+		t.Fatal(err)
+	}
+	if got := baseTestHead(t, w.worktree); got != tip || !strings.Contains(w.baseNote, tip) || !strings.Contains(w.baseNote, "failed") {
+		t.Fatalf("base %s, note %q, want %s and a failure", got, w.baseNote, tip)
+	}
+}
+
+func TestWorktreeBaseTimedOutFetchUsesNewerRemote(t *testing.T) {
+	repo, _, other := baseTestRepo(t)
+	tip := baseTestCommit(t, other, "landed.txt")
+	gitIn(t, other, "push", "-q", "origin", "main")
+	gitIn(t, repo, "fetch", "-q", "origin")
+	fifo, _ := baseTestBlockedFetch(t)
+	d, w, _ := baseTestWorker(t, repo)
+	joined := make(chan struct{}, 1)
+	d.cfg.testFetchJoined = func() { joined <- struct{}{} }
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- d.createWorktree(ctx, w) }()
+	<-joined
+	err := <-result
+	drained := d.workerFetches.DoChan(resolved(filepath.Join(repo, ".git"))+"\x00main", func() (any, error) { return nil, errors.New("fetch already ended") })
+	gate, gateErr := os.OpenFile(fifo, os.O_WRONLY, 0)
+	if gateErr != nil {
+		t.Fatal(gateErr)
+	}
+	if _, gateErr = gate.WriteString("go\n"); gateErr != nil {
+		t.Fatal(gateErr)
+	}
+	gate.Close()
+	if fetch := <-drained; fetch.Err != nil {
+		t.Fatal(fetch.Err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := baseTestHead(t, w.worktree); got != tip || !strings.Contains(w.baseNote, tip) || !strings.Contains(w.baseNote, "failed") {
+		t.Fatalf("base %s, note %q, want %s and a failure", got, w.baseNote, tip)
 	}
 }

@@ -244,6 +244,12 @@ func (d *Daemon) workerToolEnv(w *worker) map[string]string {
 		}
 		set[name] = dir
 	}
+	if set["TMPDIR"] != "" {
+		set["TMPPREFIX"] = filepath.Join(set["TMPDIR"], "zsh")
+	}
+	if set["XDG_CACHE_HOME"] != "" {
+		set["SCCACHE_DIR"] = filepath.Join(set["XDG_CACHE_HOME"], "sccache")
+	}
 	set["PATH"] = aheadOfUsrBin(d.workerSearchPATH(), d.macGitDir())
 	if w.harness == "agy" {
 		// Antigravity runs its commands in a sandbox that cannot exec a Nix

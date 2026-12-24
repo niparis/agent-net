@@ -219,6 +219,7 @@ type worker struct {
 	logPath      string
 	// Worktree isolation (W13).
 	mainPath, worktree, branch, base string
+	baseNote                         string
 	// The start's node-side phases in milliseconds, for the worker.started
 	// line: the fetch and prep of the base, the worktree add, and the harness
 	// launch. The start's own goroutine writes and reads them, so no lock.
@@ -945,6 +946,9 @@ func (d *Daemon) finishWorkerStart(ctx context.Context, l protocol.WorkerLaunch,
 	d.recordWorkerAssessment(w, l.Assessment)
 	d.Logf("worker.started worker=%s session=%s project=%s path=%s harness=%s model=%s owner=%s pid=%d worktree=%s branch=%s git_fetch_ms=%d worktree_ms=%d spawn_ms=%d",
 		w.id, sid, w.project, w.path, w.harness, w.model, w.owner, w.pid, wt, br, gitFetchMS, worktreeMS, spawnMS)
+	if w.baseNote != "" {
+		rules = strings.TrimSpace(rules + "\n\n" + w.baseNote)
+	}
 	return protocol.WorkerLaunched{SessionID: sid, WorkerID: w.id, Worktree: wt, Branch: br, ProjectRules: rules, OSSandbox: w.osSandbox}, nil
 }
 

@@ -509,3 +509,15 @@ func TestClaudeWorkerGetsTheToolEnvironmentAndCacheWrite(t *testing.T) {
 		t.Errorf("the sandbox cannot write the cache folder %s: %v", cache, writes)
 	}
 }
+
+func TestWorkerToolTempAndSccacheFolders(t *testing.T) {
+	d := commitTestDaemon(t)
+	d.cfg.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return "" }}
+	env := d.workerToolEnv(envWorker(t, d))
+	if got, want := env["TMPPREFIX"], filepath.Join(env["TMPDIR"], "zsh"); got != want {
+		t.Errorf("TMPPREFIX = %q, want %q", got, want)
+	}
+	if got, want := env["SCCACHE_DIR"], filepath.Join(env["XDG_CACHE_HOME"], "sccache"); got != want {
+		t.Errorf("SCCACHE_DIR = %q, want %q", got, want)
+	}
+}

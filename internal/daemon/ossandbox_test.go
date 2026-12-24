@@ -553,3 +553,15 @@ func TestOSSandboxDefaultOffWhereTheOSHasNoDefault(t *testing.T) {
 		t.Error("osSandboxRequired does not follow the default of the OS")
 	}
 }
+
+func TestBwrapPrivateTmp(t *testing.T) {
+	p := buildOSSandboxPolicy(osSandboxInput{WorkerDir: "/s/w_1", Path: "/wt"})
+	args := strings.Join(bwrapArgs(p, "/bin/pi", nil), " ")
+	if !strings.Contains(args, "--bind /s/w_1/tmp /tmp") {
+		t.Fatalf("private /tmp missing: %s", args)
+	}
+	set := osSandboxSetEnv(osSandboxInput{WorkerDir: "/s/w_1"})
+	if set["TMPPREFIX"] != "/s/w_1/tmp/zsh" {
+		t.Fatalf("TMPPREFIX = %q", set["TMPPREFIX"])
+	}
+}
