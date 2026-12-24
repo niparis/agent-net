@@ -380,9 +380,6 @@ func (d *Daemon) acquireTestSlotWith(ctx context.Context, lc *localConn, req pro
 	// A process tree names the session, but the local record keeps only the
 	// harness title it discovered, which stays behind a rename.
 	me.name = d.sessionNameOr(ctx, me.sessionID, me.name)
-	if req.Resume {
-		return d.resumeTestSlot(lc, me, req.Parallel, snap, seconds, host)
-	}
 
 	d.tmu.Lock()
 	if lc.isClosed() {
@@ -462,45 +459,6 @@ func (d *Daemon) acquireTestSlotWith(ctx context.Context, lc *localConn, req pro
 
 	d.Logf("test.slot admitted host=%s class=%s parallel=%d timeout=%s", host, class, parallel, timeout)
 	return protocol.TestSlotResult{Admitted: true, Class: class, Parallel: parallel, TimeoutSeconds: seconds, Hostname: host}
-}
-
-// resumeTestSlot gives the slot to a suite that already runs. The daemon that
-// admitted it restarted, and the slot lived on the connection that broke. The
-// suite cannot wait in a queue: it runs, and the next suite must wait for it
-// as before. The slot is taken when no other suite holds it, whatever the
-// queue. A suite that asks while another one holds the slot (a queued suite
-// was admitted first) keeps running without a slot, and is told so.
-func (d *Daemon) resumeTestSlot(lc *localConn, me testSlotWaiter, parallel int, snap settings.Snapshot, seconds int64, host string) protocol.TestSlotResult {
-	parallel = max(parallel, 1)
-	cost := d.testAdmissionCost(snap)
-	cost.Cores = float64(parallel)
-
-	d.tmu.Lock()
-	if lc.isClosed() {
-		d.tmu.Unlock()
-		return protocol.TestSlotResult{Class: me.class, TimeoutSeconds: seconds, Hostname: host, Reason: "the connection closed"}
-	}
-	if d.testSlot != nil {
-		held := d.testSlot.conn == lc
-		slotClass, slotParallel := d.testSlot.class, d.testSlot.parallel
-		d.tmu.Unlock()
-		if held {
-			return protocol.TestSlotResult{Admitted: true, Class: slotClass, Parallel: slotParallel, TimeoutSeconds: seconds, Hostname: host}
-		}
-		return protocol.TestSlotResult{Class: me.class, TimeoutSeconds: seconds, Hostname: host,
-			Reason: fmt.Sprintf("a test suite already holds the slot on %s", host)}
-	}
-	wasDraining := d.gateDrainingLocked()
-	d.removeTestWaiterLocked(lc)
-	d.testSlot = &testSlotState{conn: lc, sessionID: me.sessionID, name: me.name, cwd: me.cwd, class: me.class,
-		startedAt: time.Now(), parallel: parallel, cost: cost}
-	nowDraining := d.gateDrainingLocked()
-	d.tmu.Unlock()
-	if wasDraining != nowDraining {
-		d.goBackground(d.reportRoom)
-	}
-	d.Logf("test.slot resumed host=%s class=%s parallel=%d", host, me.class, parallel)
-	return protocol.TestSlotResult{Admitted: true, Class: me.class, Parallel: parallel, TimeoutSeconds: seconds, Hostname: host}
 }
 
 // testQueueReason says why a suite waits.

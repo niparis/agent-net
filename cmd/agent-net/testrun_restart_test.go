@@ -142,8 +142,8 @@ func fastRedial(t *testing.T) {
 }
 
 // A daemon restart (an upgrade) must not cost the merger its suite. The suite
-// is the test-run's own child, so it keeps running; test-run must hold the
-// slot again on the new daemon and record the finished run there.
+// is the test-run's own child, so it keeps running without its slot, and
+// test-run records the finished run on the new daemon.
 func TestTestRunSurvivesADaemonRestartWhileTheSuiteRuns(t *testing.T) {
 	fastRedial(t)
 	d := newRestartableDaemon(t, func(p protocol.TestSlotRequest) protocol.TestSlotResult {
@@ -162,7 +162,6 @@ func TestTestRunSurvivesADaemonRestartWhileTheSuiteRuns(t *testing.T) {
 	d.down() // the upgrade stops the daemon while the suite runs
 	time.Sleep(200 * time.Millisecond)
 	d.up()
-	waitUntil(t, "test-run to ask the new daemon for its slot back", func() bool { return len(d.slotRequests()) >= 2 })
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -174,10 +173,6 @@ func TestTestRunSurvivesADaemonRestartWhileTheSuiteRuns(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("test-run did not finish")
-	}
-	slots := d.slotRequests()
-	if last := slots[len(slots)-1]; !last.Resume || last.Parallel != 2 {
-		t.Fatalf("the new daemon was asked %+v, want a resume of the 2-core slot", last)
 	}
 	if runs := d.recorded(); len(runs) != 1 || runs[0].ExitCode != 0 {
 		t.Fatalf("the new daemon recorded %+v, want the one finished run", runs)

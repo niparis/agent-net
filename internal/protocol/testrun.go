@@ -57,12 +57,6 @@ type TestSlotRequest struct {
 	// sends no class, and its suite must still drain workers.
 	Class    string   `json:"class,omitempty"`
 	Requires []string `json:"requires,omitempty"`
-	// Resume says the suite is already running and held the slot on a daemon
-	// that restarted. The new daemon gives the slot back to it at once, with
-	// the Parallel count it had, if no other suite holds it. A suite that runs
-	// must not wait in a queue.
-	Resume   bool `json:"resume,omitempty"`
-	Parallel int  `json:"parallel,omitempty"`
 }
 
 // TestSlotResult answers a test slot request. Admitted is false while another

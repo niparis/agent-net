@@ -83,9 +83,6 @@ func (c *Client) Dead() bool {
 	}
 }
 
-// Done is closed when the connection has closed.
-func (c *Client) Done() <-chan struct{} { return c.dead }
-
 func (c *Client) read() {
 	defer close(c.dead)
 	sc := bufio.NewScanner(c.c)
