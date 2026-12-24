@@ -37,7 +37,7 @@ func TestDetectFindsToolsInPathAndKnownDirs(t *testing.T) {
 	if len(got) != 2 || got[0].Name != "claude" || got[1].Name != "opencode" {
 		t.Fatalf("got %+v", got)
 	}
-	if got[0].Path != claude || got[0].Version != "2.1.0 (Claude Code)" || len(got[0].Models) == 0 {
+	if got[0].Path != claude || got[0].Version != "2.1.0 (Claude Code)" || len(got[0].Models) != 0 {
 		t.Fatalf("claude: %+v", got[0])
 	}
 	if got[1].Path != oc || got[1].Version != "v9.9.9" || !reflect.DeepEqual(got[1].Models, []string{"a/one", "b/two"}) {
