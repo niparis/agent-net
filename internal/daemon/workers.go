@@ -706,10 +706,11 @@ func (d *Daemon) rowLocked(w *worker, ended string) workerRow {
 
 // ---- starting ----
 
-// projectWorkerRules reads the main working tree copy, so local project rules
-// apply even before they are committed. Limit the read and remove control bytes.
-func projectWorkerRules(path string) string {
-	name := filepath.Join(path, ".agent-net", "worker.md")
+// projectWorkerRules reads .agent-net/worker.md from folder: the worker's own
+// worktree, which holds the rules of the commit it starts from, or the project
+// folder for a worker with no worktree. Limit the read and remove control bytes.
+func projectWorkerRules(folder string) string {
+	name := filepath.Join(folder, ".agent-net", "worker.md")
 	fi, err := os.Stat(name)
 	if err != nil || !fi.Mode().IsRegular() {
 		return ""
@@ -826,7 +827,11 @@ func (d *Daemon) runWorkerStart(ctx context.Context, l protocol.WorkerLaunch, se
 	if err != nil {
 		return refuse("%v", err)
 	}
-	rules := projectWorkerRules(l.Path)
+	// A worktree start reads its rules once the worktree is made (finishWorkerStart).
+	rules := ""
+	if l.Isolation != protocol.IsolationWorktree {
+		rules = projectWorkerRules(l.Path)
+	}
 	w := &worker{runGeneration: 1, id: protocol.NewID("w"), startRef: l.StartRef, harness: l.Harness, osSandbox: sandbox, project: l.Project, path: l.Path, model: l.Model, owner: l.Owner, ownerName: l.OwnerName,
 		startedAt: time.Now(), ready: make(chan struct{}), taskText: protocol.WorkerTaskSummary(first(l.RecordTask, l.Task)),
 		title:       l.Title,
@@ -885,7 +890,7 @@ func (d *Daemon) runWorkerStart(ctx context.Context, l protocol.WorkerLaunch, se
 			defer close(w.startDone)
 			backgroundSet := set
 			backgroundSet.StartTimeout = set.BackgroundStartTimeout
-			out, err := d.finishWorkerStart(d.ctoCtx, l, backgroundSet, w, rules)
+			out, err := d.finishWorkerStart(d.ctoCtx, l, backgroundSet, w)
 			if err == nil && out.SessionID != sid {
 				err = fmt.Errorf("the gateway did not reserve worker session %s", sid)
 				d.endWorker(w, protocol.StopStartFails)
@@ -913,10 +918,10 @@ func (d *Daemon) runWorkerStart(ctx context.Context, l protocol.WorkerLaunch, se
 		}()
 		return protocol.WorkerLaunched{Starting: true, SessionID: sid, WorkerID: w.id, Worktree: worktree, Branch: branch, ProjectRules: rules, OSSandbox: w.osSandbox}, nil
 	}
-	return d.finishWorkerStart(ctx, l, set, w, rules)
+	return d.finishWorkerStart(ctx, l, set, w)
 }
 
-func (d *Daemon) finishWorkerStart(ctx context.Context, l protocol.WorkerLaunch, set WorkerSettings, w *worker, rules string) (protocol.WorkerLaunched, error) {
+func (d *Daemon) finishWorkerStart(ctx context.Context, l protocol.WorkerLaunch, set WorkerSettings, w *worker) (protocol.WorkerLaunched, error) {
 	ln := d.launchers[l.Harness]
 	cctx, cancel := d.startDeadline(ctx, set.StartTimeout)
 	defer cancel()
@@ -940,9 +945,10 @@ func (d *Daemon) finishWorkerStart(ctx context.Context, l protocol.WorkerLaunch,
 		return protocol.WorkerLaunched{}, err
 	}
 	d.wmu.Lock()
-	sid, wt, br := w.sessionID, w.worktree, w.branch
+	sid, wt, br, folder := w.sessionID, w.worktree, w.branch, w.path
 	gitFetchMS, worktreeMS, spawnMS := w.gitFetchMS, w.worktreeMS, w.spawnMS
 	d.wmu.Unlock()
+	rules := projectWorkerRules(folder)
 	d.recordWorkerAssessment(w, l.Assessment)
 	d.Logf("worker.started worker=%s session=%s project=%s path=%s harness=%s model=%s owner=%s pid=%d worktree=%s branch=%s git_fetch_ms=%d worktree_ms=%d spawn_ms=%d",
 		w.id, sid, w.project, w.path, w.harness, w.model, w.owner, w.pid, wt, br, gitFetchMS, worktreeMS, spawnMS)

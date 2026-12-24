@@ -36,15 +36,15 @@ func TestWorkerBaseAndProjectRules(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "feature"), []byte("feature"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	gitIn(t, repo, "add", "feature")
-	gitIn(t, repo, "commit", "-q", "-m", "feature")
-	gitIn(t, repo, "checkout", "-q", "main")
 	if err := os.MkdirAll(filepath.Join(repo, ".agent-net"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(repo, ".agent-net", "worker.md"), []byte("Use the project rules."), 0644); err != nil {
 		t.Fatal(err)
 	}
+	gitIn(t, repo, "add", "feature", ".agent-net/worker.md")
+	gitIn(t, repo, "commit", "-q", "-m", "feature")
+	gitIn(t, repo, "checkout", "-q", "main")
 	w.register(t, repo)
 	if err := g.gw.Store().SetCharter("shop", "purpose", "Sells things.", "owner"); err != nil {
 		t.Fatal(err)
@@ -69,6 +69,49 @@ func TestWorkerBaseAndProjectRules(t *testing.T) {
 		if _, err := w.startDefault(protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x", Base: base}); err == nil {
 			t.Errorf("base %q accepted", base)
 		}
+	}
+}
+
+// The brief carries the rules the worker's own worktree holds. A stale copy in
+// the project folder, not committed, does not reach a worker in a worktree. A
+// worker with no worktree reads the project folder.
+func TestWorkerRulesComeFromItsWorktree(t *testing.T) {
+	t.Parallel()
+	g := startGateway(t, t.TempDir(), "")
+	w := startWorkerNode(t, g, WorkerSettings{}, nil)
+	repo := newRepo(t, "shop")
+	writeRules := func(text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(repo, ".agent-net"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, ".agent-net", "worker.md"), []byte(text), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeRules("Use the committed rules.")
+	gitIn(t, repo, "add", ".agent-net/worker.md")
+	gitIn(t, repo, "commit", "-q", "-m", "rules")
+	writeRules("Use the stale local rules.")
+	w.register(t, repo)
+
+	res, err := w.startDefault(protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "do work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Worktree == "" {
+		t.Fatal("the default start made no worktree")
+	}
+	if !strings.Contains(res.Task.Body, "Project rules for workers\n\nUse the committed rules.") || strings.Contains(res.Task.Body, "stale local rules") {
+		t.Fatalf("the brief does not carry the worktree's rules: %s", res.Task.Body)
+	}
+
+	res, err = w.startDefault(protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "do work", Isolation: protocol.IsolationNone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Task.Body, "Project rules for workers\n\nUse the stale local rules.") {
+		t.Fatalf("a worker with no worktree did not read the project folder: %s", res.Task.Body)
 	}
 }
 
