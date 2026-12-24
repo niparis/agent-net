@@ -21,14 +21,14 @@ func (agySessionHarness) start(ctx context.Context, d *Daemon, in sessionStartIn
 	// A folder agent-net created, or a new worktree, is its own, as for
 	// Claude; any other folder needs the yes in TrustFolder.
 	trust := in.p.TrustFolder || in.created || in.p.Folder == protocol.FolderWorktree
-	return d.launchOwnerAgy(ctx, in.r, in.first, "", in.p.HerdrSocket, in.p.HerdrPaneID, in.notify, trust)
+	return d.launchOwnerAgy(ctx, in.r, in.first, "", in.p.HerdrSocket, in.p.HerdrPaneID, in.notify, trust, in.r.Yolo)
 }
 
 func (agySessionHarness) resume(ctx context.Context, d *Daemon, in sessionResumeInput) (protocol.StartedSession, error) {
 	if res, done, err := d.agyResumeInPlace(in.a, in.r, in.socket, in.pane); done {
 		return res, err
 	}
-	return d.launchOwnerAgy(ctx, in.r, startFirstMessage{}, in.a.NativeID, in.socket, in.pane, false, in.trust || d.agyTrusted(in.a.NativeID))
+	return d.launchOwnerAgy(ctx, in.r, startFirstMessage{}, in.a.NativeID, in.socket, in.pane, false, in.trust || d.agyTrusted(in.a.NativeID), d.yoloOn("agy", in.a.NativeID))
 }
 
 func (agySessionHarness) wake(ctx context.Context, d *Daemon, a protocol.AgentView, _ string, autonomy bool) error {
@@ -271,8 +271,9 @@ func (d *Daemon) forgetAgyStart(id string) {
 // types the command as one line that macOS cuts at 1 KB: the settings go in a
 // file (see agyOwnerSettings) and the prompt in the pane's environment file. A resume already knows
 // the ID and runs agy --conversation <id>; it trusts the folder only when its
-// start did (see agyTrusted).
-func (d *Daemon) launchOwnerAgy(ctx context.Context, r protocol.StartedSession, first startFirstMessage, resume, socket, pane string, notify, trust bool) (protocol.StartedSession, error) {
+// start did (see agyTrusted). yolo adds agy's own --dangerously-skip-permissions
+// to this run, and the conversation keeps it for later resumes.
+func (d *Daemon) launchOwnerAgy(ctx context.Context, r protocol.StartedSession, first startFirstMessage, resume, socket, pane string, notify, trust, yolo bool) (protocol.StartedSession, error) {
 	bin, err := d.harnessBinary("agy")
 	if err != nil {
 		return protocol.StartedSession{}, err
@@ -312,10 +313,17 @@ func (d *Daemon) launchOwnerAgy(ctx context.Context, r protocol.StartedSession, 
 			args = append(args, modelArgs...)
 		}
 		args = append(args, "--settings", settingsFile)
+		if yolo {
+			args = append(args, "--dangerously-skip-permissions")
+		}
 		args = append(args, "-i", prompt)
 	} else {
 		r.NativeID = resume
-		args = []string{bin, "--settings", settingsFile, "--conversation", resume}
+		args = []string{bin}
+		if yolo {
+			args = append(args, "--dangerously-skip-permissions")
+		}
+		args = append(args, "--settings", settingsFile, "--conversation", resume)
 	}
 	viewKey := "agy:" + firstNonEmpty(resume, r.ID)
 	if resume == "" {
@@ -355,7 +363,7 @@ func (d *Daemon) launchOwnerAgy(ctx context.Context, r protocol.StartedSession, 
 		if resume == "" {
 			defer d.forgetAgyStart(r.ID)
 		}
-		d.finishAgyStart(r, hosted, first, resume, notify, trust)
+		d.finishAgyStart(r, hosted, first, resume, notify, trust, yolo)
 	}(r)
 	return r, nil
 }
@@ -412,8 +420,9 @@ func (d *Daemon) agyRunning(native, dir string) int {
 // finishAgyStart waits for the conversation of a start, or for a resume, then reports the start started or failed.
 // A start or resume that trusted its folder keeps that for its conversation, so
 // a later resume passes the same setting. A failure to keep it only costs that
-// later resume its trust.
-func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPane, first startFirstMessage, resume string, notify, trust bool) {
+// later resume its trust. A run started with yolo keeps the permission skip the
+// same way.
+func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPane, first startFirstMessage, resume string, notify, trust, yolo bool) {
 	cctx, cancel := context.WithTimeout(d.ctoCtx, d.workerSettings("").StartTimeout)
 	defer cancel()
 	var startErr error
@@ -437,6 +446,10 @@ func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPan
 		if terr := d.rememberAgyTrust(r.NativeID); terr != nil {
 			d.Logf("agy trust of %s: %v; a resume of it will ask about the folder again", r.NativeID, terr)
 		}
+	}
+	// A run with yolo keeps the skip for the later resumes of its conversation.
+	if startErr == nil && yolo {
+		d.rememberYolo("agy", r.NativeID)
 	}
 	// The prompt already holds the first message; this stores it under the ID
 	// the prompt names. It comes before "started", so a poller that sees the
@@ -695,7 +708,7 @@ func (d *Daemon) agyNotRegisteredWhy(native string) string {
 // background mode, so a start runs in a pane of agent-net's herdr, never the
 // owner's (decision 0154).
 func (d *Daemon) wakeAgy(ctx context.Context, a protocol.AgentView) error {
-	res, err := d.resumeAgent(ctx, a, "", "", false)
+	res, err := d.resumeAgent(ctx, a, "", "", false, nil)
 	// Attached: a live agy holds the conversation and discovery registers it
 	// again. The gateway checks that it comes online.
 	if err != nil || res.Attached {

@@ -21,6 +21,9 @@ type claudeStartInput struct {
 	RoleSkills                                  []string
 	Name, Resume, Model, Settings, FirstMessage string
 	NonOwnerFirstMessage                        bool
+	// Yolo adds Claude Code's own --dangerously-skip-permissions. Only the
+	// CTO's yolo on an owner session sets it; workers never do.
+	Yolo bool
 }
 
 // claudeStartSpec is the one builder of a Claude start. A role adds its
@@ -30,6 +33,9 @@ func (d *Daemon) claudeStartSpec(in claudeStartInput) claudeBackground {
 	spec := claudeBackground{Name: in.Name, Settings: in.Settings, Resume: in.Resume, FirstMessage: in.FirstMessage, NonOwnerFirstMessage: in.NonOwnerFirstMessage}
 	if in.Model != "" {
 		spec.ModelArgs = []string{"--model", in.Model}
+	}
+	if in.Yolo {
+		spec.Flags = append(spec.Flags, "--dangerously-skip-permissions")
 	}
 	d.applyComposableClaudeRole(in, &spec)
 	return spec

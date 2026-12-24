@@ -80,14 +80,17 @@ func (d *Daemon) ctoSessionControl(ctx context.Context, concrete string, raw jso
 		}
 		out.Note = res.Note
 	case "resume":
-		start, err := d.ctoResume(ctx, id, q.TrustFolder)
+		start, err := d.ctoResume(ctx, id, q.TrustFolder, q.Yolo)
 		if err != nil {
 			return nil, err
 		}
 		out.Start = &start
 		out.Note = resumeNote("Resumed", out.Name, start)
 	case "restart":
-		start, err := d.restartSessionView(ctx, view, view.Online, q.TrustFolder)
+		// A restart always sets the choice: without yolo it turns the skip
+		// off, which is the one way the CTO takes it back.
+		yolo := q.Yolo != nil && *q.Yolo
+		start, err := d.restartSessionView(ctx, view, view.Online, q.TrustFolder, &yolo)
 		if err != nil {
 			return nil, err
 		}
@@ -111,16 +114,18 @@ func resumeNote(verb, name string, start protocol.StartedSession) string {
 
 // restartSession stops a live session, waits until it is reported ended, then
 // resumes it in the background. The CTO restart action and the MCP repair share
-// this one path. trust is the yes to an agy folder (see resumeAgent).
+// this one path. trust is the yes to an agy folder (see resumeAgent). yolo is
+// the CTO's exact permission-skip choice; nil leaves it alone, as the MCP
+// repair does.
 func (d *Daemon) restartSession(ctx context.Context, id string, online, trust bool) (protocol.StartedSession, error) {
 	a, err := d.agentView(ctx, id)
 	if err != nil {
 		return protocol.StartedSession{}, err
 	}
-	return d.restartSessionView(ctx, a, online, trust)
+	return d.restartSessionView(ctx, a, online, trust, nil)
 }
 
-func (d *Daemon) restartSessionView(ctx context.Context, a protocol.AgentView, online, trust bool) (protocol.StartedSession, error) {
+func (d *Daemon) restartSessionView(ctx context.Context, a protocol.AgentView, online, trust bool, yolo *bool) (protocol.StartedSession, error) {
 	id := a.SessionID
 	if a.Harness == "codex" && a.Type != "cto" {
 		if a.NodeID != d.cfg.NodeID {
@@ -128,7 +133,7 @@ func (d *Daemon) restartSessionView(ctx context.Context, a protocol.AgentView, o
 			if owner == "" {
 				return protocol.StartedSession{}, errors.New("the owner session is not registered yet (is the gateway reachable?)")
 			}
-			frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: id, TrustFolder: trust, Restart: true}
+			frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: id, TrustFolder: trust, Yolo: yolo, Restart: true}
 			res, err := decodeReply[protocol.StartedSession](d.call(ctx, protocol.FrameSessionResume, frame))
 			if err != nil {
 				return res, err
@@ -150,13 +155,20 @@ func (d *Daemon) restartSessionView(ctx context.Context, a protocol.AgentView, o
 			return protocol.StartedSession{}, err
 		}
 	}
-	return d.ctoResume(ctx, id, trust)
+	if a.NodeID == d.cfg.NodeID {
+		// The session is here, so the record is too. A remote one gets the
+		// choice in the resume relay instead.
+		d.applyYolo(a.Harness, a.NativeID, yolo)
+		return d.ctoResume(ctx, id, trust, nil)
+	}
+	return d.ctoResume(ctx, id, trust, yolo)
 }
 
 // ctoResume resumes the session with no herdr location, so no view opens, and
 // waits for a background launch to finish so the CTO reports the real outcome.
-func (d *Daemon) ctoResume(ctx context.Context, id string, trust bool) (protocol.StartedSession, error) {
-	start, err := d.sessionResume(ctx, protocol.SessionResumeRequest{SessionID: id, TrustFolder: trust})
+// yolo is the optional permission-skip choice (see resumeAgent).
+func (d *Daemon) ctoResume(ctx context.Context, id string, trust bool, yolo *bool) (protocol.StartedSession, error) {
+	start, err := d.sessionResume(ctx, protocol.SessionResumeRequest{SessionID: id, TrustFolder: trust, Yolo: yolo})
 	if err != nil {
 		return start, err
 	}

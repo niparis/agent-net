@@ -96,6 +96,7 @@ func (claudeSessionHarness) start(ctx context.Context, d *Daemon, in sessionStar
 		FullPower:     r.FullPower,
 		InitialPrompt: r.InitialPrompt,
 		RoleSkills:    r.RoleSkills,
+		Yolo:          r.Yolo,
 	}
 	if p.AgentID == "" {
 		// Claude Code records a command-line prompt as typed by a human. Only
@@ -180,7 +181,7 @@ func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, 
 	if role {
 		model = firstNonEmpty(a.RequestedModel, a.Model)
 	}
-	spec = d.claudeStartSpec(claudeStartInput{Resume: a.NativeID, Model: model, Settings: claudeSettingsWithMCPAnswers("", a.Cwd)})
+	spec = d.claudeStartSpec(claudeStartInput{Resume: a.NativeID, Model: model, Settings: claudeSettingsWithMCPAnswers("", a.Cwd), Yolo: d.yoloOn("claude", a.NativeID)})
 	return spec, model
 }
 
@@ -202,6 +203,14 @@ func (d *Daemon) launchOwnerClaude(r protocol.StartedSession, bin string, spec c
 		defer cancel()
 		d.claudeStartMu.Lock()
 		sf, err := d.startBackground(cctx, bin, r.Path, spec, "", nil, nil)
+		if err == nil && r.Resumes != "" && sf.SessionID != "" {
+			// The skip belongs to the conversation, also when Claude gives
+			// the resumed one a new native ID.
+			d.moveYolo("claude", resume, sf.SessionID)
+		}
+		if err == nil && r.Resumes == "" && r.Yolo && sf.SessionID != "" {
+			d.rememberYolo("claude", sf.SessionID)
+		}
 		if err == nil && r.Resumes != "" && sf.SessionID != "" && sf.SessionID != resume {
 			// Claude gives a resumed background conversation a new native ID.
 			// Keep the gateway record, and with it every worker, change and
@@ -413,6 +422,8 @@ func (d *Daemon) wakeClaude(ctx context.Context, id, token string, autonomy bool
 	if err != nil {
 		return err
 	}
+	// A Claude copy gets a new native ID; its permission-skip record follows.
+	d.moveYolo("claude", a.NativeID, sf.SessionID)
 	if sf.SessionID != a.NativeID {
 		if token == "" {
 			return errors.New("resumed Claude copy has no wake token")

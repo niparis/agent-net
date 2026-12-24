@@ -137,7 +137,7 @@ func TestSessionHarnessRegistryConformance(t *testing.T) {
 	t.Run("refusals", func(t *testing.T) {
 		_, err := d.sessionStart(ctx, protocol.SessionStartRequest{Project: "shop", Harness: "nope"})
 		refused("start", err, "session_start supports only Claude, OpenCode, Codex, Pi and Antigravity sessions")
-		_, err = d.resumeAgent(ctx, view("s_nope", "nope"), "", "", false)
+		_, err = d.resumeAgent(ctx, view("s_nope", "nope"), "", "", false, nil)
 		refused("resume", err, "Cannot resume this conversation here. Open it in the harness directly.")
 		for _, name := range []string{"nope", "pi"} {
 			view("s_wake_"+name, name)
@@ -174,7 +174,7 @@ func TestSessionHarnessRegistryConformance(t *testing.T) {
 			t.Error("start: the record lost what prepareStart answered")
 		}
 		called("start", err, "prepareStart", "start")
-		_, err = d.resumeAgent(ctx, view("s_resume", "fake"), "", "", false)
+		_, err = d.resumeAgent(ctx, view("s_resume", "fake"), "", "", false, nil)
 		called("resume", err, "attachIfLive", "resume")
 		view("s_wake", "fake")
 		called("wake", d.wakeSessionOnce(ctx, "s_wake", "", false), "wake")

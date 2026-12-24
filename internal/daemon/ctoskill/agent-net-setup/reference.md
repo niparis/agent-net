@@ -142,6 +142,7 @@ Fields: `purpose`. A value holds at most 2048 bytes. A charter is public to ever
 - `cto_op` method `permission_apply` grants Claude Code permission rules or folder trust with the owner's words in `owner_words`. An agent that needs a permission asks its lead or the CTO with a message; nothing is stored for later.
 - `loop_resume` restarts a paused loop by its node id on the owner's words.
 - `session_change` action `trust` for a folder, and `mcp_servers` to approve or disable a folder's `.mcp.json` servers. Shared MCP servers use `mcp_change`.
+- `session_change` action `session_start`, `resume` or `restart` takes `yolo: true` for an agy or Claude owner session: it runs with the harness's own permission skip. Pass it only when the owner asks. A later automatic resume keeps it, and a restart without `yolo` turns it off. Workers never get it.
 - Role models are settings: `cto.models` and `merger.models`. Each is an ordered list of candidates, one per line as harness, provider, model and effort; the first one that can run now is used.
 - Owner sessions use harness `claude` by default; `opencode`, `codex`, `pi` and `agy` are also supported. An empty model leaves the choice to the harness, and agent-net sets no default owner-session model.
 - Placement: `projects_layout` scans the owner's home folder for git repos and worktrees, within a bounded depth and count, and caches the result.

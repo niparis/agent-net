@@ -37,6 +37,12 @@ func (d *Daemon) sessionStart(ctx context.Context, p protocol.SessionStartReques
 	if d.sessionHarness(p.Harness) == nil {
 		return protocol.StartedSession{}, errUnsupportedStartHarness
 	}
+	// yolo is the harness's own permission skip. Codex already resumes with
+	// its bypass flag, so it is ignored there; the other harnesses have no
+	// skip to add, and a start must say so instead of pretending.
+	if yoloWanted(p.Yolo) && !yoloHarness(p.Harness) && p.Harness != "codex" {
+		return protocol.StartedSession{}, errors.New("yolo applies to agy and Claude sessions only")
+	}
 	if len(p.FirstMessage) > protocol.MaxBodyBytes {
 		return protocol.StartedSession{}, errors.New("first_message is too long")
 	}
@@ -173,6 +179,9 @@ func validateCloneStart(p protocol.SessionStartRequest) error {
 
 // sessionStartLocal starts the session on this machine.
 func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartRequest) (result protocol.StartedSession, startErr error) {
+	if p.Yolo != nil && ctoActor(ctx) == "" {
+		return protocol.StartedSession{}, errors.New("yolo is only set by the CTO's session_change")
+	}
 	if err := validateCloneStart(p); err != nil {
 		return protocol.StartedSession{}, err
 	}
@@ -323,6 +332,7 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 		FullPower:     p.FullPower,
 		InitialPrompt: p.InitialPrompt,
 		RoleSkills:    p.RoleSkills,
+		Yolo:          yoloWanted(p.Yolo),
 		Status:        "starting",
 		NodeID:        d.cfg.NodeID,
 		Hostname:      d.hostName(),
@@ -495,6 +505,9 @@ func (d *Daemon) rememberRelayedStart(id, node, socket, pane string) {
 }
 
 func (d *Daemon) sessionResume(ctx context.Context, p protocol.SessionResumeRequest) (protocol.StartedSession, error) {
+	if p.Yolo != nil && ctoActor(ctx) == "" {
+		return protocol.StartedSession{}, errors.New("yolo is only set by the CTO's session_change")
+	}
 	a, err := d.agentView(ctx, p.SessionID)
 	if err != nil {
 		return protocol.StartedSession{}, err
@@ -506,15 +519,16 @@ func (d *Daemon) sessionResume(ctx context.Context, p protocol.SessionResumeRequ
 		return d.moveToBackground(ctx, a, p.HerdrSocket, p.HerdrPaneID)
 	}
 	if a.NodeID != d.cfg.NodeID {
-		return d.relaySessionResume(ctx, a, p.SessionID, p.HerdrSocket, p.HerdrPaneID, p.TrustFolder)
+		return d.relaySessionResume(ctx, a, p.SessionID, p.HerdrSocket, p.HerdrPaneID, p.TrustFolder, p.Yolo)
 	}
-	return d.resumeAgent(ctx, a, p.HerdrSocket, p.HerdrPaneID, p.TrustFolder)
+	return d.resumeAgent(ctx, a, p.HerdrSocket, p.HerdrPaneID, p.TrustFolder, p.Yolo)
 }
 
 // sessionResumeLocal resumes an offline session that must be on this machine.
 // It is the gateway's path, so it never bounces the request again. trust is
-// the owner's yes to the folder of an agy session (see resumeAgent).
-func (d *Daemon) sessionResumeLocal(ctx context.Context, sessionID string, trust, wasOffline bool) (protocol.StartedSession, error) {
+// the owner's yes to the folder of an agy session, and yolo the optional
+// permission-skip choice (see resumeAgent).
+func (d *Daemon) sessionResumeLocal(ctx context.Context, sessionID string, trust bool, yolo *bool, wasOffline bool) (protocol.StartedSession, error) {
 	a, err := d.agentView(ctx, sessionID)
 	if err != nil {
 		return protocol.StartedSession{}, err
@@ -527,14 +541,17 @@ func (d *Daemon) sessionResumeLocal(ctx context.Context, sessionID string, trust
 			a.Online = false
 		}
 	}
-	return d.resumeAgent(ctx, a, "", "", trust)
+	return d.resumeAgent(ctx, a, "", "", trust, yolo)
 }
 
 // resumeAgent resumes a conversation in the background or in a pane. trust is
 // the owner's yes to the folder for an agy conversation: it is passed to agy
 // for this run and kept for later resumes. An agy resume is also trusted when
-// its start was (agyTrusted). Other harnesses ignore trust.
-func (d *Daemon) resumeAgent(ctx context.Context, a protocol.AgentView, socket, pane string, trust bool) (protocol.StartedSession, error) {
+// its start was (agyTrusted). Other harnesses ignore trust. yolo sets the
+// session's permission-skip record when it is not nil (see applyYolo); the
+// harness launcher then passes the skip, so an automatic resume with no CTO
+// call (nil) keeps it.
+func (d *Daemon) resumeAgent(ctx context.Context, a protocol.AgentView, socket, pane string, trust bool, yolo *bool) (protocol.StartedSession, error) {
 	if a.SessionID != "" && a.SessionID == d.ctoSessionID() {
 		if err := refuseCTOSelfControl(ctx); err != nil {
 			return protocol.StartedSession{}, err
@@ -562,6 +579,7 @@ func (d *Daemon) resumeAgent(ctx context.Context, a protocol.AgentView, socket, 
 	if err != nil || !info.IsDir() {
 		return protocol.StartedSession{}, fmt.Errorf("session folder is gone: %s", a.Cwd)
 	}
+	d.applyYolo(a.Harness, a.NativeID, yolo)
 	return h.resume(ctx, d, sessionResumeInput{a: a, r: d.resumeRecord(a), socket: socket, pane: pane, trust: trust})
 }
 
@@ -578,12 +596,12 @@ func resumedRole(a protocol.AgentView) string {
 	return ""
 }
 
-func (d *Daemon) relaySessionResume(ctx context.Context, a protocol.AgentView, sessionID, socket, pane string, trust bool) (protocol.StartedSession, error) {
+func (d *Daemon) relaySessionResume(ctx context.Context, a protocol.AgentView, sessionID, socket, pane string, trust bool, yolo *bool) (protocol.StartedSession, error) {
 	owner := d.ownerSessionID()
 	if owner == "" {
 		return protocol.StartedSession{}, errors.New("the owner session is not registered yet (is the gateway reachable?)")
 	}
-	frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: sessionID, TrustFolder: trust, ResumeOffline: !a.Online}
+	frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: sessionID, TrustFolder: trust, Yolo: yolo, ResumeOffline: !a.Online}
 	res, err := decodeReply[protocol.StartedSession](d.call(ctx, protocol.FrameSessionResume, frame))
 	if err != nil {
 		return protocol.StartedSession{}, err
