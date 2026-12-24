@@ -60,25 +60,25 @@ func modelsRunUnknown(ctx context.Context, err error) bool {
 // Model lists for the harnesses (decision 0002, W17). OpenCode prints its list
 // with `opencode models`. Pi prints a table with `pi --list-models`. Codex's
 // app server answers the JSON-RPC method model/list on its stdio transport.
-// Claude Code has no list command: its aliases and the full names we know are
-// a small table below.
+// Claude Code has no list command: its aliases and the names we have seen are
+// a small table below, and a Claude id is checked by its shape instead.
 //
 // A harness whose list cannot be read reports the harness's own output in an
 // error, and a loose model name for it is passed through as the caller gave it.
 
-// claudeModels are the values Claude Code accepts after --model. The aliases
-// are documented in its help text. The full names are the families we have
-// seen; a name that is missing still passes through, so this table only makes
-// loose names resolve to a full id.
+// claudeModels are the names Claude Code took after --model when we last
+// looked. Claude Code has no list command, so this is not a check: a Claude id
+// of the right shape runs whether it is listed or not (protocol.ResolveClaudeModel).
+// The list only shows the names we have seen.
 var claudeModels = []string{
 	"fable", "haiku", "opus", "sonnet",
 	"claude-fable-5",
 	"claude-haiku-4-5", "claude-haiku-4-5-20251001",
 	"claude-haiku-5", "claude-haiku-5-5",
 	"claude-opus-4-7", "claude-opus-4-8",
-	"claude-opus-5", "claude-opus-5-5",
+	"claude-opus-5", "claude-opus-5-5", "claude-opus-5-6",
 	"claude-sonnet-4-5", "claude-sonnet-4-5-20250929",
-	"claude-sonnet-5", "claude-sonnet-5-5", "claude-sonnet-5-20260801",
+	"claude-sonnet-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-sonnet-5-20260801",
 }
 
 // ClaudeModels returns the model names of Claude Code, sorted.

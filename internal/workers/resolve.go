@@ -37,6 +37,19 @@ func (c *Coordinator) ResolveWorkerModel(node *protocol.NodeView, hi *protocol.H
 		modelNote = appendModelNote(modelNote, fmt.Sprintf("worker profile %q: %s %s", profile.Name, harness, model))
 		break
 	}
+	if harness == "claude" && model != "" {
+		// Claude Code has no list command, so the stored list is not the check:
+		// an alias or a well-formed id runs, and Claude Code refuses an id it
+		// does not know when it starts.
+		resolved, err := protocol.ResolveClaudeModel(model)
+		if err != nil {
+			return "", "", reject("%v", err)
+		}
+		if resolved != model {
+			modelNote = appendModelNote(modelNote, model+" -> "+resolved)
+		}
+		return resolved, modelNote, nil
+	}
 	if harness == "agy" {
 		override := ""
 		if len(effortOverride) > 0 {

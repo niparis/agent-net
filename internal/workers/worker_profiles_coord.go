@@ -260,6 +260,15 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 				model, effort = sel.Model, strings.ToLower(sel.Effort)
 			}
 		}
+		if harness == "claude" {
+			// Claude Code has no list command: the id is checked by its shape here,
+			// and the live lists below do not decide it.
+			resolved, err := protocol.ResolveClaudeModel(model)
+			if err != nil {
+				return nil, reject("%v", err)
+			}
+			model = resolved
+		}
 		nodes, err := c.deps.Nodes()
 		if err != nil {
 			return nil, err
@@ -369,7 +378,7 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 			// model as written instead of refusing the profile change.
 		}
 		var resolved string
-		if len(models) == 0 {
+		if len(models) == 0 || harness == "claude" {
 			resolved = model
 		} else if harness == "agy" && effort != "" {
 			id, err := protocol.ResolveAgyEffortModel(model, effort, models)
@@ -385,6 +394,9 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 			resolved = resolution.Model
 		}
 		for _, list := range lists {
+			if harness == "claude" {
+				break
+			}
 			if found, _ := protocol.ResolveWorkerProfileModel(resolved, list.models); found == "" {
 				msg := fmt.Sprintf("model %s is not listed by %s live", resolved, list.node.Hostname)
 				if closest := protocol.ClosestModels(resolved, list.models, 3); len(closest) > 0 {

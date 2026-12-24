@@ -592,5 +592,65 @@
     "effort": "default",
     "score": 28.5,
     "source": "artificialanalysis"
+  },
+  {
+    "match": "claude-opus-5-6",
+    "effort": "high",
+    "score": 51.7,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "claude-opus-5-6",
+    "effort": "low",
+    "score": 34.5,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "claude-opus-5-6",
+    "effort": "max",
+    "score": 58.4,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "claude-opus-5-6",
+    "effort": "medium",
+    "score": 48.1,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "claude-opus-5-6",
+    "effort": "xhigh",
+    "score": 57,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "claude-sonnet-5-6",
+    "effort": "high",
+    "score": 41.1,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "claude-sonnet-5-6",
+    "effort": "low",
+    "score": 25.3,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "claude-sonnet-5-6",
+    "effort": "max",
+    "score": 54.2,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "claude-sonnet-5-6",
+    "effort": "medium",
+    "score": 30.3,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "claude-sonnet-5-6",
+    "effort": "xhigh",
+    "score": 49.6,
+    "source": "artificialanalysis"
   }
 ]
