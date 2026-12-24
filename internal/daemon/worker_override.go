@@ -22,7 +22,8 @@ const ownerPromptWindow = protocol.OwnerWordsWindow
 // ownerPrompts keeps what the owner typed in each session, for the last
 // ownerPromptWindow. It lives in memory only and is never logged. The sources
 // are: the Claude Code prompt hook (policyCall); the Claude transcripts, for
-// lines queued during a turn, for his answers in the question box, and after a
+// lines queued during a turn (read at the Stop hook, at a tool call of the turn
+// and at a quote check), for his answers in the question box, and after a
 // restart (sweepQueuedOwnerPrompts); and a typed prompt in Codex
 // (onUserMessage) and agy (note). Pi and OpenCode give none: neither tells his
 // typing from a program's prompt (decision 0215).
@@ -32,7 +33,7 @@ type ownerPrompts struct {
 	mu sync.Mutex
 	by map[string][]ownerPrompt
 	// sweepMu serialises the transcript sweeps and guards scanned, the byte
-	// offset each transcript was read up to, and stopQueued
+	// offset each transcript was read up to, stopQueued and turnSweeps
 	// (queued_owner_prompts.go).
 	sweepMu sync.Mutex
 	scanned map[string]int64
@@ -41,6 +42,10 @@ type ownerPrompts struct {
 	// taken yet. Any sweep may read a line first (the link-up refill, a quote
 	// check), so the Stop hook cannot rely on its own sweep to find it.
 	stopQueued map[string]queuedLine
+	// turnSweeps holds the sessions with a background sweep started by a turn
+	// event (sweepOnTurnEvent). The value is true when another event came while
+	// that sweep ran, so it reads once more.
+	turnSweeps map[string]bool
 	// asked holds the IDs of the question box calls a sweep read that have no
 	// result yet (claude_question_answers.go). sweepMu guards it.
 	asked map[string][]askedQuestion
