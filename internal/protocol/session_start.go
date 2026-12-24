@@ -164,6 +164,11 @@ type SessionStartRequest struct {
 	// and the owner's verified words set it; a flag in the CTO's own arguments
 	// is dropped.
 	TrustFolder bool `json:"trust_folder,omitempty"`
+	// Yolo starts an agy or Claude owner session with the harness's own
+	// permission skip (--dangerously-skip-permissions). Only the CTO's session
+	// tools set it. The daemon keeps it for the conversation, so a later
+	// automatic resume passes it again until a CTO restart without it.
+	Yolo *bool `json:"yolo,omitempty"`
 	// MCPServers is "approve" or "disable". Before a Claude session starts, the
 	// machine records that choice for the .mcp.json servers Claude Code would
 	// load in the session folder (decision 0096). Empty records nothing.
@@ -197,6 +202,9 @@ type SessionRelay struct {
 	// TrustFolder is the yes to trusting an agy session's folder on this
 	// resume (see SessionResumeRequest.TrustFolder).
 	TrustFolder bool `json:"trust_folder,omitempty"`
+	// Yolo carries the permission-skip choice of a resume or restart to the
+	// machine that holds the session (see SessionResumeRequest.Yolo).
+	Yolo *bool `json:"yolo,omitempty"`
 }
 
 // SessionOwnerRequest is the gateway's frame to the machine that owns the
@@ -223,11 +231,14 @@ type StartedSession struct {
 	LimitReserved bool `json:"-"`
 	// Local-only composable role launch options carried from SessionStartRequest
 	// into the harness launchers; never sent over the wire.
-	MCPProfile      string          `json:"-"`
-	AutoMemoryOff   bool            `json:"-"`
-	FullPower       bool            `json:"-"`
-	InitialPrompt   string          `json:"-"`
-	RoleSkills      []string        `json:"-"`
+	MCPProfile    string   `json:"-"`
+	AutoMemoryOff bool     `json:"-"`
+	FullPower     bool     `json:"-"`
+	InitialPrompt string   `json:"-"`
+	RoleSkills    []string `json:"-"`
+	// Yolo says this start runs agy or Claude with the harness's own
+	// permission skip, and must keep it for the conversation. Local only.
+	Yolo            bool            `json:"-"`
 	SuggestedChange *SettingsChange `json:"suggested_change,omitempty"`
 	AgentID         string          `json:"agent_id,omitempty"`
 	// StartName is the name asked for at start. It is local bookkeeping.
@@ -308,6 +319,10 @@ type SessionResumeRequest struct {
 	// The CTO's trust:true and the owner's verified words set it; other
 	// harnesses ignore it.
 	TrustFolder bool `json:"trust_folder,omitempty"`
+	// Yolo turns the harness's own permission skip on or off for this resume
+	// of an agy or Claude session. nil leaves the session's record as it is;
+	// true turns it on; false turns it off. Only the CTO's session tools set it.
+	Yolo *bool `json:"yolo,omitempty"`
 }
 
 // SessionStopResult describes the harness stop without removing the conversation.

@@ -55,7 +55,7 @@ func TestTypedPaneLinesStayUnderMacLimit(t *testing.T) {
 func typedAgyStart(t *testing.T) {
 	d := typedAgyDaemon(t)
 	r := protocol.StartedSession{ID: "st_typed", Harness: "agy", Project: "shop", Path: typedProjectPath(t), Status: "starting"}
-	if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{Text: trickyFirstMessage(), ByOwner: true}, "", "", "", false, true); err != nil {
+	if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{Text: trickyFirstMessage(), ByOwner: true}, "", "", "", false, true, false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -63,7 +63,7 @@ func typedAgyStart(t *testing.T) {
 func typedAgyResume(t *testing.T) {
 	d := typedAgyDaemon(t)
 	r := protocol.StartedSession{ID: "st_typed", Harness: "agy", Project: "shop", Path: typedProjectPath(t), Status: "starting"}
-	if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{}, "conv-typed", "", "", false, true); err != nil {
+	if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{}, "conv-typed", "", "", false, true, false); err != nil {
 		t.Fatal(err)
 	}
 }

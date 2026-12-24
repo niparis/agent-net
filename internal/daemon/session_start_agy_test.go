@@ -293,7 +293,7 @@ func TestOwnerAgySessionsAllowAgentNetMCPTools(t *testing.T) {
 			d, _ := bareAgyDaemon(t, bins)
 			dir := t.TempDir()
 			r := protocol.StartedSession{ID: "st_owner", Harness: "agy", Project: "shop", Path: dir, Status: "starting"}
-			if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{}, tc.resume, "", "", false, tc.trust); err != nil {
+			if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{}, tc.resume, "", "", false, tc.trust, false); err != nil {
 				t.Fatal(err)
 			}
 			calls := herdrLaunch(t, log)
@@ -361,7 +361,7 @@ func TestOwnerAgySettingsKeepTheOwnersAllowRules(t *testing.T) {
 				_, log := fakeOpenHerdr(t)
 				d, _ := bareAgyDaemon(t, fakeBin(t, "agy"))
 				r := protocol.StartedSession{ID: "st_owner", Harness: "agy", Project: "shop", Path: t.TempDir(), Status: "starting"}
-				if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{}, resume, "", "", false, false); err != nil {
+				if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{}, resume, "", "", false, false, false); err != nil {
 					t.Fatal(err)
 				}
 				name := "st_owner"
@@ -752,7 +752,7 @@ func TestOwnerAgyLongAllowListGoesInSettingsFile(t *testing.T) {
 			d, _ := bareAgyDaemon(t, bins)
 			repo := t.TempDir()
 			r := protocol.StartedSession{ID: "st_long", Harness: "agy", Project: "shop", Path: repo, Status: "starting"}
-			if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{}, tc.resume, "", "", false, true); err != nil {
+			if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{}, tc.resume, "", "", false, true, false); err != nil {
 				t.Fatal(err)
 			}
 			cmd := herdrPaneCommand(t, log)
@@ -853,7 +853,7 @@ func TestAgyStartWithFirstMessagePassesItAsPrompt(t *testing.T) {
 	bins := fakeBin(t, "agy")
 	d, _ := bareAgyDaemon(t, bins)
 	dir := t.TempDir()
-	if _, err := d.launchOwnerAgy(context.Background(), protocol.StartedSession{ID: "st_prompt", Harness: "agy", Project: "shop", Path: dir, Status: "starting"}, startFirstMessage{Text: "Inspect this project", ByOwner: true}, "", "", "", false, false); err != nil {
+	if _, err := d.launchOwnerAgy(context.Background(), protocol.StartedSession{ID: "st_prompt", Harness: "agy", Project: "shop", Path: dir, Status: "starting"}, startFirstMessage{Text: "Inspect this project", ByOwner: true}, "", "", "", false, false, false); err != nil {
 		t.Fatal(err)
 	}
 	requireAgyPrompt(t, log, bins["agy"], "Inspect this project")
@@ -872,7 +872,7 @@ func TestAgyStartWithoutFirstMessageBindsItsAgent(t *testing.T) {
 	bins := fakeBin(t, "agy")
 	d, gw := bareAgyDaemon(t, bins)
 	dir := t.TempDir()
-	if _, err := d.launchOwnerAgy(context.Background(), protocol.StartedSession{ID: "st_wait", Harness: "agy", Project: "shop", Path: dir, AgentID: "chosen", Status: "starting"}, startFirstMessage{}, "", "", "", false, false); err != nil {
+	if _, err := d.launchOwnerAgy(context.Background(), protocol.StartedSession{ID: "st_wait", Harness: "agy", Project: "shop", Path: dir, AgentID: "chosen", Status: "starting"}, startFirstMessage{}, "", "", "", false, false, false); err != nil {
 		t.Fatal(err)
 	}
 	d.claimAgyStart("st_wait", "conv-wait", dir)
@@ -1045,7 +1045,7 @@ func TestAgyPeerFirstMessageCanBeRepliedTo(t *testing.T) {
 	peer, peerID := helloPi(t, n.node, "writer", repo, true)
 	first := startFirstMessage{Text: "Give your opinion", From: peerID}
 	r := protocol.StartedSession{ID: "st_peer", Harness: "agy", Project: "shop", Path: repo, Status: "starting"}
-	if _, err := n.d.launchOwnerAgy(context.Background(), r, first, "", "", "", false, false); err != nil {
+	if _, err := n.d.launchOwnerAgy(context.Background(), r, first, "", "", "", false, false, false); err != nil {
 		t.Fatal(err)
 	}
 	id := agyPromptReplyID(t, log)
@@ -1158,7 +1158,7 @@ done
 	d, _ := bareAgyDaemon(t, map[string]string{"agy": agy})
 	msg := trickyFirstMessage()
 	r := protocol.StartedSession{ID: "st_long", Harness: "agy", Project: "shop", Path: t.TempDir(), Status: "starting"}
-	if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{Text: msg, ByOwner: true}, "", "", "", false, false); err != nil {
+	if _, err := d.launchOwnerAgy(context.Background(), r, startFirstMessage{Text: msg, ByOwner: true}, "", "", "", false, false, false); err != nil {
 		t.Fatal(err)
 	}
 	cmd := paneCommand(t, log)
@@ -1193,6 +1193,7 @@ done
 // resumedAgyRig is an offline agy session on a node whose resume opens a fake
 // herdr pane. It sets StartTimeout to timeout.
 type resumedAgyRig struct {
+	g      *testGateway
 	n      *workerNode
 	log    string
 	repo   string
@@ -1224,7 +1225,7 @@ func newResumedAgyRig(t *testing.T, timeout time.Duration, cfg ...func(*Config))
 	if err := g.gw.Store().SetSessionOffline(n.d.cfg.NodeID, id); err != nil {
 		t.Fatal(err)
 	}
-	return &resumedAgyRig{n: n, log: log, repo: repo, native: native, id: id}
+	return &resumedAgyRig{g: g, n: n, log: log, repo: repo, native: native, id: id}
 }
 
 // runAgy starts a fake agy in dir whose own command line names the conversation,

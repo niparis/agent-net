@@ -207,6 +207,26 @@ can". A `process_stop` from the CTO refuses its own Claude job, and the shared
 Codex app server while the CTO has a thread on it, for the same reason. The owner's own `process_stop` may
 still stop them.
 
+### CTO permission skip (yolo)
+
+On the owner's instruction the CTO can start, resume or restart an agy or Claude
+owner session with the harness's own permission skip. It calls `session_change`
+with `yolo: true` on action `session_start`, `resume` or `restart`. For agy this
+passes `--dangerously-skip-permissions`, which approves every tool without the
+harness asking. For Claude Code the same flag stops every permission prompt for
+tools and shell commands in that session. The skip applies to that owner session
+only and never to a worker, and no setting or default turns it on.
+
+The daemon keeps one empty marker, `yolo/<harness>-<conversation id>` in its
+state directory, so a later automatic resume (a wake, a message, the MCP repair)
+passes the skip again after a daemon or machine restart. A CTO restart without
+`yolo` removes the marker and launches without the skip. A plain resume without
+`yolo` leaves the marker as it is, and a start without it passes nothing. The
+relay to another machine carries the choice in an owner-checked frame. Codex
+already resumes with its own bypass flag, and Pi and OpenCode have no skip to
+add, so a `yolo` start of Pi or OpenCode is refused; a Codex start accepts the
+field and ignores it.
+
 **Connected apps.** The owner manages connected apps in TUI Settings: list
 them, approve or refuse a pending app, rename or revoke one, grant or remove a
 bot's shared MCP server access, and switch internet access on or off. These are
@@ -506,7 +526,7 @@ A message from the person at a machine is sent from that machine's **owner sessi
 - **Background checkout.** A worktree start chooses a session ID and returns while checkout and harness launch run for at most 10 minutes by default (`workers.background_start_timeout` changes this). The task is sent only after the gateway verifies the registered worker and its owner through the `worker.queued_start` check. Each task-send call waits up to 2 minutes for a slow gateway, and a call that gets no answer is tried again while the worker runs. The not-started notice comes from the reserved agent-net sender and is built by the gateway. A machine can report only a start the gateway handed to it (`worker_starts`); the owner, project and harness come from the gateway's record, the notice is sent once, and only the reason is the machine's, cut short, on one line, with agent-net markers neutralized. Another machine, an unknown reference, a closed start or a repeated report makes no notice. A `worker.queued_start` with a reference of another machine, owner or worker is refused. The `retry` flag on a result is set only by the gateway, for an answer the same call may get past: its own storage errors, or a start that another call is still relaying. The notice and the change of the start to `not_started` are one transaction. It is not sent to the owner session or to a bot. Only closed starts are pruned, 30 days after they closed.
 - **A worker's session is only its own process.** The daemon binds a worker's harness session to the worker's process group. A connection for that session from any other process is refused, so the user's own OpenCode service cannot register or hijack it. A worker has one session. When a resumed worker gets a new native session ID, the gateway keeps its agent-net ID only if the old session is offline and the node, harness and worker ID match.
 - **A worker's server** (`opencode serve`) listens on `127.0.0.1` only, with a random password in its environment. Another local user of the machine could reach the port but not the API without the password. The password is stored in a mode 0600 file in the private worker state folder so the daemon can reconnect after a restart. It is not written to the database or the command line.
-- **Permissions.** A worker runs with the project's own permission settings. agent-net never passes a flag that turns them off, for any harness. What a worker does when a step needs approval depends on the harness:
+- **Permissions.** A worker runs with the project's own permission settings. agent-net never passes a flag that turns them off for a worker, for any harness. The one exception is an agy or Claude owner session the CTO starts with `yolo` ([below](#cto-permission-skip-yolo)); no worker tool offers it. What a worker does when a step needs approval depends on the harness:
   - *OpenCode:* it waits for an answer that nobody gives, and ends at the idle time.
   - *Claude Code:* it is a background session, so it waits on the prompt. You can `claude attach <id>` to answer it. agent-net does not approve for it.
   - *Codex:* the daemon answers every approval request with "decline" and hands back with status `blocked`, with the command, the reason and where to approve it. Codex's own approval policy and sandbox (the project's and your `config.toml`) are not changed by agent-net.
