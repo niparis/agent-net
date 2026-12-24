@@ -255,8 +255,6 @@ func models(ctx context.Context, o Options, name, path string, search []string) 
 		if m, err := o.Run(mctx, path, "--list-models"); err == nil {
 			return ParsePiModels(m)
 		}
-	case "claude":
-		return ClaudeModels()
 
 	}
 	return nil

@@ -68,7 +68,8 @@ func (c *Coordinator) ResolveWorkerModel(node *protocol.NodeView, hi *protocol.H
 			return result, modelNote, nil
 		}
 	}
-	if model == "" {
+	// Claude Code takes and checks its own model names, so the name goes to it as given.
+	if model == "" || harness == "claude" {
 		return model, modelNote, nil
 	}
 	if len(hi.Models) == 0 {

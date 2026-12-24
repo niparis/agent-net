@@ -240,7 +240,7 @@ func (a *Adapter) compactOnce(ctx context.Context) {
 			continue
 		}
 		tokens := contextTokens(path)
-		limit := protocol.ClaudeContextLimit(a.models.Model(f.info.NativeID, f.info.Cwd))
+		limit := protocol.DefaultContextLimit
 		fill, known := protocol.ContextFill(tokens, limit)
 		reason := ""
 		idleDue := idleEnabled && now.Sub(time.Unix(f.info.LastActive, 0)) >= protocol.CacheIdleAfter(windows, "anthropic")

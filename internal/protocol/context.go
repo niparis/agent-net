@@ -2,30 +2,13 @@ package protocol
 
 import (
 	"math"
-	"strings"
 	"time"
 )
 
-// ClaudeContextLimit is the context window of a Claude model, by family. The
-// values are the ones in Claude Code 2.1.314's model list: the 5 series and
-// Opus 4.7 and later have 1M, the rest have 200k. An unknown model has no
-// limit (0), so the views show no percentage.
-func ClaudeContextLimit(model string) int64 {
-	m := strings.ToLower(model)
-	switch {
-	case strings.HasPrefix(m, "claude-haiku-5"),
-		strings.HasPrefix(m, "claude-sonnet-5"),
-		strings.HasPrefix(m, "claude-opus-5"),
-		strings.HasPrefix(m, "claude-opus-4-7"),
-		strings.HasPrefix(m, "claude-opus-4-8"),
-		strings.HasPrefix(m, "claude-fable-5"),
-		strings.HasPrefix(m, "claude-mythos-5"):
-		return 1_000_000
-	case strings.HasPrefix(m, "claude-"):
-		return 200_000
-	}
-	return 0
-}
+// DefaultContextLimit is the context window of every Claude model, in tokens.
+// It is the window of the current models. An older model with a smaller window
+// fills it late, so its compaction comes late too.
+const DefaultContextLimit int64 = 1_000_000
 
 // ContextFill is the rounded percentage of a context window that tokens fill.
 // The boolean is false when either number is unknown.

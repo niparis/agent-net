@@ -371,20 +371,6 @@ esac`)
 	}
 }
 
-func TestDetectClaudeModels(t *testing.T) {
-	root := t.TempDir()
-	script(t, root, "claude", `echo "2.1.0 (Claude Code)"`)
-	got := Detect(context.Background(), Options{PATH: root, Dirs: []string{}, LoginShellPATH: func(context.Context) string { return "" }})
-	if len(got) != 1 || len(got[0].Models) == 0 {
-		t.Fatalf("got %+v", got)
-	}
-	for _, want := range []string{"haiku", "sonnet", "opus", "fable", "claude-sonnet-5"} {
-		if !contains(got[0].Models, want) {
-			t.Errorf("claude models lack %q: %v", want, got[0].Models)
-		}
-	}
-}
-
 func TestDetectCodexModelsFromAppServer(t *testing.T) {
 	root := t.TempDir()
 	script(t, root, "codex", `while IFS= read -r line; do

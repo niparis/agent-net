@@ -126,9 +126,6 @@ func (d *Daemon) readHarnessModelsLive(ctx context.Context, name string) ([]stri
 	if d.cfg.ListModels != nil {
 		return d.cfg.ListModels(ctx, name)
 	}
-	if name == "claude" {
-		return harnesses.ClaudeModels(), nil
-	}
 	path, err := d.harnessBinary(name)
 	if err != nil {
 		return nil, err

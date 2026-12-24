@@ -98,8 +98,12 @@ func (d *Daemon) resolveRoleModels(ctx context.Context, models []protocol.RoleMo
 }
 
 // defaultRoleModel is a harness's own default model: the queries the CTO used
-// for OpenCode, the usual opus for Claude, else the first model listed.
+// for OpenCode, the opus alias for Claude (Claude Code resolves it), else the
+// first model listed.
 func defaultRoleModel(harness string, live []string) string {
+	if harness == "claude" {
+		return "opus"
+	}
 	if len(live) == 0 {
 		return ""
 	}
@@ -107,8 +111,6 @@ func defaultRoleModel(harness string, live []string) string {
 	switch harness {
 	case "opencode":
 		queries = []string{"gpt 6.1", "opus 5.5", "deepseek v4 pro"}
-	case "claude":
-		queries = []string{"opus"}
 	}
 	for _, q := range queries {
 		if model, err := protocol.ResolveModel(q, live, nil, nil); err == nil {

@@ -412,7 +412,7 @@ func agyStats(u agyUsage, model string) workerStats {
 // model vendor:
 //   - Gemini 3 series and later, including Argon, have 1,048,576 input
 //     tokens: https://ai.google.dev/gemini-api/docs/models
-//   - Claude models use the same per-family table as the Claude adapter.
+//   - Claude models get the same window as the Claude adapter.
 //   - GPT-OSS 120B has a 131,072-token context window:
 //     https://github.com/openai/gpt-oss
 //
@@ -423,7 +423,7 @@ func agyContextLimit(model string) int64 {
 	case strings.HasPrefix(m, "gemini-"):
 		return 1_048_576
 	case strings.HasPrefix(m, "claude-"):
-		return claudeContextLimit(m)
+		return protocol.DefaultContextLimit
 	case strings.HasPrefix(m, "gpt-oss-"):
 		return 131_072
 	}

@@ -271,7 +271,7 @@ func TestIdleCompact(t *testing.T) {
 					}
 					wantReason := "idle"
 					if tc.model != "" {
-						fill, _ := protocol.ContextFill(int64(tc.tokens), protocol.ClaudeContextLimit(tc.model))
+						fill, _ := protocol.ContextFill(int64(tc.tokens), protocol.DefaultContextLimit)
 						wantReason = fmt.Sprintf("fill %d%%", fill)
 					}
 					if got := h.current()[0].LastCompactedReason; got != wantReason {

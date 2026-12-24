@@ -65,6 +65,16 @@ func TestPriceLookupFindsAgyModelIds(t *testing.T) {
 
 // An effort suffix is only removed when the full name has no listing, so a
 // model whose real name ends in "high" keeps its own price.
+// A model's listing is found by its name, whatever vendor prefix OpenRouter
+// gives it: no table says which vendor makes a model.
+func TestPriceLookupFindsANewModelFromAnyVendor(t *testing.T) {
+	book := NewPriceBook([]ModelPrice{{ID: "reseller/claude-sonnet-9.1", Prompt: 3e-6, Completion: 1.5e-5}})
+	p, ok := book.Lookup("claude-sonnet-9-1:high")
+	if !ok || p.ID != "reseller/claude-sonnet-9.1" {
+		t.Fatalf("Lookup = %+v, %v; want reseller/claude-sonnet-9.1", p, ok)
+	}
+}
+
 func TestPriceLookupKeepsARealNameEndingInAnEffortWord(t *testing.T) {
 	book := fakePrices()
 	got, ok := book.Lookup("rocket-high")

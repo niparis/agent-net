@@ -550,13 +550,10 @@ func claudeTranscriptStats(projectsDir, session string) workerStats {
 		t.in, t.out, t.cr, t.cw = t.in+u.in, t.out+u.out, t.cr+u.cr, t.cw+u.cw
 	}
 	st := workerStats{Tokens: tokenText(t.in, t.out, 0, t.cr, t.cw), Model: model,
-		ContextTokens: int64(last.in + last.cr + last.cw), ContextLimit: claudeContextLimit(model),
+		ContextTokens: int64(last.in + last.cr + last.cw), ContextLimit: protocol.DefaultContextLimit,
 		TotalTokens: int64(t.in + t.out), Usage: protocol.RunTokens{In: t.in, Out: t.out, CacheRead: t.cr, CacheWrite: t.cw}}
 	return st
 }
-
-// claudeContextLimit is the context window of a Claude model, by family.
-func claudeContextLimit(model string) int64 { return protocol.ClaudeContextLimit(model) }
 
 var claudeDirBad = regexp.MustCompile(`[^A-Za-z0-9]`)
 

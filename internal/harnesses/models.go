@@ -60,33 +60,11 @@ func modelsRunUnknown(ctx context.Context, err error) bool {
 // Model lists for the harnesses (decision 0002, W17). OpenCode prints its list
 // with `opencode models`. Pi prints a table with `pi --list-models`. Codex's
 // app server answers the JSON-RPC method model/list on its stdio transport.
-// Claude Code has no list command: its aliases and the full names we know are
-// a small table below.
+// Claude Code has no list command, and agent-net keeps no table of its names:
+// Claude Code takes the name it is given and checks it itself.
 //
 // A harness whose list cannot be read reports the harness's own output in an
 // error, and a loose model name for it is passed through as the caller gave it.
-
-// claudeModels are the values Claude Code accepts after --model. The aliases
-// are documented in its help text. The full names are the families we have
-// seen; a name that is missing still passes through, so this table only makes
-// loose names resolve to a full id.
-var claudeModels = []string{
-	"fable", "haiku", "opus", "sonnet",
-	"claude-fable-5",
-	"claude-haiku-4-5", "claude-haiku-4-5-20251001",
-	"claude-haiku-5", "claude-haiku-5-5",
-	"claude-opus-4-7", "claude-opus-4-8",
-	"claude-opus-5", "claude-opus-5-5",
-	"claude-sonnet-4-5", "claude-sonnet-4-5-20250929",
-	"claude-sonnet-5", "claude-sonnet-5-5", "claude-sonnet-5-20260801",
-}
-
-// ClaudeModels returns the model names of Claude Code, sorted.
-func ClaudeModels() []string {
-	out := append([]string(nil), claudeModels...)
-	sort.Strings(out)
-	return out
-}
 
 // ParsePiModels reads the table of `pi --list-models`:
 //
@@ -295,13 +273,13 @@ func readCodexAnswer(sc *bufio.Scanner, id int) (json.RawMessage, bool) {
 
 // ListModels reads a harness's model list right now, with the same bounded
 // probe the detector uses. A failure, including an empty read, returns the
-// harness's own output in the error. Claude has a fixed list. The caller's
+// harness's own output in the error. Claude has no list. The caller's
 // context bounds the opencode, pi, agy and codex reads with ModelsTimeout.
 func ListModels(ctx context.Context, name, path string, o Options) ([]string, error) {
 	s := prepare(ctx, &o)
 	switch name {
 	case "claude":
-		return ClaudeModels(), nil
+		return nil, nil
 	case "opencode":
 		mctx, cancel := context.WithTimeout(ctx, ModelsTimeout)
 		defer cancel()
