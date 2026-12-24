@@ -18,9 +18,10 @@ import (
 // daemon reads those attachments back, so what the owner typed counts as his
 // words whether or not the session was busy.
 //
-// The read happens when the words are needed (ownerWordsMatch) and at the end
-// of a turn (the Stop hook). Nothing polls. Each transcript is read from the
-// byte where the last sweep stopped, so a sweep costs what was appended since.
+// The read happens when the words are needed (ownerWordsMatch), at the end of a
+// turn (the Stop hook) and at each tool call of a turn (tool-decide, see
+// sweepOnTurnEvent). Nothing polls. Each transcript is read from the byte where
+// the last sweep stopped, so a sweep costs what was appended since.
 
 // queuedFirstRead is the step back of the first read of a transcript
 // (transcriptWindowStart).
@@ -220,6 +221,69 @@ func (d *Daemon) sweepAllOwnerPrompts() {
 	for _, id := range ids {
 		d.sweepQueuedOwnerPrompts(id)
 	}
+}
+
+// sweepOnTurnEvent reads a Claude session's transcript for the owner's queued
+// prompts after a hook that a running turn fires: tool-decide, which Claude Code
+// runs before each Bash and agent-net call. Words queued earlier in the turn
+// then reach the gateway, not only at the Stop hook or at a quote check, so the
+// other machines can find them while the turn runs. A session without a Claude
+// transcript is left alone.
+//
+// The read runs in the background, so the hook is answered at once and the
+// first read of a long transcript does not hold it. One pass runs per session at
+// a time. An event that comes meanwhile asks for one more pass, so a line
+// written during a pass is read by the next one.
+func (d *Daemon) sweepOnTurnEvent(session string) {
+	if d.claudeNativeOf(session) == "" {
+		return
+	}
+	d.ownerPrompts.sweepMu.Lock()
+	if _, running := d.ownerPrompts.turnSweeps[session]; running {
+		d.ownerPrompts.turnSweeps[session] = true
+		d.ownerPrompts.sweepMu.Unlock()
+		return
+	}
+	if d.ownerPrompts.turnSweeps == nil {
+		d.ownerPrompts.turnSweeps = map[string]bool{}
+	}
+	d.ownerPrompts.turnSweeps[session] = false
+	d.ownerPrompts.sweepMu.Unlock()
+	if !d.goBackground(func() { d.turnSweepPasses(session) }) {
+		// The daemon is closing: no pass will run, so forget the session.
+		d.ownerPrompts.sweepMu.Lock()
+		delete(d.ownerPrompts.turnSweeps, session)
+		d.ownerPrompts.sweepMu.Unlock()
+	}
+}
+
+// turnSweepPasses runs sweeps of one session until no turn event came during
+// the last one (sweepOnTurnEvent).
+func (d *Daemon) turnSweepPasses(session string) {
+	for {
+		d.ownerPrompts.sweepMu.Lock()
+		d.ownerPrompts.turnSweeps[session] = false
+		d.ownerPrompts.sweepMu.Unlock()
+		d.sweepQueuedOwnerPrompts(session)
+		d.ownerPrompts.sweepMu.Lock()
+		again := d.ownerPrompts.turnSweeps[session]
+		if !again {
+			delete(d.ownerPrompts.turnSweeps, session)
+		}
+		d.ownerPrompts.sweepMu.Unlock()
+		if !again {
+			return
+		}
+	}
+}
+
+// keepQueuedAtTurnEnd is the CTO's part of its Stop hook. The CTO's turn has no
+// question for an owner's line to answer, so the line is only kept for the
+// gateway: the sweep keeps it, and the line it leaves for a Stop hook is
+// dropped here, as nothing will take it.
+func (d *Daemon) keepQueuedAtTurnEnd(session string) {
+	d.sweepQueuedOwnerPrompts(session)
+	d.takeQueuedForStop(session)
 }
 
 // typedTurn is a user entry of a transcript that the owner typed.

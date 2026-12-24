@@ -372,3 +372,46 @@ func TestQueuedCommandThatStartsWithAnInjectedMarkerKeepsNoWords(t *testing.T) {
 		t.Fatal("a queued command that starts with an injected marker was kept as the owner's words")
 	}
 }
+
+// queuedAttachmentLine is a queued_command the owner typed while a turn ran, as
+// Claude Code writes it into the transcript.
+func queuedAttachmentLine(text string, at time.Time) map[string]any {
+	return map[string]any{"type": "attachment", "timestamp": at.UTC().Format(time.RFC3339Nano),
+		"attachment": map[string]any{"type": "queued_command", "prompt": text, "commandMode": "prompt", "origin": map[string]any{"kind": "human"}}}
+}
+
+// A prompt the owner types while a Claude turn runs is not known to the other
+// machines until this one sweeps its transcript. The turn's next Bash call is
+// a hook the daemon already gets (tool-decide, before the call), so the words
+// reach the gateway there, with no quote check on this machine.
+func TestQueuedPromptReachesTheGatewayAtTheNextToolCall(t *testing.T) {
+	m := newRebuildMachine(t)
+	m.session("claude", "c1", "s_c1")
+	m.transcript("c1", queuedAttachmentLine("Yes, and make it the default", time.Now()))
+	raw, err := json.Marshal(protocol.ToolDecideRequest{Harness: "claude", NativeID: "c1", Tool: "Bash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&localConn{d: m.d}).toolDecideCall(t.Context(), "cli", nil, raw); err != nil {
+		t.Fatal(err)
+	}
+	if !m.sentToGateway("s_c1", "Yes, and make it the default") {
+		t.Fatal("a prompt queued during the turn was not sent to the gateway at the turn's next tool call")
+	}
+}
+
+// The CTO's turn ends through the same Stop hook as any session, but the CTO's
+// hook answers before the Stop sweep runs. Text it queued during the turn must
+// still reach the gateway when the turn ends.
+func TestCTOQueuedPromptReachesTheGatewayAtTurnEnd(t *testing.T) {
+	m := newRebuildMachine(t)
+	if err := m.d.storeCTOSessionID("s_cto"); err != nil {
+		t.Fatal(err)
+	}
+	m.d.setClaudeCTONative("cto-native")
+	m.transcript("cto-native", queuedAttachmentLine("decide the cleanup rule", time.Now()))
+	m.d.claudeCTOTurn(t.Context(), protocol.PolicyRequest{Harness: "claude", NativeID: "cto-native", Event: "Stop"})
+	if !m.sentToGateway("s_cto", "decide the cleanup rule") {
+		t.Fatal("the CTO's prompt queued during its turn was not sent to the gateway when the turn ended")
+	}
+}

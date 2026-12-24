@@ -215,6 +215,11 @@ func (lc *localConn) policyCall(ctx context.Context, client string, ls *localSes
 func (d *Daemon) claudeCTOTurn(ctx context.Context, p protocol.PolicyRequest) protocol.PolicyResult {
 	// A prompt whose entry was missing when its wait ended may have one now.
 	d.resolvePendingOwnerWords(d.ctoSessionID())
+	if p.Event == "Stop" {
+		// The CTO's turn ended: what the owner queued during it goes to the gateway.
+		d.keepQueuedAtTurnEnd(d.ctoSessionID())
+		return protocol.PolicyResult{}
+	}
 	if p.Event != "" {
 		return protocol.PolicyResult{}
 	}

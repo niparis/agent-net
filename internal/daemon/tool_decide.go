@@ -86,6 +86,9 @@ func (lc *localConn) toolDecideCall(ctx context.Context, client string, ls *loca
 	if sid == "" {
 		return protocol.ToolDecideResult{}, nil
 	}
+	// The call is a point in the turn: text the owner queued earlier in it is in
+	// the transcript now, so the gateway learns it before the turn ends.
+	d.sweepOnTurnEvent(sid)
 	folder := folderOr(p.Folder, d.infoOf(ls).Cwd)
 	if !d.toolAllowed(ctx, sid, p.Tool, p.Input, folder) {
 		return protocol.ToolDecideResult{}, nil
