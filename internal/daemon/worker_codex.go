@@ -410,12 +410,16 @@ func (codexLauncher) end(d *Daemon, w *worker) {
 	if native == "" {
 		return
 	}
+	// sessionID is written under d.mu (pushSessionMode), so read it here too.
+	sid := ""
 	d.mu.Lock()
-	ls := d.sessions[key("codex", native)]
+	if ls := d.sessions[key("codex", native)]; ls != nil {
+		sid = ls.sessionID
+	}
 	delete(d.sessions, key("codex", native))
 	d.mu.Unlock()
-	if ls != nil && ls.sessionID != "" {
-		d.removeSession(protocol.SessionRemove{SessionID: ls.sessionID}, "")
+	if sid != "" {
+		d.removeSession(protocol.SessionRemove{SessionID: sid}, "")
 	}
 }
 

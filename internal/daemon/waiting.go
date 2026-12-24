@@ -122,7 +122,7 @@ func (d *Daemon) setWaiting(ls *localSession, w *protocol.Waiting) {
 // sessionWait is the wait a session has now, from the same place setWaiting
 // reads it: a worker's wait is its caller's, not the session row's.
 func (d *Daemon) sessionWait(ls *localSession) *protocol.Waiting {
-	worker := d.workerBySession(ls.sessionID)
+	worker := d.workerBySession(d.currentSessionID(ls))
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if worker != nil {
@@ -186,7 +186,7 @@ func (lc *localConn) waitingCall(ctx context.Context, client string, ls *localSe
 		return nil, errors.New("this method needs a bound session")
 	}
 	defer ph.begin("apply")()
-	if p.Explicit && d.workerBySession(ls.sessionID) != nil {
+	if p.Explicit && d.workerBySession(d.currentSessionID(ls)) != nil {
 		d.setWaiting(ls, &protocol.Waiting{Kind: p.Kind, Text: p.Text, Explicit: true})
 		return nil, errors.New("you are a worker: put the question in your hand-back or ask your caller with agent_message_reply")
 	}

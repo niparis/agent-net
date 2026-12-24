@@ -88,11 +88,15 @@ func (lc *localConn) urgentTakeCall(ctx context.Context, client string, ls *loca
 	} else if ls == nil {
 		return nil, errors.New("this method needs a bound session")
 	}
-	if ls == nil || ls.sessionID == "" {
+	if ls == nil {
+		return protocol.UrgentTakeResult{}, nil
+	}
+	sid := d.currentSessionID(ls)
+	if sid == "" {
 		return protocol.UrgentTakeResult{}, nil
 	}
 	// A plugin sends no parameters, so p is zero for it.
-	texts, msgs := d.takeUrgentAndDeliver(ctx, ls.sessionID, time.Duration(p.DeadlineMS)*time.Millisecond, p.ToInbox)
+	texts, msgs := d.takeUrgentAndDeliver(ctx, sid, time.Duration(p.DeadlineMS)*time.Millisecond, p.ToInbox)
 	return protocol.UrgentTakeResult{Text: strings.Join(texts, "\n\n"), Messages: msgs}, nil
 }
 
