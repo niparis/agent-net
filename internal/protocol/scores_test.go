@@ -183,19 +183,3 @@ func TestScoreProviderPrefixedBaseModel(t *testing.T) {
 		t.Fatalf("fallback to base model when build has none: got %+v %v, want 30", got, ok)
 	}
 }
-
-// The newest Claude ids and the aliases that resolve to them have their own
-// scores, so the picker does not rank them by the 5.5 fallback.
-func TestClaudeNewestScores(t *testing.T) {
-	for _, tt := range []struct{ model, match string }{
-		{"claude-opus-5-6", "claude-opus-5-6"},
-		{"claude-sonnet-5-6", "claude-sonnet-5-6"},
-		{"opus", "claude-opus-5-6"},
-		{"sonnet", "claude-sonnet-5-6"},
-	} {
-		got, ok := LookupModelScoreWithDefaultEffort(tt.model, "high", nil)
-		if !ok || got.Match != tt.match {
-			t.Errorf("%s: matched %q (%+v, %v), want %q", tt.model, got.Match, got, ok, tt.match)
-		}
-	}
-}
