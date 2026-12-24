@@ -206,7 +206,7 @@ field to satisfy an independence requirement.
 
 ### What the head is at hand-back
 
-- Claude Code, OpenCode, Pi and Codex workers commit only if the task asks ("Commit your work there if the task asks for it."). The daemon does not commit at their hand-back. The head is then the base commit or the worker's last commit, and the work may sit uncommitted in the worktree. The notice hides this: its diff stat is `git diff --stat <base>` of the working tree, plus untracked files.
+- Claude Code, OpenCode, Pi and Codex workers commit their work themselves with `git add` and `git commit`, as the brief asks. The daemon does not commit at their hand-back. The head is then the base commit or the worker's last commit, and the work may sit uncommitted in the worktree. The notice hides this: its diff stat is `git diff --stat <base>` of the working tree, plus untracked files.
 - An Antigravity worker does not commit. The daemon commits all its changes at hand-back, with the title as the subject, unless a merge or rebase is in progress (then it leaves the worktree as it is).
 - A worker that ends without a hand-back (idle, too old, exited, stopped, caller gone) gets its changes saved in an "unfinished work" commit when `delivery.save_unfinished` is on. It is not a change.
 - `continue` commits a handed-back worker's leftover changes under the subject "agent-net: unfinished work of worker ... (handback)", even when the work was complete. With `delivery.save_unfinished` off it does not commit them, and the new branch starts without the work.

@@ -13,7 +13,9 @@ func TestDeliveryUsesLiveRecipe(t *testing.T) {
 	if d := NodeRulesWithSettings(nil, snap, "repo"); d.WorkerSandbox != WorkersSandboxed {
 		t.Fatalf("defaults: %+v", d)
 	}
-	if got := WorkerTaskBodyBrief("codex", WorkerBrief{Notes: "task"}, "/tmp/worktree", "branch", "", "", "", "sandboxed", "", snap, ""); !strings.Contains(got, "Commit your work there if the task asks for it.") {
+	// The brief has one commit line. A stored "if the task asks" line would
+	// contradict it, so the cut text never comes back.
+	if got := WorkerTaskBodyBrief("codex", WorkerBrief{Notes: "task"}, "/tmp/worktree", "branch", "", "", "", "sandboxed", "", snap, ""); !strings.Contains(got, "Commit your work with `git add` and `git commit`") || strings.Contains(got, "if the task asks") {
 		t.Fatalf("brief: %s", got)
 	}
 	if got := FormatWorkerNoticeWithSettings(WorkerNotice{Worktree: "/tmp/worktree"}, "", snap); !strings.Contains(got, "read the diff in /tmp/worktree") {

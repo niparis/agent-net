@@ -715,6 +715,9 @@ func workerPreamble(harness string, snap settings.Snapshot, repo string) string 
 	where := settings.Where{Repo: repo}
 	line := func(key string) string { return renderWorkerText(snap, key, where) }
 	b := "[agent-net worker brief] " + line("workers.brief_preamble")
+	// How to build, test and clean up is the repo's to say. The brief only says
+	// that AGENTS.md owns it, so repo procedure lives in one place per repo.
+	b += "\nThe project's AGENTS.md owns how to build, test and clean up, and it wins where it conflicts with this brief."
 	for _, key := range []string{"workers.brief_task", "workers.brief_no_delegation"} {
 		b += "\n- " + line(key)
 	}
@@ -728,18 +731,7 @@ func workerPreamble(harness string, snap settings.Snapshot, repo string) string 
 	for _, key := range keys {
 		b += "\n- " + line(key)
 	}
-	for _, rule := range []string{
-		"Reuse the package's existing test helpers; add new test infrastructure only if none exists.",
-		"Put shared setup in one helper, not copied into each test.",
-		"One test per behaviour; no cases for behaviour the task does not change.",
-		`Do not prove "nothing happened" with sleeps or short timeouts; assert on state.`,
-		"Comments say why, never restate the code.",
-		"Put a check in one place, at the entry point, not repeated in every layer.",
-		"Report friction: add friction entries to your hand-back or step report, each with an area and one line. Areas: tooling, permissions, brief, review, ci, environment, skill. Write none when nothing did.",
-	} {
-		b += "\n- " + rule
-	}
-	b += "\nThe project's own AGENTS.md wins where it conflicts."
+	b += "\n- Report friction: add friction entries to your hand-back or step report, each with an area and one line. Areas: tooling, permissions, brief, review, ci, environment, skill. Write none when nothing did."
 	// The Claude line comes last, so the Claude brief starts with the default
 	// brief (WorkerPreamble) and only adds to it.
 	if harness == "claude" {
@@ -999,9 +991,13 @@ func WorkerTaskBodyBrief(harness string, brief WorkerBrief, worktree, branch, ba
 	}
 	if worktree != "" {
 		b += "\n\nYou work in a git worktree of the project at " + worktree + " on the branch " + branch +
-			", not in the user's own checkout. Commit your work with `git add` and `git commit` as separate commands (not chained with other commands); do not push; agent-net pushes the branch on hand-back when it is needed."
-		if harness != "agy" {
-			b += " " + snap.String("delivery.worker_branch_prep", settings.Where{})
+			", not in the user's own checkout."
+		// The daemon commits an agy worker's work at hand-back, so only the
+		// other harnesses commit here.
+		if harness == "agy" {
+			b += " Do not push; agent-net pushes the branch on hand-back when it is needed."
+		} else {
+			b += " Commit your work with `git add` and `git commit` as separate commands (not chained with other commands); do not push; agent-net pushes the branch on hand-back when it is needed."
 		}
 		if note := WorkerBaseNote(base, worktree, snap); note != "" {
 			b += "\n\n" + note

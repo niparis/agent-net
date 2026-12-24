@@ -22,7 +22,6 @@ const (
 	FixedDeliveryTrailerWorker              = "\"Agent-Net-Worker\""
 	FixedDeliveryWorkerAgyCommitInstruction = "\"The daemon commits your work when you hand back, so do not run git commit.\""
 	FixedDeliveryWorkerBranchPrefix         = "\"agent-net/\""
-	FixedDeliveryWorkerBranchPrep           = "\"Commit your work there if the task asks for it.\""
 	FixedFilesProofRetention                = "\"720h\""
 	FixedMergerTestTimeout                  = "\"90m\""
 	FixedMessagesOwedReplyAskAfter          = "\"10m\""
@@ -52,8 +51,8 @@ const (
 	FixedWorkersBriefHandbackPartial        = "\"Hand back honestly: if you did only part of the task, call {{handback}} with {{complete_false}}, so the record shows it.\""
 	FixedWorkersBriefNoDelegation           = "\"Do it yourself. Do not pass the whole task to another agent. You cannot start workers.\""
 	FixedWorkersBriefPreamble               = "\"Another agent started you through agent-net to do the one task below. That agent will check your work and relay the result to its user. Nobody watches this session.\""
-	FixedWorkersBriefTask                   = "\"Do the whole task. Do not gold-plate it, and do not stop halfway. If your change alters anything a user sees, prove it with a scenario: named steps (open, type, scroll, resize), each with the action and a frame of what the user sees. For a terminal UI, frames are text captured at a fixed size (for example 120x34), not images. For a graphical app, screenshots at stated sizes. Each proof gives a build line (the commit shown) and the errors seen. Use and improve the project's existing verification scripts. Wait on the screen's state, never a fixed pause. Keep steps independent. Fix size, fonts, locale and sample data. If you cannot produce proof, say why.\""
-	FixedWorkersBriefTests                  = "\"Tests: run only the tests that cover your change. Run the project's test-changed script (`scripts/test-changed.sh` in this repository) and nothing wider: no whole-package run, no `-race` run, no repeat or load run, and no full suite; run one test command at a time. A brief may name extra tests by pattern (Go: `--run 'TestA|TestB'`), never a whole package or `-race`. The delivery test step and CI run the full packages.\""
+	FixedWorkersBriefTask                   = "\"Do the whole task. Do not gold-plate it, and do not stop halfway. If your change alters what a user sees, say in your report how to see it. Attach screenshots or text frames only if you can render them in your environment.\""
+	FixedWorkersBriefTests                  = "\"Tests: run only the tests that cover your change, the way the project's AGENTS.md says. The delivery test step and CI run the full suites, so do not run them yourself: no full suite, no wider run, no repeat or load run. Run one test command at a time.\""
 	FixedWorkersCacheLowBytes               = "10737418240"
 	FixedWorkersCacheMaxAge                 = "\"24h\""
 	FixedWorkersCacheMaxBytes               = "16106127360"
@@ -96,7 +95,6 @@ var fixedValues = map[string]string{
 	"delivery.trailer_worker":                FixedDeliveryTrailerWorker,
 	"delivery.worker_agy_commit_instruction": FixedDeliveryWorkerAgyCommitInstruction,
 	"delivery.worker_branch_prefix":          FixedDeliveryWorkerBranchPrefix,
-	"delivery.worker_branch_prep":            FixedDeliveryWorkerBranchPrep,
 	"files.proof_retention":                  FixedFilesProofRetention,
 	"merger.test_timeout":                    FixedMergerTestTimeout,
 	"messages.owed_reply_ask_after":          FixedMessagesOwedReplyAskAfter,

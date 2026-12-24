@@ -30,7 +30,9 @@ func TestWorkerBriefCarriesTheCharterAfterTheProjectRules(t *testing.T) {
 
 func TestAgyWorkerBriefCommitInstruction(t *testing.T) {
 	body := WorkerTaskBodyBrief("agy", WorkerBrief{Notes: "work"}, "/tmp/wt", "agent-net/w1", "", "", "", "", "", settings.Snapshot{}, "")
-	if !strings.Contains(body, "daemon commits your work") || strings.Contains(body, "Commit your work there") {
+	// The daemon commits an agy worker's work, so the brief must not also ask
+	// the worker to commit.
+	if !strings.Contains(body, "daemon commits your work") || strings.Contains(body, "Commit your work with") {
 		t.Fatalf("contradictory agy brief: %s", body)
 	}
 }

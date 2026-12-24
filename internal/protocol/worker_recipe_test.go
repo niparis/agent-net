@@ -62,7 +62,7 @@ func TestWorkerBriefProtocolTokensAreFixed(t *testing.T) {
 // the project's test step. The owner of that step decides whether the line is
 // there; the caller's own step gets no line.
 func TestWorkerBriefTestScopeFollowsTestStepOwner(t *testing.T) {
-	const line = "\n- Tests: run only the tests that cover your change. Run the project's test-changed script (`scripts/test-changed.sh` in this repository) and nothing wider: no whole-package run, no `-race` run, no repeat or load run, and no full suite; run one test command at a time. A brief may name extra tests by pattern (Go: `--run 'TestA|TestB'`), never a whole package or `-race`. The delivery test step and CI run the full packages."
+	const line = "\n- Tests: run only the tests that cover your change, the way the project's AGENTS.md says. The delivery test step and CI run the full suites, so do not run them yourself: no full suite, no wider run, no repeat or load run. Run one test command at a time."
 	for _, tc := range []struct {
 		name        string
 		project     string
@@ -98,7 +98,23 @@ func TestWorkerBriefTestScopeTextIsFixed(t *testing.T) {
 	if strings.Contains(body, "\n- Run only your own tests.\n") {
 		t.Fatalf("repo text for the test scope line was used: %s", body)
 	}
-	if !strings.Contains(body, "Tests: run only the tests that cover your change.") {
+	if !strings.Contains(body, "Tests: run only the tests that cover your change, the way the project's AGENTS.md says.") {
 		t.Fatalf("fixed test scope line missing: %s", body)
+	}
+}
+
+// A brief for another repo must not carry agent-net's own test procedure: its
+// script, Go's flags, or -race. That repo's AGENTS.md names its own commands.
+func TestWorkerBriefForOtherRepoNamesNoAgentNetTestProcedure(t *testing.T) {
+	snap := settings.Snapshot{DeliveryPipelineCutover: true,
+		DeliveryAssignments: []settings.DeliveryAssignment{{Project: "uadd3", Step: StepTest, Node: "/delivery/merger", Kind: "tests"}}}
+	body := WorkerTaskBodyBrief("claude", WorkerBrief{Notes: "task"}, "/tmp/worktree", "agent-net/w_test", "", "", "", "sandboxed", "", snap, "uadd3")
+	if !strings.Contains(body, "Tests: run only the tests that cover your change, the way the project's AGENTS.md says.") {
+		t.Fatalf("test scope line missing: %s", body)
+	}
+	for _, procedure := range []string{"scripts/test-changed.sh", "-race", "--run"} {
+		if strings.Contains(body, procedure) {
+			t.Errorf("brief for another repo names %q: %s", procedure, body)
+		}
 	}
 }
