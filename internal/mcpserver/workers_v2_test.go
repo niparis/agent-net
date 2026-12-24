@@ -114,6 +114,24 @@ func TestRedesignedToolValidations(t *testing.T) {
 	}
 }
 
+func TestAgentProjectAddWithoutDefaultBranchMatchesCatalogSchema(t *testing.T) {
+	cs := connect(t, func(_ context.Context, method string, _ any) (json.RawMessage, error) {
+		if method != "project_add" {
+			return nil, fmt.Errorf("unexpected method %q", method)
+		}
+		return json.RawMessage(`{"machine":"research","dry_run":false,"added":[{"name":"repo","path":"/tmp/repo"}],"existing":[]}`), nil
+	})
+
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "agent_project_add",
+		Arguments: map[string]any{"paths": []string{"/tmp/repo"}},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("agent_project_add: %v %+v", err, res)
+	}
+	validateAgainstCatalog(t, "agent_project_add", res.StructuredContent)
+}
+
 func TestWorkerRoleDoesNotSeeDelegationTools(t *testing.T) {
 	t.Setenv("AGENT_NET_WORKER", "w_test")
 	cs := connectServer(t, func(context.Context, string, any) (json.RawMessage, error) { return json.RawMessage(`{}`), nil })

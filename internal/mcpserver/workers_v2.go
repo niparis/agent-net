@@ -125,7 +125,14 @@ func redesignedCall(ctx context.Context, call Caller, name string, a map[string]
 					}
 					name, _ := p["name"].(string)
 					folder, _ := p["path"].(string)
-					projects = append(projects, map[string]any{"name": name, "display_name": name, "machine": m["machine"], "folder": folder, "remote": p["remote"], "default_branch": p["default_branch"], "sessions_online": 0, "sessions_total": 0, "source": "registered"})
+					project := map[string]any{"name": name, "display_name": name, "machine": m["machine"], "folder": folder, "sessions_online": 0, "sessions_total": 0, "source": "registered"}
+					if remote, ok := p["remote"].(string); ok && remote != "" {
+						project["remote"] = remote
+					}
+					if branch, ok := p["default_branch"].(string); ok && branch != "" {
+						project["default_branch"] = branch
+					}
+					projects = append(projects, project)
 				}
 			}
 			m["projects"] = projects
