@@ -641,7 +641,9 @@ func (a *Adapter) reopenReplies() {
 	}
 }
 
-// sweepReplies closes sockets that no live peer delivery or open request needs.
+// sweepReplies closes sockets that no live peer delivery or unexpired request
+// needs. An answered request keeps its socket until its row expires or leaves
+// daemon.db, so a late answer stays in the conversation.
 func (a *Adapter) sweepReplies() {
 	a.mu.Lock()
 	a.lastSweep = time.Now()

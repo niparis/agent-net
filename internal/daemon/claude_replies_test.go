@@ -226,6 +226,28 @@ func TestReplyAddressesOnlyLiveRows(t *testing.T) {
 	}
 }
 
+// An answered request keeps its conversation's reply socket while its row is
+// live, so a follow-up answer stays in the conversation.
+func TestReplyAddressesKeepAnsweredRequestUntilExpiry(t *testing.T) {
+	st, err := openState(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.close()
+	now := time.Now()
+	if err := st.SaveDelivery(ClaudeDelivery{MessageID: "m_answered", Sender: "s_a", ConversationID: "c_1",
+		Type: protocol.TypeRequest, DeliveredAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CloseRequests([]string{"m_answered"}, ReplyMatchExact, now); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.ReplyAddresses()
+	if want := []ReplyAddress{{"s_a", "c_1"}}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("addresses=%v err=%v want=%v", got, err, want)
+	}
+}
+
 func TestReplyAddressesGeneratedDatabase(t *testing.T) {
 	st, err := openState(t.TempDir())
 	if err != nil {

@@ -116,7 +116,7 @@ func (b *memBook) ReplyAddresses() ([]daemon.ReplyAddress, error) {
 		if x.Type != protocol.TypeRequest || (x.ReplySock != "" && filepath.Base(x.ReplySock) == x.Sender+".sock") {
 			a.ConversationID = ""
 		}
-		if ((x.Type == protocol.TypeRequest && b.closed[x.MessageID] == "") || (x.Type != protocol.TypeRequest && x.Sender != "agent-net")) && x.ExpiresAt.After(time.Now()) && !seen[a] {
+		if (x.Type == protocol.TypeRequest || x.Sender != "agent-net") && x.ExpiresAt.After(time.Now()) && !seen[a] {
 			seen[a] = true
 			out = append(out, a)
 		}
@@ -220,8 +220,11 @@ func TestClaudeRepliesSameSenderTwoConversationsDoNotCross(t *testing.T) {
 	}
 	eventually(t, "m_first closed", func() bool { return r.book.closedAs("m_first") == daemon.ReplyMatchExact })
 	eventually(t, "m_second closed", func() bool { return r.book.closedAs("m_second") == daemon.ReplyMatchExact })
-	// Both are answered now: a further message in the conversation has no
-	// request to answer, and stays in the conversation.
+	// The sweep only closes sockets whose rows have left daemon.db. The
+	// answered request row is still live, so its socket stays and a further
+	// message in the conversation has no request to answer, and stays in the
+	// conversation.
+	r.a.sweepReplies()
 	if p := r.answer(second, "one more thing"); p.ParentID != "" || p.ConversationID != "c_second" || p.Type != protocol.TypeReply {
 		t.Fatalf("follow-up = %+v, want the conversation c_second with no parent", p)
 	}
@@ -454,8 +457,15 @@ func TestClaudeGeneratedReplyListeners(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.sweepReplies()
+	if !exists(a.replyPath(replyKey{"s_0", "c"})) {
+		t.Fatal("answered request socket closed while its row is live")
+	}
+	if err := book.ForgetDelivery("m_0"); err != nil {
+		t.Fatal(err)
+	}
+	a.sweepReplies()
 	if exists(a.replyPath(replyKey{"s_0", "c"})) {
-		t.Fatal("answered request socket remains")
+		t.Fatal("socket of a removed row remains")
 	}
 	if exists(a.replyPath(replyKey{"s_299", "c"})) {
 		t.Fatal("expired request socket remains")
@@ -534,13 +544,21 @@ func TestClaudeSystemFramesHaveNoReplyAddress(t *testing.T) {
 	}
 }
 
-func TestClaudeAnsweredRequestSocketCloses(t *testing.T) {
+func TestClaudeAnsweredRequestSocketStaysUntilRowLeaves(t *testing.T) {
 	r := newBookRig(t)
 	addr := r.deliver(request("m_answer", "s_bob", "c_answer"))
 	r.answer(addr, "done")
 	eventually(t, "request marked answered", func() bool { return r.book.closedAs("m_answer") != "" })
 	r.a.sweepReplies()
+	if _, err := os.Stat(addr); err != nil {
+		t.Fatalf("answered request socket went while its row is live: %v", err)
+	}
+	if p := r.answer(addr, "one more thing"); p.ParentID != "" || p.ConversationID != "c_answer" {
+		t.Fatalf("follow-up = %+v, want a reply in c_answer with no parent", p)
+	}
+	r.book.ForgetDelivery("m_answer")
+	r.a.sweepReplies()
 	if _, err := os.Stat(addr); !os.IsNotExist(err) {
-		t.Fatalf("answered socket still exists: %v", err)
+		t.Fatalf("socket of a conversation with no row left still exists: %v", err)
 	}
 }
