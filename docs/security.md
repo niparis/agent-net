@@ -765,13 +765,13 @@ Check on 2026-12-12, with Claude Code 2.1.345 on a Mac: plain connections to `1.
 
 A wrapper around the whole harness process, so shell commands, language servers and MCP servers of the worker are inside it too. It is on by default for Pi and OpenCode workers on Linux and macOS ([decision 0171](decisions/0171-session-harness-switch.md), phase 4b), and for agy workers since [decision 0197](decisions/0197-worker-write-fence.md), because agy's own sandbox did not hold the fence. Turn it off per project in `node.json` on the machine that runs the workers: `"workers": {"os_sandbox_off": ["shop"]}` (`"*"` is every project), then restart the daemon. The start notice of such a worker says `(no OS sandbox: turned off for this project in node.json)`; for an agy worker it adds `agy's own sandbox does not enforce it`. It does not change the level; it applies it. Design and history: [docs/design/worker-os-sandbox.md](design/worker-os-sandbox.md); what it allows today: [decision 0197](decisions/0197-worker-write-fence.md).
 
-The wrapper sets `TMPDIR`, `TMP` and `TEMP` to the worker's own temp folder (`tmp` in its worker folder), on both systems. `/tmp` itself is not writable.
+The wrapper sets `TMPDIR`, `TMP` and `TEMP` to the worker's own temp folder (`tmp` in its worker folder), on both systems. On Linux it also binds this private folder at `/tmp`, so writes there stay inside the worker folder and do not reach the host `/tmp`. On macOS `/tmp` itself is not writable.
 
 On Linux it is bubblewrap. A Pi, OpenCode or agy worker:
 
 - sees the host read-only and shares its network, with new user, PID, IPC, UTS and cgroup namespaces, a new `/proc` and a new `/dev` (so `/dev/shm` is its own);
 - can write only the folders in the table above and its own private state;
-- can reach every Unix socket but the shared Codex app server's, and listen on any local port. The agent-net socket folder (`<socket directory>/sock`) is bound as a folder, not the socket file: the daemon creates a new socket there at every restart, and a file bind would keep the stopped daemon's socket;
+- can reach Unix sockets outside the hidden host `/tmp`, except the shared Codex app server's, and listen on any local port. The agent-net socket folder (`<socket directory>/sock`) is bound as a folder, not the socket file: the daemon creates a new socket there at every restart, and a file bind would keep the stopped daemon's socket;
 - cannot see, signal or trace your other processes.
 
 On macOS it is `sandbox-exec` with a Seatbelt profile built from the same policy: everything is allowed except a connect to the shared Codex app server's socket, and file writes, which are allowed only in the same folders and in `/dev/null`, `/dev/zero`, the terminals, `/dev/fd` and `/dev/ptmx`, so a worker can open a pseudo-terminal. Seatbelt is deprecated by Apple and not a stable public API.

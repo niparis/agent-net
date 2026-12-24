@@ -68,3 +68,24 @@ func TestWorkerBaseAndProjectRules(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkerBriefReportsFailedFetch(t *testing.T) {
+	repo, bare, other := baseTestRepo(t)
+	tip := baseTestCommit(t, other, "landed.txt")
+	gitIn(t, other, "push", "-q", "origin", "main")
+	gitIn(t, repo, "fetch", "-q", "origin")
+	if err := os.RemoveAll(bare); err != nil {
+		t.Fatal(err)
+	}
+	g := startGateway(t, t.TempDir(), "")
+	w := startWorkerNode(t, g, WorkerSettings{}, nil)
+	w.register(t, repo)
+	res, err := w.startDefault(protocol.WorkerStartRequest{Model: "fake/m1", Project: "origin", Harness: "opencode", Task: "do work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Task.Body, "Fetch of origin/main failed") || !strings.Contains(res.Task.Body, tip) {
+		t.Fatalf("brief does not report the base: %s", res.Task.Body)
+	}
+	t.Logf("worker brief frame: Fetch of origin/main failed; base commit %s", tip)
+}

@@ -209,6 +209,7 @@ type osSandboxPolicy struct {
 	ReadOnly []mountPair // bound read-only over the writable ones: owner files and the git config and hooks
 	Closed   []string    // sockets, or folders of them, that the worker must not reach
 	Dir      string      // the working folder
+	Tmp      string
 }
 
 // bwrapArgs is the bubblewrap command line that runs bin with args under p.
@@ -223,6 +224,9 @@ type osSandboxPolicy struct {
 // namespace would ignore the daemon's SIGTERM).
 func bwrapArgs(p osSandboxPolicy, bin string, args []string) []string {
 	a := []string{"--unshare-all", "--share-net", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"}
+	if p.Tmp != "" {
+		a = append(a, "--bind", p.Tmp, "/tmp")
+	}
 	for _, w := range p.Writable {
 		a = append(a, "--bind", w, w)
 	}
@@ -261,7 +265,7 @@ type osSandboxInput struct {
 // The socket folder is bound as a folder, not the socket file: the daemon
 // makes a new socket at every restart, and a file bind would keep the dead one.
 func buildOSSandboxPolicy(in osSandboxInput) osSandboxPolicy {
-	p := osSandboxPolicy{Dir: in.Path, ReadOnly: in.StateRO, Closed: in.Closed}
+	p := osSandboxPolicy{Dir: in.Path, ReadOnly: in.StateRO, Closed: in.Closed, Tmp: osSandboxTmp(in.WorkerDir)}
 	for _, r := range in.RootsRO {
 		p.ReadOnly = append(p.ReadOnly, mountPair{r, r})
 	}
@@ -514,6 +518,7 @@ func osSandboxSetEnv(in osSandboxInput) map[string]string {
 	for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
 		set[k] = osSandboxTmp(in.WorkerDir)
 	}
+	set["TMPPREFIX"] = filepath.Join(osSandboxTmp(in.WorkerDir), "zsh")
 	if in.Socket != "" {
 		set["AGENT_NET_SOCKET"] = in.Socket
 	}
