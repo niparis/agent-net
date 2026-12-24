@@ -49,7 +49,8 @@ func TestScoreNames(t *testing.T) {
 		ok    bool
 	}{
 		{"openrouter/anthropic/claude-opus-5.5", 48.1, true}, {"claude-opus-5-5-free", 48.1, true}, {"claude-opus-5-5:free", 48.1, true}, {"claude-opus-5-5-0902", 48.1, true}, {"claude-opus-5-5:1017", 48.1, true},
-		{"opus", 48.1, true}, {"sonnet", 30.3, true}, {"haiku", 24.6, true},
+		// An alias names a family, not a version: it gets no score, like any unknown name.
+		{"opus", 0, false}, {"sonnet", 0, false}, {"haiku", 0, false},
 		{"gpt-6.1-sol-fast", 0, false}, {"gpt-6.1-sol-pro", 0, false}, {"gpt-6.1-sol-ultrafast", 0, false}, {"gpt-6.1-sol-flash", 0, false}, {"gpt-6.1-sol-lite", 0, false},
 	} {
 		t.Run(tt.model, func(t *testing.T) {

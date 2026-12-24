@@ -104,14 +104,6 @@ func scoreNameCompute(model string) string {
 	model = strings.TrimSuffix(strings.TrimSuffix(model, ":free"), "-free")
 	model = scoreSnapshot.ReplaceAllString(model, "")
 	model = scoreVersionDot.ReplaceAllString(model, "${1}-${2}")
-	switch model {
-	case "opus":
-		return "claude-opus-5-5"
-	case "sonnet":
-		return "claude-sonnet-5-5"
-	case "haiku":
-		return "claude-haiku-5-5"
-	}
 	return model
 }
 
