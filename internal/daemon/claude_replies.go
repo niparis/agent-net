@@ -81,7 +81,8 @@ type ReplyBook interface {
 	OpenRequests(recipient, sender, conversation string, now time.Time) ([]ClaudeDelivery, error)
 	// CloseRequests marks requests answered, with how the answer matched.
 	CloseRequests(ids []string, match string, at time.Time) error
-	// ReplyAddresses lists sockets needed by live peer deliveries and open requests.
+	// ReplyAddresses lists sockets needed by live peer deliveries and
+	// unexpired requests, answered or still open.
 	ReplyAddresses() ([]ReplyAddress, error)
 }
 
@@ -352,7 +353,7 @@ func (s *state) ReplyAddresses() ([]ReplyAddress, error) {
  WHEN substr(reply_sock, -length(sender || '.sock')-1) = '/' || sender || '.sock'
  THEN '' ELSE conversation_id END AS conversation_id
  FROM claude_deliveries WHERE expires_at > ?
- AND ((type = ? AND answered_at = 0) OR (type <> ? AND sender <> 'agent-net'))
+ AND (type = ? OR (type <> ? AND sender <> 'agent-net'))
  ORDER BY sender, conversation_id`, time.Now().UnixNano(), protocol.TypeRequest, protocol.TypeRequest)
 	if err != nil {
 		return nil, err
