@@ -353,6 +353,106 @@ fi
 	}
 }
 
+// A change that moved from branch A to branch B (via delivery_revisions) frees
+// both folders once merged or stopped, and keeps both while open.
+func TestCleanupRevisionsAcrossBranches(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		name, state string
+		merge       bool
+		wantGone    bool
+	}{
+		{"merged", protocol.ChangeMerged, true, true},
+		{"stopped", protocol.ChangeStopped, false, true},
+		{"open", protocol.ChangeOpen, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newEndedFixture(t)
+			dirA := f.endWorker("w_rev_a", "claude")
+			cleanupCommit(t, dirA, "a", "revision 1")
+			if tc.merge {
+				writeFile(t, dirA, "leftover.uid", []byte("uid://a\n"))
+			}
+			dirB := f.endWorker("w_rev_b", "codex")
+			headB := cleanupCommit(t, dirB, "b", "revision 2")
+			merged := ""
+			if tc.merge {
+				merged = f.pullRequestMerge("agent-net/w_rev_b", true)
+			}
+			ch := protocol.ChangeView{Change: protocol.Change{
+				ID: "ch_rev", Branch: "agent-net/w_rev_b", State: tc.state,
+				MergedCommit: merged, HeadCommit: headB, UpdatedAt: now.Unix(),
+			}}
+			// The gateway returns ch for both the revision branch A and the current branch B.
+			f.changes["agent-net/w_rev_a"] = []protocol.ChangeView{ch}
+			f.changes["agent-net/w_rev_b"] = []protocol.ChangeView{ch}
+			f.clean()
+			if tc.wantGone {
+				cleanupGone(t, dirA, "agent-net/w_rev_a", f.repo)
+				cleanupGone(t, dirB, "agent-net/w_rev_b", f.repo)
+			} else {
+				cleanupKept(t, dirA, "agent-net/w_rev_a", f.repo)
+				cleanupKept(t, dirB, "agent-net/w_rev_b", f.repo)
+			}
+		})
+	}
+}
+
+// A stopped (closed) change frees its worktree and branch even when its commit
+// is not on the default branch.
+func TestCleanupStoppedChangeFreesFolder(t *testing.T) {
+	f := newEndedFixture(t)
+	dir := f.endWorker("w_stop_free", "opencode")
+	head := cleanupCommit(t, dir, "wip", "unmerged work")
+	f.changes["agent-net/w_stop_free"] = []protocol.ChangeView{
+		endedChange("ch_stop", protocol.ChangeStopped, "", head, time.Now()),
+	}
+	f.clean()
+	cleanupGone(t, dir, "agent-net/w_stop_free", f.repo)
+}
+
+// A merged change whose worktree has a broken git index is still removed, while
+// an open change with a broken index stays.
+func TestCleanupBrokenIndex(t *testing.T) {
+	for _, tc := range []struct {
+		name, state string
+		indexBytes  []byte
+		wantGone    bool
+	}{
+		{"merged bad signature", protocol.ChangeMerged, bytes.Repeat([]byte("X"), 64), true},
+		{"merged truncated", protocol.ChangeMerged, []byte("corrupt"), true},
+		{"stopped bad signature", protocol.ChangeStopped, bytes.Repeat([]byte("X"), 64), true},
+		{"open bad signature", protocol.ChangeOpen, bytes.Repeat([]byte("X"), 64), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newEndedFixture(t)
+			id := "w_idx"
+			dir := f.endWorker(id, "claude")
+			head := cleanupCommit(t, dir, "change", "change")
+			merged := ""
+			if tc.state == protocol.ChangeMerged {
+				merged = f.pullRequestMerge("agent-net/"+id, false)
+			}
+			f.changes["agent-net/"+id] = []protocol.ChangeView{
+				endedChange("ch_idx", tc.state, merged, head, time.Now()),
+			}
+			idxPath := filepath.Join(f.repo, ".git", "worktrees", id, "index")
+			if err := os.WriteFile(idxPath, tc.indexBytes, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f.clean()
+			if tc.wantGone {
+				cleanupGone(t, dir, "agent-net/"+id, f.repo)
+				if worktreeListed(t, f.repo, dir) {
+					t.Fatal("git worktree list still shows the folder")
+				}
+			} else {
+				cleanupKept(t, dir, "agent-net/"+id, f.repo)
+			}
+		})
+	}
+}
+
 func TestCleanupSkipsQueryAfterCancel(t *testing.T) {
 	f := newEndedFixture(t)
 	f.d.cfg.testGatewayCall = func(context.Context, string, any) (json.RawMessage, bool, error) {

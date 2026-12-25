@@ -602,8 +602,8 @@ func TestCleanupBranchValidatesRecordedPrefix(t *testing.T) {
 	}
 }
 
-// Only merged work frees its worktree. Unmerged work keeps folder and branch
-// whatever its age or change state is.
+// Merged or closed (stopped) work frees its worktree. Open or unproven work
+// keeps folder and branch whatever its age is.
 func TestCleanupWorktreeDeliveryRules(t *testing.T) {
 	now := time.Unix(1800000000, 0)
 	for _, tc := range []struct {
@@ -611,8 +611,8 @@ func TestCleanupWorktreeDeliveryRules(t *testing.T) {
 		age                       time.Duration
 		dirty, merged, wantRemove bool
 	}{
-		{"closed with own work, old", protocol.ChangeStopped, 60 * 24 * time.Hour, false, false, false},
-		{"closed with own work, new", protocol.ChangeStopped, time.Hour, false, false, false},
+		{"closed with own work, old", protocol.ChangeStopped, 60 * 24 * time.Hour, false, false, true},
+		{"closed with own work, new", protocol.ChangeStopped, time.Hour, false, false, true},
 		{"open change, old", protocol.ChangeOpen, 60 * 24 * time.Hour, false, false, false},
 		{"no change with own work, old", "", 60 * 24 * time.Hour, false, false, false},
 		{"merged commit on default", protocol.ChangeMerged, time.Hour, false, true, true},
@@ -1024,7 +1024,7 @@ func TestCleanupWorktreeErrorRateLimited(t *testing.T) {
 	}
 }
 
-func TestCleanupStoppedChangeKeepsBranch(t *testing.T) {
+func TestCleanupStoppedChangeFreesBranch(t *testing.T) {
 	project := newRepo(t, "project")
 	state := t.TempDir()
 	dir := filepath.Join(state, "worktrees", "w_stopped")
@@ -1034,14 +1034,12 @@ func TestCleanupStoppedChangeKeepsBranch(t *testing.T) {
 	gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/w_stopped", dir)
 	cleanupCommit(t, dir, "unique", "unique work")
 	d := &Daemon{cfg: Config{StateDir: state}, workers: map[string]*worker{}}
-	old := time.Now().Add(-60 * 24 * time.Hour)
-	candidate := cleanupWorktree{ID: "w_stopped", Project: project, Path: dir, Branch: "agent-net/w_stopped", EndedAt: old, ChangeState: protocol.ChangeStopped, ChangeEndedAt: old}
-	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
+	now := time.Now()
+	candidate := cleanupWorktree{ID: "w_stopped", Project: project, Path: dir, Branch: "agent-net/w_stopped", EndedAt: now, ChangeState: protocol.ChangeStopped, ChangeEndedAt: now}
+	if err := d.cleanupWorktree(context.Background(), candidate, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gitOut(context.Background(), project, "show-ref", "--verify", "refs/heads/agent-net/w_stopped"); err != nil {
-		t.Fatal("stopped change branch was deleted")
-	}
+	cleanupGone(t, dir, "agent-net/w_stopped", project)
 }
 
 func TestCleanupMergedBranchImmediately(t *testing.T) {
@@ -1158,16 +1156,15 @@ func TestCleanupClosedChangeInDefaultBranchKeepsDirtyAndRunning(t *testing.T) {
 	}
 }
 
-// A closed change with work that no other branch holds keeps its worktree and
-// its branch, however long ago it closed.
-func TestCleanupClosedChangeWithOwnWorkKeepsEverything(t *testing.T) {
+// A closed (stopped) change frees its worktree and branch even when no other
+// branch holds its commits.
+func TestCleanupClosedChangeWithOwnWorkFreed(t *testing.T) {
 	t.Parallel()
 	project, _, dir, d := closedFixture(t, "w_closedown")
 	now := time.Now()
-	old := now.Add(-60 * 24 * time.Hour)
-	w := cleanupWorktree{ID: "w_closedown", Project: project, Path: dir, Branch: "agent-net/w_closedown", EndedAt: old, ChangeState: protocol.ChangeStopped, ChangeEndedAt: old}
+	w := cleanupWorktree{ID: "w_closedown", Project: project, Path: dir, Branch: "agent-net/w_closedown", EndedAt: now, ChangeState: protocol.ChangeStopped, ChangeEndedAt: now}
 	if err := d.cleanupWorktree(context.Background(), w, now); err != nil {
 		t.Fatal(err)
 	}
-	cleanupKept(t, dir, w.Branch, project)
+	cleanupGone(t, dir, w.Branch, project)
 }

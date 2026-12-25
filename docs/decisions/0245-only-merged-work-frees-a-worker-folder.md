@@ -40,3 +40,25 @@ same way.
 
 When a branch is deleted, the dirty-folder check and its daily log line, the
 change pipeline and worker placement.
+
+## Amendment (2026-12-25)
+
+Keeping stopped changes and checking a moved change's new head left worker
+folders piling up. The owner's rule is to free a worker folder once its change
+is merged or closed, and nothing else.
+
+1. **A stopped (closed) change frees its folder and branch.** Once every change
+   that holds a branch (as its current branch or as any revision) is merged,
+   done or stopped, cleanup removes the folder and deletes the branch. It no
+   longer waits for a stopped change to reach the default branch.
+2. **Moved revisions are judged by the change, not the new branch's head.** When
+   a change moved from branch A to branch B and merged, cleanup no longer
+   compares branch A's head against branch B's recorded head, and hand-back
+   untracked files in branch A's folder do not keep it.
+3. **A broken git index does not block removal of a merged or closed folder.**
+   When `git status` or `git worktree remove` fails on a corrupt or truncated
+   index for a merged, done or stopped change, cleanup removes the folder
+   directly and runs `git worktree prune`. An open or unproven folder with a
+   broken index stays.
+4. **Unproven branches are unchanged.** A folder with no change at all is still
+   freed only when its branch is on the default branch.

@@ -241,7 +241,7 @@ type worktreeErrKey struct {
 type cleanupWorktree struct {
 	ID, Project, Path, Branch, Harness, DefaultBranch string
 	EndedAt, ChangeEndedAt, DirtyLoggedAt             time.Time
-	ChangeState, MergedCommit                         string
+	ChangeState, ChangeBranch, MergedCommit           string
 	// ChangeHead is the branch head the change recorded. A merged change says
 	// nothing about commits made after it.
 	ChangeHead string
@@ -428,18 +428,25 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 	if err != nil {
 		return err
 	}
+	sameBranch := w.ChangeBranch == "" || w.ChangeBranch == w.Branch
+	mergedChange := w.ChangeState == protocol.ChangeMerged || w.ChangeState == protocol.ChangeDone
+	brokenIndex := false
+	var indexErr error
 	if !missing {
 		// A clean hand-back leaves its untracked files in the worktree when the
-		// branch head is the head the change recorded. They are not work that
-		// needs saving, so they do not keep a merged worktree for ever. A
-		// tracked change always holds it, and so does an untracked file after
-		// the branch moved past the recorded head.
-		untrackedIsWork := !(head == w.ChangeHead && (w.ChangeState == protocol.ChangeMerged || w.ChangeState == protocol.ChangeDone))
+		// branch head is the head the change recorded, or when the change moved
+		// to a newer branch and merged. They are not work that needs saving, so
+		// they do not keep a merged worktree for ever. A tracked change always
+		// holds it, and so does an untracked file after the current branch
+		// moved past the recorded head.
+		untrackedIsWork := !(mergedChange && (!sameBranch || head == w.ChangeHead))
 		dirty, err := cleanupHoldsWork(ctx, w.Path, untrackedIsWork)
 		if err != nil {
-			return err
-		}
-		if dirty {
+			if !isBrokenIndexError(err) {
+				return err
+			}
+			brokenIndex, indexErr = true, err
+		} else if dirty {
 			if d.log != nil && (w.DirtyLoggedAt.IsZero() || now.Sub(w.DirtyLoggedAt) >= 24*time.Hour) {
 				d.Logf("worker.worktree_cleanup path=%q dirty=true", w.Path)
 				if d.st != nil {
@@ -467,9 +474,9 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 	if err != nil {
 		return err
 	}
-	// Only work that is merged frees its folder, and its branch with it. A
-	// folder is never freed on a timer: until the work merges it may be all
-	// there is of it.
+	// A merged or closed (stopped) change frees its folder and branch. A branch
+	// with no change is freed only when it is already on the default branch. A
+	// folder is never freed on a timer.
 	reason := "merged"
 	if w.ChangeState != "" {
 		switch w.ChangeState {
@@ -485,26 +492,17 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 			if !cleanupOnAny(ctx, w.Project, w.MergedCommit, defaults) {
 				return nil
 			}
-			// The change merged the head it recorded. Commits made after that
-			// are work nobody merged.
-			if w.ChangeHead != "" && w.ChangeHead != head && !cleanupOnAny(ctx, w.Project, head, defaults) {
+			// On the change's current branch, commits made after the recorded
+			// head are work nobody merged. When the change moved to a newer
+			// branch, the recorded head belongs to that branch.
+			if sameBranch && w.ChangeHead != "" && w.ChangeHead != head && !cleanupOnAny(ctx, w.Project, head, defaults) {
 				return nil
 			}
 		case protocol.ChangeStopped:
 			if w.ChangeEndedAt.IsZero() {
 				return nil
 			}
-			switch {
-			case unique == "":
-				// A closed change whose work reached the default branch another
-				// way (the merger lands a train, a later change supersedes it)
-				// holds nothing: free it like a merged one.
-				reason = "closed-merged"
-			case w.MergedReason != "" && w.MergedHead == head:
-				reason = "closed-" + w.MergedReason
-			default:
-				return nil
-			}
+			reason = "closed"
 		default:
 			return nil
 		}
@@ -516,6 +514,9 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 			return nil
 		}
 		reason = w.MergedReason
+	}
+	if brokenIndex && !mergedChange && w.ChangeState != protocol.ChangeStopped {
+		return indexErr
 	}
 	var size int64
 	_ = filepath.WalkDir(w.Path, func(_ string, e os.DirEntry, err error) error {
@@ -536,29 +537,22 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		// git give up half way, and the next try then fails for another reason.
 		// Open every directory first.
 		makeWritable(w.Path)
-		// --force because the dirty check let untracked build output through.
-		// It does not override a lock.
-		if _, err := gitOut(ctx, w.Project, "worktree", "remove", "--force", w.Path); err != nil {
-			unlocked := false
-			reason, locked := worktreeLockReason(ctx, w.Project, w.Path)
-			if locked && reason == "initializing" {
-				lockFile := findWorktreeLockFile(ctx, w.Project, w.Path, w.ID)
-				if lockFile != "" {
-					if fi, statErr := os.Stat(lockFile); statErr == nil && now.Sub(fi.ModTime()) >= time.Hour {
-						if _, unlockErr := gitOut(ctx, w.Project, "worktree", "unlock", w.Path); unlockErr != nil {
-							return unlockErr
-						}
-						if d.log != nil {
-							d.Logf("worker.worktree_cleanup path=%q unlocked_stale=initializing", w.Path)
-						}
-						if _, remErr := gitOut(ctx, w.Project, "worktree", "remove", "--force", w.Path); remErr != nil {
-							return remErr
-						}
-						unlocked = true
-					}
-				}
+		if brokenIndex {
+			if err := d.removeWorktreePlain(ctx, w.Project, w.Path, w.ID, now); err != nil {
+				return err
 			}
-			if !unlocked {
+		} else if _, err := gitOut(ctx, w.Project, "worktree", "remove", "--force", w.Path); err != nil {
+			if isBrokenIndexError(err) {
+				if pErr := d.removeWorktreePlain(ctx, w.Project, w.Path, w.ID, now); pErr != nil {
+					return pErr
+				}
+			} else if unlocked, uErr := d.unlockStaleInitLock(ctx, w.Project, w.Path, w.ID, now); uErr != nil {
+				return uErr
+			} else if unlocked {
+				if _, remErr := gitOut(ctx, w.Project, "worktree", "remove", "--force", w.Path); remErr != nil {
+					return remErr
+				}
+			} else {
 				return err
 			}
 		}
@@ -654,6 +648,63 @@ func cleanupHoldsWork(ctx context.Context, dir string, untrackedIsWork bool) (bo
 	return false, nil
 }
 
+// isBrokenIndexError reports a git failure caused by a corrupt or unreadable
+// worktree index file.
+func isBrokenIndexError(err error) bool {
+	var ge *workerGitError
+	if !errors.As(err, &ge) {
+		return false
+	}
+	msg := strings.ToLower(ge.stderr)
+	for _, s := range []string{"index file corrupt", "index file smaller than expected", "bad index file", "unknown index entry format", "corrupt index"} {
+		if strings.Contains(msg, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Daemon) unlockStaleInitLock(ctx context.Context, project, path, id string, now time.Time) (bool, error) {
+	reason, locked := worktreeLockReason(ctx, project, path)
+	if !locked || reason != "initializing" {
+		return false, nil
+	}
+	lockFile := findWorktreeLockFile(ctx, project, path, id)
+	if lockFile == "" {
+		return false, nil
+	}
+	fi, err := os.Stat(lockFile)
+	if err != nil || now.Sub(fi.ModTime()) < time.Hour {
+		return false, nil
+	}
+	if _, err := gitOut(ctx, project, "worktree", "unlock", path); err != nil {
+		return false, err
+	}
+	if d.log != nil {
+		d.Logf("worker.worktree_cleanup path=%q unlocked_stale=initializing", path)
+	}
+	return true, nil
+}
+
+// removeWorktreePlain removes a worktree folder and prunes its metadata
+// without running a git command that reads the index.
+func (d *Daemon) removeWorktreePlain(ctx context.Context, project, path, id string, now time.Time) error {
+	if reason, locked := worktreeLockReason(ctx, project, path); locked {
+		unlocked, err := d.unlockStaleInitLock(ctx, project, path, id, now)
+		if err != nil {
+			return err
+		}
+		if !unlocked {
+			return fmt.Errorf("worktree is locked: %s", reason)
+		}
+	}
+	if err := os.RemoveAll(path); err != nil {
+		return err
+	}
+	_, err := gitOut(ctx, project, "worktree", "prune")
+	return err
+}
+
 // worktreeLockReason reads the lock reason for targetPath from git worktree list.
 func worktreeLockReason(ctx context.Context, project, targetPath string) (reason string, locked bool) {
 	out, err := gitOut(ctx, project, "worktree", "list", "--porcelain")
@@ -745,20 +796,9 @@ func cleanupDefaultBranch(ctx context.Context, dir, configured string) string {
 }
 
 // cleanupWantsProof reports whether cleanup may need a merged-elsewhere proof
-// for the row: a branch with no delivery change, or a branch whose change was
-// closed. A closed change
-// can hold a branch that landed on the default branch under another change.
+// for a branch with no delivery change.
 func cleanupWantsProof(w *cleanupWorktree) bool {
-	if w.DefaultBranch == "" {
-		return false
-	}
-	switch w.ChangeState {
-	case "":
-		return true
-	case protocol.ChangeStopped:
-		return true
-	}
-	return false
+	return w.DefaultBranch != "" && w.ChangeState == ""
 }
 
 // cleanupPrepareProof records, outside the cleanup locks, whether a branch
@@ -1187,7 +1227,7 @@ func (d *Daemon) cleanupChange(ctx context.Context, project string, w *cleanupWo
 		}
 	}
 	if newest != nil {
-		w.ChangeState, w.MergedCommit, w.ChangeHead = newest.State, newest.MergedCommit, newest.HeadCommit
+		w.ChangeState, w.ChangeBranch, w.MergedCommit, w.ChangeHead = newest.State, newest.Branch, newest.MergedCommit, newest.HeadCommit
 		if newest.UpdatedAt != 0 {
 			w.ChangeEndedAt = time.Unix(newest.UpdatedAt, 0)
 		}
