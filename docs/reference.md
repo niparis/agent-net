@@ -124,6 +124,9 @@ with `area: values_write` and `changes`. Each change gives `key`, `level`,
 `scope`, and a JSON `value` or `delete: true`. Use the machine ID as the scope
 for machine settings. `machines.tags` is a set of capability tags and
 `machines.reserved` is a boolean. They default to an empty set and false.
+`workers.max_per_machine` has the levels network and machine. A machine value
+wins over the network value on that machine. A cap in that machine's
+`node.json` still wins over both.
 A worker start runs on a reserved machine only when it names that `machine` or
 asks for one of the machine's tags with `requires`. A start that asks for tags
 keeps only machines that have all of them, and is refused with the tags it

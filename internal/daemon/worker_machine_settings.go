@@ -45,7 +45,7 @@ func (d *Daemon) workerSettingsWith(snap settings.Snapshot, repo string) WorkerS
 	// Auxiliary, non-recipe timing fields still use their existing defaults.
 	local := d.cfg.Workers
 	result := local.filled()
-	where := settings.Where{Repo: repo}
+	where := settings.Where{Repo: repo, Machine: d.cfg.NodeID}
 	decode := func(key string, v any) {
 		if e, err := snap.Resolve(key, where); err == nil {
 			_ = json.Unmarshal(e.Value, v)

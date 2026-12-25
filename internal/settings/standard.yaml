@@ -86,7 +86,7 @@ settings:
     kind: rule
     type: int
     min: 1
-    levels: [network]
+    levels: [network, machine]
     default: 12
     live: true
   - key: workers.cpu_target

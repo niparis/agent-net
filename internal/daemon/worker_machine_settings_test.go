@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"testing"
 	"time"
 
@@ -79,5 +80,39 @@ func TestWorkerMachineSettingsReadPaths(t *testing.T) {
 	}
 	if err := json.Unmarshal(raw, &read); err != nil || len(read.Settings) != 1 || read.Settings[0].Source != "node.json on test-machine" {
 		t.Fatalf("CTO: %s %v", raw, err)
+	}
+}
+
+func TestWorkerCapMachineValueWinsOverNetwork(t *testing.T) {
+	t.Parallel()
+	st, err := openState(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.close()
+	snap := settings.Snapshot{Values: []settings.Value{
+		{Key: "workers.max_per_machine", Level: "network", Scope: "network", Value: json.RawMessage(`12`)},
+		{Key: "workers.max_per_machine", Level: "machine", Scope: "m2max-node", Value: json.RawMessage(`5`)},
+	}}
+	for _, c := range []struct {
+		node    string
+		running int
+		ok      bool
+	}{
+		{"m2max-node", 4, true},
+		{"m2max-node", 5, false},
+		{"other-node", 11, true},
+		{"other-node", 12, false},
+	} {
+		running := map[string]*worker{}
+		for i := range c.running {
+			running[strconv.Itoa(i)] = &worker{}
+		}
+		d := &Daemon{st: st, workers: running, cfg: Config{NodeID: c.node, LoadProbe: func() MachineLoad { return MachineLoad{} }}}
+		d.settingsSnapshot.Store(&snap)
+		got := d.admission("", "")
+		if got.OK != c.ok || (!c.ok && got.Room != protocol.RoomCap) {
+			t.Errorf("%s with %d workers: %+v", c.node, c.running, got)
+		}
 	}
 }
