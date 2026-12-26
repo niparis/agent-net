@@ -845,6 +845,36 @@ func fakeClaudeTranscriptLine(sessionsDir, cwd, session, line string) {
 	f.WriteString(line + "\n")
 }
 
+// fakeClaudeTranscriptModel returns the newest non-sidechain assistant model
+// recorded in the fake Claude transcript, skipping "<synthetic>" placeholders.
+func fakeClaudeTranscriptModel(sessionsDir, cwd, session string) string {
+	path := filepath.Join(filepath.Dir(sessionsDir), "projects", ClaudeTranscriptDir(cwd), session+".jsonl")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	model := ""
+	for _, line := range strings.Split(string(raw), "\n") {
+		if line == "" {
+			continue
+		}
+		var e struct {
+			Type        string `json:"type"`
+			IsSidechain bool   `json:"isSidechain"`
+			Message     struct {
+				Model string `json:"model"`
+			} `json:"message"`
+		}
+		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "assistant" || e.IsSidechain {
+			continue
+		}
+		if m := protocol.CleanModel(e.Message.Model); m != "" && m != "<synthetic>" {
+			model = m
+		}
+	}
+	return model
+}
+
 // findFakeClaudeBg locates the fake Claude child's session file for `stop`.
 func findFakeClaudeBg(dir, id string) (claudeSessionFile, bool) {
 	entries, err := os.ReadDir(dir)
@@ -1090,7 +1120,7 @@ func (a *fsClaudeAdapter) poll(h Host) {
 			status = "unknown"
 		}
 		infos = append(infos, protocol.SessionInfo{NativeID: sf.SessionID, PID: sf.PID, Cwd: sf.Cwd, Name: sf.Name,
-			Status: status, Delivery: "native-claude", Mode: mode})
+			Status: status, Delivery: "native-claude", Mode: mode, Model: fakeClaudeTranscriptModel(a.dir, sf.Cwd, sf.SessionID)})
 	}
 	h.SetSessions("claude", infos)
 }
