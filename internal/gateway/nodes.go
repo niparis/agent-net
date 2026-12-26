@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,7 +29,7 @@ func (s *Store) SetNodeHello(nodeID, hostname, version string) error {
 // machine that has already returned look quiet. The write is queued in memory
 // and batched by the write-behind flusher so callers never wait on disk.
 func (s *Store) SetNodeSeen(nodeID string, t time.Time) error {
-	s.enqueueNodeSeen(nodeID, t.UnixNano())
+	s.enqueueWB(true, nodeID, t.UnixNano(), 0, 0)
 	return nil
 }
 
@@ -139,7 +140,7 @@ func (s *Store) nodesCtx(ctx context.Context) ([]protocol.NodeView, error) {
 		return nil, err
 	}
 	out := copyOf(v.([]protocol.NodeView))
-	s.applyNodeSeenOverlay(out)
+	s.applyHeartbeatOverlay(nil, out)
 	return out, nil
 }
 
@@ -159,6 +160,11 @@ func (s *Store) nodesReadCtx(ctx context.Context) ([]protocol.NodeView, error) {
 		out = append(out, n)
 	}
 	return out, nil
+}
+
+func (s *Store) nodeKnownLive(id string) bool {
+	nodes, err := s.Nodes()
+	return err == nil && slices.ContainsFunc(nodes, func(n protocol.NodeView) bool { return n.NodeID == id })
 }
 
 // decodeHarnesses reads the stored inventory. "null" (never reported) gives nil.
