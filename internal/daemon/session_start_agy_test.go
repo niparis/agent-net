@@ -1892,6 +1892,38 @@ func TestSessionStartAgyHookWithNoAncestorClaimsStart(t *testing.T) {
 	}
 }
 
+func TestAgyWorkerHookIsSilent(t *testing.T) {
+	var logs syncBuffer
+	r := startAgyInHerdrCfg(t, true, func(c *Config) {
+		c.Logger = log.New(&logs, "", 0)
+	})
+	r.n.d.wmu.Lock()
+	r.n.d.workers["w_test"] = &worker{
+		id: "w_test", harness: "agy", nativeID: "worker-conv",
+		pid: r.cmd.Process.Pid, pgid: r.cmd.Process.Pid,
+	}
+	r.n.d.wmu.Unlock()
+
+	raw, _ := json.Marshal(map[string]any{
+		"conversationId": "worker-conv",
+		"event":          "PreInvocation",
+		"workspacePaths": []string{r.cwd},
+	})
+	if _, err := r.n.d.antigravityHook(raw, r.cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	r.n.d.wmu.Lock()
+	worker := r.n.d.workers["w_test"]
+	worker.pid, worker.pgid = 0, 0
+	r.n.d.wmu.Unlock()
+	if _, err := r.n.d.antigravityHook(raw, r.cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	if got := logs.String(); strings.Contains(got, "agy hook:") {
+		t.Fatalf("worker hook logged a routine skip:\n%s", got)
+	}
+}
+
 func TestAgyHookSilentForRunningSessionWithoutActiveStart(t *testing.T) {
 	_, _ = fakeOpenHerdr(t)
 	g := startGateway(t, t.TempDir(), "")

@@ -332,6 +332,7 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 			logRoot, logStartRef = current.PID, current.StartRef
 			if !current.Started {
 				logReason = skipWhy
+				shouldLog = skipWhy != "worker process" && skipWhy != "worker conversation"
 				if e.Event != "SessionStart" {
 					// A hook that fails these checks cannot receive messages.
 					return &agyHookReply{value: map[string]any{}}, nil
