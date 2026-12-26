@@ -24,6 +24,10 @@ type antigravityEvent struct {
 	Started       bool   `json:"-"`
 	PID           int    `json:"-"`
 	ProcessStart  string `json:"-"`
+	// StartAnchored marks a conversation claimed via an open start_ref when
+	// agyAncestor returned 0 (for example on macOS). Liveness uses the anchor
+	// PID if one was found without requiring agyProcess(PID).
+	StartAnchored bool `json:"-"`
 	// Claimed is when agent-net took the idle prompt (agyTurnStarted). A
 	// claim whose turn shows no hook for agyTurnConfirm is checked on the
 	// pane (checkTurn). It is not saved: after a restart Time counts.
@@ -54,7 +58,7 @@ func (d *Daemon) recordAntigravity(raw json.RawMessage) error {
 	if e.Event == "SessionStart" {
 		e.Started = true
 	} else {
-		e.Started, e.PID, e.ProcessStart = old.Started, old.PID, old.ProcessStart
+		e.Started, e.PID, e.ProcessStart, e.StartAnchored = old.Started, old.PID, old.ProcessStart, old.StartAnchored
 		if old.Started {
 			e.WorkspacePaths = old.WorkspacePaths
 		}
@@ -142,7 +146,7 @@ func (r *agyHookReply) confirmTyped() {
 	}
 }
 
-func (d *Daemon) logAgyHook(event string, pid, root int, startRef, convID, outcome, reason string) {
+func (d *Daemon) logAgyHook(event string, pid, root int, startRef, convID, outcome, reason, chain string) {
 	if event == "" {
 		event = "unknown"
 	}
@@ -162,15 +166,18 @@ func (d *Daemon) logAgyHook(event string, pid, root int, startRef, convID, outco
 	if reason != "" {
 		msg += " reason=" + strconv.Quote(reason)
 	}
+	if chain != "" {
+		msg += " chain=" + chain
+	}
 	d.Logf("%s", msg)
 }
 
 func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookReply, error) {
 	var e antigravityEvent
-	logEvent, logStartRef, logConv, logOutcome, logReason := "", "", "", "skipped", ""
+	logEvent, logStartRef, logConv, logOutcome, logReason, logChain := "", "", "", "skipped", "", ""
 	logRoot := 0
 	defer func() {
-		d.logAgyHook(logEvent, pid, logRoot, logStartRef, logConv, logOutcome, logReason)
+		d.logAgyHook(logEvent, pid, logRoot, logStartRef, logConv, logOutcome, logReason, logChain)
 	}()
 	if err := json.Unmarshal(raw, &e); err != nil {
 		logReason = "bad json: " + err.Error()
@@ -191,7 +198,8 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 	d.mu.Lock()
 	old := d.agyEvents[e.ConversationID]
 	d.mu.Unlock()
-	if old.Started && !pidChain(pid)[old.PID] && agyProcess(old.PID) && !d.agyTakesOver(e, pid, old.WorkspacePaths) {
+	sameStart := old.StartAnchored && old.StartRef != "" && e.StartRef == old.StartRef
+	if old.Started && !pidChain(pid)[old.PID] && !sameStart && agyProcess(old.PID) && !d.agyTakesOver(e, pid, old.WorkspacePaths) {
 		logRoot = old.PID
 		logReason = "another live agy process owns this conversation"
 		return &agyHookReply{value: map[string]any{}}, nil
@@ -208,60 +216,123 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 	// from a process the daemon has no live record of (it began before the
 	// plugin was enabled, or its record was lost) is checked the same way.
 	// A live recorded process with another chain returned above.
+	anchoredNote := ""
 	if e.Event == "SessionStart" || !current.Started || !pidChain(pid)[current.PID] {
 		paths := e.WorkspacePaths
 		if len(paths) == 0 {
 			paths = current.WorkspacePaths
 		}
+		if len(paths) == 0 && old.StartAnchored {
+			paths = old.WorkspacePaths
+		}
 		root := agyAncestor(pid)
 		matchedRef := ""
 		if root != 0 {
 			matchedRef = d.agyStartRefByRoot(root)
+		} else {
+			logChain = agyProcessParentChain(pid, 6)
 		}
-		// A later PreInvocation or Stop without workspacePaths must not force
-		// root=0 when the process already matches an active start's rootPID.
-		if len(paths) == 0 && matchedRef != "" {
-			if sp := d.agyStartPath(matchedRef); sp != "" {
-				paths = []string{sp}
+		startFound, startClosed, startBound := d.agyStartState(current.StartRef)
+		openStart := startFound && !startClosed && e.ConversationID != ""
+		sameAnchored := old.StartAnchored && current.StartRef != "" && current.StartRef == old.StartRef &&
+			(old.PID <= 1 || old.ProcessStart == "" || agyProcessStart(old.PID) == old.ProcessStart)
+		if root == 0 && (openStart || sameAnchored) && !d.agyWorkerConversation(e.ConversationID) {
+			startPath := d.agyStartPath(current.StartRef)
+			if len(paths) == 0 && startPath != "" {
+				paths = []string{startPath}
 			}
-		}
-		skipWhy := ""
-		switch {
-		case root == 0:
-			skipWhy = "no agy ancestor"
-		case !(len(paths) == 0 && matchedRef != "") && agyRefusesFolder(root, paths):
-			skipWhy = "workspacePaths mismatch"
-			root = 0
-		case d.workerForPeer(root) != nil:
-			skipWhy = "worker process"
-			root = 0
-		case d.agyWorkerConversation(e.ConversationID):
-			skipWhy = "worker conversation"
-			root = 0
-		}
-		if current.StartRef == "" && root != 0 {
-			current.StartRef = matchedRef
-		}
-		procStart := ""
-		if root != 0 {
-			procStart = agyProcessStart(root)
-		}
-		if skipWhy == "" && procStart == "" {
-			skipWhy = "missing process start time"
-		}
-		d.mu.Lock()
-		current.PID = root
-		current.ProcessStart = procStart
-		current.Started = root != 0 && procStart != ""
-		current.WorkspacePaths = paths
-		d.agyEvents[e.ConversationID] = current
-		d.mu.Unlock()
-		logRoot, logStartRef = current.PID, current.StartRef
-		if !current.Started {
-			logReason = skipWhy
-			if e.Event != "SessionStart" {
-				// A hook that fails these checks cannot receive messages.
-				return &agyHookReply{value: map[string]any{}}, nil
+			anchorPID := 0
+			if sameAnchored && old.PID > 1 {
+				anchorPID = old.PID
+			} else if ap := d.agyStartAnchorPID(current.StartRef); ap > 1 {
+				anchorPID = ap
+			} else if hp := agyHookParent(pid); hp > 1 {
+				anchorPID = hp
+			}
+			if anchorPID > 1 && d.workerForPeer(anchorPID) != nil {
+				anchorPID = 0
+			}
+			anchorStart := ""
+			if anchorPID > 1 {
+				anchorStart = agyProcessStart(anchorPID)
+				if anchorStart == "" {
+					anchorPID = 0
+				}
+			}
+			if sameAnchored && old.PID == anchorPID && anchorStart == "" && old.ProcessStart != "" {
+				anchorStart = old.ProcessStart
+			}
+			d.mu.Lock()
+			current.PID = anchorPID
+			current.ProcessStart = anchorStart
+			current.Started = true
+			current.StartAnchored = true
+			current.WorkspacePaths = paths
+			d.agyEvents[e.ConversationID] = current
+			d.mu.Unlock()
+			logRoot, logStartRef = current.PID, current.StartRef
+			anchoredNote = " (start_ref anchor, no agy ancestor)"
+			if openStart {
+				cwd := agyHookFolder(paths)
+				if anchorPID > 1 {
+					if read := agyFolderRead(anchorPID); read != "" && agyInWorkspaces(read, paths) != "" {
+						cwd = agyInWorkspaces(read, paths)
+					}
+				}
+				if cwd == "" {
+					cwd = startPath
+				}
+				d.claimAgyStart(current.StartRef, e.ConversationID, cwd)
+			} else if startFound && startClosed && startBound != "" && startBound != e.ConversationID {
+				logReason = "start already bound to another conversation"
+			}
+		} else {
+			// A later PreInvocation or Stop without workspacePaths must not force
+			// root=0 when the process already matches an active start's rootPID.
+			if len(paths) == 0 && matchedRef != "" {
+				if sp := d.agyStartPath(matchedRef); sp != "" {
+					paths = []string{sp}
+				}
+			}
+			skipWhy := ""
+			switch {
+			case root == 0:
+				skipWhy = "no agy ancestor"
+			case !(len(paths) == 0 && matchedRef != "") && agyRefusesFolder(root, paths):
+				skipWhy = "workspacePaths mismatch"
+				root = 0
+			case d.workerForPeer(root) != nil:
+				skipWhy = "worker process"
+				root = 0
+			case d.agyWorkerConversation(e.ConversationID):
+				skipWhy = "worker conversation"
+				root = 0
+			}
+			if current.StartRef == "" && root != 0 {
+				current.StartRef = matchedRef
+			}
+			procStart := ""
+			if root != 0 {
+				procStart = agyProcessStart(root)
+			}
+			if skipWhy == "" && procStart == "" {
+				skipWhy = "missing process start time"
+			}
+			d.mu.Lock()
+			current.PID = root
+			current.ProcessStart = procStart
+			current.Started = root != 0 && procStart != ""
+			current.StartAnchored = false
+			current.WorkspacePaths = paths
+			d.agyEvents[e.ConversationID] = current
+			d.mu.Unlock()
+			logRoot, logStartRef = current.PID, current.StartRef
+			if !current.Started {
+				logReason = skipWhy
+				if e.Event != "SessionStart" {
+					// A hook that fails these checks cannot receive messages.
+					return &agyHookReply{value: map[string]any{}}, nil
+				}
 			}
 		}
 	} else if current.StartRef == "" && current.PID != 0 {
@@ -279,7 +350,9 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 		found, closed, bound := d.agyStartState(current.StartRef)
 		switch {
 		case found && closed && bound == e.ConversationID:
-			logOutcome, logReason = "claimed", "conversation bound to start"
+			logOutcome, logReason = "claimed", "conversation bound to start"+anchoredNote
+		case current.StartAnchored && current.StartRef != "":
+			logOutcome, logReason = "claimed", "conversation anchored by start_ref"+anchoredNote
 		case found && !closed:
 			logOutcome, logReason = "waiting", "pending refresh to claim start"
 		case current.StartRef == "":

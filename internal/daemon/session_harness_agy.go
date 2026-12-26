@@ -193,11 +193,12 @@ func (d *Daemon) forgetAgySettings(name string) {
 // agyStartWait is a start or resume waiting for the session to announce itself
 // through agent-net mcp (or its hook).
 type agyStartWait struct {
-	path    string
-	native  string // preset for resume; filled when claimed for start
-	resume  bool
-	mcpSeen bool
-	rootPID int
+	path      string
+	native    string // preset for resume; filled when claimed for start
+	resume    bool
+	mcpSeen   bool
+	rootPID   int
+	anchorPID int // fallback liveness PID (MCP peer parent/PID) when rootPID is 0
 	// claimed is closed when the start or resume has its conversation and
 	// process registered.
 	claimed chan struct{}
@@ -256,6 +257,25 @@ func (d *Daemon) agyStartPath(id string) string {
 		return s.path
 	}
 	return ""
+}
+
+// agyStartAnchorPID returns the best liveness PID recorded for a start: its
+// verified agy rootPID, or the fallback anchorPID from the MCP peer.
+func (d *Daemon) agyStartAnchorPID(id string) int {
+	if id == "" {
+		return 0
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s := d.agyStarts[id]; s != nil {
+		if s.rootPID > 1 {
+			return s.rootPID
+		}
+		if s.anchorPID > 1 {
+			return s.anchorPID
+		}
+	}
+	return 0
 }
 
 // agyStartState reports whether id matches a tracked start, whether it is
@@ -330,9 +350,14 @@ func (d *Daemon) noteAgyMCPStart(ref, native, cwd string, peerPID int) {
 	matched := false
 	resume := false
 	outcome := "unknown_start"
+	chain := ""
 	defer func() {
-		d.Logf("agy mcp hello: start_ref=%s native=%t cwd=%q pid=%d root=%d matched=%t resume=%t outcome=%s",
-			ref, native != "", cwd, peerPID, root, matched, resume, outcome)
+		extra := ""
+		if chain != "" {
+			extra = " chain=" + chain
+		}
+		d.Logf("agy mcp hello: start_ref=%s native=%t cwd=%q pid=%d root=%d matched=%t resume=%t outcome=%s%s",
+			ref, native != "", cwd, peerPID, root, matched, resume, outcome, extra)
 	}()
 
 	d.mu.Lock()
@@ -352,6 +377,16 @@ func (d *Daemon) noteAgyMCPStart(ref, native, cwd string, peerPID int) {
 		return
 	}
 	root = agyAncestor(peerPID)
+	fallback := 0
+	if root == 0 {
+		chain = agyProcessParentChain(peerPID, 6)
+		if peerPID > 1 {
+			fallback = peerPID
+			if parent, err := processParentPID(peerPID); err == nil && parent > 1 {
+				fallback = parent
+			}
+		}
+	}
 	var procStart, procCwd string
 	if root != 0 {
 		procStart = agyProcessStart(root)
@@ -372,6 +407,8 @@ func (d *Daemon) noteAgyMCPStart(ref, native, cwd string, peerPID int) {
 	}
 	if root != 0 && s.rootPID == 0 {
 		s.rootPID = root
+	} else if root == 0 && fallback > 1 && s.rootPID == 0 && s.anchorPID == 0 {
+		s.anchorPID = fallback
 	}
 	if s.closed {
 		outcome = "already_closed"

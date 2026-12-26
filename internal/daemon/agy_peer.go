@@ -214,20 +214,26 @@ func (a *agyAdapter) wake() {
 // these checks, so a start that waits for a conversation can name the check
 // that held it back.
 func (d *Daemon) agyEventSkip(id string, e antigravityEvent, sum agySummary) (cwd, reason string) {
-	switch {
-	case !e.Started || e.PID <= 1:
-		return "", "no agy process is recorded for it"
-	case !agyProcess(e.PID):
-		return "", fmt.Sprintf("process %d is not agy", e.PID)
-	case e.ProcessStart == "" || agyProcessStart(e.PID) != e.ProcessStart:
-		return "", fmt.Sprintf("process %d is not the one recorded", e.PID)
+	if e.StartAnchored && e.StartRef != "" {
+		if e.PID > 1 && e.ProcessStart != "" && agyProcessStart(e.PID) != e.ProcessStart {
+			return "", fmt.Sprintf("process %d is not the one recorded", e.PID)
+		}
+	} else {
+		switch {
+		case !e.Started || e.PID <= 1:
+			return "", "no agy process is recorded for it"
+		case !agyProcess(e.PID):
+			return "", fmt.Sprintf("process %d is not agy", e.PID)
+		case e.ProcessStart == "" || agyProcessStart(e.PID) != e.ProcessStart:
+			return "", fmt.Sprintf("process %d is not the one recorded", e.PID)
+		}
 	}
 	var why string
 	if cwd, why = d.agyEventFolder(id, e); why != "" {
 		return "", why
 	}
 	switch {
-	case d.agyWorkerConversation(id) || d.workerForPeer(e.PID) != nil:
+	case d.agyWorkerConversation(id) || (e.PID > 1 && d.workerForPeer(e.PID) != nil):
 		return "", "it belongs to a worker"
 	case sum.subagent():
 		return "", "it is a subagent conversation" + sum.ofParent()
@@ -235,7 +241,27 @@ func (d *Daemon) agyEventSkip(id string, e antigravityEvent, sum agySummary) (cw
 	return cwd, ""
 }
 
-func agyProcess(pid int) bool { return agyArgs(processArgs(pid)) }
+// agyEventLive reports whether the recorded event's process is still running.
+// Start-anchored events may carry a non-agy anchor PID or no PID at all when
+// agyAncestor returned 0 on macOS.
+func agyEventLive(e antigravityEvent) bool {
+	if e.StartAnchored && e.StartRef != "" {
+		if e.PID <= 1 || e.ProcessStart == "" {
+			return e.Started
+		}
+		return agyProcessStart(e.PID) == e.ProcessStart
+	}
+	return agyMainLive(e.PID, e.ProcessStart)
+}
+
+func agyProcess(pid int) bool {
+	if args := processArgs(pid); len(args) > 0 {
+		return agyArgs(args)
+	}
+	// Fall back to the kernel process name when kern.procargs2/cmdline is
+	// unavailable (for example sysctl refusal on macOS).
+	return filepath.Base(osProcessName(pid)) == "agy"
+}
 
 // agyArgs says whether a command line is agy's.
 func agyArgs(args []string) bool {
@@ -262,6 +288,60 @@ func agyAncestor(pid int) int {
 	return 0
 }
 
+// agyHookParent returns the first non-shell parent above pid for liveness when
+// agyAncestor returns 0. It never returns pid itself because hook processes exit
+// immediately.
+func agyHookParent(pid int) int {
+	p := pid
+	for depth := 0; depth < 8 && p > 1; depth++ {
+		parent, err := processParentPID(p)
+		if err != nil || parent <= 1 {
+			return 0
+		}
+		p = parent
+		name := ""
+		if args := processArgs(p); len(args) > 0 {
+			name = filepath.Base(args[0])
+		} else {
+			name = filepath.Base(osProcessName(p))
+		}
+		switch name {
+		case "sh", "bash", "zsh", "dash", "fish":
+			continue
+		}
+		return p
+	}
+	return 0
+}
+
+// agyProcessParentChain formats a short diagnostic chain of parent PIDs and
+// names when agyAncestor returns 0.
+func agyProcessParentChain(pid, maxDepth int) string {
+	var parts []string
+	p := pid
+	for depth := 0; depth < maxDepth && p > 1; depth++ {
+		name := ""
+		if args := processArgs(p); len(args) > 0 {
+			name = filepath.Base(args[0])
+		} else if n := osProcessName(p); n != "" {
+			name = n + "(comm)"
+		} else {
+			name = "?"
+		}
+		parts = append(parts, strconv.Itoa(p)+":"+name)
+		parent, err := processParentPID(p)
+		if err != nil {
+			parts = append(parts, "err("+err.Error()+")")
+			break
+		}
+		if parent == p || parent <= 0 {
+			break
+		}
+		p = parent
+	}
+	return strings.Join(parts, "->")
+}
+
 // agyFolderSeam replaces the folder read for tests. It is atomic because the
 // adapter's goroutine reads the folder while a test swaps the seam.
 var agyFolderSeam atomic.Pointer[func(pid int) string]
@@ -281,11 +361,17 @@ func agyFolderRead(pid int) string {
 // fails says nothing about the folder, so the folder the session already has
 // stands, or else the hook's first absolute path, until a read works.
 func (d *Daemon) agyEventFolder(id string, e antigravityEvent) (cwd, why string) {
-	if read := agyFolderRead(e.PID); read != "" {
-		if cwd = agyInWorkspaces(read, e.WorkspacePaths); cwd == "" {
-			return "", fmt.Sprintf("process %d runs in %q, which is none of %q", e.PID, read, e.WorkspacePaths)
+	if e.PID > 1 {
+		if read := agyFolderRead(e.PID); read != "" {
+			if cwd = agyInWorkspaces(read, e.WorkspacePaths); cwd != "" {
+				return cwd, ""
+			}
+			// A start-anchored event may use a shared server or wrapper whose
+			// cwd differs from the workspace reported by the hook.
+			if !e.StartAnchored {
+				return "", fmt.Sprintf("process %d runs in %q, which is none of %q", e.PID, read, e.WorkspacePaths)
+			}
 		}
-		return cwd, ""
 	}
 	if cwd = d.agyKeptFolder(id, e.PID); cwd == "" {
 		cwd = agyHookFolder(e.WorkspacePaths)
@@ -511,7 +597,7 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 				old, ok = a.kept[id]
 			}
 			a.mu.Unlock()
-			if ok && agyMainLive(e.PID, e.ProcessStart) && !sum.subagent() {
+			if ok && agyEventLive(e) && !sum.subagent() {
 				kept = append(kept, old)
 			}
 			continue

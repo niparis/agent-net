@@ -1772,3 +1772,118 @@ func TestSessionStartAgyClaimsBeforeUnfreshSummariesWait(t *testing.T) {
 		t.Fatalf("start claimed channel not closed")
 	}
 }
+
+// Reproduces M2Max v0.6.191: both MCP hello and hooks return root=0 from
+// agyAncestor, while the hooks carry startRef and conversationId. The open
+// start must be claimed by start_ref without blocking on agyAncestor, and
+// subsequent PreInvocation/Stop hooks must update status as usual.
+func TestSessionStartAgyHookWithNoAncestorClaimsStart(t *testing.T) {
+	_, _ = fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	set := shortSet
+	set.StartTimeout = scaled(2 * time.Second)
+	n := startWorkerNode(t, g, set, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	var logs syncBuffer
+	n.d.log = log.New(&logs, "", 0)
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+
+	// Run a harmless process NOT named agy so agyAncestor returns 0.
+	peer := exec.Command("sh", "-c", "sleep 60")
+	peer.Dir = repo
+	if err := peer.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = peer.Process.Kill()
+		_ = peer.Wait()
+	})
+
+	// Also ensure processArgs returns nil and parent chain stops at this PID
+	// (simulating macOS kern.procargs2 failure or a detached server where
+	// agyAncestor returns 0).
+	oldArgs, oldParent := processArgs, processParentPID
+	processArgs = func(pid int) []string {
+		if pid == peer.Process.Pid {
+			return nil
+		}
+		return oldArgs(pid)
+	}
+	processParentPID = func(pid int) (int, error) {
+		if pid == peer.Process.Pid {
+			return 1, nil
+		}
+		return oldParent(pid)
+	}
+	t.Cleanup(func() {
+		processArgs, processParentPID = oldArgs, oldParent
+	})
+
+	if got := agyAncestor(peer.Process.Pid); got != 0 {
+		t.Fatalf("expected agyAncestor(%d) == 0, got %d", peer.Process.Pid, got)
+	}
+
+	var r protocol.StartedSession
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy"}), &r)
+
+	// 1. MCP hello arrives with start_ref, no native_id, root=0.
+	lc := &localConn{d: n.d}
+	if _, err := lc.helloInteractiveAgy(helloParams{Client: "mcp", Harness: "agy", Cwd: repo, StartRef: r.ID}, peer.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. SessionStart hook arrives with startRef and conversationId, root=0.
+	agyHookFrom(t, n, peer.Process.Pid, repo, "conv-no-ancestor", "SessionStart", r.ID)
+	a := n.d.adapters["agy"].(*agyAdapter)
+	eventually(t, "start claims and registers without agy ancestor", func() bool {
+		a.refresh()
+		mustJSON(t, n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		if r.Status == "failed" {
+			t.Fatalf("start failed: %+v\nlogs:\n%s", r, logs.String())
+		}
+		return r.Status == "started"
+	})
+	if r.NativeID != "conv-no-ancestor" || r.SessionID == "" {
+		t.Fatalf("unexpected started session: %+v", r)
+	}
+
+	// 3. PreInvocation and Stop hooks update status and keep the session live.
+	agyHookFrom(t, n, peer.Process.Pid, repo, "conv-no-ancestor", "PreInvocation", r.ID)
+	a.refresh()
+	n.d.mu.Lock()
+	ls := n.d.sessions[key("agy", "conv-no-ancestor")]
+	status := ""
+	if ls != nil {
+		status = ls.info.Status
+	}
+	n.d.mu.Unlock()
+	if status != "busy" {
+		t.Fatalf("after PreInvocation status = %q, want busy\nlogs:\n%s", status, logs.String())
+	}
+
+	agyHookFrom(t, n, peer.Process.Pid, repo, "conv-no-ancestor", "Stop", r.ID)
+	a.refresh()
+	n.d.mu.Lock()
+	ls = n.d.sessions[key("agy", "conv-no-ancestor")]
+	status = ""
+	if ls != nil {
+		status = ls.info.Status
+	}
+	n.d.mu.Unlock()
+	if status != "idle" {
+		t.Fatalf("after Stop status = %q, want idle\nlogs:\n%s", status, logs.String())
+	}
+
+	// 4. A hook with an unknown start_ref and no agy ancestor is still skipped.
+	agyHookFrom(t, n, peer.Process.Pid, repo, "conv-bogus", "SessionStart", "start_nonexistent")
+	n.d.mu.Lock()
+	bogus := n.d.agyEvents["conv-bogus"]
+	n.d.mu.Unlock()
+	if bogus.Started {
+		t.Fatalf("bogus start_ref should have been skipped: %+v", bogus)
+	}
+}
