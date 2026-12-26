@@ -217,7 +217,7 @@ func pickN(t *testing.T, c []WorkerModelCandidate, level string, d float64, task
 	rotation := &WorkerRotation{}
 	counts := map[string]int{}
 	for i := 0; i < n; i++ {
-		choice, err := chooseFirst(c, level, scores, nil, nil, nil, rotation, in)
+		choice, err := chooseFirst(c, level, scores, nil, nil, rotation, in)
 		if err != nil {
 			t.Fatalf("pick %d: %v", i, err)
 		}
@@ -293,12 +293,12 @@ func TestPickUncertainBoostIsOnTheWeight(t *testing.T) {
 	// allowed set rotates with the cell score, as before.
 	scores := pickScores(map[string]float64{"known": 39, "fresh": 39})
 	table := BuildPickerTable(tasks, DefaultPickerSettings())
-	choice, err := chooseFirst(pickCandidates("fresh"), "normal", scores, nil, nil, nil, &WorkerRotation{}, &PickerInput{D: 2.5, Table: table})
+	choice, err := chooseFirst(pickCandidates("fresh"), "normal", scores, nil, nil, &WorkerRotation{}, &PickerInput{D: 2.5, Table: table})
 	if err != nil {
 		t.Fatal(err)
 	}
 	near(t, "weight", choice.Weight, FallbackDrawWeight(choice.PickRows[0].ExpectedCost)*1.5)
-	choice, err = chooseFirst(pickCandidates("known"), "normal", scores, nil, nil, nil, &WorkerRotation{}, &PickerInput{D: 2.5, Table: table})
+	choice, err = chooseFirst(pickCandidates("known"), "normal", scores, nil, nil, &WorkerRotation{}, &PickerInput{D: 2.5, Table: table})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func TestPickNoUncertainBoostMoreThanOneBucketBelowTheCeiling(t *testing.T) {
 		{"far below the ceiling", 51, 1}, // ceiling 5.0
 		{"hard model", 41, 1},            // ceiling 3.75
 	} {
-		choice, err := chooseFirst(pickCandidates("fresh"), "normal", pickScores(map[string]float64{"fresh": c.score}), nil, nil, nil, &WorkerRotation{}, in)
+		choice, err := chooseFirst(pickCandidates("fresh"), "normal", pickScores(map[string]float64{"fresh": c.score}), nil, nil, &WorkerRotation{}, in)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -376,7 +376,7 @@ func TestPickNoteNamesTheExpectedCostOfEachQualifier(t *testing.T) {
 	tasks = append(tasks, costTasks("cheap", 1.8, 1, repeat(3, 1, .75, .75, .75)...)...)
 	scores := pickScores(map[string]float64{"cheap": 29, "strong": 51})
 	table := BuildPickerTable(tasks, DefaultPickerSettings())
-	choice, err := chooseFirst(pickCandidates("cheap", "strong"), "simple", scores, nil, nil, nil, &WorkerRotation{}, &PickerInput{D: 1.8, Table: table})
+	choice, err := chooseFirst(pickCandidates("cheap", "strong"), "simple", scores, nil, nil, &WorkerRotation{}, &PickerInput{D: 1.8, Table: table})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +407,7 @@ func TestPickCostOfAModelWithNoRunsIsPriceTimesAverageTokens(t *testing.T) {
 		{Name: "mystery", Harness: "claude", Model: "mystery-9:high"},
 	}
 	scores := pickScores(map[string]float64{"claude-opus-5-5": 51, "claude-haiku-5-5": 51, "mystery-9": 51})
-	choice, err := chooseFirst(c, "normal", scores, nil, nil, nil, &WorkerRotation{}, in)
+	choice, err := chooseFirst(c, "normal", scores, nil, nil, &WorkerRotation{}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +464,7 @@ func TestPickExploreIsUpOnly(t *testing.T) {
 	picks := func(level string, d float64, tasks []PickerTask, scores []ModelScore, names ...string) (map[string]int, string) {
 		t.Helper()
 		counts := pickN(t, pickCandidates(names...), level, d, tasks, scores, DefaultPickerSettings(), 100)
-		choice, err := chooseFirst(pickCandidates(names...), level, scores, nil, nil, nil, &WorkerRotation{}, &PickerInput{D: d, Table: BuildPickerTable(tasks, DefaultPickerSettings())})
+		choice, err := chooseFirst(pickCandidates(names...), level, scores, nil, nil, &WorkerRotation{}, &PickerInput{D: d, Table: BuildPickerTable(tasks, DefaultPickerSettings())})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -530,7 +530,7 @@ func TestPickOwnerScoredNoRecordExploresAtNormalAndHard(t *testing.T) {
 	picks := func(t *testing.T, level string, d float64, tasks []PickerTask, scores []ModelScore, names ...string) (map[string]int, string) {
 		t.Helper()
 		counts := pickN(t, pickCandidates(names...), level, d, tasks, scores, DefaultPickerSettings(), 100)
-		choice, err := chooseFirst(pickCandidates(names...), level, scores, nil, nil, nil, &WorkerRotation{}, &PickerInput{D: d, Table: BuildPickerTable(tasks, DefaultPickerSettings())})
+		choice, err := chooseFirst(pickCandidates(names...), level, scores, nil, nil, &WorkerRotation{}, &PickerInput{D: d, Table: BuildPickerTable(tasks, DefaultPickerSettings())})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -635,7 +635,7 @@ func TestPickOrderPutsTheExplorationPoolBeforeALeftOutThinCell(t *testing.T) {
 	}
 	quotas := &Quotas{Providers: []QuotaProvider{{Provider: "blocked", Windows: []QuotaWindow{{Kind: "monthly", Exhausted: true}}}}}
 	in := &PickerInput{D: 3.7, Table: BuildPickerTable(tasks, DefaultPickerSettings())}
-	order, _, err := WorkerPickOrder(c, "very_complex", scores, nil, quotas, nil, &WorkerRotation{}, in)
+	order, _, err := WorkerPickOrder(c, "very_complex", scores, nil, quotas, &WorkerRotation{}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -673,7 +673,7 @@ func TestPickBenchmarkCeilingDecidesWhereACellHasFewerThanThreeTasks(t *testing.
 	rotation := &WorkerRotation{}
 	counts := map[string]int{}
 	for i := 0; i < 30; i++ {
-		choice, err := chooseFirst(pickCandidates("simple", "normal", "big"), "normal", scores, nil, nil, nil, rotation, &PickerInput{D: 2.5, Table: table})
+		choice, err := chooseFirst(pickCandidates("simple", "normal", "big"), "normal", scores, nil, nil, rotation, &PickerInput{D: 2.5, Table: table})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -715,7 +715,7 @@ func TestPickNoteNamesTheCellsAndWhatWasLeftOut(t *testing.T) {
 	}
 	// SplitModelLevel reads ":medium" as an effort, so the key is the model.
 	table := BuildPickerTable(tasks, DefaultPickerSettings())
-	choice, err := chooseFirst(c, "normal", scores, nil, nil, nil, &WorkerRotation{}, &PickerInput{D: 2.5, Table: table})
+	choice, err := chooseFirst(c, "normal", scores, nil, nil, &WorkerRotation{}, &PickerInput{D: 2.5, Table: table})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -731,7 +731,7 @@ func TestPickNoteShowsPriorAndChosenNotBest(t *testing.T) {
 	s := DefaultPickerSettings()
 	s.AllowedFraction = .3
 	table := BuildPickerTable(tasks, s)
-	choice, err := chooseFirst(pickCandidates("cheap", "strong", "fresh"), "simple", scores, nil, nil, nil, &WorkerRotation{}, &PickerInput{D: 1.8, Table: table})
+	choice, err := chooseFirst(pickCandidates("cheap", "strong", "fresh"), "simple", scores, nil, nil, &WorkerRotation{}, &PickerInput{D: 1.8, Table: table})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -752,7 +752,7 @@ func TestPickNoteForUnscoredModelWithoutRecord(t *testing.T) {
 	tasks := pickTasks("known", 2.5, repeat(10, 1, .5)...)
 	scores := pickScores(map[string]float64{"known": 51})
 	table := BuildPickerTable(tasks, DefaultPickerSettings())
-	choice, err := chooseFirst(pickCandidates("known", "mystery"), "normal", scores, nil, nil, nil, &WorkerRotation{}, &PickerInput{D: 2.5, Table: table})
+	choice, err := chooseFirst(pickCandidates("known", "mystery"), "normal", scores, nil, nil, &WorkerRotation{}, &PickerInput{D: 2.5, Table: table})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -809,7 +809,7 @@ func BenchmarkPickTwentyProfiles(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := chooseFirst(candidates, "normal", modelScores, nil, nil, nil, rotation, pick); err != nil {
+		if _, err := chooseFirst(candidates, "normal", modelScores, nil, nil, rotation, pick); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -884,7 +884,7 @@ func TestPickQuotaPaceBreaksACostTie(t *testing.T) {
 	rotation := &WorkerRotation{}
 	counts := map[string]int{}
 	for i := 0; i < 20; i++ {
-		choice, err := chooseFirst(c, "normal", scores, nil, q, nil, rotation, in)
+		choice, err := chooseFirst(c, "normal", scores, nil, q, rotation, in)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -904,7 +904,7 @@ func TestPickerBPrimeNoteNamesTheQualifyingSet(t *testing.T) {
 	tasks = append(tasks, pickTasks("thin", 2.5, 1)...)
 	scores := pickScores(map[string]float64{"a": 50, "b": 40, "c": 40, "thin": 35})
 	in := &PickerInput{D: 2.5, Table: BuildPickerTable(tasks, DefaultPickerSettings())}
-	choice, err := chooseFirst(pickCandidates("a", "b", "c", "thin"), "normal", scores, nil, nil, nil, &WorkerRotation{}, in)
+	choice, err := chooseFirst(pickCandidates("a", "b", "c", "thin"), "normal", scores, nil, nil, &WorkerRotation{}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -941,7 +941,7 @@ func TestPickFallbackDrawFavoursTheCheapestExpectedCost(t *testing.T) {
 	tasks = append(tasks, costTasks("sonnet", 3.7, 3.0, .5, 1)...)
 	scores := pickScores(map[string]float64{"hydrogen": 60, "neon": 60, "opus": 70, "sonnet": 70})
 	in := &PickerInput{D: 3.7, Table: BuildPickerTable(tasks, DefaultPickerSettings())}
-	order, _, err := WorkerPickOrder(pickCandidates("hydrogen", "neon", "opus", "sonnet"), "hard", scores, nil, nil, nil, &WorkerRotation{}, in)
+	order, _, err := WorkerPickOrder(pickCandidates("hydrogen", "neon", "opus", "sonnet"), "hard", scores, nil, nil, &WorkerRotation{}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -992,7 +992,7 @@ func TestPickerProvenRotationIsUnchanged(t *testing.T) {
 	in := &PickerInput{D: 2.5, Table: BuildPickerTable(tasks, DefaultPickerSettings())}
 	rotation := &WorkerRotation{}
 	for i := 0; i < 10; i++ {
-		order, _, err := WorkerPickOrder(pickCandidates("good", "new"), "normal", scores, nil, nil, nil, rotation, in)
+		order, _, err := WorkerPickOrder(pickCandidates("good", "new"), "normal", scores, nil, nil, rotation, in)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1021,7 +1021,7 @@ func TestPickerBPrimeExplorationStateSurvivesAClone(t *testing.T) {
 	for i := 0; i < 40; i++ {
 		clone := rotation.Clone() // the gateway stores and reloads the state between picks
 		rotation = &clone
-		choice, err := chooseFirst(pickCandidates("good", "new"), "normal", scores, nil, nil, nil, rotation, in)
+		choice, err := chooseFirst(pickCandidates("good", "new"), "normal", scores, nil, nil, rotation, in)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1045,7 +1045,7 @@ func TestStartedNoticeContainsWhyWithChosenProfileAndGroupedReasons(t *testing.T
 		{Name: "opus agy", Harness: "agy", Model: "thin2", Provider: "google"},
 		{Name: "unscored model", Harness: "codex", Model: "unscored", Provider: "openai"},
 	}
-	choice, err := chooseFirst(candidates, "simple", scores, nil, nil, nil, &WorkerRotation{}, in)
+	choice, err := chooseFirst(candidates, "simple", scores, nil, nil, &WorkerRotation{}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1089,7 +1089,7 @@ func TestPickerWhyLeftOutNamesAreCapped(t *testing.T) {
 		{Name: "four agy", Harness: "agy", Model: "thin4", Provider: "google"},
 		{Name: "five agy", Harness: "agy", Model: "thin5", Provider: "google"},
 	}
-	choice, err := chooseFirst(candidates, "simple", scores, nil, nil, nil, &WorkerRotation{}, in)
+	choice, err := chooseFirst(candidates, "simple", scores, nil, nil, &WorkerRotation{}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1142,7 +1142,7 @@ func pickWith(t *testing.T, tasks []PickerTask, prices *PriceBook, names ...stri
 		scores[n] = 51
 	}
 	in := &PickerInput{D: 2.5, Table: BuildPickerTable(tasks, DefaultPickerSettings()), Prices: prices}
-	choice, err := chooseFirst(pickCandidates(names...), "normal", pickScores(scores), nil, nil, nil, &WorkerRotation{}, in)
+	choice, err := chooseFirst(pickCandidates(names...), "normal", pickScores(scores), nil, nil, &WorkerRotation{}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1229,7 +1229,7 @@ func TestPickExhaustedProviderIsNotFirstOrCheaper(t *testing.T) {
 		{Provider: "pb", Windows: []QuotaWindow{{Kind: "weekly", PercentUsed: 50, ResetsAt: 1000 + week/2}}},
 	}}
 	in := &PickerInput{D: 2.5, Table: BuildPickerTable(tasks, DefaultPickerSettings())}
-	order, _, err := WorkerPickOrder(c, "normal", scores, nil, q, nil, &WorkerRotation{}, in)
+	order, _, err := WorkerPickOrder(c, "normal", scores, nil, q, &WorkerRotation{}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1295,7 +1295,7 @@ func TestPickerCeilingRuleReachesThePick(t *testing.T) {
 		set := DefaultPickerSettings()
 		set.CeilingRule = on
 		in := &PickerInput{D: 3.0, Table: BuildPickerTable(tasks, set)}
-		order, _, err := WorkerPickOrder(pickCandidates("strong", "cheap"), "normal", scores, nil, nil, nil, &WorkerRotation{}, in)
+		order, _, err := WorkerPickOrder(pickCandidates("strong", "cheap"), "normal", scores, nil, nil, &WorkerRotation{}, in)
 		if err != nil {
 			t.Fatal(err)
 		}

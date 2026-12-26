@@ -367,11 +367,6 @@ func OnlineWorkerSessions(q DBTX) ([]OnlineWorkerSessionsRow, error) {
 	return New(q).OnlineWorkerSessions(stmtCtx)
 }
 
-// OnlineWorkerCountSessions reads the online worker sessions with a known node.
-func OnlineWorkerCountSessions(q DBTX) ([]OnlineWorkerCountSessionsRow, error) {
-	return New(q).OnlineWorkerCountSessions(stmtCtx)
-}
-
 // JudgedSessions reads every judge result with a positive D, oldest first.
 func JudgedSessions(q DBTX) ([]JudgedSessionsRow, error) { return New(q).JudgedSessions(stmtCtx) }
 

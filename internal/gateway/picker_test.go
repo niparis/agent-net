@@ -562,7 +562,7 @@ func TestPickerCountsAFailedTestStepOnce(t *testing.T) {
 
 // chooseModelTest is the ranker's first pick, for the tests that once read the
 // old chooser's single answer. The gate decides whether it runs.
-func chooseModelTest(candidates []protocol.WorkerModelCandidate, level string, scores []protocol.ModelScore, minimums map[string]float64, quotas *protocol.Quotas, running map[string]int, rotation *protocol.WorkerRotation, pick ...*protocol.PickerInput) (protocol.WorkerModelChoice, error) {
+func chooseModelTest(candidates []protocol.WorkerModelCandidate, level string, scores []protocol.ModelScore, minimums map[string]float64, quotas *protocol.Quotas, rotation *protocol.WorkerRotation, pick ...*protocol.PickerInput) (protocol.WorkerModelChoice, error) {
 	var in *protocol.PickerInput
 	if len(pick) > 0 {
 		in = pick[0]
@@ -570,7 +570,7 @@ func chooseModelTest(candidates []protocol.WorkerModelCandidate, level string, s
 	if in == nil {
 		in = &protocol.PickerInput{D: protocol.PickerD(nil, level), Table: protocol.BuildPickerTable(nil, protocol.DefaultPickerSettings())}
 	}
-	order, _, err := protocol.WorkerPickOrder(candidates, level, scores, minimums, quotas, running, rotation, in)
+	order, _, err := protocol.WorkerPickOrder(candidates, level, scores, minimums, quotas, rotation, in)
 	if err != nil {
 		return protocol.WorkerModelChoice{}, err
 	}

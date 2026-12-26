@@ -23,8 +23,6 @@ type QualityPreviewInputs struct {
 	Floors    protocol.WorkerFloors
 	// Agents is the online roster the burn of the start is read from.
 	Agents []protocol.AgentView
-	// Running counts the online workers by quota provider, per node.
-	Running map[string]map[string]int
 }
 
 // QualityPreviewInputs reads the store values a preview needs.
@@ -46,9 +44,6 @@ func (c *Coordinator) QualityPreviewInputs() (QualityPreviewInputs, error) {
 	if in.Minimums, err = c.store.DifficultyMinimums(); err != nil {
 		return in, err
 	}
-	if in.Running, err = c.store.OnlineWorkerCounts(); err != nil {
-		return in, err
-	}
 	if in.Floors, err = c.store.WorkerFloors(); err != nil {
 		return in, err
 	}
@@ -63,7 +58,7 @@ func (c *Coordinator) QualityPreviewInputs() (QualityPreviewInputs, error) {
 // rotation for the node.
 //
 // The picks are a function of the roster, the scores, the minimums, the
-// quotas, the running counts, the protected providers and the rotation. Their
+// quotas, the protected providers and the rotation. Their
 // values are hashed, and a node whose hash is unchanged since the last call
 // gets the picks of that call. A changed profile, score, quota, rotation or
 // track record changes the hash on the next call, so a stored answer is never
@@ -74,10 +69,6 @@ func (c *Coordinator) QualityPreviewInputs() (QualityPreviewInputs, error) {
 func (c *Coordinator) QualityPreview(in QualityPreviewInputs, node protocol.NodeView, buildCandidates func(node *protocol.NodeView, profiles []protocol.WorkerProfile, providers protocol.WorkerProviders, quotas *protocol.Quotas) ([]protocol.WorkerModelCandidate, error)) (map[string]string, map[string]string, map[string]string, error) {
 	if !node.Online || node.Launch == nil || !*node.Launch {
 		return nil, nil, nil, nil
-	}
-	running := in.Running[node.NodeID]
-	if running == nil {
-		running = map[string]int{}
 	}
 	// The start reads the owner's subscriptions once, with the burn of the
 	// workers that run now, so the preview decides on the same reading.
@@ -95,7 +86,7 @@ func (c *Coordinator) QualityPreview(in QualityPreviewInputs, node protocol.Node
 	// The cell table is read once per call. A level previews at the middle of its
 	// D range. The table revision is part of the key below.
 	table := c.pickerTable()
-	key, keyed := PreviewKey(node.NodeID, in, quotas, running, candidates, table.Revision, rotation, rotationErr)
+	key, keyed := PreviewKey(node.NodeID, in, quotas, candidates, table.Revision, rotation, rotationErr)
 	if keyed {
 		if out, reasons, models, ok := c.previewMemoGet(node.NodeID, key); ok {
 			return out, reasons, models, nil
@@ -115,7 +106,6 @@ func (c *Coordinator) QualityPreview(in QualityPreviewInputs, node protocol.Node
 			Scores:     in.Scores,
 			Minimums:   in.Minimums,
 			Quotas:     quotas,
-			Running:    running,
 			Protected:  in.Protected,
 			Floors:     in.Floors,
 			Facts:      &snapshot,
@@ -138,7 +128,7 @@ func (c *Coordinator) QualityPreview(in QualityPreviewInputs, node protocol.Node
 // PreviewKey hashes everything the picks of one node are computed from. It
 // reports false when an input cannot be hashed, and the caller then computes
 // without the stored answer.
-func PreviewKey(node string, in QualityPreviewInputs, quotas *protocol.Quotas, running map[string]int, candidates []protocol.WorkerModelCandidate, pickerRevision uint64, rotation protocol.WorkerRotation, rotationErr error) ([32]byte, bool) {
+func PreviewKey(node string, in QualityPreviewInputs, quotas *protocol.Quotas, candidates []protocol.WorkerModelCandidate, pickerRevision uint64, rotation protocol.WorkerRotation, rotationErr error) ([32]byte, bool) {
 	if rotationErr != nil {
 		return [32]byte{}, false
 	}
@@ -150,10 +140,9 @@ func PreviewKey(node string, in QualityPreviewInputs, quotas *protocol.Quotas, r
 		Minimums   map[string]float64
 		Floors     protocol.WorkerFloors
 		Quotas     *protocol.Quotas
-		Running    map[string]int
 		Protected  protocol.ProtectedProviders
 		Rotation   protocol.WorkerRotation
-	}{node, candidates, pickerRevision, in.Scores, in.Minimums, in.Floors, quotas, running, in.Protected, rotation})
+	}{node, candidates, pickerRevision, in.Scores, in.Minimums, in.Floors, quotas, in.Protected, rotation})
 	if err != nil {
 		return [32]byte{}, false
 	}
@@ -250,28 +239,6 @@ func (s *Store) OnlineWorkerAgents() ([]protocol.AgentView, error) {
 		a := protocol.AgentView{SessionID: r.ID, NodeID: r.NodeID, Harness: r.Harness, Model: r.Model}
 		a.Worker = &w
 		out = append(out, a)
-	}
-	return out, nil
-}
-
-// OnlineWorkerCounts counts the online workers by node and quota provider. It
-// reads the same sessions as Agents(OnlineOnly) with a worker, without the
-// delegation and charter work a full agent view needs.
-func (s *Store) OnlineWorkerCounts() (map[string]map[string]int, error) {
-	rows, err := dbworkers.OnlineWorkerCountSessions(s.db)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]map[string]int{}
-	for _, r := range rows {
-		var w protocol.WorkerInfo
-		if json.Unmarshal([]byte(r.Worker), &w) != nil {
-			continue
-		}
-		if out[r.NodeID] == nil {
-			out[r.NodeID] = map[string]int{}
-		}
-		out[r.NodeID][protocol.QuotaProviderForStart(r.Harness, r.Model)]++
 	}
 	return out, nil
 }

@@ -57,7 +57,6 @@ func (c *Coordinator) repickContinue(node *protocol.NodeView, a *protocol.Worker
 		Scores:         in.scores,
 		Minimums:       in.minimums,
 		Quotas:         in.quotas,
-		Running:        in.running,
 		Protected:      in.protected,
 		Floors:         in.floors,
 		Auth:           reads.authChecks(),

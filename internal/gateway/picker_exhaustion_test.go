@@ -20,7 +20,7 @@ func TestRankerAndGateAgreeOnAnExhaustedProvider(t *testing.T) {
 	}}}
 	in := &protocol.PickerInput{D: 2.5, Table: protocol.BuildPickerTable(nil, protocol.DefaultPickerSettings())}
 	order, _, err := protocol.WorkerPickOrder([]protocol.WorkerModelCandidate{exhausted, fresh}, "normal",
-		[]protocol.ModelScore{{Match: "opencode-go/deepseek-v4.1-flash", Score: 42.3}}, nil, quotas, nil, &protocol.WorkerRotation{}, in)
+		[]protocol.ModelScore{{Match: "opencode-go/deepseek-v4.1-flash", Score: 42.3}}, nil, quotas, &protocol.WorkerRotation{}, in)
 	if err == nil {
 		t.Fatalf("the ranker chose %q, but the gate refuses it", order[0].Model)
 	}

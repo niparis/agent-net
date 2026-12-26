@@ -17,7 +17,7 @@ import (
 //
 // The first choice of a pick carries the pick's rows (PickRows) and its note,
 // written from the rows.
-func WorkerPickOrder(candidates []WorkerModelCandidate, level string, scores []ModelScore, minimums map[string]float64, quotas *Quotas, running map[string]int, rotation *WorkerRotation, in *PickerInput) ([]WorkerModelChoice, []WorkerLeftOut, error) {
+func WorkerPickOrder(candidates []WorkerModelCandidate, level string, scores []ModelScore, minimums map[string]float64, quotas *Quotas, rotation *WorkerRotation, in *PickerInput) ([]WorkerModelChoice, []WorkerLeftOut, error) {
 	if level == "" {
 		level = "normal"
 	}
@@ -27,7 +27,7 @@ func WorkerPickOrder(candidates []WorkerModelCandidate, level string, scores []M
 	if !in.usable() {
 		return nil, nil, fmt.Errorf("no model qualifies for %s: the picker has no table", level)
 	}
-	order, reason := pickOrderByCells(candidates, level, scores, minimums, quotas, running, rotation, in)
+	order, reason := pickOrderByCells(candidates, level, scores, minimums, quotas, rotation, in)
 	if reason != "" {
 		return nil, nil, fmt.Errorf("no model qualifies for %s: %s", level, reason)
 	}

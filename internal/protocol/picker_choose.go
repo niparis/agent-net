@@ -260,7 +260,7 @@ func FallbackDrawWeight(expected float64) float64 {
 //
 // The second return value is empty when the cell rule picked. Otherwise it is
 // the reason no candidate can be allowed.
-func pickOrderByCells(candidates []WorkerModelCandidate, level string, scores []ModelScore, minimums map[string]float64, quotas *Quotas, running map[string]int, rotation *WorkerRotation, in *PickerInput) ([]WorkerModelChoice, string) {
+func pickOrderByCells(candidates []WorkerModelCandidate, level string, scores []ModelScore, minimums map[string]float64, quotas *Quotas, rotation *WorkerRotation, in *PickerInput) ([]WorkerModelChoice, string) {
 	table, set := in.Table, in.Table.Settings()
 	bucket := table.Bucket(in.D)
 	bucketLo, bucketHi := table.BucketRange(bucket)
@@ -278,9 +278,6 @@ func pickOrderByCells(candidates []WorkerModelCandidate, level string, scores []
 		// The gate owns the refusal. The ranker only keeps a blocked candidate
 		// out of the contest; the pace of the others is the tightest window.
 		room, note, measured, blocked := QuotaRoomForProvider(quotas, provider, c.Model)
-		if measured {
-			room -= float64(5 * float64(running[provider]))
-		}
 		key := PickerModelKey(c.Harness, c.Model)
 		e := &pickerEntry{c: c, key: key, cell: table.Cell(key, bucket), quotaNote: note, room: room, measured: measured, blocked: blocked}
 		e.name = c.Name

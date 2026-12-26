@@ -672,7 +672,6 @@ type ChooseRequest struct {
 	Scores         []protocol.ModelScore
 	Minimums       map[string]float64
 	Quotas         *protocol.Quotas
-	Running        map[string]int
 	Protected      protocol.ProtectedProviders
 	Floors         protocol.WorkerFloors
 	Auth           map[string]authIndex
@@ -690,7 +689,7 @@ func (g *Gateway) Choose(req ChooseRequest) (ChooseResult, error) {
 	out := workers.ChooseRequest{
 		Purpose: req.Purpose, Node: req.Node, Candidates: req.Candidates, Difficulty: req.Difficulty,
 		D: req.D, DifficultyNote: req.DifficultyNote, Scores: req.Scores, Minimums: req.Minimums,
-		Quotas: req.Quotas, Running: req.Running, Protected: req.Protected, Floors: req.Floors,
+		Quotas: req.Quotas, Protected: req.Protected, Floors: req.Floors,
 		Persist: req.Persist, Rotation: req.Rotation, Facts: req.Facts, Prefer: req.Prefer, OwnerNamed: req.OwnerNamed,
 	}
 	if req.Auth != nil {
@@ -727,7 +726,6 @@ type qualityPreviewInputs struct {
 	minimums  map[string]float64
 	floors    protocol.WorkerFloors
 	agents    []protocol.AgentView
-	running   map[string]map[string]int
 }
 
 func (g *Gateway) qualityPreviewInputs() (qualityPreviewInputs, error) {
@@ -738,7 +736,7 @@ func (g *Gateway) qualityPreviewInputs() (qualityPreviewInputs, error) {
 	return qualityPreviewInputs{
 		profiles: in.Profiles, providers: in.Providers, protected: in.Protected,
 		scores: in.Scores, minimums: in.Minimums, floors: in.Floors,
-		agents: in.Agents, running: in.Running,
+		agents: in.Agents,
 	}, nil
 }
 
@@ -746,7 +744,7 @@ func (g *Gateway) qualityPreviewWith(in qualityPreviewInputs, node protocol.Node
 	win := workers.QualityPreviewInputs{
 		Profiles: in.profiles, Providers: in.providers, Protected: in.protected,
 		Scores: in.scores, Minimums: in.minimums, Floors: in.floors,
-		Agents: in.agents, Running: in.running,
+		Agents: in.agents,
 	}
 	build := func(node *protocol.NodeView, profiles []protocol.WorkerProfile, providers protocol.WorkerProviders, quotas *protocol.Quotas) ([]protocol.WorkerModelCandidate, error) {
 		candidates, _, _, err := g.workerModelCandidatesWith(facts, nil, node, profiles, providers, quotas, "")
@@ -754,11 +752,6 @@ func (g *Gateway) qualityPreviewWith(in qualityPreviewInputs, node protocol.Node
 	}
 	picks, reasons, models, err := g.workers().QualityPreview(win, node, build)
 	return picks, reasons, models, wrapWorkersErr(err)
-}
-
-func (s *Store) onlineWorkerCounts() (map[string]map[string]int, error) {
-	out, err := s.workers().OnlineWorkerCounts()
-	return out, wrapWorkersErr(err)
 }
 
 func qualityPaceClause(note string) string   { return workers.QualityPaceClause(note) }

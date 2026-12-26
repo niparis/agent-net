@@ -365,7 +365,7 @@ func (c *Coordinator) Start(ctx context.Context, nodeID string, p protocol.Worke
 	var namedNotes map[string]string
 	if automatic {
 		difficulty := difficultyUsed
-		scores, minimums, running := in.scores, in.minimums, in.running
+		scores, minimums := in.scores, in.minimums
 		if len(in.profiles) == 0 {
 			return none, reject("no registered workers qualify for %s; register a profile for %s, or pass model explicitly", difficulty, difficulty)
 		} else {
@@ -396,7 +396,6 @@ func (c *Coordinator) Start(ctx context.Context, nodeID string, p protocol.Worke
 				Scores:         scores,
 				Minimums:       minimums,
 				Quotas:         quotas,
-				Running:        running,
 				Protected:      protected,
 				Floors:         floors,
 				Auth:           candidateReads.authChecks(),

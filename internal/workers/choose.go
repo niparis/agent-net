@@ -26,7 +26,6 @@ type ChooseRequest struct {
 	Minimums       map[string]float64
 	// Quotas is the one reading for the start: ownerQuotas with burn.
 	Quotas    *protocol.Quotas
-	Running   map[string]int
 	Protected protocol.ProtectedProviders
 	Floors    protocol.WorkerFloors
 	// Auth answers whether one model of a harness is blocked, per harness the
@@ -205,7 +204,7 @@ func (c *Coordinator) Choose(req ChooseRequest) (ChooseResult, error) {
 		}
 		pick := &protocol.PickerInput{D: req.D, DifficultyNote: req.DifficultyNote, Table: c.pickerTable(), Prices: c.store.PriceBook()}
 		var leftOut []protocol.WorkerLeftOut
-		order, leftOut, err = protocol.WorkerPickOrder(candidates, req.Difficulty, req.Scores, req.Minimums, req.Quotas, req.Running, &rotation, pick)
+		order, leftOut, err = protocol.WorkerPickOrder(candidates, req.Difficulty, req.Scores, req.Minimums, req.Quotas, &rotation, pick)
 		if err == nil {
 			resultLeftOut = leftOut
 		}

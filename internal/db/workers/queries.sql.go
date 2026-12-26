@@ -1410,47 +1410,6 @@ func (q *Queries) NoticeBodiesForWorker(ctx context.Context, body string) ([]str
 	return items, nil
 }
 
-const onlineWorkerCountSessions = `-- name: OnlineWorkerCountSessions :many
-SELECT s.node_id, s.harness, s.model, s.worker
-FROM sessions s LEFT JOIN nodes n ON n.id = s.node_id
-WHERE s.archived_at=0 AND n.id IS NOT NULL AND s.online=1 AND s.worker<>'' AND s.harness NOT IN ('bot','owner')
-`
-
-type OnlineWorkerCountSessionsRow struct {
-	NodeID  string
-	Harness string
-	Model   string
-	Worker  string
-}
-
-func (q *Queries) OnlineWorkerCountSessions(ctx context.Context) ([]OnlineWorkerCountSessionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, onlineWorkerCountSessions)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []OnlineWorkerCountSessionsRow
-	for rows.Next() {
-		var i OnlineWorkerCountSessionsRow
-		if err := rows.Scan(
-			&i.NodeID,
-			&i.Harness,
-			&i.Model,
-			&i.Worker,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const onlineWorkerSessions = `-- name: OnlineWorkerSessions :many
 SELECT id, node_id, harness, model, worker FROM sessions
 WHERE archived_at=0 AND online=1 AND worker<>'' AND harness NOT IN ('bot','owner')
