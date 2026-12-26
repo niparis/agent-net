@@ -63,6 +63,94 @@ func TestSessionStopClaudeBackground(t *testing.T) {
 	}
 }
 
+func TestSessionStopClaudeBackgroundClosesHostedHerdrPane(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	herdrBin, logFile := fakeHerdrCloseBin(t, dir)
+	g := startGateway(t, t.TempDir(), "")
+	args := filepath.Join(t.TempDir(), "args")
+	bins := fakeBin(t, "claude")
+	if err := os.WriteFile(bins["claude"], []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > "+shellQuote(args)+"\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	fa := &enterAdapter{fakeAdapter: &fakeAdapter{harness: "claude"}, kind: "bg", job: "abcd1234"}
+	n := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.HarnessPaths = bins; c.Adapters = []Adapter{fa} }})
+	fa.setSessions(protocol.SessionInfo{Harness: "claude", NativeID: "abcd1234-session", Name: "shop", Status: "busy", PID: 1})
+	var id string
+	eventually(t, "session registered", func() bool {
+		for _, s := range n.d.Sessions() {
+			id = s.SessionID
+		}
+		return id != ""
+	})
+	ownSock := filepath.Join(dir, "agent-net-herdr.sock")
+	n.d.herdrOwnMu.Lock()
+	n.d.herdrOwnSocket = ownSock
+	n.d.herdrOwnMu.Unlock()
+	n.d.recordHerdrPane(id, herdrOpenedPane{bin: herdrBin, socket: ownSock, pane: "w1:p7", tab: "w1:t7"})
+
+	if _, err := n.d.sessionStopLocal(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := n.d.hostedPane(id); ok {
+		t.Fatal("hosted herdr pane record was not cleared on claude stop")
+	}
+	raw, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatalf("herdr was not called to close the hosted claude pane: %v", err)
+	}
+	if !strings.Contains(string(raw), "pane close w1:p7") {
+		t.Fatalf("herdr calls did not close pane w1:p7:\n%s", raw)
+	}
+}
+
+func TestSessionStopAgyClosesHostedHerdrPane(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		keyFn   func(id string) string
+		startID string
+	}{
+		{name: "session_id", keyFn: func(id string) string { return id }},
+		{name: "resumed_native", keyFn: func(string) string { return "agy:agy-native" }},
+		{name: "fresh_start_id", keyFn: func(string) string { return "agy:start_agy_1" }, startID: "start_agy_1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			herdrBin, logFile := fakeHerdrCloseBin(t, dir)
+			cmd := exec.Command("sleep", "60")
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+			g := startGateway(t, t.TempDir(), "")
+			n, _, id := enterNode(t, g, "agy", protocol.SessionInfo{NativeID: "agy-native", PID: cmd.Process.Pid}, nil, nil)
+			if tc.startID != "" {
+				n.d.recordStartedSession(protocol.StartedSession{ID: tc.startID, SessionID: id, Harness: "agy", NativeID: "agy-native"})
+			}
+			ownSock := filepath.Join(dir, "agent-net-herdr.sock")
+			n.d.herdrOwnMu.Lock()
+			n.d.herdrOwnSocket = ownSock
+			n.d.herdrOwnMu.Unlock()
+			viewKey := tc.keyFn(id)
+			n.d.recordHerdrPane(viewKey, herdrOpenedPane{bin: herdrBin, socket: ownSock, pane: "w1:p8", tab: "w1:t8"})
+
+			if _, err := n.d.sessionStopLocal(context.Background(), id); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := n.d.hostedPane(viewKey); ok {
+				t.Fatalf("hosted herdr pane record %q was not cleared on agy stop", viewKey)
+			}
+			raw, err := os.ReadFile(logFile)
+			if err != nil {
+				t.Fatalf("herdr was not called to close hosted agy pane %q: %v", viewKey, err)
+			}
+			if !strings.Contains(string(raw), "pane close w1:p8") {
+				t.Fatalf("herdr calls did not close pane w1:p8:\n%s", raw)
+			}
+		})
+	}
+}
+
 func TestSessionStopTerminal(t *testing.T) {
 	for _, h := range []string{"claude", "codex", "pi", "opencode"} {
 		t.Run(h, func(t *testing.T) {

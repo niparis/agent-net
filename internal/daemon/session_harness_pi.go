@@ -130,6 +130,7 @@ func (piSessionHarness) stop(ctx context.Context, d *Daemon, in sessionStopInput
 				d.markOwnerStop(ls, false)
 				return protocol.SessionStopResult{}, fmt.Errorf("herdr could not stop %s: %w", name, err)
 			}
+			d.forgetClosedHerdrPane(bin, h.socket, pane.PaneID)
 			return in.result, nil
 		}
 	}

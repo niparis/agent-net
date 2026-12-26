@@ -96,10 +96,88 @@ func (d *Daemon) stopLocalHarness(ctx context.Context, id string) (protocol.Sess
 		result: protocol.SessionStopResult{Note: "Stopped " + name + ". The conversation is kept."}}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	var res protocol.SessionStopResult
+	var err error
 	if stopper, ok := d.sessionHarness(info.Harness).(sessionStopper); ok {
-		return stopper.stop(ctx, d, in)
+		res, err = stopper.stop(ctx, d, in)
+	} else {
+		res, err = d.stopTerminalResult(ctx, in)
 	}
-	return d.stopTerminalResult(ctx, in)
+	if err != nil {
+		return res, err
+	}
+	panes := d.closeHostedHerdrPane(info.Harness, id, info.NativeID)
+	d.Logf("%s.stop session=%s native=%s panes=%d", firstNonEmpty(info.Harness, "session"), id, info.NativeID, panes)
+	return res, nil
+}
+
+// closeHostedHerdrPane closes any pane agent-net hosts for the session.
+// Panes in the owner's own herdr are never touched (decision 0154).
+func (d *Daemon) closeHostedHerdrPane(harness, sessionID, nativeID string) int {
+	keys := make([]string, 0, 2)
+	if sessionID != "" {
+		keys = append(keys, sessionID)
+	}
+	if harness != "" && nativeID != "" {
+		keys = append(keys, harness+":"+nativeID)
+	}
+	// Fresh agy starts record their hosted pane under "agy:"+startID rather
+	// than the conversation ID (session_harness_agy.go).
+	if harness == "agy" && sessionID != "" {
+		d.mu.Lock()
+		for startID, r := range d.startedSessions {
+			if r.SessionID == sessionID && r.Harness == "agy" && startID != "" {
+				keys = append(keys, "agy:"+startID)
+			}
+		}
+		d.mu.Unlock()
+	}
+	type paneRef struct{ bin, socket, pane string }
+	seenKeys := make(map[string]bool, len(keys))
+	seenPanes := make(map[paneRef]bool, len(keys))
+	prefix := firstNonEmpty(harness, "session")
+	closed := 0
+	for _, viewKey := range keys {
+		if viewKey == "" || seenKeys[viewKey] {
+			continue
+		}
+		seenKeys[viewKey] = true
+		d.herdrOpenMu.Lock()
+		old, ok := d.herdrOpened[viewKey]
+		if ok {
+			delete(d.herdrOpened, viewKey)
+		}
+		d.herdrOpenMu.Unlock()
+		if !ok || old.bin == "" || old.pane == "" || !d.isAgentNetHerdr(old.bin, old.socket) {
+			continue
+		}
+		ref := paneRef{bin: old.bin, socket: old.socket, pane: old.pane}
+		if seenPanes[ref] {
+			continue
+		}
+		seenPanes[ref] = true
+		if _, err := d.herdrRun(old.bin, old.socket, "pane", "close", old.pane); err != nil {
+			d.Logf("%s.stop: could not close hosted pane %s for %s: %v", prefix, old.pane, sessionID, err)
+			continue
+		}
+		closed++
+	}
+	return closed
+}
+
+// forgetClosedHerdrPane removes any record of a hosted pane that a harness or
+// terminal stop already closed, so the common stop path does not close it twice.
+func (d *Daemon) forgetClosedHerdrPane(bin, socket, pane string) {
+	if pane == "" {
+		return
+	}
+	d.herdrOpenMu.Lock()
+	defer d.herdrOpenMu.Unlock()
+	for k, p := range d.herdrOpened {
+		if p.bin == bin && p.socket == socket && p.pane == pane {
+			delete(d.herdrOpened, k)
+		}
+	}
 }
 
 // stopTerminalResult stops a session through the terminal that holds it.
@@ -187,6 +265,7 @@ func (d *Daemon) stopTerminalSession(ctx context.Context, ls *localSession, info
 					if _, err := d.herdrRun(bin, h.socket, "pane", "close", pane.PaneID); err != nil {
 						return fail(err)
 					}
+					d.forgetClosedHerdrPane(bin, h.socket, pane.PaneID)
 					return pid, nil
 				}
 			}
