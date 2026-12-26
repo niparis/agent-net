@@ -206,3 +206,11 @@ func workerProjectCandidates(q Querier, legacy, hasArchive bool) ([]WorkerProjec
 	}
 	return out, rows.Err()
 }
+
+// SetNodeOS records the operating system reported by node id.
+func SetNodeOS(q interface {
+	Exec(string, ...any) (sql.Result, error)
+}, id, osName string) error {
+	_, err := q.Exec(`UPDATE nodes SET os = ? WHERE id = ?`, osName, id)
+	return err
+}

@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,12 +16,7 @@ import (
 // can make a receiver look like a Mac.
 func setGatewayNodeOS(t *testing.T, g *testGateway, nodeID, name string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(g.dir, "gateway.db")+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.Exec(`UPDATE nodes SET os = ? WHERE id = ?`, name, nodeID); err != nil {
+	if err := g.gw.Store().SetNodeOS(nodeID, name); err != nil {
 		t.Fatal(err)
 	}
 }

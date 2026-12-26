@@ -24,6 +24,11 @@ func (s *Store) SetNodeHello(nodeID, hostname, version string) error {
 	return dbnodes.On(s.db).SetNodeVersionSeen(stmtCtx, dbnodes.SetNodeVersionSeenParams{Version: version, SeenAt: s.now().UnixNano(), ID: nodeID})
 }
 
+// SetNodeOS records the operating system reported by a node.
+func (s *Store) SetNodeOS(nodeID, osName string) error {
+	return dbnodes.SetNodeOS(s.db, nodeID, osName)
+}
+
 // SetNodeSeen records the last frame the gateway got from a node, of any kind.
 // It only moves forward, so a late write from an old link cannot make a
 // machine that has already returned look quiet. The write is queued in memory
