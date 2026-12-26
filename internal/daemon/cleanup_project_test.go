@@ -15,48 +15,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func TestCleanupWorktreeMergedRunningAndUnique(t *testing.T) {
-	t.Parallel()
-	project := newRepo(t, "project")
-	state := t.TempDir()
-	dir := filepath.Join(state, "worktrees", "w_old")
-	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/w_old", dir)
-	d := &Daemon{cfg: Config{StateDir: state}, workers: map[string]*worker{}}
-	candidate := cleanupWorktree{ID: "w_old", Project: project, Path: dir, Branch: "agent-net/w_old", EndedAt: time.Now()}
-	d.workers["w_old"] = &worker{id: "w_old"}
-	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatalf("running removed: %v", err)
-	}
-	delete(d.workers, "w_old")
-	if err := os.WriteFile(filepath.Join(dir, "unique"), []byte("x"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, dir, "add", "unique")
-	gitIn(t, dir, "commit", "-q", "-m", "unique")
-	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatalf("unique removed: %v", err)
-	}
-	gitIn(t, project, "merge", "-q", "--ff-only", "agent-net/w_old")
-	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Fatalf("merged remains: %v", err)
-	}
-	if _, err := gitOut(context.Background(), project, "show-ref", "--verify", "refs/heads/agent-net/w_old"); err == nil {
-		t.Fatal("merged branch remains")
-	}
-}
-
 func TestCleanupWorktreeEndTimePersists(t *testing.T) {
 	t.Parallel()
 	st, err := openState(seededStateDir(t))
@@ -91,7 +49,7 @@ func TestCleanupWorktreeObservesLegacy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.close()
-	d := &Daemon{cfg: Config{StateDir: stateDir}, st: st, workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: stateDir, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, st: st, workers: map[string]*worker{}}
 	now := time.Now()
 	if err := d.observeLegacyWorktrees(context.Background(), project, now); err != nil {
 		t.Fatal(err)
@@ -122,7 +80,7 @@ func TestCleanupWorktreeKeepsQueuedBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.close()
-	d := &Daemon{cfg: Config{StateDir: stateDir}, st: st, workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: stateDir, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, st: st, workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: "w_old", Project: project, Path: dir, Branch: "agent-net/w_old", EndedAt: time.Now().Add(-25 * time.Hour)}
 	if _, err := st.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at) VALUES(?,?,?,?,?)`, candidate.ID, candidate.Project, candidate.Path, candidate.Branch, candidate.EndedAt.UnixNano()); err != nil {
 		t.Fatal(err)
@@ -155,7 +113,7 @@ func TestCleanupWorktreeKeepsPersistedRunning(t *testing.T) {
 	if err := st.saveWorker(row); err != nil {
 		t.Fatal(err)
 	}
-	d := &Daemon{cfg: Config{StateDir: stateDir}, st: st, workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: stateDir, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, st: st, workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: row.ID, Project: project, Path: dir, Branch: row.Branch, EndedAt: time.Now().Add(-25 * time.Hour)}
 	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
 		t.Fatal(err)
@@ -187,7 +145,7 @@ func TestCleanupWorktreeRemovesLedger(t *testing.T) {
 	if _, err := st.db.Exec(`UPDATE cleanup_worktrees SET ended_at=? WHERE worker_id=?`, old.UnixNano(), row.ID); err != nil {
 		t.Fatal(err)
 	}
-	d := &Daemon{cfg: Config{StateDir: stateDir}, st: st, workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: stateDir, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, st: st, workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: row.ID, Project: project, Path: dir, Branch: row.Branch, EndedAt: old}
 	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
 		t.Fatal(err)
@@ -195,34 +153,6 @@ func TestCleanupWorktreeRemovesLedger(t *testing.T) {
 	entries, err := st.cleanupWorktrees(project)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("cleanup ledger remains: %+v %v", entries, err)
-	}
-}
-
-func TestCleanupWorktreeKeepsCommitOnlyOnAnotherBranch(t *testing.T) {
-	t.Parallel()
-	project := newRepo(t, "project")
-	stateDir := t.TempDir()
-	dir := filepath.Join(stateDir, "worktrees", "w_other")
-	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/w_other", dir)
-	if err := os.WriteFile(filepath.Join(dir, "change"), []byte("x"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, dir, "add", "change")
-	gitIn(t, dir, "commit", "-q", "-m", "change")
-	gitIn(t, project, "branch", "keep-this", "agent-net/w_other")
-	d := &Daemon{cfg: Config{StateDir: stateDir}, workers: map[string]*worker{}}
-	candidate := cleanupWorktree{ID: "w_other", Project: project, Path: dir, Branch: "agent-net/w_other", EndedAt: time.Now().Add(-25 * time.Hour)}
-	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatalf("unmerged worktree removed: %v", err)
-	}
-	if _, err := gitOut(context.Background(), project, "show-ref", "--verify", "refs/heads/keep-this"); err != nil {
-		t.Fatalf("kept branch missing: %v", err)
 	}
 }
 
@@ -236,7 +166,7 @@ func TestCleanupWorktreeKeepsDifferentCheckedOutBranch(t *testing.T) {
 	}
 	gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/w_changed", dir)
 	gitIn(t, dir, "checkout", "-q", "-b", "different")
-	d := &Daemon{cfg: Config{StateDir: stateDir}, workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: stateDir, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: "w_changed", Project: project, Path: dir, Branch: "agent-net/w_changed", EndedAt: time.Now().Add(-25 * time.Hour)}
 	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
 		t.Fatal(err)
@@ -256,13 +186,13 @@ func TestCleanupWorktreeBranchWhenWorktreeAlreadyGone(t *testing.T) {
 	}
 	gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/w_gone", dir)
 	gitIn(t, project, "worktree", "remove", dir)
-	d := &Daemon{cfg: Config{StateDir: stateDir}, workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: stateDir, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: "w_gone", Project: project, Path: dir, Branch: "agent-net/w_gone", EndedAt: time.Now().Add(-25 * time.Hour)}
 	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gitOut(context.Background(), project, "show-ref", "--verify", "refs/heads/agent-net/w_gone"); err == nil {
-		t.Fatal("merged branch remains")
+	if _, err := gitOut(context.Background(), project, "show-ref", "--verify", "refs/heads/agent-net/w_gone"); err != nil {
+		t.Fatal("worker branch missing")
 	}
 }
 
@@ -290,7 +220,7 @@ func TestCleanupWorktreeForgetsAlreadyRemoved(t *testing.T) {
 	}
 	gitIn(t, project, "worktree", "remove", dir)
 	gitIn(t, project, "branch", "-D", "agent-net/w_removed")
-	d := &Daemon{cfg: Config{StateDir: stateDir}, st: st, workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: stateDir, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, st: st, workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: row.ID, Project: project, Path: dir, Branch: row.Branch, EndedAt: old}
 	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
 		t.Fatal(err)
@@ -306,7 +236,7 @@ func TestCleanupWorktreeForgetsAlreadyRemoved(t *testing.T) {
 func TestCleanupIgnoresDeclaredFolders(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, shortSet, nil)
+	w := startWorkerNode(t, g, shortSet, func(c *Config) { c.testCleanupProcessCWDs = func() ([]string, error) { return nil, nil } })
 	project := newRepo(t, "project")
 	w.register(t, project)
 	if err := os.MkdirAll(filepath.Join(project, ".agent-net"), 0700); err != nil {
@@ -351,35 +281,13 @@ func TestCleanupWorktreeKeepsRecentlyRestarted(t *testing.T) {
 	if err := st.saveWorker(row); err != nil {
 		t.Fatal(err)
 	}
-	d := &Daemon{cfg: Config{StateDir: stateDir}, st: st, workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: stateDir, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, st: st, workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: row.ID, Project: project, Path: dir, Branch: row.Branch, EndedAt: time.Now().Add(-25 * time.Hour)}
 	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("recently ended worktree removed: %v", err)
-	}
-}
-
-func TestCleanupWorktreeRemovesIgnoredBuildFiles(t *testing.T) {
-	t.Parallel()
-	project := newRepo(t, "project")
-	stateDir := t.TempDir()
-	dir := filepath.Join(stateDir, "worktrees", "w_build")
-	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/w_build", dir)
-	if err := os.WriteFile(filepath.Join(dir, "fake-opencode.json"), []byte("build data"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	d := &Daemon{cfg: Config{StateDir: stateDir}, workers: map[string]*worker{}}
-	candidate := cleanupWorktree{ID: "w_build", Project: project, Path: dir, Branch: "agent-net/w_build", EndedAt: time.Now().Add(-25 * time.Hour)}
-	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Fatalf("worktree with ignored build data remains: %v", err)
 	}
 }
 
@@ -392,7 +300,7 @@ func TestCleanupWorktreeKeepsStartingBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/w_base", dir)
-	d := &Daemon{cfg: Config{StateDir: stateDir}, workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: stateDir, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: "w_base", Project: project, Path: dir, Branch: "agent-net/w_base", EndedAt: time.Now().Add(-25 * time.Hour)}
 	d.reserveWorkerBase(candidate.Branch)
 	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
@@ -442,7 +350,7 @@ func TestCleanupWorktreeKeepsBranchCheckedOutElsewhere(t *testing.T) {
 	gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/w_shared", dir)
 	other := filepath.Join(t.TempDir(), "other")
 	gitIn(t, project, "worktree", "add", "-q", "--force", other, "agent-net/w_shared")
-	d := &Daemon{cfg: Config{StateDir: stateDir}, workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: stateDir, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: "w_shared", Project: project, Path: dir, Branch: "agent-net/w_shared", EndedAt: time.Now().Add(-25 * time.Hour)}
 	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
 		t.Fatal(err)
@@ -464,7 +372,7 @@ func TestCleanupWorktreeRemovesClaudeTrust(t *testing.T) {
 	if err := claudetrust.Set(dir); err != nil {
 		t.Fatal(err)
 	}
-	d := &Daemon{cfg: Config{StateDir: stateDir}, workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: stateDir, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: "w_claude", Project: project, Path: dir, Branch: "agent-net/w_claude", Harness: "claude", EndedAt: time.Now().Add(-25 * time.Hour)}
 	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
 		t.Fatal(err)
@@ -478,7 +386,7 @@ func TestCleanupWorktreeRemovesClaudeTrust(t *testing.T) {
 func TestCleanupRegisteredProjectRemovesEndedWorktree(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, shortSet, nil)
+	w := startWorkerNode(t, g, shortSet, func(c *Config) { c.testCleanupProcessCWDs = func() ([]string, error) { return nil, nil } })
 	project := newRepo(t, "project")
 	w.register(t, project)
 	dir := filepath.Join(w.cfg.StateDir, "worktrees", "w_ended")
@@ -494,50 +402,15 @@ func TestCleanupRegisteredProjectRemovesEndedWorktree(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("ended worktree remains: %v", err)
 	}
-	if _, err := gitOut(context.Background(), project, "show-ref", "--verify", "refs/heads/agent-net/w_ended"); err == nil {
-		t.Fatal("merged branch remains")
+	if _, err := gitOut(context.Background(), project, "show-ref", "--verify", "refs/heads/agent-net/w_ended"); err != nil {
+		t.Fatal("worker branch missing")
 	}
 }
 
-func TestCleanupWorktreeUsesConfiguredDefaultBranch(t *testing.T) {
-	t.Parallel()
-	project := newRepo(t, "project")
-	stateDir := t.TempDir()
-	dir := filepath.Join(stateDir, "worktrees", "w_default")
-	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, project, "branch", "trunk")
-	gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/w_default", dir)
-	if err := os.WriteFile(filepath.Join(dir, "change"), []byte("x"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, dir, "add", "change")
-	gitIn(t, dir, "commit", "-q", "-m", "change")
-	gitIn(t, project, "merge", "-q", "--ff-only", "agent-net/w_default")
-	d := &Daemon{cfg: Config{StateDir: stateDir}, workers: map[string]*worker{}}
-	candidate := cleanupWorktree{ID: "w_default", Project: project, Path: dir, Branch: "agent-net/w_default", DefaultBranch: "trunk", EndedAt: time.Now()}
-	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatalf("worktree not merged into default removed: %v", err)
-	}
-	gitIn(t, project, "branch", "-f", "trunk", "agent-net/w_default")
-	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Fatalf("worktree merged into default remains: %v", err)
-	}
-}
-
-// A project that agent-net only saw (a session works there, nobody registered
-// it) still gets its ended worker worktrees cleaned: they are the daemon's own.
 func TestCleanupSeenProjectRemovesEndedWorktree(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, shortSet, nil)
+	w := startWorkerNode(t, g, shortSet, func(c *Config) { c.testCleanupProcessCWDs = func() ([]string, error) { return nil, nil } })
 	project := newRepo(t, "project")
 	helloPi(t, w.node, "p1", project, false)
 	eventually(t, "project seen", func() bool {
@@ -573,7 +446,7 @@ func TestCleanupWorktreeFindsPreviousCustomPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.close()
-	d := &Daemon{cfg: Config{StateDir: state}, st: st, workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: state, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, st: st, workers: map[string]*worker{}}
 	if err = d.observeLegacyWorktrees(context.Background(), project, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -602,116 +475,6 @@ func TestCleanupBranchValidatesRecordedPrefix(t *testing.T) {
 	}
 }
 
-// Merged or closed (stopped) work frees its worktree. Open or unproven work
-// keeps folder and branch whatever its age is.
-func TestCleanupWorktreeDeliveryRules(t *testing.T) {
-	now := time.Unix(1800000000, 0)
-	for _, tc := range []struct {
-		name, state               string
-		age                       time.Duration
-		dirty, merged, wantRemove bool
-	}{
-		{"closed with own work, old", protocol.ChangeStopped, 60 * 24 * time.Hour, false, false, true},
-		{"closed with own work, new", protocol.ChangeStopped, time.Hour, false, false, true},
-		{"open change, old", protocol.ChangeOpen, 60 * 24 * time.Hour, false, false, false},
-		{"no change with own work, old", "", 60 * 24 * time.Hour, false, false, false},
-		{"merged commit on default", protocol.ChangeMerged, time.Hour, false, true, true},
-		{"merged commit absent", protocol.ChangeDone, time.Hour, false, false, false},
-		{"dirty merged", protocol.ChangeMerged, 4 * 24 * time.Hour, true, true, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			project := newRepo(t, "project")
-			stateDir := t.TempDir()
-			dir := filepath.Join(stateDir, "worktrees", "w_rules")
-			if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
-				t.Fatal(err)
-			}
-			gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/w_rules", dir)
-			defaultCommit, err := gitOut(context.Background(), project, "rev-parse", "HEAD")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "unique"), []byte("x"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			gitIn(t, dir, "add", "unique")
-			gitIn(t, dir, "commit", "-q", "-m", "unique")
-			if tc.dirty {
-				if err := os.WriteFile(filepath.Join(dir, "dirty"), []byte("x"), 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			w := cleanupWorktree{ID: "w_rules", Project: project, Path: dir, Branch: "agent-net/w_rules", EndedAt: now.Add(-tc.age), ChangeState: tc.state, ChangeEndedAt: now.Add(-tc.age)}
-			if tc.merged {
-				w.MergedCommit = defaultCommit
-			} else if tc.state == protocol.ChangeDone {
-				w.MergedCommit, err = gitOut(context.Background(), dir, "rev-parse", "HEAD")
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			d := &Daemon{cfg: Config{StateDir: stateDir}, workers: map[string]*worker{}}
-			ctx := context.Background()
-			w.DefaultBranch = cleanupDefaultBranch(ctx, project, w.DefaultBranch)
-			w.RemoteDefaultRef = cleanupFetchDefault(ctx, project, w.DefaultBranch)
-			if err := cleanupPrepareProof(ctx, &w); err != nil {
-				t.Fatal(err)
-			}
-			if err := d.cleanupWorktree(ctx, w, now); err != nil {
-				t.Fatal(err)
-			}
-			_, err = os.Stat(dir)
-			if removed := os.IsNotExist(err); removed != tc.wantRemove {
-				t.Fatalf("removed=%v, error=%v", removed, err)
-			}
-			if branchExists(t, project, w.Branch) == tc.wantRemove {
-				t.Fatalf("branch exists=%v after removed=%v", !tc.wantRemove, tc.wantRemove)
-			}
-		})
-	}
-}
-
-func TestCleanupChangeRejectsOldGateway(t *testing.T) {
-	d := &Daemon{cfg: Config{testGatewayCall: func(context.Context, string, any) (json.RawMessage, bool, error) {
-		return json.RawMessage(`{"changes":[]}`), true, nil
-	}}}
-	w := cleanupWorktree{Branch: "agent-net/w_old"}
-	if err := d.cleanupChange(context.Background(), "project", &w); err == nil {
-		t.Fatal("old gateway accepted as branch lookup")
-	}
-}
-
-func TestCleanupWorktreeSquash(t *testing.T) {
-	project := newRepo(t, "project")
-	state := t.TempDir()
-	dir := filepath.Join(state, "worktrees", "w_squash")
-	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/w_squash", dir)
-	if err := os.WriteFile(filepath.Join(dir, "change"), []byte("change"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, dir, "add", "change")
-	gitIn(t, dir, "commit", "-q", "-m", "change")
-	gitIn(t, project, "merge", "--squash", "agent-net/w_squash")
-	gitIn(t, project, "commit", "-q", "-m", "squash")
-	merged := gitHead(t, project, "HEAD")
-	now := time.Now()
-	d := &Daemon{cfg: Config{StateDir: state}, workers: map[string]*worker{}}
-	row := cleanupWorktree{ID: "w_squash", Project: project, Path: dir, Branch: "agent-net/w_squash", DefaultBranch: "main",
-		EndedAt: now.Add(-4 * 24 * time.Hour), ChangeState: protocol.ChangeDone, ChangeEndedAt: now.Add(-31 * 24 * time.Hour), MergedCommit: merged}
-	if err := d.cleanupWorktree(context.Background(), row, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Fatalf("squash worktree remains: %v", err)
-	}
-	if _, err := gitOut(context.Background(), project, "show-ref", "--verify", "refs/heads/agent-net/w_squash"); err == nil {
-		t.Fatal("squash branch remains")
-	}
-}
-
 func TestCleanupWorktreeStaleInitializingLockRemoved(t *testing.T) {
 	t.Parallel()
 	project := newRepo(t, "project")
@@ -734,7 +497,7 @@ func TestCleanupWorktreeStaleInitializingLockRemoved(t *testing.T) {
 	gitIn(t, project, "merge", "-q", "--ff-only", "agent-net/w_stale_init")
 
 	var logs bytes.Buffer
-	d := &Daemon{cfg: Config{StateDir: state}, log: log.New(&logs, "", 0), workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: state, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, log: log.New(&logs, "", 0), workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: "w_stale_init", Project: project, Path: dir, Branch: "agent-net/w_stale_init", EndedAt: now.Add(-25 * time.Hour)}
 	if err := d.cleanupWorktree(context.Background(), candidate, now); err != nil {
 		t.Fatalf("stale initializing lock cleanup failed: %v", err)
@@ -742,8 +505,8 @@ func TestCleanupWorktreeStaleInitializingLockRemoved(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("worktree directory remains: %v", err)
 	}
-	if _, err := gitOut(context.Background(), project, "show-ref", "--verify", "refs/heads/agent-net/w_stale_init"); err == nil {
-		t.Fatal("merged branch remains")
+	if _, err := gitOut(context.Background(), project, "show-ref", "--verify", "refs/heads/agent-net/w_stale_init"); err != nil {
+		t.Fatal("worker branch missing")
 	}
 	if !strings.Contains(logs.String(), "unlocked_stale=initializing") {
 		t.Fatalf("log does not report unlocked_stale=initializing: %s", logs.String())
@@ -772,7 +535,7 @@ func TestCleanupWorktreeFreshInitializingLockKept(t *testing.T) {
 	gitIn(t, project, "merge", "-q", "--ff-only", "agent-net/w_fresh_init")
 
 	var logs bytes.Buffer
-	d := &Daemon{cfg: Config{StateDir: state}, log: log.New(&logs, "", 0), workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: state, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, log: log.New(&logs, "", 0), workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: "w_fresh_init", Project: project, Path: dir, Branch: "agent-net/w_fresh_init", EndedAt: now.Add(-25 * time.Hour)}
 	if err := d.cleanupWorktree(context.Background(), candidate, now); err == nil {
 		t.Fatal("expected error on fresh locked worktree, got nil")
@@ -807,7 +570,7 @@ func TestCleanupWorktreeOtherLockReasonKept(t *testing.T) {
 	gitIn(t, project, "merge", "-q", "--ff-only", "agent-net/w_other_lock")
 
 	var logs bytes.Buffer
-	d := &Daemon{cfg: Config{StateDir: state}, log: log.New(&logs, "", 0), workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: state, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, log: log.New(&logs, "", 0), workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: "w_other_lock", Project: project, Path: dir, Branch: "agent-net/w_other_lock", EndedAt: now.Add(-25 * time.Hour)}
 	if err := d.cleanupWorktree(context.Background(), candidate, now); err == nil {
 		t.Fatal("expected error on worktree locked with other reason, got nil")
@@ -845,7 +608,7 @@ func TestCleanupWorktreeDirtyLockedKept(t *testing.T) {
 	}
 
 	var logs bytes.Buffer
-	d := &Daemon{cfg: Config{StateDir: state}, log: log.New(&logs, "", 0), workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: state, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, log: log.New(&logs, "", 0), workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: "w_dirty_locked", Project: project, Path: dir, Branch: "agent-net/w_dirty_locked", EndedAt: now.Add(-25 * time.Hour)}
 	if err := d.cleanupWorktree(context.Background(), candidate, now); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -978,8 +741,9 @@ func TestCleanupWorktreeErrorRateLimited(t *testing.T) {
 	var logs bytes.Buffer
 	d := &Daemon{
 		cfg: Config{
-			NodeID:   nodeID,
-			StateDir: state,
+			NodeID:                 nodeID,
+			StateDir:               state,
+			testCleanupProcessCWDs: func() ([]string, error) { return nil, nil },
 			testGatewayCall: func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
 				if typ == "query.projects" {
 					return rawProjects, true, nil
@@ -1022,149 +786,4 @@ func TestCleanupWorktreeErrorRateLimited(t *testing.T) {
 	if !strings.Contains(out3, `worker.worktree_cleanup path="`+dir+`" error=`) {
 		t.Fatalf("pass 3 expected error log for worktree after 24h: %s", out3)
 	}
-}
-
-func TestCleanupStoppedChangeFreesBranch(t *testing.T) {
-	project := newRepo(t, "project")
-	state := t.TempDir()
-	dir := filepath.Join(state, "worktrees", "w_stopped")
-	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/w_stopped", dir)
-	cleanupCommit(t, dir, "unique", "unique work")
-	d := &Daemon{cfg: Config{StateDir: state}, workers: map[string]*worker{}}
-	now := time.Now()
-	candidate := cleanupWorktree{ID: "w_stopped", Project: project, Path: dir, Branch: "agent-net/w_stopped", EndedAt: now, ChangeState: protocol.ChangeStopped, ChangeEndedAt: now}
-	if err := d.cleanupWorktree(context.Background(), candidate, now); err != nil {
-		t.Fatal(err)
-	}
-	cleanupGone(t, dir, "agent-net/w_stopped", project)
-}
-
-func TestCleanupMergedBranchImmediately(t *testing.T) {
-	for _, tc := range []struct {
-		name, state string
-		missing     bool
-	}{
-		{"merged worktree", protocol.ChangeMerged, false},
-		{"done worktree already removed", protocol.ChangeDone, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			project := newRepo(t, "project")
-			stateDir := seededStateDir(t)
-			dir := filepath.Join(stateDir, "worktrees", "w_merged")
-			if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
-				t.Fatal(err)
-			}
-			gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/w_merged", dir)
-			if tc.missing {
-				gitIn(t, project, "worktree", "remove", dir)
-			}
-			st, err := openState(stateDir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer st.close()
-			now := time.Now()
-			w := cleanupWorktree{ID: "w_merged", Project: project, Path: dir, Branch: "agent-net/w_merged", EndedAt: now.Add(-time.Hour), ChangeState: tc.state, ChangeEndedAt: now, MergedCommit: gitOutT(t, project, "rev-parse", "HEAD")}
-			if _, err := st.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at) VALUES(?,?,?,?,?)`, w.ID, w.Project, w.Path, w.Branch, w.EndedAt.UnixNano()); err != nil {
-				t.Fatal(err)
-			}
-			d := &Daemon{cfg: Config{StateDir: stateDir}, st: st, workers: map[string]*worker{}}
-			if err := d.cleanupWorktree(context.Background(), w, now); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := os.Stat(dir); !os.IsNotExist(err) {
-				t.Fatalf("worktree remains: %v", err)
-			}
-			if _, err := gitOut(context.Background(), project, "show-ref", "--verify", "refs/heads/"+w.Branch); err == nil {
-				t.Fatal("merged branch remains")
-			}
-			rows, err := st.cleanupWorktrees(project)
-			if err != nil || len(rows) != 0 {
-				t.Fatalf("cleanup row remains: %+v %v", rows, err)
-			}
-		})
-	}
-}
-
-// closedFixture adds a worker worktree with one commit, so a test can say
-// where else that commit lives.
-func closedFixture(t *testing.T, id string) (project, state, dir string, d *Daemon) {
-	t.Helper()
-	project = newRepo(t, "project")
-	state = t.TempDir()
-	dir = cleanupAddWorktree(t, project, state, id)
-	cleanupCommit(t, dir, "unique", "unique work")
-	d = &Daemon{cfg: Config{StateDir: state}, workers: map[string]*worker{}}
-	return project, state, dir, d
-}
-
-func branchExists(t *testing.T, project, branch string) bool {
-	t.Helper()
-	_, err := gitOut(context.Background(), project, "show-ref", "--verify", "refs/heads/"+branch)
-	return err == nil
-}
-
-// A change closed as superseded, whose work the default branch already holds,
-// is freed like a merged one. Its branch goes with it.
-func TestCleanupClosedChangeInDefaultBranchFreedAtOnce(t *testing.T) {
-	t.Parallel()
-	project, _, dir, d := closedFixture(t, "w_closedmain")
-	gitIn(t, project, "merge", "-q", "--ff-only", "agent-net/w_closedmain")
-	now := time.Now()
-	w := cleanupWorktree{ID: "w_closedmain", Project: project, Path: dir, Branch: "agent-net/w_closedmain", EndedAt: now.Add(-time.Hour), ChangeState: protocol.ChangeStopped, ChangeEndedAt: now.Add(-time.Hour)}
-	if err := d.cleanupWorktree(context.Background(), w, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Fatalf("closed worktree in main remains: %v", err)
-	}
-	if branchExists(t, project, w.Branch) {
-		t.Fatal("closed branch in main remains")
-	}
-}
-
-// A closed change whose branch is in main keeps a dirty worktree and a running
-// worker's worktree.
-func TestCleanupClosedChangeInDefaultBranchKeepsDirtyAndRunning(t *testing.T) {
-	t.Parallel()
-	project, _, dir, d := closedFixture(t, "w_closedkeep")
-	gitIn(t, project, "merge", "-q", "--ff-only", "agent-net/w_closedkeep")
-	now := time.Now()
-	w := cleanupWorktree{ID: "w_closedkeep", Project: project, Path: dir, Branch: "agent-net/w_closedkeep", EndedAt: now.Add(-time.Hour), ChangeState: protocol.ChangeStopped, ChangeEndedAt: now.Add(-time.Hour)}
-	d.workers[w.ID] = &worker{id: w.ID}
-	if err := d.cleanupWorktree(context.Background(), w, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatalf("running worker's worktree removed: %v", err)
-	}
-	delete(d.workers, w.ID)
-	if err := os.WriteFile(filepath.Join(dir, "unsaved"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.cleanupWorktree(context.Background(), w, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatalf("dirty worktree removed: %v", err)
-	}
-	if !branchExists(t, project, w.Branch) {
-		t.Fatal("branch deleted with unsaved work")
-	}
-}
-
-// A closed (stopped) change frees its worktree and branch even when no other
-// branch holds its commits.
-func TestCleanupClosedChangeWithOwnWorkFreed(t *testing.T) {
-	t.Parallel()
-	project, _, dir, d := closedFixture(t, "w_closedown")
-	now := time.Now()
-	w := cleanupWorktree{ID: "w_closedown", Project: project, Path: dir, Branch: "agent-net/w_closedown", EndedAt: now, ChangeState: protocol.ChangeStopped, ChangeEndedAt: now}
-	if err := d.cleanupWorktree(context.Background(), w, now); err != nil {
-		t.Fatal(err)
-	}
-	cleanupGone(t, dir, w.Branch, project)
 }

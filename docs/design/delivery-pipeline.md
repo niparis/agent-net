@@ -227,7 +227,7 @@ A worker's branch lives in the project repository on the worker's machine, and w
 
 ### Merges in a mirror worktree
 
-The orchestrator's merge worktree is a worktree of agent-net's own mirror (a bare repository only the daemon writes), so worker-writable config is not read for checkout, merge or push. The change branch is fetched from the worker repository by name. The merge check therefore works on commit hashes, not on worktrees: the change's head must be present where the merge runs, and the merge must keep it (fast-forward or merge commit). The same rule keeps cleanup working. Cleanup removes a worker's worktree and branch only when the branch head is reachable from the default branch, so a squash merge would leave the branch forever, and a change closed without merge keeps its branch, as today.
+The orchestrator's merge worktree is a worktree of agent-net's own mirror (a bare repository only the daemon writes), so worker-writable config is not read for checkout, merge or push. The change branch is fetched from the worker repository by name. The merge check therefore works on commit hashes, not on worktrees: the change's head must be present where the merge runs, and the merge must keep it (fast-forward or merge commit). Cleanup removes an ended worker's clean worktree and keeps its branch, regardless of the change state.
 
 ### The default-branch watcher
 

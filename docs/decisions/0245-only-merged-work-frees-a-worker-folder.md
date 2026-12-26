@@ -62,3 +62,16 @@ is merged or closed, and nothing else.
    broken index stays.
 4. **Unproven branches are unchanged.** A folder with no change at all is still
    freed only when its branch is on the default branch.
+
+## Amendment (2026-12-26)
+
+An ended worker often has an open change or no change. Keeping its clean
+folder filled the disk even though the branch held all its commits. Cleanup
+now removes a clean managed worktree after the worker ends, without checking
+the change or default branch. It keeps the worker branch. A message can
+recreate the worktree on that branch, and a continue starts from it.
+
+Tracked changes and all untracked files, including ignored files, keep the
+folder. So do live workers, sessions and processes using it. A broken index
+that prevents a cleanliness check keeps the folder. The existing cleanup
+schedule and worktree locks remain.

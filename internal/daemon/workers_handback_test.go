@@ -92,7 +92,7 @@ func TestWorkerWorktreeHandbackAndNotice(t *testing.T) {
 	}
 	for _, want := range []string{"status: done", "worker: " + res.SessionID + " (opencode, fake/m1), project shop on " + w.cfg.Hostname,
 		"run time: ", "tokens: 1200 in, 340 out", "cost: 0.0123", "worktree: " + res.Worktree + " (branch " + res.Branch + ")",
-		"changes (git diff --stat):", "work.txt | 2 ++", protocol.ReportMarker, "finished the task in " + cwd} {
+		"a message from you starts it again while its branch exists", "changes (git diff --stat):", "work.txt | 2 ++", protocol.ReportMarker, "finished the task in " + cwd} {
 		if !strings.Contains(n.Body, want) {
 			t.Errorf("notice lacks %q:\n%s", want, n.Body)
 		}

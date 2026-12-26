@@ -119,11 +119,10 @@ type Config struct {
 	testMCPTerminate time.Duration
 	// testQueuedTaskTimeout shortens the queued task relay deadline in tests.
 	testQueuedTaskTimeout time.Duration
-	// testCleanupFetch replaces cleanupFetchDefault in cleanupProjects, so a
-	// test can hold the fetch and check that cleanup holds no locks.
-	testCleanupFetch func(ctx context.Context, dir, defaultBranch string) string
 	// testCleanupNow replaces time.Now in cleanupProjects.
 	testCleanupNow func() time.Time
+	// testCleanupProcessCWDs limits process inspection to test processes.
+	testCleanupProcessCWDs func() ([]string, error)
 	// testHerdrClientAttached replaces the herdr window check of agy mode
 	// discovery, so a test needs no herdr socket.
 	testHerdrClientAttached func(socket string) (attached, known bool)
@@ -610,9 +609,6 @@ type Daemon struct {
 	reconcileMissing    missingFolders  // projects whose folder the reconcile loop found gone
 	cleanupMissing      missingFolders  // projects whose folder the cleanup loop found gone
 	cleanupWorktreeLogs map[worktreeErrKey]time.Time
-	// cleanupProofCache keeps the merged-elsewhere proof between cleanup
-	// passes, so a pass with nothing changed forks no cherry or merge-tree.
-	cleanupProofCache cleanupProofCache
 
 	// shownHost is the name the gateway lists for this machine (the owner's
 	// display name, decision 0015). Empty until the gateway said.

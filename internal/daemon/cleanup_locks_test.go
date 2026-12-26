@@ -53,7 +53,7 @@ func TestCleanupWorktreeGitRunsOutsideTheWorkerLocks(t *testing.T) {
 	}
 	gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/w_slowgit", dir)
 	started, hold := slowGitOnWorktreeList(t)
-	d := &Daemon{cfg: Config{StateDir: stateDir}, workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{StateDir: stateDir, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: "w_slowgit", Project: project, Path: dir, Branch: "agent-net/w_slowgit", EndedAt: time.Now().Add(-25 * time.Hour)}
 	done := make(chan error, 1)
 	go func() { done <- d.cleanupWorktree(context.Background(), candidate, time.Now()) }()

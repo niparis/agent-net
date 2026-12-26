@@ -39,9 +39,8 @@ func TestRemoveWorkerFolderWithUnreadableDirectory(t *testing.T) {
 	}
 }
 
-// git gives up on a worktree with such a directory, so the merged worker's
-// folder would stay for ever.
-func TestCleanupRemovesMergedWorktreeWithUnreadableDirectory(t *testing.T) {
+// Untracked content is kept even when its directory is unreadable.
+func TestCleanupKeepsUntrackedUnreadableDirectory(t *testing.T) {
 	f := newEndedFixture(t)
 	dir := f.endWorker("w_ro", "opencode")
 	writeFile(t, dir, ".gitignore", []byte("tmp/\n"))
@@ -53,5 +52,5 @@ func TestCleanupRemovesMergedWorktreeWithUnreadableDirectory(t *testing.T) {
 	lockedTree(t, filepath.Join(dir, "tmp"))
 	t.Cleanup(func() { _ = removeWorkerFolder(dir) })
 	f.clean()
-	cleanupGone(t, dir, "agent-net/w_ro", f.repo)
+	cleanupKept(t, dir, "agent-net/w_ro", f.repo)
 }

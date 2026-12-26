@@ -524,7 +524,7 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 	}
 	note := "the worker ended after its hand-back; a message from you starts it again"
 	if worktree != "" {
-		note += " while its worktree and branch exist"
+		note += " while its branch exists"
 	} else {
 		note += fmt.Sprintf(" until %s after it started", d.workerSettings("").MaxAge)
 	}
