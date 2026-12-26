@@ -1211,3 +1211,84 @@ func TestAgyMarkReplacesNamesTheConversationItTookOver(t *testing.T) {
 		t.Fatalf("a conversation that took nothing over replaces %q", current[1].Replaces)
 	}
 }
+
+func TestAgyArgsMatchesAntigravity(t *testing.T) {
+	cases := []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"agy"}, true},
+		{[]string{"/Users/test/.local/bin/agy", "-i", "hi"}, true},
+		{[]string{"antigravity"}, true},
+		{[]string{"/opt/antigravity/antigravity", "-i", "hi"}, true},
+		{[]string{"node", "/path/to/agy"}, true},
+		{[]string{"nodejs", "/path/to/antigravity"}, true},
+		{[]string{"sh", "-c", "antigravity"}, false},
+		{[]string{"antigravity-helper"}, false},
+		{nil, false},
+	}
+	for _, tc := range cases {
+		if got := agyArgs(tc.args); got != tc.want {
+			t.Errorf("agyArgs(%q) = %v, want %v", tc.args, got, tc.want)
+		}
+	}
+}
+
+func TestAgyAncestorFindsAntigravity(t *testing.T) {
+	oldArgs, oldParent := processArgs, processParentPID
+	t.Cleanup(func() {
+		processArgs, processParentPID = oldArgs, oldParent
+	})
+	args := map[int][]string{
+		16354: {"agent-net", "hook", "antigravity", "SessionStart"},
+		16343: {"antigravity", "-i", "hi"},
+		16340: {"sh"},
+		16334: {"-zsh"},
+		1586:  {"herdr"},
+	}
+	parents := map[int]int{
+		16354: 16343,
+		16343: 16340,
+		16340: 16334,
+		16334: 1586,
+		1586:  1,
+	}
+	processArgs = func(pid int) []string { return args[pid] }
+	processParentPID = func(pid int) (int, error) {
+		if p, ok := parents[pid]; ok {
+			return p, nil
+		}
+		return 1, nil
+	}
+	if got := agyAncestor(16354); got != 16343 {
+		t.Fatalf("agyAncestor(16354) = %d, want 16343", got)
+	}
+}
+
+func TestAgyProcessFallbackMatchesAntigravityKernelName(t *testing.T) {
+	sleepBin, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("sleep not found")
+	}
+	link := filepath.Join(t.TempDir(), "antigravity")
+	if err := os.Symlink(sleepBin, link); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(link, "60")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	if got := osProcessName(cmd.Process.Pid); got != "antigravity" {
+		t.Skipf("OS reported kernel name %q instead of antigravity", got)
+	}
+	oldArgs := processArgs
+	processArgs = func(int) []string { return nil }
+	t.Cleanup(func() { processArgs = oldArgs })
+	if !agyProcess(cmd.Process.Pid) {
+		t.Fatalf("agyProcess(%d) = false for kernel name %q, want true", cmd.Process.Pid, osProcessName(cmd.Process.Pid))
+	}
+}

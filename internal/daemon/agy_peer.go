@@ -254,13 +254,20 @@ func agyEventLive(e antigravityEvent) bool {
 	return agyMainLive(e.PID, e.ProcessStart)
 }
 
+// agyBinaryName reports whether path's base name is an Antigravity CLI binary.
+// On macOS the running process is named "antigravity".
+func agyBinaryName(path string) bool {
+	base := filepath.Base(path)
+	return base == "agy" || base == "antigravity"
+}
+
 func agyProcess(pid int) bool {
 	if args := processArgs(pid); len(args) > 0 {
 		return agyArgs(args)
 	}
 	// Fall back to the kernel process name when kern.procargs2/cmdline is
 	// unavailable (for example sysctl refusal on macOS).
-	return filepath.Base(osProcessName(pid)) == "agy"
+	return agyBinaryName(osProcessName(pid))
 }
 
 // agyArgs says whether a command line is agy's.
@@ -268,11 +275,11 @@ func agyArgs(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
-	if filepath.Base(args[0]) == "agy" {
+	if agyBinaryName(args[0]) {
 		return true
 	}
 	// agy may be launched by node with its script as argv[1].
-	return len(args) > 1 && (filepath.Base(args[0]) == "node" || filepath.Base(args[0]) == "nodejs") && filepath.Base(args[1]) == "agy"
+	return len(args) > 1 && (filepath.Base(args[0]) == "node" || filepath.Base(args[0]) == "nodejs") && agyBinaryName(args[1])
 }
 func agyAncestor(pid int) int {
 	for p, depth := pid, 0; p > 1 && depth < 64; depth++ {
