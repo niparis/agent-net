@@ -1073,7 +1073,8 @@ func (d *Daemon) logMCPHello(raw json.RawMessage, err error) {
 // process per thread, as a child of the shared app server, and tells it nothing
 // about the thread. The shim learns the thread from the _meta of its first tool
 // call (set by Codex, not by the model) and says hello again with it
-// (decision 0012, C3). Two checks:
+// (decision 0012, C3). In its first hello it can only name the start that
+// launched the thread, with start_ref (decision 0249). Two checks:
 //
 //   - the parent process is the app server that this daemon is connected to.
 //     The daemon reads that process ID from the control socket (the kernel
@@ -1081,7 +1082,10 @@ func (d *Daemon) logMCPHello(raw json.RawMessage, err error) {
 //   - the thread, if named, is one this daemon discovered.
 //
 // A hello with no thread is allowed after the first check; it can only make
-// calls that need no session.
+// calls that need no session. A known start_ref matches it to the start's
+// session, but does not bind it: every tool call names its thread, and a bound
+// first connection would put the charter in the instructions, which stay fixed
+// for the thread's life.
 func (lc *localConn) helloCodexMCP(p helloParams, pid int) (any, error) {
 	d := lc.d
 	deadline := time.NewTimer(5 * time.Second)
@@ -1097,7 +1101,13 @@ func (lc *localConn) helloCodexMCP(p helloParams, pid int) (any, error) {
 		lc.client = "mcp"
 		lc.peerPID = pid
 		lc.mu.Unlock()
-		return map[string]any{"node_id": d.cfg.NodeID, "version": d.helloVersion()}, nil
+		ls, thread, reason := d.matchCodexStart(p.StartRef, deadline.C, tick.C)
+		d.logCodexHello(p, pid, thread, reason)
+		if ls == nil {
+			return map[string]any{"node_id": d.cfg.NodeID, "version": d.helloVersion()}, nil
+		}
+		d.noteMCPHello(thread)
+		return d.mcpHelloResult(ls, "codex", p.Version), nil
 	}
 	// A new thread may call a tool before the discovery loop has processed
 	// thread/started or the gateway has registered it. Ask the loop to list
@@ -1128,7 +1138,7 @@ func (lc *localConn) helloCodexMCP(p helloParams, pid int) (any, error) {
 	lc.peerPID = pid
 	lc.mu.Unlock()
 	d.noteMCPHello(p.NativeID)
-	d.Logf("mcp hello: codex thread %s pid %d runs agent-net %s, daemon runs %s", p.NativeID, pid, firstNonEmpty(p.Version, "(unknown version)"), d.helloVersion())
+	d.logCodexHello(p, pid, p.NativeID, "")
 	return d.mcpHelloResult(ls, "codex", p.Version), nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -45,6 +46,15 @@ type codexAdapter struct {
 	// turns is the active turn of each thread, from turn/started to
 	// turn/completed. turn/steer needs it (decision 0180).
 	turns map[string]string
+	// launches holds the threads of start and resume answers that no listing
+	// begun after the answer has covered. launchSeq counts them.
+	launches  map[string]codexLaunch
+	launchSeq uint64
+}
+
+type codexLaunch struct {
+	thread codexThread
+	seq    uint64
 }
 
 // codexThread is what the adapter keeps of one open thread.
@@ -60,7 +70,7 @@ func newCodexAdapter(d *Daemon) *codexAdapter {
 		interval = 5 * time.Second
 	}
 	return &codexAdapter{d: d, interval: interval, retry: min(interval, 3*time.Second),
-		threads: map[string]codexThread{}, kick: make(chan struct{}, 1)}
+		threads: map[string]codexThread{}, launches: map[string]codexLaunch{}, kick: make(chan struct{}, 1)}
 }
 
 func (a *codexAdapter) Harness() string { return "codex" }
@@ -106,6 +116,7 @@ func (a *codexAdapter) loop(ctx context.Context) {
 		rpc.close()
 		a.mu.Lock()
 		a.rpc, a.threads, a.turns = nil, map[string]codexThread{}, nil
+		clear(a.launches)
 		a.mu.Unlock()
 		a.d.SetSessions("codex", nil)
 		if ctx.Err() == nil {
@@ -356,6 +367,9 @@ func (a *codexAdapter) refresh(ctx context.Context, rpc *codexRPC) error {
 		a.d.SetSessions("codex", nil)
 		return nil
 	}
+	a.mu.Lock()
+	listed := a.launchSeq // the launches this listing covers
+	a.mu.Unlock()
 	ids, err := codexLoadedThreads(ctx, rpc)
 	if err != nil {
 		return err
@@ -383,41 +397,20 @@ func (a *codexAdapter) refresh(ctx context.Context, rpc *codexRPC) error {
 		if !tr.livePeer() {
 			continue
 		}
-		t := tr.Thread
-		src := codexSource(t.Source)
-		th := codexThread{ID: id, Cwd: t.Cwd, Status: "idle", Mode: protocol.ModeUnknown}
-		if t.Name != nil {
-			// The thread name is a title for the TASK column, not the
-			// session's network name (decision 0024).
-			th.Name = protocol.CleanModel(*t.Name)
-		}
-		if t.Model != nil {
-			th.Model = protocol.CleanModel(*t.Model)
-		}
-		switch t.Status.Type {
-		case "active":
-			th.Status = "busy"
-			th.Wait = codexWait(t.Status.ActiveFlags)
-		case "systemError":
-			th.Status = "unknown"
-		}
-		// The daemon cannot see whether a window is still attached to a thread
-		// from the terminal or the IDE, so it does not say foreground. Threads
-		// that a program drives are background.
-		if src == "exec" || src == "appServer" || src == "custom" {
-			th.Mode = protocol.ModeBackground
-		}
-		if t.Path != nil && *t.Path != "" {
-			th.Path = *t.Path
-			if fi, err := os.Stat(th.Path); err == nil {
-				th.Activity = fi.ModTime().Unix()
-			}
-		}
+		th := codexThreadFrom(tr)
+		th.ID = id
 		threads[id] = th
 	}
 	a.d.setCodexHerdrModes(threads)
 	a.mu.Lock()
-	a.threads = threads
+	for id, l := range a.launches {
+		if l.seq <= listed {
+			delete(a.launches, id) // the listing is newer than the answer
+		} else if _, ok := threads[id]; !ok {
+			threads[id] = l.thread // answered while this listing ran
+		}
+	}
+	a.threads = maps.Clone(threads) // launched adds to a.threads
 	a.mu.Unlock()
 	keys := make([]string, 0, len(threads))
 	for id := range threads {
@@ -432,6 +425,72 @@ func (a *codexAdapter) refresh(ctx context.Context, rpc *codexRPC) error {
 	}
 	a.d.SetSessions("codex", infos)
 	return nil
+}
+
+// codexThreadFrom is what the adapter keeps of a thread the app server
+// described, in a thread/read answer or in the answer of a start or resume.
+func codexThreadFrom(tr codexThreadRead) codexThread {
+	t := tr.Thread
+	src := codexSource(t.Source)
+	th := codexThread{ID: t.ID, Cwd: t.Cwd, Status: "idle", Mode: protocol.ModeUnknown}
+	if t.Name != nil {
+		// The thread name is a title for the TASK column, not the
+		// session's network name (decision 0024).
+		th.Name = protocol.CleanModel(*t.Name)
+	}
+	if t.Model != nil {
+		th.Model = protocol.CleanModel(*t.Model)
+	}
+	switch t.Status.Type {
+	case "active":
+		th.Status = "busy"
+		th.Wait = codexWait(t.Status.ActiveFlags)
+	case "systemError":
+		th.Status = "unknown"
+	}
+	// The daemon cannot see whether a window is still attached to a thread
+	// from the terminal or the IDE, so it does not say foreground. Threads
+	// that a program drives are background.
+	if src == "exec" || src == "appServer" || src == "custom" {
+		th.Mode = protocol.ModeBackground
+	}
+	if t.Path != nil && *t.Path != "" {
+		th.Path = *t.Path
+		if fi, err := os.Stat(th.Path); err == nil {
+			th.Activity = fi.ModTime().Unix()
+		}
+	}
+	return th
+}
+
+// launched adds the thread of a start or resume answer, so the next listing
+// registers it even when that listing began before the answer.
+func (a *codexAdapter) launched(th codexThread) {
+	a.mu.Lock()
+	a.launchSeq++
+	a.launches[th.ID] = codexLaunch{thread: th, seq: a.launchSeq}
+	a.threads[th.ID] = th
+	a.mu.Unlock()
+	select {
+	case a.kick <- struct{}{}:
+	default:
+	}
+}
+
+// awaitLink waits until the adapter is connected to the shared app server.
+func (a *codexAdapter) awaitLink(ctx context.Context) (*codexRPC, error) {
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if rpc := a.client(); rpc != nil {
+			return rpc, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 // serverPID is the process of the shared app server that this adapter is

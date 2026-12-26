@@ -86,6 +86,8 @@ func (d *Daemon) prepareOwnerCodexOnWithRefresh(ctx context.Context, r protocol.
 	if err = d.reservePendingStartAgent(ctx, r); err != nil {
 		return r, err
 	}
+	answered := d.codexStarts.open(r.ID)
+	defer answered("")
 	params := map[string]any{"cwd": r.Path}
 	// Developer instructions outrank every later user turn and stay fixed for
 	// the life of the thread, so they hold no charter: a charter edit would
@@ -130,6 +132,7 @@ func (d *Daemon) prepareOwnerCodexOnWithRefresh(ctx context.Context, r protocol.
 	if refresh && out.Thread.ID != r.NativeID {
 		return r, errors.New("Codex resumed a different thread")
 	}
+	answered(out.Thread.ID)
 	if refresh && instructions != "" {
 		// Resume on an already loaded thread ignores instruction overrides.
 		// Append the fresh block to the conversation without ending its viewer.
@@ -155,6 +158,7 @@ func (d *Daemon) prepareOwnerCodexOnWithRefresh(ctx context.Context, r protocol.
 	if resume {
 		d.liftOpenCodeStop("codex", r.NativeID)
 	}
+	d.codexLaunched(raw, r.NativeID, r.Path)
 	if r.SessionID, err = d.awaitSessionID(ctx, "codex", r.NativeID); err != nil {
 		return r, err
 	}
@@ -189,6 +193,8 @@ func (d *Daemon) codexOwnerRolePolicy(ctx context.Context, r protocol.StartedSes
 		if codexConfigDefinesAgentNet(codexHome(d.cfg)) {
 			servers["agent-net"] = map[string]any{"enabled": false}
 		}
+		config["mcp_servers"] = servers
+	} else if servers := d.codexLaunchEnv(r.ID); servers != nil {
 		config["mcp_servers"] = servers
 	}
 	return config

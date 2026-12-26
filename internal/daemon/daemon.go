@@ -570,6 +570,7 @@ type Daemon struct {
 	// the CTO, guarded by cto.mu. codexCTOSeen says discovery listed it.
 	codexCTOThreadID string
 	codexCTOSeen     atomic.Bool
+	codexStarts      codexStarts
 	layoutMu         sync.Mutex
 	layoutCache      *protocol.MachineLayout
 	layoutTime       time.Time

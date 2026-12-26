@@ -1,7 +1,7 @@
 # 0249 - Sessions announce themselves; the daemon never searches
 
 Date: 2026-12-26
-Status: Accepted. Shared registration path and Antigravity (`agy`) are moved. Other harnesses follow in later slices.
+Status: Accepted. Shared registration path, Antigravity (`agy`) and Codex are moved. Other harnesses follow in later slices.
 
 ## Problem
 
@@ -14,7 +14,9 @@ When agent-net started an Antigravity session, the daemon tried to discover the 
 - **No daemon search.** The daemon waits for that registration instead of scanning processes, folders, or conversation history.
 - **Antigravity moved first.** `internal/daemon/agy_discover.go`, its `agy_starts` lookup table, and the resume process scan (`agyByConversation` / `seedResumedAgy`) are deleted. On a resume, the daemon already knows the conversation ID, so `start_ref` in MCP `hello` registers the resumed process as idle. On a start, if MCP connects without a conversation ID, the daemon records the MCP peer's agy ancestor PID so a hook from that exact process still claims the start even if its hook env lost `AGENT_NET_START_ID`.
 - **Accurate timeout errors.** The misleading folder-trust hint is removed from the agy start timeout. The error states whether MCP connected without a conversation ID or never registered at all.
-- **Other harnesses follow later.** Claude, Codex, OpenCode, and Pi start discovery stay unchanged until their own slices.
+- **Codex moved.** Codex does not give its MCP process the thread ID at start. It gives it only on `tools/call`. The answer of `thread/start` or `thread/resume` names the thread, so the daemon registers that thread and no longer waits for a listing to find it, for owner and role sessions and for the CTO. The thread's config puts `AGENT_NET_START_ID` in the environment of its `agent-net mcp --codex`, which matches the first hello to the start. A start does not depend on that hello: a resume of a loaded thread starts no new MCP process, and the owner may have no agent-net server in Codex's config. Workers already took the ID from the answer of their private app server and run no agent-net MCP server.
+- **The Codex listing stays.** The daemon still lists the shared app server's threads. That is how a Codex window the owner opens by hand becomes a session, and how status is read. No start or resume waits for it.
+- **Other harnesses follow later.** Claude, OpenCode, and Pi start discovery stay unchanged until their own slices.
 
 ## Gap
 

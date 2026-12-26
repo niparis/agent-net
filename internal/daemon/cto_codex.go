@@ -165,19 +165,11 @@ func (d *Daemon) codexCTOThread(ctx context.Context) (thread string, fresh bool,
 		d.releaseCTOThread(old)
 	}
 	d.Logf("cto.start harness=codex")
-	// The adapter delivers to and reports only the threads it has listed.
-	ticker := time.NewTicker(25 * time.Millisecond)
-	defer ticker.Stop()
-	for !a.isThread(thread) {
-		select {
-		case a.kick <- struct{}{}:
-		default:
-		}
-		select {
-		case <-ctx.Done():
-			return "", false, fmt.Errorf("the Codex app server did not list the CTO thread: %w", ctx.Err())
-		case <-ticker.C:
-		}
+	// The answer names the thread. The adapter delivers to it once it is
+	// connected.
+	d.codexLaunched(raw, thread, dir)
+	if _, err := a.awaitLink(ctx); err != nil {
+		return "", false, fmt.Errorf("agent-net is not connected to the Codex app server: %w", err)
 	}
 	return thread, fresh, nil
 }

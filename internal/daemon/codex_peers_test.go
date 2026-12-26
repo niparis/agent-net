@@ -57,6 +57,8 @@ type fakeThread struct {
 	// Flags are the activeFlags of an active thread, for example
 	// "waitingOnApproval".
 	Flags []string
+	// unlisted keeps the thread out of thread/loaded/list.
+	unlisted bool
 }
 
 type fakeSteer struct {
@@ -103,6 +105,10 @@ type fakeShared struct {
 	extraRoots int
 	// unsubscribed and resumed hold the thread IDs of those calls, in order.
 	unsubscribed, resumed, injected []string
+	// unlisted keeps the threads of thread/start out of thread/loaded/list.
+	unlisted bool
+	// beforeStartReply runs before thread/start is answered.
+	beforeStartReply func()
 }
 
 func startFakeShared(t *testing.T) *fakeShared {
@@ -339,15 +345,21 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 			id := protocol.NewID("thread")
 			var params map[string]any
 			json.Unmarshal(m.Params, &params)
-			f.threads[id] = &fakeThread{ID: id, Cwd: p.Cwd, Model: p.Model, Status: "idle", Source: "appServer", DeveloperInstructions: p.DevInstr, Params: params}
+			f.threads[id] = &fakeThread{ID: id, Cwd: p.Cwd, Model: p.Model, Status: "idle", Source: "appServer", DeveloperInstructions: p.DevInstr, Params: params, unlisted: f.unlisted}
+			before := f.beforeStartReply
 			f.mu.Unlock()
+			if before != nil {
+				before()
+			}
 			reply(map[string]any{"thread": map[string]any{"id": id}, "model": firstNonEmpty(p.Model, "fake-model")}, "")
 			f.notify("thread/started")
 			continue
 		case "thread/loaded/list":
 			ids := []string{}
-			for id := range f.threads {
-				ids = append(ids, id)
+			for id, th := range f.threads {
+				if !th.unlisted {
+					ids = append(ids, id)
+				}
 			}
 			f.mu.Unlock()
 			reply(map[string]any{"data": ids, "nextCursor": nil}, "")

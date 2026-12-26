@@ -181,9 +181,11 @@ func codexConfigDefinesAgentNet(home string) bool {
 	}
 	for _, l := range strings.Split(string(b), "\n") {
 		l = strings.TrimSpace(l)
-		if strings.HasPrefix(l, "[mcp_servers.agent-net") || strings.HasPrefix(l, `[mcp_servers."agent-net"`) ||
-			strings.HasPrefix(l, "[mcp_servers.'agent-net'") {
-			return true
+		for _, name := range []string{"agent-net", `"agent-net"`, "'agent-net'"} {
+			// The table itself or one of its subtables, not a longer name.
+			if strings.HasPrefix(l, "[mcp_servers."+name+"]") || strings.HasPrefix(l, "[mcp_servers."+name+".") {
+				return true
+			}
 		}
 	}
 	return false
