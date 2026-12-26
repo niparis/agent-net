@@ -71,7 +71,7 @@ now removes a clean managed worktree after the worker ends, without checking
 the change or default branch. It keeps the worker branch. A message can
 recreate the worktree on that branch, and a continue starts from it.
 
-Tracked changes and all untracked files, including ignored files, keep the
-folder. So do live workers, sessions and processes using it. A broken index
+Tracked changes and non-ignored untracked files keep the folder. Ignored
+files are removed with the folder. So do live workers, sessions and processes using it. A broken index
 that prevents a cleanliness check keeps the folder. The existing cleanup
 schedule and worktree locks remain.

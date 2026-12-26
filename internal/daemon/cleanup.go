@@ -468,13 +468,13 @@ func (d *Daemon) cleanupProcessCWDs() ([]string, error) {
 	return out, nil
 }
 
-// cleanupHoldsWork treats every untracked file, including ignored files, as work.
+// cleanupHoldsWork keeps tracked changes and non-ignored untracked files.
 func cleanupHoldsWork(ctx context.Context, dir string) (bool, error) {
 	tracked, err := gitOut(ctx, dir, "status", "--porcelain=v1", "--untracked-files=no")
 	if err != nil || tracked != "" {
 		return tracked != "", err
 	}
-	others, err := gitOut(ctx, dir, "ls-files", "--others", "-z")
+	others, err := gitOut(ctx, dir, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil || others != "" {
 		return others != "", err
 	}

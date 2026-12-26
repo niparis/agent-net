@@ -34,7 +34,7 @@ func TestCleanupEndedRetainsBranch(t *testing.T) {
 }
 
 func TestCleanupKeepsDirtyAndLiveWorktrees(t *testing.T) {
-	for _, kind := range []string{"untracked", "ignored", "tracked", "live", "process", "process-check-error"} {
+	for _, kind := range []string{"untracked", "tracked", "live", "process", "process-check-error"} {
 		t.Run(kind, func(t *testing.T) {
 			repo := newRepo(t, "shop")
 			root := t.TempDir()
@@ -42,15 +42,6 @@ func TestCleanupKeepsDirtyAndLiveWorktrees(t *testing.T) {
 			d := &Daemon{cfg: Config{StateDir: root, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, workers: map[string]*worker{}}
 			switch kind {
 			case "untracked":
-				if err := os.WriteFile(filepath.Join(dir, "extra"), []byte("work"), 0600); err != nil {
-					t.Fatal(err)
-				}
-			case "ignored":
-				if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("extra\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
-				gitIn(t, dir, "add", ".gitignore")
-				gitIn(t, dir, "commit", "-qm", "ignore")
 				if err := os.WriteFile(filepath.Join(dir, "extra"), []byte("work"), 0600); err != nil {
 					t.Fatal(err)
 				}
@@ -104,5 +95,35 @@ func TestCleanupKeepsFolderUsedByProcess(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("process worktree removed: %v", err)
+	}
+}
+
+func TestCleanupRemovesIgnoredBuildOutputs(t *testing.T) {
+	repo := newRepo(t, "shop")
+	root := t.TempDir()
+	dir := cleanupAddWorktree(t, repo, root, "w_build")
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".godot/\nbuild-bin\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "add", ".gitignore")
+	gitIn(t, dir, "commit", "-qm", "ignore build output")
+	head := gitOutT(t, dir, "rev-parse", "HEAD")
+	if err := os.MkdirAll(filepath.Join(dir, ".godot"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".godot/cache", "build-bin"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("generated"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := &Daemon{cfg: Config{StateDir: root, testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }}, workers: map[string]*worker{}}
+	if err := d.cleanupWorktree(context.Background(), cleanupCandidate("w_build", repo, dir), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("worktree remains: %v", err)
+	}
+	if got := gitOutT(t, repo, "rev-parse", "agent-net/w_build"); got != head {
+		t.Fatalf("branch head %s, want %s", got, head)
 	}
 }

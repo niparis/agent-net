@@ -1394,7 +1394,7 @@ only decides which allowed profiles rotate. It cannot bypass protected
 providers, worker floors or quota exclusions, and an explicit model request
 does not use it.
 
-Worker cleanup removes only clean managed worktrees after the worker has ended. It keeps the worker branch and every committed change, regardless of delivery state. It keeps a folder with tracked changes or any untracked files, including ignored files. It also keeps folders used by running workers, live sessions, processes whose working directory is inside the folder, queued branches, starts in progress, owner worktrees and branches checked out elsewhere. If git cannot prove the folder clean, such as with a broken index, cleanup leaves it in place. Cleanup logs the bytes removed.
+Worker cleanup removes only clean managed worktrees after the worker has ended. It keeps the worker branch and every committed change, regardless of delivery state. It keeps a folder with tracked changes or non-ignored untracked files. Ignored files are removed with the folder. It also keeps folders used by running workers, live sessions, processes whose working directory is inside the folder, queued branches, starts in progress, owner worktrees and branches checked out elsewhere. If git cannot prove the folder clean, such as with a broken index, cleanup leaves it in place. Cleanup logs the bytes removed.
 
 ### Shared MCP server owner actions
 
