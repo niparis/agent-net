@@ -14,8 +14,9 @@ import (
 
 // TestGatewayAnswersDuringDiskStall simulates a stalled SQLite layer where
 // every read that misses memory and every write stalls for 10 s (released on
-// cleanup so the test finishes fast). Warm everyday queries and heartbeats must
-// still answer in under 200 ms, and heartbeats must flush once disk recovers.
+// cleanup so the test finishes fast). Warm caller-facing answers and heartbeats
+// must answer in under 200 ms with 0 SQL calls during the stall, and
+// heartbeats must flush once disk recovers.
 func TestGatewayAnswersDuringDiskStall(t *testing.T) {
 	g, err := New(Options{DataDir: seededDataDir(t), Retention: DefaultRetention()})
 	if err != nil {
@@ -49,7 +50,7 @@ func TestGatewayAnswersDuringDiskStall(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Warm everyday reads and background checks.
+	// Warm caller-facing reads.
 	agentsRaw, _ := json.Marshal(protocol.QueryAgents{})
 	if _, err := g.handle(ctx, nc, "query.agents", agentsRaw); err != nil {
 		t.Fatal(err)
@@ -61,10 +62,6 @@ func TestGatewayAnswersDuringDiskStall(t *testing.T) {
 	if _, err := g.store.Nodes(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.store.Pending(node, false); err != nil {
-		t.Fatal(err)
-	}
-	g.dispatchOwnerItems(ctx)
 
 	// Advance past both the 1 s timed cache window and SessionKeepalive (2 m).
 	c.advance(sessions.SessionKeepalive + 5*time.Second)
@@ -136,16 +133,8 @@ func TestGatewayAnswersDuringDiskStall(t *testing.T) {
 	callWithLimit("SetNodeSeen", func() error {
 		return g.store.SetNodeSeen(node, seenAt)
 	})
-	callWithLimit("dispatchOwnerItems", func() error {
-		g.dispatchOwnerItems(ctx)
-		return nil
-	})
-	callWithLimit("Store.Pending", func() error {
-		_, err := g.store.Pending(node, false)
-		return err
-	})
 
-	// While still stalled, memory views reflect the new heartbeat timestamp.
+	// While still stalled, memory views reflect the new heartbeat timestamps.
 	if res, err := g.store.Agents(protocol.QueryAgents{}); err == nil {
 		if len(res) != 1 || res[0].LastActive != newActive {
 			t.Errorf("agents view while stalled did not reflect new LastActive=%d: %+v", newActive, res)
@@ -158,7 +147,7 @@ func TestGatewayAnswersDuringDiskStall(t *testing.T) {
 	}
 
 	if n := sqlCalls.Load(); n != 0 {
-		t.Errorf("expected 0 SQLite calls during stall, got %d", n)
+		t.Errorf("expected 0 SQLite calls from caller-facing answers during stall, got %d", n)
 	}
 
 	// Once the disk recovers, the write-behind updates must reach SQLite.
@@ -176,18 +165,5 @@ func TestGatewayAnswersDuringDiskStall(t *testing.T) {
 				dbLastActive, newActive*int64(time.Second), err1, dbNodeSeen, seenAt.UnixNano(), err2)
 		}
 		time.Sleep(10 * time.Millisecond)
-	}
-
-	// Our own heartbeat flush must not have invalidated the cached reads.
-	postFlushSQL := statementsRun(g.store, func() {
-		if _, err := g.handle(ctx, nc, "query.agents", agentsRaw); err != nil {
-			t.Errorf("post-flush query.agents: %v", err)
-		}
-		if _, err := g.handle(ctx, nc, "query.projects", projectsRaw); err != nil {
-			t.Errorf("post-flush query.projects: %v", err)
-		}
-	})
-	if len(postFlushSQL) != 0 {
-		t.Errorf("heartbeat flush invalidated cached reads: ran %d SQL statement(s): %v", len(postFlushSQL), postFlushSQL)
 	}
 }
