@@ -74,14 +74,32 @@ func TestCursorWorkerOSSandboxPolicy(t *testing.T) {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	dirs, err := cursorStateDirs()
-	if err != nil {
-		t.Fatalf("cursorStateDirs: %v", err)
+	xdg := filepath.Join(home, ".config")
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	linuxCfg := filepath.Join(xdg, "cursor")
+	if err := os.MkdirAll(linuxCfg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	appSupport := filepath.Join(home, "Library", "Application Support", "cursor")
+	if err := os.MkdirAll(appSupport, 0o700); err != nil {
+		t.Fatal(err)
 	}
 	wantDot := resolved(filepath.Join(home, ".cursor"))
-	if !slices.Contains(dirs, wantDot) {
-		t.Errorf("cursorStateDirs = %v, want %q", dirs, wantDot)
+
+	linuxDirs, err := cursorStateDirsFor("linux")
+	if err != nil {
+		t.Fatalf("cursorStateDirsFor(linux): %v", err)
+	}
+	if want := []string{wantDot, resolved(linuxCfg)}; !slices.Equal(linuxDirs, want) {
+		t.Errorf("cursorStateDirsFor(linux) = %v, want %v", linuxDirs, want)
+	}
+
+	darwinDirs, err := cursorStateDirsFor("darwin")
+	if err != nil {
+		t.Fatalf("cursorStateDirsFor(darwin): %v", err)
+	}
+	if want := []string{wantDot}; !slices.Equal(darwinDirs, want) {
+		t.Errorf("cursorStateDirsFor(darwin) = %v, want %v (must not bind Application Support/cursor)", darwinDirs, want)
 	}
 }
 

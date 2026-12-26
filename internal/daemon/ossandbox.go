@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -402,15 +403,26 @@ func agyStateDirs() ([]string, error) {
 
 // cursorStateDirs are the folders cursor-agent writes while it runs, bound
 // writable for a cursor worker in the wrapper. ~/.cursor holds its login state,
-// cli-config.json and chat history. ~/.config/cursor is bound only when it
-// exists: bubblewrap cannot bind a missing folder.
+// cli-config.json and chat history. On Linux, ~/.config/cursor (or
+// $XDG_CONFIG_HOME/cursor) is bound only when it exists: bubblewrap cannot bind
+// a missing folder. On macOS, ~/Library/Application Support/cursor is never
+// bound because on case-insensitive APFS it is the Cursor IDE's own folder.
 func cursorStateDirs() ([]string, error) {
-	dot := filepath.Join(home(), ".cursor")
+	return cursorStateDirsFor(runtime.GOOS)
+}
+
+func cursorStateDirsFor(goos string) ([]string, error) {
+	h := home()
+	dot := filepath.Join(h, ".cursor")
 	if err := os.MkdirAll(dot, 0o700); err != nil {
 		return nil, err
 	}
 	dirs := []string{resolved(dot)}
-	if cfg, err := os.UserConfigDir(); err == nil {
+	if goos == "linux" {
+		cfg := os.Getenv("XDG_CONFIG_HOME")
+		if !filepath.IsAbs(cfg) {
+			cfg = filepath.Join(h, ".config")
+		}
 		if login := filepath.Join(cfg, "cursor"); isDir(login) {
 			dirs = append(dirs, resolved(login))
 		}
