@@ -105,6 +105,7 @@ These files record how the project was planned and built. They are kept for cont
 - [0236](decisions/0236-agy-first-prompt-is-a-recorded-message.md): the first message of an agy start is recorded as a delivered agent-net message, under an ID the prompt names, so the session can reply to it. The CTO takes replies only.
 - [0237](decisions/0237-remove-the-ninety-percent-block.md): the worker picker no longer blocks a provider for a window over 90 percent used; the pace room orders it, and only a used-up window blocks. Removes the `block90` gate step and policy column.
 - [0238](decisions/0238-alibaba-quota-from-bl.md): the daemon reads the Alibaba token plan from `bl usage token-plan --output json` in the same quota loop and replaces quota-axi's `alibaba` entry, which fails with `bl_usage_malformed_json`. Every other provider stays on quota-axi.
+- [0248](decisions/0248-pace-room-is-elapsed-less-used.md): a provider's pace room is the share of its window passed less the share used; running workers take nothing off it.
 - [0023](decisions/0023-model-lists-for-every-harness.md): model lists for every harness, loose names resolved for all of them, recent success ranking, and the start gap counting only starts that ran.
 - [0024](decisions/0024-session-names.md): a session's name is its project name, duplicates get ` 2`/` 3`, workers are `<project> worker <n>`, and a harness title goes to TASK.
 - [0032](decisions/0032-enter-enters-the-session.md): Enter opens the selected session (like `e`); the read-only conversation view is removed.

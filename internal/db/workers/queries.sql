@@ -156,11 +156,6 @@ INSERT INTO quota_blocks (node_id, provider, window_id, resets_at, at, window_se
 SELECT id, node_id, harness, model, worker FROM sessions
 WHERE archived_at=0 AND online=1 AND worker<>'' AND harness NOT IN ('bot','owner');
 
--- name: OnlineWorkerCountSessions :many
-SELECT s.node_id, s.harness, s.model, s.worker
-FROM sessions s LEFT JOIN nodes n ON n.id = s.node_id
-WHERE s.archived_at=0 AND n.id IS NOT NULL AND s.online=1 AND s.worker<>'' AND s.harness NOT IN ('bot','owner');
-
 -- name: JudgedSessions :many
 SELECT session_id, d FROM worker_assessments WHERE d > 0 ORDER BY started_at, assessed_at;
 

@@ -33,7 +33,7 @@ func TestPickRowsRecordThePaceBumpThatChangedTheWinner(t *testing.T) {
 	c[0].Provider, c[1].Provider = "pa", "pb"
 	q := &Quotas{GeneratedAt: 1000, Providers: []QuotaProvider{quotaWeekly("pa", 70), quotaWeekly("pb", 30)}}
 	in := &PickerInput{D: 2.5, Table: BuildPickerTable(tasks, DefaultPickerSettings())}
-	choice, err := chooseFirst(c, "normal", pickScores(map[string]float64{"a": 50, "b": 50}), nil, q, nil, &WorkerRotation{}, in)
+	choice, err := chooseFirst(c, "normal", pickScores(map[string]float64{"a": 50, "b": 50}), nil, q, &WorkerRotation{}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestPickRowsRecordAnExplorationPickAndItsShares(t *testing.T) {
 	rotation := &WorkerRotation{}
 	var rows []PickCandidate
 	for i := 0; i < 20 && rows == nil; i++ {
-		choice, err := chooseFirst(c, "normal", scores, nil, q, nil, rotation, in)
+		choice, err := chooseFirst(c, "normal", scores, nil, q, rotation, in)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -137,7 +137,7 @@ func TestPickNoteIsWrittenFromThePickRows(t *testing.T) {
 	for _, fx := range pickFixtures() {
 		rotation := &WorkerRotation{}
 		for i := 1; i <= fx.picks; i++ {
-			order, _, err := WorkerPickOrder(fx.candidates, fx.level, fx.scores, nil, fx.quotas, nil, rotation, fx.in)
+			order, _, err := WorkerPickOrder(fx.candidates, fx.level, fx.scores, nil, fx.quotas, rotation, fx.in)
 			if err != nil {
 				t.Fatalf("%s pick %d: %v", fx.name, i, err)
 			}

@@ -113,7 +113,7 @@ func pickFixtureDump(t testing.TB) string {
 		level := fx.level
 		rotation := &WorkerRotation{}
 		for i := 1; i <= fx.picks; i++ {
-			order, leftOut, err := WorkerPickOrder(fx.candidates, level, fx.scores, nil, fx.quotas, nil, rotation, fx.in)
+			order, leftOut, err := WorkerPickOrder(fx.candidates, level, fx.scores, nil, fx.quotas, rotation, fx.in)
 			if err != nil {
 				t.Fatalf("%s pick %d: %v", fx.name, i, err)
 			}

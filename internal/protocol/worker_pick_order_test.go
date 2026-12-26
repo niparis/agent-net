@@ -13,11 +13,11 @@ func TestWorkerPickOrderAgreesWithTheChooserAndKeepsBlockedInTheList(t *testing.
 	scores := []ModelScore{{Match: "gpt-6.1-terra", Score: 51}, {Match: "deepseek/deepseek-v4.1-flash", Score: 45}, {Match: "opencode-go/deepseek-v4.1-flash", Score: 45}}
 	quotas := &Quotas{Providers: []QuotaProvider{{Provider: "opencode-go", Windows: []QuotaWindow{{Kind: "monthly", Exhausted: true}}}}}
 	in := &PickerInput{D: 3.75, Table: BuildPickerTable(nil, DefaultPickerSettings())}
-	want, err := chooseFirst(candidates, "hard", scores, nil, quotas, nil, &WorkerRotation{}, in)
+	want, err := chooseFirst(candidates, "hard", scores, nil, quotas, &WorkerRotation{}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _, err := WorkerPickOrder(candidates, "hard", scores, nil, quotas, nil, &WorkerRotation{}, in)
+	got, _, err := WorkerPickOrder(candidates, "hard", scores, nil, quotas, &WorkerRotation{}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,11 +46,11 @@ func TestWorkerPickOrderListsEveryCellCandidate(t *testing.T) {
 	}
 	scores := []ModelScore{{Match: "A", Score: 51}, {Match: "B", Score: 39}}
 	in := &PickerInput{D: 2.5, Table: BuildPickerTable(shrinkFixture(), DefaultPickerSettings())}
-	want, err := chooseFirst(candidates, "normal", scores, nil, nil, nil, &WorkerRotation{}, in)
+	want, err := chooseFirst(candidates, "normal", scores, nil, nil, &WorkerRotation{}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _, err := WorkerPickOrder(candidates, "normal", scores, nil, nil, nil, &WorkerRotation{}, in)
+	got, _, err := WorkerPickOrder(candidates, "normal", scores, nil, nil, &WorkerRotation{}, in)
 	if err != nil {
 		t.Fatal(err)
 	}

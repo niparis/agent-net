@@ -18,10 +18,6 @@ func refQualityPreview(g *Gateway, in qualityPreviewInputs, node protocol.NodeVi
 	if !node.Online || node.Launch == nil || !*node.Launch {
 		return nil, nil, nil, nil
 	}
-	running := in.running[node.NodeID]
-	if running == nil {
-		running = map[string]int{}
-	}
 	quotas := g.withQuotaBurn(g.ownerQuotas(node.NodeID), in.agents)
 	candidates, _, _, err := g.workerModelCandidatesWith(&candidateFacts{}, nil, &node, in.profiles, in.providers, quotas, "")
 	if err != nil {
@@ -40,7 +36,7 @@ func refQualityPreview(g *Gateway, in qualityPreviewInputs, node protocol.NodeVi
 		chosen, err := g.Choose(ChooseRequest{
 			Purpose: model.PurposePreview, Node: &node, Candidates: candidates, Difficulty: level,
 			D: protocol.PickerD(nil, level), Scores: in.scores, Minimums: in.minimums, Quotas: quotas,
-			Running: running, Protected: in.protected, Floors: in.floors, Facts: &snapshot, Rotation: &rotation,
+			Protected: in.protected, Floors: in.floors, Facts: &snapshot, Rotation: &rotation,
 		})
 		if err == nil {
 			out[level] = qualityModelFamily(chosen.Choice.Model)

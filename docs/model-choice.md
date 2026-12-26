@@ -183,9 +183,7 @@ Modifiers move candidates. They never remove one.
 - **Pace.** Each quota window has a pace: the share of the window that has
   passed, against the share used. A provider behind pace has room. The cost
   rule divides its expected cost by e for each 20 points of room, between 0.1
-  and 4 times. A provider ahead of pace costs more on paper. Each worker
-  already running on a provider takes 5 points off its room, so a burst of
-  starts spreads out.
+  and 4 times. A provider ahead of pace costs more on paper.
 - **Protected last.** Providers you protect go to the end of the list. They run
   only when no other candidate can run now. The note says they were saved for
   your orchestrator.

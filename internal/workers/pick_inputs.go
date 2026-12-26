@@ -15,8 +15,6 @@ type pickerInputs struct {
 	floors    protocol.WorkerFloors
 	scores    []protocol.ModelScore
 	agents    []protocol.AgentView
-	// running counts the online workers by quota provider on the node.
-	running map[string]int
 	// quotas is the owner's reading with the burn of the running workers.
 	quotas *protocol.Quotas
 	// onlyHarness keeps the roster to the harness the caller named; empty is
@@ -50,12 +48,6 @@ func (c *Coordinator) pickInputs(node *protocol.NodeView, onlyHarness string) (p
 	}
 	if in.agents, err = c.store.deps.Agents(protocol.QueryAgents{OnlineOnly: true}); err != nil {
 		return in, err
-	}
-	in.running = map[string]int{}
-	for _, a := range in.agents {
-		if a.NodeID == node.NodeID && a.Worker != nil {
-			in.running[protocol.QuotaProviderForStart(a.Harness, a.Model)]++
-		}
 	}
 	in.quotas = c.WithQuotaBurn(c.ownerQuotas(node.NodeID), in.agents)
 	return in, nil

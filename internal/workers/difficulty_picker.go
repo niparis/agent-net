@@ -51,7 +51,6 @@ func (c *Coordinator) PickDifficultyJudge(nodeID string, req protocol.Difficulty
 		Scores:     in.scores,
 		Minimums:   in.minimums,
 		Quotas:     in.quotas,
-		Running:    in.running,
 		Protected:  in.protected,
 		Floors:     in.floors,
 	})

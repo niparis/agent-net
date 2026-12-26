@@ -135,7 +135,6 @@ func TestQualityPreviewMemoAndFormatting(t *testing.T) {
 			{Name: "sol", Harness: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 		},
 		Providers: protocol.WorkerProviders{Providers: []string{"codex"}},
-		Running:   map[string]map[string]int{},
 	}
 	node := protocol.NodeView{NodeID: "n1", Hostname: "box", Online: true, Launch: boolPtr(true), Harnesses: []protocol.HarnessInfo{{Name: "codex", SignedIn: "yes"}}}
 	build := func(*protocol.NodeView, []protocol.WorkerProfile, protocol.WorkerProviders, *protocol.Quotas) ([]protocol.WorkerModelCandidate, error) {

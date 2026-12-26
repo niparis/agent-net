@@ -8,7 +8,7 @@ import (
 
 // chooseFirst is the ranker's first pick. A test that has no table gets an
 // empty one at the level's middle D.
-func chooseFirst(candidates []WorkerModelCandidate, level string, scores []ModelScore, minimums map[string]float64, quotas *Quotas, running map[string]int, rotation *WorkerRotation, pick ...*PickerInput) (WorkerModelChoice, error) {
+func chooseFirst(candidates []WorkerModelCandidate, level string, scores []ModelScore, minimums map[string]float64, quotas *Quotas, rotation *WorkerRotation, pick ...*PickerInput) (WorkerModelChoice, error) {
 	var in *PickerInput
 	if len(pick) > 0 {
 		in = pick[0]
@@ -16,7 +16,7 @@ func chooseFirst(candidates []WorkerModelCandidate, level string, scores []Model
 	if in == nil {
 		in = &PickerInput{D: PickerD(nil, level), Table: BuildPickerTable(nil, DefaultPickerSettings())}
 	}
-	order, _, err := WorkerPickOrder(candidates, level, scores, minimums, quotas, running, rotation, in)
+	order, _, err := WorkerPickOrder(candidates, level, scores, minimums, quotas, rotation, in)
 	if err != nil {
 		return WorkerModelChoice{}, err
 	}
@@ -120,7 +120,7 @@ func TestQuotaRefusalAgyPerFamily(t *testing.T) {
 // A start with no candidate the cell rule allows names the level and says why.
 func TestWorkerNoEligibleModelExplainsFix(t *testing.T) {
 	c := []WorkerModelCandidate{{Name: "unknown", Harness: "pi", Model: "unscored"}}
-	_, err := chooseFirst(c, "normal", nil, nil, nil, nil, nil)
+	_, err := chooseFirst(c, "normal", nil, nil, nil, nil)
 	if err == nil {
 		t.Fatal("an unscored model was picked")
 	}

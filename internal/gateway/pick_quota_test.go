@@ -3,6 +3,7 @@ package gateway
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -224,5 +225,46 @@ func BenchmarkRecordPick(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// Pace room is the plain figure: the share of the window that has passed less
+// the share used. A worker that already runs on a provider takes nothing off
+// it. The 2026-12-26 pick read a Codex week 3 percent used 3 hours after its
+// reset, with one Codex worker running, and recorded 6 points ahead of pace.
+func TestPaceRoomIsElapsedLessUsedWithAWorkerRunning(t *testing.T) {
+	cf := continueGateway(t)
+	cf.setScores(t, pausedScore("deepseek/deepseek-v4.1-flash"), pausedScore("opencode-go/deepseek-v4.1-flash"))
+	for _, harness := range []string{"codex", "claude"} {
+		if _, err := cf.g.store.UpsertSession(cf.nc.id, protocol.SessionInfo{Harness: harness, NativeID: "busy_" + harness,
+			Worker: &protocol.WorkerInfo{ID: "w_busy_" + harness, Owner: cf.owner}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const week = 7 * 24 * time.Hour
+	now := cf.g.store.now()
+	cf.g.usage.set(cf.nc.id, now, protocol.UsageReport{Workers: testRoom(), Quotas: &protocol.Quotas{GeneratedAt: now.Unix(), Providers: []protocol.QuotaProvider{
+		{Provider: "codex", Windows: []protocol.QuotaWindow{{ID: "week", Kind: "week", PercentUsed: 3, ResetsAt: now.Add(week - 3*time.Hour).Unix()}}},
+		{Provider: "claude", Windows: []protocol.QuotaWindow{{ID: "week", Kind: "week", PercentUsed: 20, ResetsAt: now.Add(week * 2 / 5).Unix()}}}}}})
+	if ans, err := cf.g.workerStart(t.Context(), cf.nc, protocol.WorkerStartFrame{Owner: cf.owner,
+		Assessment:         &protocol.WorkerAssessment{RunID: "r_pick", StartedAt: 1, AssessedAt: 1, Label: "normal", D: protocol.PickerD(nil, "normal"), Confidence: "high"},
+		WorkerStartRequest: protocol.WorkerStartRequest{Project: "alpha", Task: "implement feature x"}}); err != nil || ans.SessionID == "" {
+		t.Fatalf("start: %+v %v", ans, err)
+	}
+	_, pos := pickRecord(t, cf)
+	for _, want := range []struct {
+		row          string
+		room, factor float64
+	}{
+		{"codex " + terraModel, -1.21, 0.94},
+		{"claude " + opusModel, 40, 4},
+	} {
+		var room, factor float64
+		if err := cf.g.store.db.QueryRow(`SELECT pace_room, pace_factor FROM pick_candidates WHERE run_id='r_pick' AND pos=?`, pos[want.row]).Scan(&room, &factor); err != nil {
+			t.Fatal(err)
+		}
+		if math.Abs(room-want.room) > 0.01 || math.Abs(factor-want.factor) > 0.01 {
+			t.Errorf("%s: pace room %.2f, factor %.2f; want %.2f and %.2f", want.row, room, factor, want.room, want.factor)
+		}
 	}
 }
