@@ -99,6 +99,8 @@ func (s ModelSelection) Arguments(models []string) ([]string, error) {
 		return openCodeModelArguments(s)
 	case "pi":
 		return piModelArguments(s)
+	case "cursor":
+		return cursorModelArguments(s)
 	default:
 		return nil, fmt.Errorf("unknown harness %q", s.Harness)
 	}
@@ -158,4 +160,10 @@ func piModelArguments(s ModelSelection) ([]string, error) {
 		return nil, nil
 	}
 	return []string{"--model", s.LegacyModel()}, nil
+}
+func cursorModelArguments(s ModelSelection) ([]string, error) {
+	if s.Model == "" {
+		return nil, nil
+	}
+	return []string{"--model", s.Model}, nil
 }

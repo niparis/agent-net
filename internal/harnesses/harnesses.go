@@ -24,7 +24,15 @@ import (
 )
 
 // Names are the harnesses we look for, in the order they are reported.
-var Names = []string{"claude", "opencode", "pi", "codex", "agy"}
+var Names = []string{"claude", "opencode", "pi", "codex", "agy", "cursor"}
+
+// execName returns the binary name on disk for a harness name.
+func execName(name string) string {
+	if name == "cursor" {
+		return "cursor-agent"
+	}
+	return name
+}
 
 // Limits.
 const (
@@ -80,12 +88,13 @@ func Detect(ctx context.Context, o Options) []protocol.HarnessInfo {
 
 	out := []protocol.HarnessInfo{}
 	for _, n := range Names {
-		installs := findAll(n, s.dirs)
+		binName := execName(n)
+		installs := findAll(binName, s.dirs)
 		if len(installs) == 0 {
 			continue
 		}
 		primary := false
-		if first := find(n, s.loginDirs); first != "" {
+		if first := find(binName, s.loginDirs); first != "" {
 			real := realPath(first)
 			for i, p := range installs {
 				if realPath(p) == real {
@@ -111,6 +120,12 @@ func Detect(ctx context.Context, o Options) []protocol.HarnessInfo {
 			mctx, cancel := context.WithTimeout(ctx, ModelsTimeout)
 			h.Models, h.SignedIn, _ = agyModels(mctx, installs[0], s.path)
 			cancel()
+		} else if n == "cursor" {
+			// `cursor-agent --list-models` requires auth, so the same probe
+			// says whether the machine is signed in.
+			mctx, cancel := context.WithTimeout(ctx, ModelsTimeout)
+			h.Models, h.SignedIn, _ = cursorModels(mctx, installs[0], s.path)
+			cancel()
 		} else {
 			h.Models = models(ctx, o, n, installs[0], s.dirs)
 		}
@@ -130,11 +145,12 @@ func Detect(ctx context.Context, o Options) []protocol.HarnessInfo {
 // detection has finished, or after a detection run missed the harness.
 func Locate(ctx context.Context, name string, o Options) string {
 	s := prepare(ctx, &o)
-	installs := findAll(name, s.dirs)
+	binName := execName(name)
+	installs := findAll(binName, s.dirs)
 	if len(installs) == 0 {
 		return ""
 	}
-	if first := find(name, s.loginDirs); first != "" {
+	if first := find(binName, s.loginDirs); first != "" {
 		real := realPath(first)
 		for i, p := range installs {
 			if realPath(p) == real {

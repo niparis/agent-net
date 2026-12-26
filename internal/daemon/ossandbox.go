@@ -105,7 +105,7 @@ func osSandboxDecide(mode osSandboxMode, harness, level string, ready func() err
 
 // osSandboxHarness tells whether the wrapper runs the workers of harness.
 func osSandboxHarness(harness string) bool {
-	return harness == "pi" || harness == "opencode" || harness == "agy"
+	return harness == "pi" || harness == "opencode" || harness == "agy" || harness == "cursor"
 }
 
 // osSandboxRequired tells whether a Pi, OpenCode or agy worker of a project must
@@ -129,7 +129,7 @@ func osSandboxDecideOn(defaultOn bool, mode osSandboxMode, harness, level string
 		}
 		return "", nil
 	}
-	where := "the OS sandbox is on by default for Pi, OpenCode and agy workers"
+	where := "the OS sandbox is on by default for Pi, OpenCode, agy and cursor workers"
 	if mode == osSandboxExplicit {
 		where = "this project has the OS sandbox on (workers.os_sandbox in node.json on this machine)"
 	}
@@ -141,8 +141,8 @@ func osSandboxDecideOn(defaultOn bool, mode osSandboxMode, harness, level string
 		if mode == osSandboxDefault {
 			return "", nil // Claude Code's own sandbox settings, set per worker
 		}
-		return "", fmt.Errorf("%s, and it cannot wrap a Claude worker: `claude --bg` runs the session in Claude Code's own background service, outside any wrapper. Use a Pi, OpenCode, agy or Codex worker, or take the project out of workers.os_sandbox", where)
-	case "pi", "opencode", "agy":
+		return "", fmt.Errorf("%s, and it cannot wrap a Claude worker: `claude --bg` runs the session in Claude Code's own background service, outside any wrapper. Use a Pi, OpenCode, agy, cursor or Codex worker, or take the project out of workers.os_sandbox", where)
+	case "pi", "opencode", "agy", "cursor":
 	default:
 		if mode == osSandboxDefault {
 			return "", nil
@@ -360,6 +360,12 @@ func (d *Daemon) osSandboxPrepare(w *worker) (osSandboxPolicy, map[string]string
 			return osSandboxPolicy{}, nil, err
 		}
 		in.State = append(in.State, state...)
+	case "cursor":
+		state, err := cursorStateDirs()
+		if err != nil {
+			return osSandboxPolicy{}, nil, err
+		}
+		in.State = append(in.State, state...)
 	default:
 		return osSandboxPolicy{}, nil, fmt.Errorf("the OS sandbox cannot wrap %s workers", harness)
 	}
@@ -388,6 +394,24 @@ func agyStateDirs() ([]string, error) {
 		// Bound only when it exists: bubblewrap cannot bind a missing folder, and
 		// agy makes it at sign-in, before any worker runs.
 		if login := filepath.Join(cfg, "antigravity"); isDir(login) {
+			dirs = append(dirs, resolved(login))
+		}
+	}
+	return dirs, nil
+}
+
+// cursorStateDirs are the folders cursor-agent writes while it runs, bound
+// writable for a cursor worker in the wrapper. ~/.cursor holds its login state,
+// cli-config.json and chat history. ~/.config/cursor is bound only when it
+// exists: bubblewrap cannot bind a missing folder.
+func cursorStateDirs() ([]string, error) {
+	dot := filepath.Join(home(), ".cursor")
+	if err := os.MkdirAll(dot, 0o700); err != nil {
+		return nil, err
+	}
+	dirs := []string{resolved(dot)}
+	if cfg, err := os.UserConfigDir(); err == nil {
+		if login := filepath.Join(cfg, "cursor"); isDir(login) {
 			dirs = append(dirs, resolved(login))
 		}
 	}

@@ -53,6 +53,7 @@ func TestWorkerTMPDIRPerSandbox(t *testing.T) {
 		{"claude", "claude", "", roomy(), disk},
 		{"codex", "codex", "", roomy(), disk},
 		{"agy", "agy", "", roomy(), disk},
+		{"cursor", "cursor", "", roomy(), disk},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := tmpDaemon(t, tc.shm)
@@ -73,7 +74,7 @@ func TestWorkerTMPDIRPerSandbox(t *testing.T) {
 func TestWorkerMayWriteItsCacheAndTempFolders(t *testing.T) {
 	useTmpFolders(t)
 	d := tmpDaemon(t, roomy())
-	for _, harness := range []string{"claude", "codex", "opencode", "pi", "agy"} {
+	for _, harness := range []string{"claude", "codex", "opencode", "pi", "agy", "cursor"} {
 		w := envWorker(t, d)
 		w.harness, w.path = harness, t.TempDir()
 		env := d.workerToolEnv(w)

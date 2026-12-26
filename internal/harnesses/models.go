@@ -320,6 +320,14 @@ func ListModels(ctx context.Context, name, path string, o Options) ([]string, er
 			return nil, markModelsUnknown(err)
 		}
 		return models, err
+	case "cursor":
+		mctx, cancel := context.WithTimeout(ctx, ModelsTimeout)
+		defer cancel()
+		models, _, err := cursorModels(mctx, path, s.path)
+		if err != nil && (errors.Is(err, context.DeadlineExceeded) || modelsRunUnknown(mctx, err)) {
+			return nil, markModelsUnknown(err)
+		}
+		return models, err
 	case "codex":
 		mctx, cancel := context.WithTimeout(ctx, ModelsTimeout)
 		defer cancel()
@@ -419,4 +427,84 @@ func agySignedOut(out string) bool {
 		}
 	}
 	return false
+}
+
+// stripANSI removes terminal escape sequences from CLI output.
+func stripANSI(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == 0x1b && i+1 < len(s) && s[i+1] == '[' {
+			i += 2
+			for i < len(s) && (s[i] < 0x40 || s[i] > 0x7e) {
+				i++
+			}
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+// ParseCursorModels reads the output of `cursor-agent --list-models`:
+// lines of the form "<slug> - <label>" (or "<slug>\t<label>") after a header
+// such as "Available models". Other lines are ignored. The result is sorted,
+// without duplicates, capped at MaxModels, and nil when no model is found.
+func ParseCursorModels(out string) []string {
+	seen := map[string]bool{}
+	var models []string
+	for _, raw := range strings.Split(stripANSI(out), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		var id string
+		if i := strings.Index(line, " - "); i > 0 {
+			id = strings.TrimSpace(line[:i])
+		} else if i := strings.IndexByte(line, '\t'); i > 0 {
+			id = strings.TrimSpace(line[:i])
+		} else {
+			continue
+		}
+		if id == "" || len(id) > maxModelLen || strings.ContainsAny(id, " \t:/\\") || strings.HasPrefix(id, "-") || seen[id] {
+			continue
+		}
+		seen[id] = true
+		models = append(models, id)
+	}
+	sort.Strings(models)
+	if len(models) > MaxModels {
+		models = models[:MaxModels]
+	}
+	if len(models) == 0 {
+		return nil
+	}
+	return models
+}
+
+// cursorModels reads the model list of Cursor CLI (`cursor-agent --list-models`).
+// It needs a sign-in, so it doubles as the sign-in probe: a list means "yes",
+// a signed-out message means "no", and any other failure or timeout leaves the
+// state unknown (""). Account details are never kept.
+func cursorModels(ctx context.Context, path, searchPATH string) ([]string, string, error) {
+	cmd := exec.CommandContext(ctx, path, "--list-models")
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(path)+string(os.PathListSeparator)+searchPATH)
+	cmd.WaitDelay = 500 * time.Millisecond
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	runErr := cmd.Run()
+	if ctx.Err() != nil {
+		return nil, "", ctx.Err()
+	}
+	text := out.String()
+	if agySignedOut(text) {
+		return nil, "no", withHarnessOutput(errors.New("cursor-agent is not signed in"), text)
+	}
+	if models := ParseCursorModels(text); len(models) > 0 {
+		return models, "yes", nil
+	}
+	if runErr != nil {
+		return nil, "", withHarnessOutput(fmt.Errorf("cursor-agent --list-models: %w", runErr), text)
+	}
+	return nil, "", withHarnessOutput(errors.New("cursor-agent --list-models listed no models"), text)
 }

@@ -322,7 +322,9 @@ type worker struct {
 	agy          *agyConn
 	agyProcessMu sync.Mutex // serialize process starts with the polite stop
 	agyStarting  bool       // a between-turn process restart owns its process handle
-	exitErr      error      // process wait error, guarded by wmu
+	cursor       *cursorConn
+	cursorMu     sync.Mutex
+	exitErr      error // process wait error, guarded by wmu
 	// piLimit is the context window of the Pi model the session file names.
 	// It is read from `pi --list-models` once and kept for the worker.
 	// piLimitReading is the model whose table read is running, "" when none.
@@ -1814,7 +1816,7 @@ func (d *Daemon) checkWorkers(ctx context.Context) {
 		switch {
 		case handbackPending:
 			// The saved hand-back sends its notice and ends the worker itself.
-		case d.gone(w) && !(harness == "agy" && agyTurnFinished(d, w)):
+		case d.gone(w) && !(harness == "agy" && agyTurnFinished(d, w)) && !(harness == "cursor" && cursorTurnFinished(d, w)):
 			// The process may have ended after the failure check above. Ask
 			// again, so the harness's own error is not lost to the generic note.
 			if !d.endFailedWorker(ctx, w) {

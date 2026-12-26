@@ -879,7 +879,7 @@ func New(cfg Config) (*Daemon, error) {
 		autoCompact: map[string]*autoCompactState{}, autoCompactEvery: time.Minute,
 		intgWake: make(chan struct{}, 1), outboxWake: make(chan struct{}, 1),
 		mcpHello: map[string]time.Time{}, mcpRepair: repairs, workers: map[string]*worker{}, recent: map[string]recentWorker{}, launchers: map[string]launcher{"opencode": opencodeLauncher{}, "claude": claudeLauncher{},
-			"pi": piLauncher{}, "codex": codexLauncher{}, "agy": agyLauncher{}}, sessionHarnesses: defaultSessionHarnesses(),
+			"pi": piLauncher{}, "codex": codexLauncher{}, "agy": agyLauncher{}, "cursor": cursorLauncher{}}, sessionHarnesses: defaultSessionHarnesses(),
 		adapters: map[string]Adapter{}, inflight: map[string]chan struct{}{}, lanes: map[string]*lane{}, cmdline: procCmdline, exe: procExe,
 		client: http.DefaultClient, openCodeServiceTestOps: cfg.testOpenCodeServiceOps}
 	if err := d.loadSettingsSnapshot(); err != nil {
@@ -2248,6 +2248,11 @@ func (d *Daemon) deliverTo(ctx context.Context, ls *localSession, m protocol.Mes
 	if info.Harness == "agy" {
 		if w := d.workerBySession(m.To); w != nil {
 			return d.deliverAgy(ctx, w, m)
+		}
+	}
+	if info.Harness == "cursor" {
+		if w := d.workerBySession(m.To); w != nil {
+			return d.deliverCursor(ctx, w, m)
 		}
 	}
 	d.mu.Lock()

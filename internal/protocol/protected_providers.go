@@ -20,6 +20,9 @@ func ProfileProvider(harness, model string) string {
 	if harness == "claude" {
 		return "anthropic"
 	}
+	if harness == "cursor" {
+		return "cursor"
+	}
 	if i := strings.IndexByte(model, '/'); i > 0 {
 		return model[:i]
 	}

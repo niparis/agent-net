@@ -49,7 +49,7 @@ func shmHasRoom(shm shmInfo) bool {
 // binds), so a /dev/shm folder the daemon makes on the host is not there inside.
 // Codex and agy are treated the same: their sandboxes are not checked for it.
 func sandboxHidesHostDev(harness string) bool {
-	return harness == "claude" || harness == "codex" || harness == "agy"
+	return harness == "claude" || harness == "codex" || harness == "agy" || harness == "cursor"
 }
 
 // shmNow is the state of /dev/shm at the moment of the call. A worker start

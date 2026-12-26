@@ -854,7 +854,8 @@ export const TOOL_CATALOG = [
                 "codex",
                 "opencode",
                 "pi",
-                "agy"
+                "agy",
+                "cursor"
               ]
             },
             "kind": {
@@ -1179,7 +1180,8 @@ export const TOOL_CATALOG = [
             "codex",
             "opencode",
             "pi",
-            "agy"
+            "agy",
+            "cursor"
           ],
           "description": "Harness."
         },
@@ -1234,7 +1236,8 @@ export const TOOL_CATALOG = [
                   "codex",
                   "opencode",
                   "pi",
-                  "agy"
+                  "agy",
+                  "cursor"
                 ]
               },
               "model": {
@@ -1889,7 +1892,8 @@ export const TOOL_CATALOG = [
             "codex",
             "opencode",
             "pi",
-            "agy"
+            "agy",
+            "cursor"
           ],
           "description": "Leave empty: a selection field. Set only when your owner named it, with owner_words."
         },

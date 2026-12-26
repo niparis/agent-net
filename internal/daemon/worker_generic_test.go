@@ -30,7 +30,7 @@ func TestWorkerSetupNamesNoBuildTool(t *testing.T) {
 	d := commitTestDaemon(t)
 	d.cfg.HarnessSearch = &harnesses.Options{PATH: bin, LoginShellPATH: func(context.Context) string { return "" }}
 	repo := newRepo(t, "shop")
-	for _, harness := range []string{"claude", "codex", "opencode", "pi", "agy"} {
+	for _, harness := range []string{"claude", "codex", "opencode", "pi", "agy", "cursor"} {
 		w := envWorker(t, d)
 		w.harness, w.path = harness, repo
 		env := d.workerToolEnv(w)

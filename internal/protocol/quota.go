@@ -170,6 +170,8 @@ func QuotaProviderForHarness(harness string) string {
 		return "codex"
 	case "agy":
 		return "agy"
+	case "cursor":
+		return "cursor"
 	}
 	return ""
 }

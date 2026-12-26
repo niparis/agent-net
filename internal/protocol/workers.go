@@ -680,10 +680,10 @@ type (
 
 // WorkerHarnesses are the harnesses a worker can run (decision 0002, W4).
 // The first one is the default. Decision 0008 has how each is started.
-var WorkerHarnesses = []string{"opencode", "claude", "pi", "codex", "agy"}
+var WorkerHarnesses = []string{"opencode", "claude", "pi", "codex", "agy", "cursor"}
 
 // KnownHarnesses are the harness names agent-net knows.
-var KnownHarnesses = []string{"opencode", "claude", "pi", "codex", "agy"}
+var KnownHarnesses = []string{"opencode", "claude", "pi", "codex", "agy", "cursor"}
 
 // HarnessKnown tells whether agent-net knows this harness name.
 func HarnessKnown(h string) bool {
@@ -725,7 +725,7 @@ func workerPreamble(harness string, snap settings.Snapshot, repo string) string 
 		b += "\n- " + line("workers.brief_tests")
 	}
 	keys := []string{"workers.brief_handback", "workers.brief_handback_partial", "workers.brief_blocked", "workers.brief_approval"}
-	if harness == "codex" {
+	if harness == "codex" || harness == "cursor" {
 		keys = []string{"workers.brief_codex_tools", "workers.brief_codex_final", "workers.brief_codex_complete", "workers.brief_codex_blocked", "workers.brief_approval"}
 	}
 	for _, key := range keys {
@@ -1466,7 +1466,7 @@ func ModelUnavailable(detail string) bool {
 // model missing from it may still run.
 func HarnessListsModels(harness string) bool {
 	switch harness {
-	case "opencode", "pi", "codex", "agy":
+	case "opencode", "pi", "codex", "agy", "cursor":
 		return true
 	}
 	return false
