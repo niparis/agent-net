@@ -1056,7 +1056,7 @@ func PruneMessages(q DBTX, cut int64) (int64, error) {
 // prefix. It reads through SelectSQL. A row that does not scan is left out, so
 // one bad row does not hold back the rest.
 func StoredByKeyPrefix(q rowsQuerier, prefix string) ([]protocol.Message, error) {
-	rows, err := q.Query(SelectSQL+` WHERE m.state=? AND m.idem_key LIKE ?`, protocol.StateStored, prefix+"%")
+	rows, err := q.Query(SelectSQL+` WHERE m.state='stored' AND m.idem_key GLOB ?`, prefix+"*")
 	if err != nil {
 		return nil, err
 	}
