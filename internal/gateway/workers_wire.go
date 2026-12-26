@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -379,13 +380,9 @@ func (s *Store) AddRating(f protocol.RateFrame) (protocol.RateResult, error) {
 	return out, wrapWorkersErr(err)
 }
 
-// workerCausesCache keeps each worker session's latest run cause keyed by the
-// worker_runs table stamp, so query.agents does not hit worker_runs on every
-// poll while still avoiding reloading the whole agent list on run writes.
 type workerCausesCache struct {
 	mu     sync.Mutex
 	stamp  uint64
-	loaded bool
 	causes map[string]string
 }
 
@@ -397,70 +394,62 @@ func (s *Store) AgentsWithCauses(f protocol.QueryAgents) ([]protocol.AgentView, 
 	if err != nil {
 		return nil, err
 	}
-	var sessions []string
+	var ids []string
 	for i := range agents {
 		if agents[i].Worker != nil {
-			sessions = append(sessions, agents[i].SessionID)
+			ids = append(ids, agents[i].SessionID)
 		}
 	}
-	if len(sessions) == 0 {
+	if len(ids) == 0 {
 		return agents, nil
 	}
 	stamp := s.connector.Stamp("worker_runs")
 	c := &s.workerCauses
 	c.mu.Lock()
-	if c.loaded && c.stamp == stamp {
-		allCached := true
-		for _, id := range sessions {
-			if _, ok := c.causes[id]; !ok {
-				allCached = false
-				break
-			}
-		}
-		if allCached {
-			for i := range agents {
-				if agents[i].Worker != nil {
-					if cause := c.causes[agents[i].SessionID]; cause != "" {
-						agents[i].Worker.Cause = cause
-					}
-				}
-			}
-			c.mu.Unlock()
-			return agents, nil
+	hit := c.causes != nil && c.stamp == stamp
+	for _, id := range ids {
+		if _, ok := c.causes[id]; !ok {
+			hit = false
+			break
 		}
 	}
+	var causes map[string]string
+	if hit {
+		causes = c.causes
+		for i := range agents {
+			if agents[i].Worker != nil && causes[agents[i].SessionID] != "" {
+				agents[i].Worker.Cause = causes[agents[i].SessionID]
+			}
+		}
+		c.mu.Unlock()
+		return agents, nil
+	}
 	c.mu.Unlock()
-
-	rows, err := dbworkers.LatestCauses(s.db, sessions)
+	rows, err := dbworkers.LatestCauses(s.db, ids)
 	if err != nil {
 		return nil, err
 	}
-	found := make(map[string]string, len(sessions))
-	for _, id := range sessions {
-		found[id] = ""
+	causes = make(map[string]string, len(ids))
+	for _, id := range ids {
+		causes[id] = ""
 	}
 	for _, r := range rows {
-		found[r.SessionID] = r.Cause
+		causes[r.SessionID] = r.Cause
 	}
-	c.mu.Lock()
 	if s.connector.Stamp("worker_runs") == stamp {
-		if !c.loaded || c.stamp != stamp {
-			c.causes = found
-			c.stamp = stamp
-			c.loaded = true
+		c.mu.Lock()
+		if c.causes == nil || c.stamp != stamp {
+			c.causes, c.stamp = maps.Clone(causes), stamp
 		} else {
-			for id, cause := range found {
-				c.causes[id] = cause
-			}
+			next := maps.Clone(c.causes)
+			maps.Copy(next, causes)
+			c.causes = next
 		}
+		c.mu.Unlock()
 	}
-	c.mu.Unlock()
-
 	for i := range agents {
-		if agents[i].Worker != nil {
-			if cause := found[agents[i].SessionID]; cause != "" {
-				agents[i].Worker.Cause = cause
-			}
+		if agents[i].Worker != nil && causes[agents[i].SessionID] != "" {
+			agents[i].Worker.Cause = causes[agents[i].SessionID]
 		}
 	}
 	return agents, nil

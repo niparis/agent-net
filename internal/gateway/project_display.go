@@ -24,11 +24,7 @@ func (s *Store) ProjectDisplayName(project string) (protocol.ProjectDisplayResul
 }
 
 // projectDisplayNames is ProjectDisplayName for every project that has one.
-func (s *Store) projectDisplayNames() (map[string]string, error) {
-	return s.projectDisplayNamesCtx(context.Background())
-}
-
-func (s *Store) projectDisplayNamesCtx(ctx context.Context) (map[string]string, error) {
+func (s *Store) projectDisplayNames(ctx context.Context) (map[string]string, error) {
 	rows, err := dbnodes.On(storedb.ForRead(ctx, s.db)).RepoDisplayNames(ctx)
 	if err != nil {
 		return nil, err
