@@ -176,8 +176,11 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 	var e antigravityEvent
 	logEvent, logStartRef, logConv, logOutcome, logReason, logChain := "", "", "", "skipped", "", ""
 	logRoot := 0
+	shouldLog := true
 	defer func() {
-		d.logAgyHook(logEvent, pid, logRoot, logStartRef, logConv, logOutcome, logReason, logChain)
+		if shouldLog {
+			d.logAgyHook(logEvent, pid, logRoot, logStartRef, logConv, logOutcome, logReason, logChain)
+		}
 	}()
 	if err := json.Unmarshal(raw, &e); err != nil {
 		logReason = "bad json: " + err.Error()
@@ -351,19 +354,22 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 		switch {
 		case found && closed && bound == e.ConversationID:
 			logOutcome, logReason = "claimed", "conversation bound to start"+anchoredNote
-		case current.StartAnchored && current.StartRef != "":
+		case current.StartAnchored && current.StartRef != "" && found:
 			logOutcome, logReason = "claimed", "conversation anchored by start_ref"+anchoredNote
 		case found && !closed:
 			logOutcome, logReason = "waiting", "pending refresh to claim start"
 		case current.StartRef == "":
 			logOutcome, logReason = "waiting", "no start_ref"
+			shouldLog = e.Event == "SessionStart"
 		default:
 			logOutcome, logReason = "waiting", "start_ref not active"
+			shouldLog = false
 		}
 	}
 	if a == nil {
 		if current.Started {
 			logOutcome, logReason = "skipped", "no agy adapter"
+			shouldLog = true
 		}
 		return &agyHookReply{value: map[string]any{}}, nil
 	}

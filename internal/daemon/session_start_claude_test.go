@@ -162,11 +162,93 @@ func TestClaudeHookBindsByStartRefAndRejectsMissingOrUnknown(t *testing.T) {
 		t.Fatalf("claimed result = (%q, %v), want (sess-hook, true)", native, ok)
 	}
 	gotLog := n.logs.String()
-	if !strings.Contains(gotLog, "start_ref=start_unknown") || !strings.Contains(gotLog, "outcome=skipped") || !strings.Contains(gotLog, "reason=unknown_start") {
-		t.Errorf("log missing unknown_start hook skip line:\n%s", gotLog)
+	if strings.Contains(gotLog, "start_ref=start_unknown") || strings.Contains(gotLog, "reason=unknown_start") {
+		t.Errorf("log unexpectedly recorded unknown_start hook:\n%s", gotLog)
+	}
+	if strings.Contains(gotLog, "reason=missing_start_ref") {
+		t.Errorf("log unexpectedly recorded missing_start_ref hook:\n%s", gotLog)
 	}
 	if !strings.Contains(gotLog, "start_ref="+startRef) || !strings.Contains(gotLog, "session=sess-hook") || !strings.Contains(gotLog, "outcome=claimed") {
 		t.Errorf("log missing claimed hook line:\n%s", gotLog)
+	}
+}
+
+func TestClaudeHookSilentForUnknownAndLogsOpenStartOutcomes(t *testing.T) {
+	t.Parallel()
+	g := startGateway(t, t.TempDir(), "")
+	repo := newRepo(t, "shop")
+	fa := &fakeAdapter{harness: "claude"}
+	n := startNode(t, g, nodeOpts{adapter: fa, claudeDir: t.TempDir(), cmdline: "node something"})
+
+	lc := &localConn{d: n.d, peerPID: os.Getpid()}
+	ctx := context.Background()
+
+	// Running session carries its session ID as start_ref (no open start).
+	const runningRef = "s_497b6837220c0c89"
+	const nativeID = "sess-running"
+	calls := []struct {
+		name string
+		fn   func() error
+	}{
+		{"UserPromptSubmit", func() error {
+			raw, _ := json.Marshal(protocol.PolicyRequest{Harness: "claude", NativeID: nativeID, Event: "UserPromptSubmit", StartRef: runningRef})
+			_, err := lc.policyCall(ctx, "cli", nil, raw)
+			return err
+		}},
+		{"waiting", func() error {
+			raw, _ := json.Marshal(protocol.WaitingRequest{Harness: "claude", NativeID: nativeID, StartRef: runningRef})
+			_, err := lc.waitingCall(ctx, "cli", nil, raw)
+			return err
+		}},
+		{"urgent_take", func() error {
+			raw, _ := json.Marshal(protocol.UrgentTakeRequest{Harness: "claude", NativeID: nativeID, StartRef: runningRef})
+			_, err := lc.urgentTakeCall(ctx, "cli", nil, raw)
+			return err
+		}},
+		{"tool_decide", func() error {
+			raw, _ := json.Marshal(protocol.ToolDecideRequest{Harness: "claude", NativeID: nativeID, Tool: "Bash", Folder: repo, StartRef: runningRef})
+			_, err := lc.toolDecideCall(ctx, "cli", nil, raw)
+			return err
+		}},
+		{"PostCompact", func() error {
+			raw, _ := json.Marshal(protocol.CompactionRequest{Harness: "claude", NativeID: nativeID, StartRef: runningRef})
+			_, err := lc.compactionCall(ctx, "cli", raw)
+			return err
+		}},
+	}
+	for _, tc := range calls {
+		if err := tc.fn(); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+	}
+	if got := n.logs.String(); strings.Contains(got, "claude hook:") {
+		t.Fatalf("running session hooks with unknown start_ref logged lines:\n%s", got)
+	}
+
+	// Real skip on an open start (wrong_client on a CTO start) still logs.
+	const ctoRef = "start_hook_cto"
+	n.d.registerClaudeStart(ctoRef, repo, "", true)
+	defer n.d.forgetClaudeStart(ctoRef)
+	n.d.claimClaudeHookStart("UserPromptSubmit", ctoRef, "sess-wrong", repo, os.Getpid())
+
+	// Claim on an open start still logs claimed.
+	const openRef = "start_hook_open"
+	n.d.registerClaudeStart(openRef, repo, "", false)
+	defer n.d.forgetClaudeStart(openRef)
+	n.d.claimClaudeHookStart("SessionStart", openRef, "sess-new", repo, os.Getpid())
+
+	// Subsequent hook against the now-closed start writes no log line.
+	n.d.claimClaudeHookStart("UserPromptSubmit", openRef, "sess-new", repo, os.Getpid())
+
+	got := n.logs.String()
+	if !strings.Contains(got, "start_ref="+ctoRef) || !strings.Contains(got, "outcome=skipped") || !strings.Contains(got, "reason=wrong_client") {
+		t.Errorf("log missing wrong_client skip for open start:\n%s", got)
+	}
+	if !strings.Contains(got, "start_ref="+openRef) || !strings.Contains(got, "outcome=claimed") {
+		t.Errorf("log missing claimed line for open start:\n%s", got)
+	}
+	if strings.Contains(got, "reason=already_closed") {
+		t.Errorf("log unexpectedly recorded already_closed hook:\n%s", got)
 	}
 }
 
