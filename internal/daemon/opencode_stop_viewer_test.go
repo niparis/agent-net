@@ -3,19 +3,14 @@ package daemon
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
-	"time"
-
-	"github.com/niparis/agent-net/internal/protocol"
 )
 
 type syncLogBuf struct {
@@ -35,74 +30,7 @@ func (b *syncLogBuf) String() string {
 	return b.buf.String()
 }
 
-// startFakeOpenCodeViewer spawns a process whose argv matches
-// `opencode --server <serverURL> --session <native>` without running the real
-// opencode binary.
-func startFakeOpenCodeViewer(t *testing.T, serverURL, native string) int {
-	t.Helper()
-	fakeName := filepath.Join(t.TempDir(), "opencode")
-	cmd := exec.Command("sh")
-	cmd.Args = []string{fakeName, "-c", "while read x; do :; done", "--", "--server", serverURL, "--session", native}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = stdin.Close()
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
-	eventually(t, "fake opencode viewer live", func() bool {
-		_, live := procToken(cmd.Process.Pid)
-		return live
-	})
-	return cmd.Process.Pid
-}
-
-func TestOpenCodeStopEndsViewerProcessAndLogs(t *testing.T) {
-	g := startGateway(t, t.TempDir(), "")
-	logs := &syncLogBuf{}
-	n := startWorkerNode(t, g, shortSet, func(c *Config) {
-		c.Logger = log.New(logs, "", 0)
-		c.HarnessPaths = map[string]string{"opencode": os.Args[0]}
-	})
-	state := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", state)
-	mux := http.NewServeMux()
-	fakeOpenCodeCapabilities(mux, false, func(*http.Request) bool { return true }, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"interrupted":true}`)
-	})
-	server := httptest.NewServer(mux)
-	defer server.Close()
-	writeOwnerOpenCodeService(t, state, server.URL)
-
-	dir := t.TempDir()
-	_, stopSID := helloOpenCode(t, n.node, "ses_stop", dir)
-	helloOpenCode(t, n.node, "ses_keep", dir)
-
-	stopPID := startFakeOpenCodeViewer(t, server.URL, "ses_stop")
-	keepPID := startFakeOpenCodeViewer(t, server.URL, "ses_keep")
-
-	if _, err := n.d.sessionStopLocal(context.Background(), stopSID); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "stopped viewer exited", func() bool {
-		_, live := procToken(stopPID)
-		return !live
-	})
-	if _, live := procToken(keepPID); !live {
-		t.Fatal("stopping ses_stop ended the viewer of ses_keep")
-	}
-	wantLog := "opencode.stop session=" + stopSID + " native=ses_stop"
-	if !strings.Contains(logs.String(), wantLog) {
-		t.Fatalf("daemon log missing %q:\n%s", wantLog, logs.String())
-	}
-}
-
-func TestOpenCodeStopClosesHostedHerdrPane(t *testing.T) {
+func TestOpenCodeStopClosesHostedHerdrPaneAndLogs(t *testing.T) {
 	dir := t.TempDir()
 	logFile := filepath.Join(dir, "herdr.log")
 	bin := filepath.Join(dir, "herdr")
@@ -111,7 +39,9 @@ func TestOpenCodeStopClosesHostedHerdrPane(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := startGateway(t, t.TempDir(), "")
+	logs := &syncLogBuf{}
 	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.Logger = log.New(logs, "", 0)
 		c.HarnessPaths = map[string]string{"opencode": os.Args[0]}
 	})
 	state := t.TempDir()
@@ -141,6 +71,54 @@ func TestOpenCodeStopClosesHostedHerdrPane(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), "pane close w1:p9") {
 		t.Fatalf("herdr calls did not close pane w1:p9:\n%s", raw)
+	}
+	wantLog := "opencode.stop session=" + sid + " native=ses_herdr panes=1"
+	if !strings.Contains(logs.String(), wantLog) {
+		t.Fatalf("daemon log missing %q:\n%s", wantLog, logs.String())
+	}
+}
+
+// A pane in the owner's own herdr must never be closed (decision 0154).
+func TestOpenCodeStopLeavesOwnersHerdrPaneAlone(t *testing.T) {
+	dir := t.TempDir()
+	logFile := filepath.Join(dir, "herdr.log")
+	bin := filepath.Join(dir, "herdr")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + shellQuote(logFile) + "\nprintf '{\"result\":{}}\\n'\n"
+	if err := os.WriteFile(bin, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	g := startGateway(t, t.TempDir(), "")
+	logs := &syncLogBuf{}
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.Logger = log.New(logs, "", 0)
+		c.HarnessPaths = map[string]string{"opencode": os.Args[0]}
+	})
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	mux := http.NewServeMux()
+	fakeOpenCodeCapabilities(mux, false, func(*http.Request) bool { return true }, http.NotFound)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	writeOwnerOpenCodeService(t, state, server.URL)
+
+	_, sid := helloOpenCode(t, n.node, "ses_owner_herdr", t.TempDir())
+	ownSock := filepath.Join(dir, "agent-net-herdr.sock")
+	ownerSock := filepath.Join(dir, "owner-herdr.sock")
+	n.d.herdrOwnMu.Lock()
+	n.d.herdrOwnSocket = ownSock
+	n.d.herdrOwnMu.Unlock()
+	n.d.recordHerdrPane(sid, herdrOpenedPane{bin: bin, socket: ownerSock, pane: "w1:p2", tab: "w1:t2"})
+
+	if _, err := n.d.sessionStopLocal(context.Background(), sid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(logFile); err == nil {
+		raw, _ := os.ReadFile(logFile)
+		t.Fatalf("stop touched the owner's herdr pane:\n%s", raw)
+	}
+	wantLog := "opencode.stop session=" + sid + " native=ses_owner_herdr panes=0"
+	if !strings.Contains(logs.String(), wantLog) {
+		t.Fatalf("daemon log missing %q:\n%s", wantLog, logs.String())
 	}
 }
 
@@ -172,85 +150,4 @@ func TestOpenCodeStopThenResumeStartsFresh(t *testing.T) {
 	if got := r.compactions("ses_dot"); got != 1 {
 		t.Fatalf("a resumed session was compacted %d times, want 1", got)
 	}
-}
-
-// Verify openCodeSessionViewer does not match unrelated processes or the
-// shared service itself.
-func TestOpenCodeSessionViewerMatching(t *testing.T) {
-	serviceURL := "http://127.0.0.1:49374"
-	cases := []struct {
-		name   string
-		args   []string
-		native string
-		want   bool
-	}{
-		{"matching viewer", []string{"/usr/bin/opencode", "--server", serviceURL, "--session", "ses_1"}, "ses_1", true},
-		{"matching equals form", []string{"opencode", "--server=" + serviceURL, "--session=ses_1"}, "ses_1", true},
-		{"localhost alias", []string{"opencode", "--server", "http://localhost:49374", "--session", "ses_1"}, "ses_1", true},
-		{"other session", []string{"opencode", "--server", serviceURL, "--session", "ses_2"}, "ses_1", false},
-		{"other port", []string{"opencode", "--server", "http://127.0.0.1:49375", "--session", "ses_1"}, "ses_1", false},
-		{"service process", []string{"opencode", "service", "start"}, "ses_1", false},
-		{"non-opencode binary", []string{"grep", "--server", serviceURL, "--session", "ses_1"}, "ses_1", false},
-		{"empty native", []string{"opencode", "--server", serviceURL, "--session", ""}, "", false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := openCodeSessionViewer(tc.args, serviceURL, tc.native); got != tc.want {
-				t.Fatalf("openCodeSessionViewer(%q, %q, %q) = %v, want %v", tc.args, serviceURL, tc.native, got, tc.want)
-			}
-		})
-	}
-}
-
-func TestOpenCodeStopLeavesNoViewerBeforeTimeout(t *testing.T) {
-	// Ensure stop also terminates a viewer whose --session uses the equals form
-	// and ignores a matching process whose session ID differs only by suffix.
-	g := startGateway(t, t.TempDir(), "")
-	n := startWorkerNode(t, g, shortSet, func(c *Config) {
-		c.HarnessPaths = map[string]string{"opencode": os.Args[0]}
-	})
-	state := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", state)
-	mux := http.NewServeMux()
-	fakeOpenCodeCapabilities(mux, false, func(*http.Request) bool { return true }, http.NotFound)
-	server := httptest.NewServer(mux)
-	defer server.Close()
-	writeOwnerOpenCodeService(t, state, server.URL)
-
-	_, stopSID := helloOpenCode(t, n.node, "ses_ab", t.TempDir())
-	fakeName := filepath.Join(t.TempDir(), "opencode")
-	spawn := func(args ...string) int {
-		cmd := exec.Command("sh")
-		cmd.Args = append([]string{fakeName, "-c", "while read x; do :; done", "--"}, args...)
-		stdin, err := cmd.StdinPipe()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			_ = stdin.Close()
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-		})
-		eventually(t, "viewer live", func() bool { _, live := procToken(cmd.Process.Pid); return live })
-		return cmd.Process.Pid
-	}
-	eqPID := spawn("--server="+server.URL, "--session=ses_ab")
-	prefixPID := spawn("--server", server.URL, "--session", "ses_ab2")
-
-	start := time.Now()
-	if _, err := n.d.sessionStopLocal(context.Background(), stopSID); err != nil {
-		t.Fatal(err)
-	}
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Fatalf("stop took too long: %s", elapsed)
-	}
-	eventually(t, "equals-form viewer exited", func() bool { _, live := procToken(eqPID); return !live })
-	if _, live := procToken(prefixPID); !live {
-		t.Fatal("prefix match stopped ses_ab2 viewer")
-	}
-	// Make sure unused protocol import isn't an issue if anything changes.
-	_ = protocol.ModeBackground
 }

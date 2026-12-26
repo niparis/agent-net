@@ -44,31 +44,6 @@ func openCodeClientBase(args []string) string {
 	return strings.TrimRight(value, "/")
 }
 
-// openCodeSessionArg returns the --session value of an opencode command line.
-func openCodeSessionArg(args []string) string {
-	if len(args) < 2 || filepath.Base(args[0]) != "opencode" {
-		return ""
-	}
-	for i, arg := range args[1:] {
-		if arg == "--session" && i+2 < len(args) {
-			return args[i+2]
-		}
-		if strings.HasPrefix(arg, "--session=") {
-			return strings.TrimPrefix(arg, "--session=")
-		}
-	}
-	return ""
-}
-
-// openCodeSessionViewer reports whether args launches an OpenCode TUI viewer
-// attached to nativeID on the owner's loopback serviceURL.
-func openCodeSessionViewer(args []string, serviceURL, nativeID string) bool {
-	if serviceURL == "" || nativeID == "" {
-		return false
-	}
-	return openCodeClientUsesService(args, serviceURL) && openCodeSessionArg(args) == nativeID
-}
-
 // An alias may refer to the same listener. A false positive merely defers a
 // restart, so protect all loopback clients on the service's port.
 func openCodeClientUsesService(args []string, base string) bool {

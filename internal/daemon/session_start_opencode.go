@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/niparis/agent-net/internal/daemon/opencodeapi"
@@ -544,11 +543,9 @@ func (d *Daemon) reopenOpenCodeSession(ctx context.Context, sessionID, nativeID 
 	return nil
 }
 
-// stopOpenCodeViewers closes any pane agent-net hosts for the session and ends
-// any attached `opencode --server <serviceURL> --session <nativeID>` viewer
-// processes owned by the current user. Panes in the owner's herdr are left
-// untouched (decision 0154); only their viewer process is signalled.
-func (d *Daemon) stopOpenCodeViewers(ctx context.Context, sessionID, nativeID, serviceURL string) int {
+// closeHostedOpenCodePane closes any pane agent-net hosts for the session.
+// Panes in the owner's own herdr are never touched (decision 0154).
+func (d *Daemon) closeHostedOpenCodePane(sessionID, nativeID string) int {
 	closed := 0
 	for _, viewKey := range []string{sessionID, "opencode:" + nativeID} {
 		if viewKey == "" || viewKey == "opencode:" {
@@ -569,74 +566,7 @@ func (d *Daemon) stopOpenCodeViewers(ctx context.Context, sessionID, nativeID, s
 		}
 		closed++
 	}
-	if serviceURL == "" || nativeID == "" {
-		return closed
-	}
-	type viewerTarget struct {
-		pid   int
-		token string
-	}
-	self, uid := os.Getpid(), os.Getuid()
-	var targets []viewerTarget
-	for _, pid := range processList() {
-		if pid <= 1 || pid == self {
-			continue
-		}
-		if !openCodeSessionViewer(processArgs(pid), serviceURL, nativeID) {
-			continue
-		}
-		v, err := readProcView(pid)
-		if err != nil || v.UID != uid || v.Zombie {
-			continue
-		}
-		tok, live := procToken(pid)
-		if !live || tok == "" {
-			continue
-		}
-		targets = append(targets, viewerTarget{pid: pid, token: tok})
-	}
-	if len(targets) == 0 {
-		return closed
-	}
-	same := func(t viewerTarget) bool { now, live := procToken(t.pid); return live && now == t.token }
-	signalled := 0
-	for _, t := range targets {
-		if same(t) {
-			if err := syscall.Kill(t.pid, syscall.SIGTERM); err == nil {
-				signalled++
-			}
-		}
-	}
-	timer := time.NewTimer(5 * time.Second)
-	defer timer.Stop()
-	tick := time.NewTicker(20 * time.Millisecond)
-	defer tick.Stop()
-wait:
-	for {
-		alive := false
-		for _, t := range targets {
-			if same(t) {
-				alive = true
-				break
-			}
-		}
-		if !alive {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			break wait
-		case <-tick.C:
-		case <-timer.C:
-			for _, t := range targets {
-				if same(t) {
-					_ = syscall.Kill(t.pid, syscall.SIGKILL)
-				}
-			}
-			break wait
-		}
-	}
-	return closed + signalled
+	return closed
 }
 
 func (opencodeSessionHarness) stop(ctx context.Context, d *Daemon, in sessionStopInput) (protocol.SessionStopResult, error) {
@@ -690,9 +620,9 @@ func (opencodeSessionHarness) stop(ctx context.Context, d *Daemon, in sessionSto
 		d.Logf("opencode.stop session=%s native=%s failed=%v", id, info.NativeID, err)
 		return no(err)
 	}
-	viewers := d.stopOpenCodeViewers(ctx, id, info.NativeID, service.URL)
+	panes := d.closeHostedOpenCodePane(id, info.NativeID)
 	d.recordSessionEnd(id)
-	d.Logf("opencode.stop session=%s native=%s viewers=%d", id, info.NativeID, viewers)
+	d.Logf("opencode.stop session=%s native=%s panes=%d", id, info.NativeID, panes)
 	in.result.Note = "Closed " + name + ". The conversation is kept; press v to see ended sessions and Enter to reopen it."
 	return in.result, nil
 }
