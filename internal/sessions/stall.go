@@ -46,6 +46,7 @@ func (s *Store) checkSessionStalls() error {
 		if err != nil {
 			return err
 		}
+		s.overlayStallCandidates(sessions)
 		now := s.now()
 		if !slices.ContainsFunc(sessions, func(c dbsessions.StallCandidate) bool {
 			end, raise := stallDue(c, snap, now, s.parseCheckAnswer)
@@ -70,6 +71,7 @@ func (s *Store) checkSessionStalls() error {
 	if err != nil {
 		return err
 	}
+	s.overlayStallCandidates(sessions)
 	now := s.now()
 	for _, c := range sessions {
 		end, raise := stallDue(c, snap, now, s.parseCheckAnswer)
@@ -98,6 +100,18 @@ func (s *Store) checkSessionStalls() error {
 		}
 	}
 	return tx.Commit()
+}
+
+func (s *Store) overlayStallCandidates(candidates []dbsessions.StallCandidate) {
+	if s.deps.PendingHeartbeat == nil {
+		return
+	}
+	for i := range candidates {
+		_, _, activity := s.deps.PendingHeartbeat(candidates[i].ID)
+		if activity > candidates[i].Active {
+			candidates[i].Active = activity
+		}
+	}
 }
 
 // stallDue says what the check has to write for one session: end its mark, and

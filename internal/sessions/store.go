@@ -96,6 +96,9 @@ type StoreDeps struct {
 	// already-known online session and lets UpsertSessionReportOnline answer
 	// without waiting for the SQLite writer.
 	EnqueueHeartbeat func(nodeID, id string, lastSeen, lastActive, harnessActivity int64)
+	// PendingHeartbeat, when set, returns buffered write-behind timestamps for
+	// session id so liveness checks see updates not yet flushed to SQLite.
+	PendingHeartbeat func(id string) (lastSeen, lastActive, harnessActivity int64)
 }
 
 // Store is the session lifecycle's SQLite store.

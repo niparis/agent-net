@@ -122,7 +122,12 @@ func (s *Store) AutoArchiveSessions() ([]string, error) {
 	}
 	var ids []string
 	for _, c := range candidates {
-		if TempSessionFolder(c.Cwd) || c.Active < cutoff {
+		active := c.Active
+		if s.deps.PendingHeartbeat != nil {
+			seen, lastActive, _ := s.deps.PendingHeartbeat(c.ID)
+			active = max(active, seen, lastActive)
+		}
+		if TempSessionFolder(c.Cwd) || active < cutoff {
 			ids = append(ids, c.ID)
 		}
 	}
