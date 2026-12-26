@@ -46,8 +46,8 @@ type codexAdapter struct {
 	// turns is the active turn of each thread, from turn/started to
 	// turn/completed. turn/steer needs it (decision 0180).
 	turns map[string]string
-	// launches holds the threads of start and resume answers that no listing
-	// begun after the answer has covered. launchSeq counts them.
+	// launches holds the threads of start and resume answers until a listing
+	// returns them or confirms they are no longer live. launchSeq counts them.
 	launches  map[string]codexLaunch
 	launchSeq uint64
 }
@@ -369,44 +369,67 @@ func (a *codexAdapter) refresh(ctx context.Context, rpc *codexRPC) error {
 	}
 	a.mu.Lock()
 	listed := a.launchSeq // the launches this listing covers
+	var pending []codexLaunch
+	for _, l := range a.launches {
+		if l.seq <= listed {
+			pending = append(pending, l)
+		}
+	}
 	a.mu.Unlock()
 	ids, err := codexLoadedThreads(ctx, rpc)
 	if err != nil {
 		return err
 	}
+	inList := map[string]bool{}
 	threads := map[string]codexThread{}
 	for _, id := range ids {
+		inList[id] = true
 		if a.d.workerByNative("codex", id) != nil {
 			continue // a worker is in its own server, and is registered by the worker code
 		}
-		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		raw, err := rpc.call(cctx, "thread/read", map[string]any{"threadId": id, "includeTurns": false})
-		cancel()
-		if err != nil {
-			continue // unloaded since the list
+		if th, ok := a.readThread(ctx, rpc, id); ok {
+			threads[id] = th
 		}
-		var tr codexThreadRead
-		if json.Unmarshal(raw, &tr) != nil {
+	}
+	// A launched thread may not appear in thread/loaded/list yet (or at all).
+	// Read it directly before dropping it, so a start or resume does not wait
+	// for the listing to name it, while a removed or unloaded thread still drops.
+	dropped := map[string]uint64{}
+	for _, l := range pending {
+		id := l.thread.ID
+		if inList[id] {
 			continue
 		}
-		if tr.Thread.Status.Type == "notLoaded" {
-			// Codex keeps the shutdown entry loaded while our subscriber stays.
-			a.d.releaseOwnerCodex(id)
+		if a.d.workerByNative("codex", id) != nil {
+			dropped[id] = l.seq
 			continue
 		}
-		if !tr.livePeer() {
+		if th, ok := a.readThread(ctx, rpc, id); ok {
+			threads[id] = th
 			continue
 		}
-		th := codexThreadFrom(tr)
-		th.ID = id
-		threads[id] = th
+		if ctx.Err() == nil && !rpc.isDead() {
+			dropped[id] = l.seq
+		}
 	}
 	a.d.setCodexHerdrModes(threads)
 	a.mu.Lock()
 	for id, l := range a.launches {
-		if l.seq <= listed {
-			delete(a.launches, id) // the listing is newer than the answer
-		} else if _, ok := threads[id]; !ok {
+		if inList[id] {
+			if l.seq <= listed {
+				delete(a.launches, id) // the listing covers this launch
+			} else if _, ok := threads[id]; !ok {
+				threads[id] = l.thread // answered again while this listing ran
+			}
+			continue
+		}
+		if seq, ok := dropped[id]; ok {
+			if l.seq == seq {
+				delete(a.launches, id)
+			}
+			continue
+		}
+		if _, ok := threads[id]; !ok {
 			threads[id] = l.thread // answered while this listing ran
 		}
 	}
@@ -463,8 +486,32 @@ func codexThreadFrom(tr codexThreadRead) codexThread {
 	return th
 }
 
-// launched adds the thread of a start or resume answer, so the next listing
-// registers it even when that listing began before the answer.
+func (a *codexAdapter) readThread(ctx context.Context, rpc *codexRPC, id string) (codexThread, bool) {
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	raw, err := rpc.call(cctx, "thread/read", map[string]any{"threadId": id, "includeTurns": false})
+	cancel()
+	if err != nil {
+		return codexThread{}, false // unloaded since the list
+	}
+	var tr codexThreadRead
+	if json.Unmarshal(raw, &tr) != nil {
+		return codexThread{}, false
+	}
+	if tr.Thread.Status.Type == "notLoaded" {
+		// Codex keeps the shutdown entry loaded while our subscriber stays.
+		a.d.releaseOwnerCodex(id)
+		return codexThread{}, false
+	}
+	if !tr.livePeer() {
+		return codexThread{}, false
+	}
+	th := codexThreadFrom(tr)
+	th.ID = id
+	return th, true
+}
+
+// launched adds the thread of a start or resume answer, so refreshes keep it
+// until thread/loaded/list returns it or thread/read confirms it is gone.
 func (a *codexAdapter) launched(th codexThread) {
 	a.mu.Lock()
 	a.launchSeq++
