@@ -1891,3 +1891,54 @@ func TestSessionStartAgyHookWithNoAncestorClaimsStart(t *testing.T) {
 		t.Fatalf("bogus start_ref should have been skipped: %+v", bogus)
 	}
 }
+
+func TestAgyHookSilentForRunningSessionWithoutActiveStart(t *testing.T) {
+	_, _ = fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	set := shortSet
+	set.StartTimeout = scaled(2 * time.Second)
+	n := startWorkerNode(t, g, set, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	var logs syncBuffer
+	n.d.log = log.New(&logs, "", 0)
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+
+	var r protocol.StartedSession
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy"}), &r)
+	cmd := fakeInteractiveAgy(t, repo, []string{AgyStartEnv + "=" + r.ID, protocol.SessionEnv + "=" + r.ID})
+	agyHookFrom(t, n, cmd.Process.Pid, repo, "conv-quiet", "SessionStart", r.ID)
+	a := n.d.adapters["agy"].(*agyAdapter)
+	eventually(t, "the agy start finishes", func() bool {
+		a.refresh()
+		mustJSON(t, n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		if r.Status == "failed" {
+			t.Fatalf("start failed: %+v\nlogs:\n%s", r, logs.String())
+		}
+		return r.Status == "started"
+	})
+	// Wait until the start record is cleaned up so hooks see no open start.
+	eventually(t, "the agy start record is forgotten", func() bool {
+		found, _, _ := n.d.agyStartState(r.ID)
+		return !found
+	})
+	before := len(logs.String())
+
+	// Normal hooks from the running session with the forgotten start_ref or no start_ref.
+	agyHookFrom(t, n, cmd.Process.Pid, repo, "conv-quiet", "PreInvocation", r.ID)
+	agyHookFrom(t, n, cmd.Process.Pid, repo, "conv-quiet", "Stop", r.ID)
+	agyHookFrom(t, n, cmd.Process.Pid, repo, "conv-quiet", "PreInvocation", "")
+	agyHookFrom(t, n, cmd.Process.Pid, repo, "conv-quiet", "Stop", "")
+
+	after := logs.String()[before:]
+	if strings.Contains(after, "agy hook:") {
+		t.Fatalf("running session hooks without active start logged lines:\n%s", after)
+	}
+	// Earlier SessionStart against the open start was logged.
+	if !strings.Contains(logs.String()[:before], "agy hook: event=SessionStart") {
+		t.Fatalf("expected SessionStart log line before start completed:\n%s", logs.String()[:before])
+	}
+}

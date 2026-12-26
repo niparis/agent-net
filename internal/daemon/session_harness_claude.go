@@ -352,10 +352,27 @@ func (d *Daemon) noteClaudeMCPStart(ref, native, cwd string, peerPID int, cto bo
 	return outcome, reason
 }
 
-// claimClaudeHookStart handles start_ref reported by a Claude Code hook, and
-// logs one line with event, start_ref, session, and outcome/reason.
+func (d *Daemon) hasOpenClaudeStart(ref string) bool {
+	if ref == "" {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s := d.claudeStarts[ref]
+	return s != nil && !s.closed
+}
+
+// claimClaudeHookStart handles start_ref reported by a Claude Code hook. It
+// returns without logging when ref does not match an open start, because every
+// hook from a running session carries its session ID as start_ref.
 func (d *Daemon) claimClaudeHookStart(event, ref, native, cwd string, peerPID int) {
+	if !d.hasOpenClaudeStart(ref) {
+		return
+	}
 	outcome, reason := d.claimClaudeStart(ref, native, cwd, peerPID, false, false)
+	if reason == "unknown_start" || reason == "missing_start_ref" || reason == "already_closed" {
+		return
+	}
 	status := "skipped"
 	if outcome == claudeClaimClaimed {
 		status = "claimed"
