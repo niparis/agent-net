@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 
 func TestAntigravityHook(t *testing.T) {
 	testsock.Skip(t)
+	t.Setenv("AGENT_NET_STATE_DIR", t.TempDir())
 	socket := testsock.Path(t, "socket")
 	var out bytes.Buffer
 	start := time.Now()
@@ -88,5 +91,98 @@ func TestAntigravityHookPreToolUseDecisions(t *testing.T) {
 				t.Fatalf("got %q, want %q", out.String(), tc.want+"\n")
 			}
 		})
+	}
+}
+
+func TestAntigravityHookLogsFailures(t *testing.T) {
+	testsock.Skip(t)
+	stateDir := t.TempDir()
+	t.Setenv("AGENT_NET_STATE_DIR", stateDir)
+	logPath := filepath.Join(stateDir, "agy-hook.log")
+	readLog := func() string {
+		t.Helper()
+		b, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Fatalf("expected hook failure log at %s: %v", logPath, err)
+		}
+		return string(b)
+	}
+
+	// 1. Bad JSON (must not echo raw input).
+	var out bytes.Buffer
+	runAntigravityHook([]string{"antigravity", "SessionStart"}, strings.NewReader("not-json-secret-words"), &out, filepath.Join(stateDir, "missing.sock"))
+	if out.String() != "{}\n" {
+		t.Fatalf("bad json stdout = %q", out.String())
+	}
+	got := readLog()
+	if !strings.Contains(got, "bad_json") {
+		t.Fatalf("log missing bad_json: %s", got)
+	}
+	if strings.Contains(got, "secret-words") {
+		t.Fatalf("log leaked raw stdin: %s", got)
+	}
+
+	// 2. Dial failure.
+	out.Reset()
+	runAntigravityHook([]string{"antigravity", "Stop"}, strings.NewReader(`{"conversationId":"c1"}`), &out, filepath.Join(stateDir, "missing.sock"))
+	got = readLog()
+	if !strings.Contains(got, "dial") {
+		t.Fatalf("log missing dial: %s", got)
+	}
+
+	// 3. Hello error.
+	socket := testsock.Path(t, "hello-err")
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		sc := bufio.NewScanner(c)
+		if sc.Scan() {
+			var req struct {
+				ID string `json:"id"`
+			}
+			_ = json.Unmarshal(sc.Bytes(), &req)
+			fmt.Fprintf(c, `{"id":%q,"error":"hello denied"}`+"\n", req.ID)
+		}
+	}()
+	out.Reset()
+	runAntigravityHook([]string{"antigravity", "PreInvocation"}, strings.NewReader(`{"conversationId":"c1"}`), &out, socket)
+	got = readLog()
+	if !strings.Contains(got, "hello") || !strings.Contains(got, "hello denied") {
+		t.Fatalf("log missing hello error: %s", got)
+	}
+
+	// 4. Timeout.
+	hangSock := testsock.Path(t, "hang")
+	hln, err := net.Listen("unix", hangSock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { hln.Close() })
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	go func() {
+		c, err := hln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		<-release
+	}()
+	oldTimeout := agyHookTimeout
+	agyHookTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { agyHookTimeout = oldTimeout })
+	out.Reset()
+	runAntigravityHook([]string{"antigravity", "Stop"}, strings.NewReader(`{"conversationId":"c1"}`), &out, hangSock)
+	got = readLog()
+	if !strings.Contains(got, "timeout") {
+		t.Fatalf("log missing timeout: %s", got)
 	}
 }

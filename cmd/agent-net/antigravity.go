@@ -6,12 +6,41 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/niparis/agent-net/internal/client"
 	"github.com/niparis/agent-net/internal/daemon"
 	"github.com/niparis/agent-net/internal/protocol"
 )
+
+// agyHookTimeout bounds a single hook call so it never stalls agy.
+var agyHookTimeout = 5 * time.Second
+
+// logAntigravityHookFailure records hook errors under the state directory so
+// failures are visible without writing noise to agy's stdout/stderr. Raw hook
+// stdin is never logged.
+func logAntigravityHookFailure(event, kind, socket string, hasStartRef bool, err error) {
+	dir := daemon.StateDir()
+	if dir == "" {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	f, ferr := os.OpenFile(filepath.Join(dir, "agy-hook.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if ferr != nil {
+		return
+	}
+	defer f.Close()
+	errText := ""
+	if err != nil {
+		errText = err.Error()
+	}
+	fmt.Fprintf(f, "%s event=%s kind=%s start_ref=%t socket=%q err=%q\n",
+		time.Now().UTC().Format(time.RFC3339), event, kind, hasStartRef, socket, errText)
+}
 
 // Hook failures are deliberately silent to avoid interrupting agy.
 func cmdAntigravityHook(args []string) error {
@@ -51,8 +80,14 @@ func runAntigravityHook(args []string, in io.Reader, out io.Writer, socket strin
 		fmt.Fprintln(out, antigravityToolApproval(in))
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	event := ""
+	if len(args) == 2 && args[0] == "antigravity" {
+		event = args[1]
+	}
+	timeout := agyHookTimeout
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	var hasStartRef atomic.Bool
 	done := make(chan json.RawMessage, 1)
 	go func() {
 		result := json.RawMessage(`{}`)
@@ -67,10 +102,12 @@ func runAntigravityHook(args []string, in io.Reader, out io.Writer, socket strin
 		}
 		b, err := io.ReadAll(io.LimitReader(in, 1<<20))
 		if err != nil {
+			logAntigravityHookFailure(event, "read_stdin", socket, false, err)
 			return
 		}
 		var p map[string]any
-		if json.Unmarshal(b, &p) != nil || p == nil {
+		if err := json.Unmarshal(b, &p); err != nil || p == nil {
+			logAntigravityHookFailure(event, "bad_json", socket, false, err)
 			return
 		}
 		p["event"] = args[1]
@@ -78,26 +115,37 @@ func runAntigravityHook(args []string, in io.Reader, out io.Writer, socket strin
 		// daemon can claim the conversation without searching.
 		if ref := os.Getenv(daemon.AgyStartEnv); ref != "" {
 			p["startRef"] = ref
+			hasStartRef.Store(true)
 		} else if ref := os.Getenv(protocol.SessionEnv); ref != "" {
 			p["startRef"] = ref
+			hasStartRef.Store(true)
 		}
 		cl, err := client.Dial(socket)
 		if err != nil {
+			logAntigravityHookFailure(event, "dial", socket, hasStartRef.Load(), err)
 			return
 		}
 		defer cl.Close()
 		if _, err = cl.Call(ctx, "hello", map[string]any{"client": "cli", "protocol": protocol.LocalProtocol}); err != nil {
+			logAntigravityHookFailure(event, "hello", socket, hasStartRef.Load(), err)
 			return
 		}
 		raw, err := cl.Call(ctx, "agy_hook", p)
-		if err == nil && json.Valid(raw) {
+		if err != nil {
+			logAntigravityHookFailure(event, "agy_hook", socket, hasStartRef.Load(), err)
+			return
+		}
+		if json.Valid(raw) {
 			result = raw
+		} else {
+			logAntigravityHookFailure(event, "bad_reply", socket, hasStartRef.Load(), fmt.Errorf("invalid JSON reply from daemon"))
 		}
 	}()
 	select {
 	case b := <-done:
 		fmt.Fprintln(out, string(b))
 	case <-ctx.Done():
+		logAntigravityHookFailure(event, "timeout", socket, hasStartRef.Load(), ctx.Err())
 		fmt.Fprintln(out, `{}`)
 	}
 }

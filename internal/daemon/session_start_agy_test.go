@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1616,5 +1617,158 @@ func TestSessionStartAgyMCPWithStartRefMissingRepro(t *testing.T) {
 	})
 	if strings.Contains(strings.ToLower(r.Error), "trust") {
 		t.Fatalf("timeout error still blames trust: %q", r.Error)
+	}
+}
+
+// Finding 1: if SessionStart arrives without startRef before MCP hello records
+// rootPID, a later PreInvocation or Stop without startRef must retry
+// agyStartRefByRoot and claim the start without any tool call.
+func TestSessionStartAgyHookBeforeMCPHelloClaimsOnLaterHook(t *testing.T) {
+	_, _ = fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	set := shortSet
+	set.StartTimeout = scaled(2 * time.Second)
+	n := startWorkerNode(t, g, set, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	var logs syncBuffer
+	n.d.log = log.New(&logs, "", 0)
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+
+	var r protocol.StartedSession
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy"}), &r)
+
+	cmd := fakeInteractiveAgy(t, repo, []string{AgyStartEnv + "=" + r.ID, protocol.SessionEnv + "=" + r.ID})
+	// 1. SessionStart arrives first, before MCP hello, with empty startRef.
+	agyHookFrom(t, n, cmd.Process.Pid, repo, "conv-late-mcp", "SessionStart", "")
+	a := n.d.adapters["agy"].(*agyAdapter)
+	a.refresh()
+	if got := n.d.agyStartNative(r.ID); got != "" {
+		t.Fatalf("start claimed before MCP hello: %q", got)
+	}
+
+	// 2. MCP hello arrives with start_ref and no native_id, recording rootPID.
+	lc := &localConn{d: n.d}
+	if _, err := lc.helloInteractiveAgy(helloParams{Client: "mcp", Harness: "agy", Cwd: repo, StartRef: r.ID}, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. A later PreInvocation hook arrives without startRef.
+	agyHookFrom(t, n, cmd.Process.Pid, repo, "conv-late-mcp", "PreInvocation", "")
+	eventually(t, "the agy start claims on the later PreInvocation hook", func() bool {
+		a.refresh()
+		mustJSON(t, n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		if r.Status == "failed" {
+			t.Fatalf("start failed: %+v\nlogs:\n%s", r, logs.String())
+		}
+		return r.Status == "started"
+	})
+	if r.NativeID != "conv-late-mcp" || r.SessionID == "" {
+		t.Fatalf("unexpected started session: %+v", r)
+	}
+	gotLogs := logs.String()
+	for _, want := range []string{
+		"agy mcp hello:",
+		"start_ref=" + r.ID,
+		"agy hook: event=SessionStart",
+		"agy hook: event=PreInvocation",
+	} {
+		if !strings.Contains(gotLogs, want) {
+			t.Fatalf("daemon logs missing %q:\n%s", want, gotLogs)
+		}
+	}
+}
+
+// Finding 2: a PreInvocation or Stop hook without workspacePaths (when
+// SessionStart was missed) must not force root=0 if the root PID already
+// matches an active start's rootPID.
+func TestSessionStartAgyHookWithoutWorkspacePathsMatchesRootPID(t *testing.T) {
+	_, _ = fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	set := shortSet
+	set.StartTimeout = scaled(2 * time.Second)
+	n := startWorkerNode(t, g, set, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	var logs syncBuffer
+	n.d.log = log.New(&logs, "", 0)
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+
+	var r protocol.StartedSession
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy"}), &r)
+
+	cmd := fakeInteractiveAgy(t, repo, []string{AgyStartEnv + "=" + r.ID, protocol.SessionEnv + "=" + r.ID})
+	lc := &localConn{d: n.d}
+	if _, err := lc.helloInteractiveAgy(helloParams{Client: "mcp", Harness: "agy", Cwd: repo, StartRef: r.ID}, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+
+	// PreInvocation arrives with no workspacePaths and no startRef.
+	raw, _ := json.Marshal(map[string]any{
+		"conversationId": "conv-no-ws",
+		"event":          "PreInvocation",
+	})
+	if _, err := n.d.antigravityHook(raw, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	n.d.mu.Lock()
+	ev := n.d.agyEvents["conv-no-ws"]
+	n.d.mu.Unlock()
+	if !ev.Started || ev.PID != cmd.Process.Pid {
+		t.Fatalf("hook without workspacePaths dropped root: %+v\nlogs:\n%s", ev, logs.String())
+	}
+	a := n.d.adapters["agy"].(*agyAdapter)
+	eventually(t, "the agy start finishes from hook without workspacePaths", func() bool {
+		a.refresh()
+		mustJSON(t, n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		if r.Status == "failed" {
+			t.Fatalf("start failed: %+v\nlogs:\n%s", r, logs.String())
+		}
+		return r.Status == "started"
+	})
+	if r.NativeID != "conv-no-ws" || r.SessionID == "" {
+		t.Fatalf("unexpected started session: %+v", r)
+	}
+}
+
+// Finding 3: waitForRow must not block claimAgyStart when summaries are not
+// fresh (for example when conversation_summaries.db cannot be read).
+func TestSessionStartAgyClaimsBeforeUnfreshSummariesWait(t *testing.T) {
+	_, _ = fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	badSummaries := filepath.Join(t.TempDir(), "conversation_summaries.db")
+	if err := os.WriteFile(badSummaries, []byte("not a sqlite database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	set := shortSet
+	set.StartTimeout = scaled(2 * time.Second)
+	n := startWorkerNode(t, g, set, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = badSummaries
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+
+	var r protocol.StartedSession
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy"}), &r)
+
+	cmd := fakeInteractiveAgy(t, repo, []string{AgyStartEnv + "=" + r.ID, protocol.SessionEnv + "=" + r.ID})
+	agyHookFrom(t, n, cmd.Process.Pid, repo, "conv-unfresh", "SessionStart", r.ID)
+	a := n.d.adapters["agy"].(*agyAdapter)
+	a.refresh()
+	if got := n.d.agyStartNative(r.ID); got != "conv-unfresh" {
+		t.Fatalf("start was not claimed while summaries were unreadable: got %q, want %q", got, "conv-unfresh")
+	}
+	select {
+	case <-n.d.agyStartClaimed(r.ID):
+	default:
+		t.Fatalf("start claimed channel not closed")
 	}
 }

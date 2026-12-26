@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -141,11 +142,41 @@ func (r *agyHookReply) confirmTyped() {
 	}
 }
 
+func (d *Daemon) logAgyHook(event string, pid, root int, startRef, convID, outcome, reason string) {
+	if event == "" {
+		event = "unknown"
+	}
+	msg := "agy hook: event=" + event
+	msg += " pid=" + strconv.Itoa(pid) + " root=" + strconv.Itoa(root)
+	if startRef != "" {
+		msg += " start_ref=true ref=" + startRef
+	} else {
+		msg += " start_ref=false"
+	}
+	if convID != "" {
+		msg += " conv=true conv_id=" + convID
+	} else {
+		msg += " conv=false"
+	}
+	msg += " outcome=" + outcome
+	if reason != "" {
+		msg += " reason=" + strconv.Quote(reason)
+	}
+	d.Logf("%s", msg)
+}
+
 func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookReply, error) {
 	var e antigravityEvent
+	logEvent, logStartRef, logConv, logOutcome, logReason := "", "", "", "skipped", ""
+	logRoot := 0
+	defer func() {
+		d.logAgyHook(logEvent, pid, logRoot, logStartRef, logConv, logOutcome, logReason)
+	}()
 	if err := json.Unmarshal(raw, &e); err != nil {
+		logReason = "bad json: " + err.Error()
 		return nil, err
 	}
+	logEvent, logStartRef, logConv = e.Event, e.StartRef, e.ConversationID
 	// The charter comes from the gateway, so it is read before the adapter lock.
 	// Nothing is recorded here: the send is recorded once the reply is written.
 	var plan charterPlan
@@ -161,14 +192,18 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 	old := d.agyEvents[e.ConversationID]
 	d.mu.Unlock()
 	if old.Started && !pidChain(pid)[old.PID] && agyProcess(old.PID) && !d.agyTakesOver(e, pid, old.WorkspacePaths) {
+		logRoot = old.PID
+		logReason = "another live agy process owns this conversation"
 		return &agyHookReply{value: map[string]any{}}, nil
 	}
 	if err := d.recordAntigravity(raw); err != nil {
+		logReason = err.Error()
 		return nil, err
 	}
 	d.mu.Lock()
 	current := d.agyEvents[e.ConversationID]
 	d.mu.Unlock()
+	logStartRef, logRoot = current.StartRef, current.PID
 	// agy runs SessionStart only on the first prompt of a process. A turn hook
 	// from a process the daemon has no live record of (it began before the
 	// plugin was enabled, or its record was lost) is checked the same way.
@@ -179,25 +214,84 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 			paths = current.WorkspacePaths
 		}
 		root := agyAncestor(pid)
-		if root == 0 || agyRefusesFolder(root, paths) || d.workerForPeer(root) != nil || d.agyWorkerConversation(e.ConversationID) {
+		matchedRef := ""
+		if root != 0 {
+			matchedRef = d.agyStartRefByRoot(root)
+		}
+		// A later PreInvocation or Stop without workspacePaths must not force
+		// root=0 when the process already matches an active start's rootPID.
+		if len(paths) == 0 && matchedRef != "" {
+			if sp := d.agyStartPath(matchedRef); sp != "" {
+				paths = []string{sp}
+			}
+		}
+		skipWhy := ""
+		switch {
+		case root == 0:
+			skipWhy = "no agy ancestor"
+		case !(len(paths) == 0 && matchedRef != "") && agyRefusesFolder(root, paths):
+			skipWhy = "workspacePaths mismatch"
+			root = 0
+		case d.workerForPeer(root) != nil:
+			skipWhy = "worker process"
+			root = 0
+		case d.agyWorkerConversation(e.ConversationID):
+			skipWhy = "worker conversation"
 			root = 0
 		}
 		if current.StartRef == "" && root != 0 {
-			current.StartRef = d.agyStartRefByRoot(root)
+			current.StartRef = matchedRef
+		}
+		procStart := ""
+		if root != 0 {
+			procStart = agyProcessStart(root)
+		}
+		if skipWhy == "" && procStart == "" {
+			skipWhy = "missing process start time"
 		}
 		d.mu.Lock()
 		current.PID = root
-		current.ProcessStart = agyProcessStart(root)
-		current.Started = root != 0 && current.ProcessStart != ""
+		current.ProcessStart = procStart
+		current.Started = root != 0 && procStart != ""
 		current.WorkspacePaths = paths
 		d.agyEvents[e.ConversationID] = current
 		d.mu.Unlock()
-		if !current.Started && e.Event != "SessionStart" {
-			// A hook that fails these checks cannot receive messages.
-			return &agyHookReply{value: map[string]any{}}, nil
+		logRoot, logStartRef = current.PID, current.StartRef
+		if !current.Started {
+			logReason = skipWhy
+			if e.Event != "SessionStart" {
+				// A hook that fails these checks cannot receive messages.
+				return &agyHookReply{value: map[string]any{}}, nil
+			}
+		}
+	} else if current.StartRef == "" && current.PID != 0 {
+		// Retry start binding on every subsequent hook: MCP hello can arrive
+		// after SessionStart and record rootPID later.
+		if ref := d.agyStartRefByRoot(current.PID); ref != "" {
+			d.mu.Lock()
+			current.StartRef = ref
+			d.agyEvents[e.ConversationID] = current
+			d.mu.Unlock()
+			logStartRef = ref
+		}
+	}
+	if current.Started {
+		found, closed, bound := d.agyStartState(current.StartRef)
+		switch {
+		case found && closed && bound == e.ConversationID:
+			logOutcome, logReason = "claimed", "conversation bound to start"
+		case found && !closed:
+			logOutcome, logReason = "waiting", "pending refresh to claim start"
+		case current.StartRef == "":
+			logOutcome, logReason = "waiting", "no start_ref"
+		default:
+			logOutcome, logReason = "waiting", "start_ref not active"
 		}
 	}
 	if a == nil {
+		if current.Started {
+			logOutcome, logReason = "skipped", "no agy adapter"
+		}
 		return &agyHookReply{value: map[string]any{}}, nil
 	}
 	if current.Started && pidChain(pid)[current.PID] {

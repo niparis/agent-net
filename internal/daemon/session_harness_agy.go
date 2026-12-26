@@ -222,27 +222,54 @@ func (d *Daemon) claimAgyStart(id, native, cwd string) {
 	if id == "" || native == "" {
 		return
 	}
+	claimed := false
+	d.mu.Lock()
+	s := d.agyStarts[id]
+	if s != nil && !s.closed {
+		if s.resume {
+			if native == s.native {
+				s.closed = true
+				close(s.claimed)
+				claimed = true
+			}
+		} else if s.native == "" && (s.path == "" || sameDir(cwd, s.path)) {
+			s.native = native
+			s.closed = true
+			close(s.claimed)
+			claimed = true
+		}
+	}
+	d.mu.Unlock()
+	if claimed {
+		d.Logf("agy start claimed: start_ref=%s conv=%s cwd=%q", id, native, cwd)
+	}
+}
+
+// agyStartPath returns the launch directory of an active start, or "".
+func (d *Daemon) agyStartPath(id string) string {
+	if id == "" {
+		return ""
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	s := d.agyStarts[id]
-	if s == nil || s.closed {
-		return
+	if s := d.agyStarts[id]; s != nil && !s.closed {
+		return s.path
 	}
-	if s.resume {
-		if native != s.native {
-			return
-		}
-	} else {
-		if s.native != "" {
-			return
-		}
-		if s.path != "" && !sameDir(cwd, s.path) {
-			return
-		}
-		s.native = native
+	return ""
+}
+
+// agyStartState reports whether id matches a tracked start, whether it is
+// already closed, and the conversation bound to it.
+func (d *Daemon) agyStartState(id string) (found, closed bool, native string) {
+	if id == "" {
+		return false, false, ""
 	}
-	s.closed = true
-	close(s.claimed)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s := d.agyStarts[id]; s != nil {
+		return true, s.closed, s.native
+	}
+	return false, false, ""
 }
 
 // agyStartRefByRoot returns the active start ID whose MCP child already
@@ -299,20 +326,32 @@ func (d *Daemon) noteAgyMCPStart(ref, native, cwd string, peerPID int) {
 	if ref == "" {
 		return
 	}
+	root := 0
+	matched := false
+	resume := false
+	outcome := "unknown_start"
+	defer func() {
+		d.Logf("agy mcp hello: start_ref=%s native=%t cwd=%q pid=%d root=%d matched=%t resume=%t outcome=%s",
+			ref, native != "", cwd, peerPID, root, matched, resume, outcome)
+	}()
+
 	d.mu.Lock()
 	s := d.agyStarts[ref]
 	if s == nil {
 		d.mu.Unlock()
 		return
 	}
+	matched = true
 	s.mcpSeen = true
-	path, preset, resume := s.path, s.native, s.resume
+	path, preset := s.path, s.native
+	resume = s.resume
 	d.mu.Unlock()
 
 	if native != "" && d.agyWorkerConversation(native) {
+		outcome = "worker_ignored"
 		return
 	}
-	root := agyAncestor(peerPID)
+	root = agyAncestor(peerPID)
 	var procStart, procCwd string
 	if root != 0 {
 		procStart = agyProcessStart(root)
@@ -326,6 +365,8 @@ func (d *Daemon) noteAgyMCPStart(ref, native, cwd string, peerPID int) {
 	d.mu.Lock()
 	s = d.agyStarts[ref]
 	if s == nil {
+		matched = false
+		outcome = "unknown_start"
 		d.mu.Unlock()
 		return
 	}
@@ -333,22 +374,26 @@ func (d *Daemon) noteAgyMCPStart(ref, native, cwd string, peerPID int) {
 		s.rootPID = root
 	}
 	if s.closed {
+		outcome = "already_closed"
 		d.mu.Unlock()
 		return
 	}
 	target := native
 	if resume {
 		if native != "" && native != preset {
+			outcome = "wrong_conversation"
 			d.mu.Unlock()
 			return
 		}
 		target = preset
 	} else {
 		if native == "" || s.native != "" {
+			outcome = "waiting_for_conversation_id"
 			d.mu.Unlock()
 			return
 		}
 		if path != "" && cwd != "" && !sameDir(cwd, path) {
+			outcome = "wrong_folder"
 			d.mu.Unlock()
 			return
 		}
@@ -377,6 +422,7 @@ func (d *Daemon) noteAgyMCPStart(ref, native, cwd string, peerPID int) {
 		s.native = target
 	}
 	s.closed = true
+	outcome = "claimed"
 	close(s.claimed)
 	d.mu.Unlock()
 	if wake {

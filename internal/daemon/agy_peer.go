@@ -495,6 +495,12 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 		if sum.subagent() {
 			a.noteSubagent(id)
 		}
+		if skip == "" {
+			// A pane agent-net opened for a start carries that start's ID. Claim
+			// the conversation agy created before waiting on the summaries row,
+			// so an unreadable or late summaries database cannot block a start.
+			d.claimAgyStart(e.StartRef, id, cwd)
+		}
 		if skip != "" || a.waitForRow(id, haveRow, fresh, now) {
 			// A skipped live process is still this session, but no peer: nothing
 			// is typed into a pane this pass lost. What an earlier skipped pass
@@ -510,10 +516,6 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 			}
 			continue
 		}
-		// A pane agent-net opened for a start carries that start's ID. Claim
-		// the conversation agy created before the session is registered, so
-		// the start knows the native ID it waits for.
-		d.claimAgyStart(e.StartRef, id, cwd)
 		// A Stop with fullyIdle false means the main loop finished while
 		// background work, such as subagents, still runs. The main prompt is
 		// idle then, so the session is idle and its waiting messages can be
