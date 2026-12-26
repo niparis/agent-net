@@ -34,7 +34,7 @@ func (opencodeSessionHarness) resume(ctx context.Context, d *Daemon, in sessionR
 // gateway shows it offline because it was closed (attachLive).
 func (opencodeSessionHarness) attachIfLive(ctx context.Context, d *Daemon, a protocol.AgentView) (protocol.StartedSession, bool, error) {
 	ls := d.sessionByID(a.SessionID)
-	if a.Worker != nil || ls == nil || !ls.plugin() {
+	if a.Worker != nil || ls == nil || !ls.plugin() || d.isOwnerStopped(ls) {
 		return protocol.StartedSession{}, false, nil
 	}
 	if err := d.attachLive(ctx, a, ls); err != nil {
@@ -249,6 +249,11 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 		bin, err := d.harnessBinary("opencode")
 		if err != nil {
 			return protocol.StartedSession{}, err
+		}
+		if r.Resumes != "" {
+			if err := d.reopenOpenCodeSession(ctx, r.Resumes, r.NativeID); err != nil {
+				return protocol.StartedSession{}, fmt.Errorf("cannot reopen the session at the gateway: %w", err)
+			}
 		}
 		if r.SessionID, err = d.registerOpenCodeSession(r); err != nil {
 			return protocol.StartedSession{}, err
@@ -491,6 +496,16 @@ func (d *Daemon) recordOpenCodeStop(ls *localSession) {
 	}
 }
 
+// isOwnerStopped reports whether the owner or CTO explicitly stopped ls.
+func (d *Daemon) isOwnerStopped(ls *localSession) bool {
+	if ls == nil {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return ls.ownerStopped
+}
+
 // ownerStoppedAt is when the owner stopped the session, or false for a session
 // the owner did not stop (or used again since).
 func (d *Daemon) ownerStoppedAt(harness, native string) (int64, bool) {
@@ -528,10 +543,37 @@ func (d *Daemon) reopenOpenCodeSession(ctx context.Context, sessionID, nativeID 
 	return nil
 }
 
+// closeHostedOpenCodePane closes any pane agent-net hosts for the session.
+// Panes in the owner's own herdr are never touched (decision 0154).
+func (d *Daemon) closeHostedOpenCodePane(sessionID, nativeID string) int {
+	closed := 0
+	for _, viewKey := range []string{sessionID, "opencode:" + nativeID} {
+		if viewKey == "" || viewKey == "opencode:" {
+			continue
+		}
+		d.herdrOpenMu.Lock()
+		old, ok := d.herdrOpened[viewKey]
+		if ok {
+			delete(d.herdrOpened, viewKey)
+		}
+		d.herdrOpenMu.Unlock()
+		if !ok || old.bin == "" || old.pane == "" || !d.isAgentNetHerdr(old.bin, old.socket) {
+			continue
+		}
+		if _, err := d.herdrRun(old.bin, old.socket, "pane", "close", old.pane); err != nil {
+			d.Logf("opencode.stop: could not close hosted pane %s for %s: %v", old.pane, sessionID, err)
+			continue
+		}
+		closed++
+	}
+	return closed
+}
+
 func (opencodeSessionHarness) stop(ctx context.Context, d *Daemon, in sessionStopInput) (protocol.SessionStopResult, error) {
 	no := func(err error) (protocol.SessionStopResult, error) { return protocol.SessionStopResult{}, err }
 	ls, info, name, id := in.ls, in.info, in.name, in.id
 	if info.Mode == protocol.ModeForeground {
+		d.Logf("opencode.stop session=%s native=%s mode=foreground", id, info.NativeID)
 		return d.stopTerminalResult(ctx, in)
 	}
 	service, err := d.ownerOpenCodeService()
@@ -575,9 +617,12 @@ func (opencodeSessionHarness) stop(ctx context.Context, d *Daemon, in sessionSto
 	d.recordOpenCodeStop(ls)
 	if _, err := d.call(ctx, "session.remove", protocol.SessionRemove{SessionID: id, Closed: true}); err != nil {
 		d.liftOpenCodeStop("opencode", info.NativeID)
+		d.Logf("opencode.stop session=%s native=%s failed=%v", id, info.NativeID, err)
 		return no(err)
 	}
+	panes := d.closeHostedOpenCodePane(id, info.NativeID)
 	d.recordSessionEnd(id)
+	d.Logf("opencode.stop session=%s native=%s panes=%d", id, info.NativeID, panes)
 	in.result.Note = "Closed " + name + ". The conversation is kept; press v to see ended sessions and Enter to reopen it."
 	return in.result, nil
 }

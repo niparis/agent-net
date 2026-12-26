@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -28,7 +29,7 @@ func newStopRig(t *testing.T, natives ...string) *stopRig {
 	t.Helper()
 	r := &stopRig{dirs: map[string]string{}, ids: map[string]string{}, compacted: map[string]int{}}
 	g := startGateway(t, t.TempDir(), "")
-	r.n = startWorkerNode(t, g, shortSet, nil)
+	r.n = startWorkerNode(t, g, shortSet, func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} })
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
 	mux := http.NewServeMux()
@@ -152,7 +153,7 @@ func TestOpenCodeStopEndsWhenTheOwnerReopensIt(t *testing.T) {
 	d := r.n.node.d
 	r.stop(t, "ses_dot")
 	start, err := d.ctoResume(context.Background(), r.ids["ses_dot"], false, nil)
-	if err != nil || !start.Attached {
+	if err != nil || start.Status != "started" || start.Attached {
 		t.Fatalf("resume: %+v %v", start, err)
 	}
 	r.rehello(t, "ses_dot")
