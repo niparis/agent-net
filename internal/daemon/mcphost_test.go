@@ -115,8 +115,6 @@ func TestMain(m *testing.M) {
 	quotaaxi.SetDiscoveryRootForTesting(os.TempDir())
 	quotaaxi.SetSystemNodeDirsForTesting(nil)
 	hideRealHerdr()
-	scan := testAgyProcesses
-	agyProcesses.Store(&scan)
 	// Do not run the programs of the machine the tests run on.
 	defaultDetect = func(context.Context) []protocol.HarnessInfo { return nil }
 	// Tests that need a process tree supply only the processes they started.

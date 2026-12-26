@@ -1286,52 +1286,65 @@ func (rg *resumedAgyRig) resume(t *testing.T, launched func()) sessionStartTestR
 		mustJSON(t, rg.n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
 		return r.Status == "started" || r.Status == "failed"
 	})
+	// The daemon sends the resume its own start ID in AGENT_NET_SESSION.
+	// The MCP process of the resumed agy sends that start_ref in hello.
+	cmd := fakeInteractiveAgy(t, rg.repo, []string{protocol.SessionEnv + "=" + r.ID})
+	lc := &localConn{d: rg.n.d}
+	if _, err := lc.helloInteractiveAgy(helloParams{Client: "mcp", Harness: "agy", Cwd: rg.repo, StartRef: r.ID}, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the agy resume ends", func() bool {
+		mustJSON(t, rg.n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		return r.Status == "started" || r.Status == "failed"
+	})
 	return r
 }
 
-// agy --conversation sends no hook until the first prompt, so a resume must
-// register the session from the agy process in its own pane. The start reports
-// the session ID, with no hook at all.
+// A resume registers through agent-net mcp carrying AGENT_NET_SESSION, with no
+// hook and no process scan.
 func TestSessionResumeAgyRegistersWithoutAHook(t *testing.T) {
 	rg := newResumedAgyRig(t, scaled(8*time.Second))
-	r := rg.resume(t, func() { rg.paneRuns(t, rg.runAgy(t, rg.repo)) })
+	var r sessionStartTestResult
+	mustJSON(t, rg.n.cli.mustCall("session_resume", map[string]string{"session_id": rg.id}), &r)
+	cmd := fakeInteractiveAgy(t, rg.repo, []string{protocol.SessionEnv + "=" + r.ID})
+	lc := &localConn{d: rg.n.d}
+	if _, err := lc.helloInteractiveAgy(helloParams{Client: "mcp", Harness: "agy", Cwd: rg.repo, StartRef: r.ID}, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the agy resume ends", func() bool {
+		mustJSON(t, rg.n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		return r.Status == "started" || r.Status == "failed"
+	})
 	if r.Status != "started" || r.SessionID != rg.id {
 		t.Fatalf("the resume did not register the session: %+v", r)
 	}
 }
 
-// herdr lists the processes of the pane's terminal group only. An agy it does
-// not list is still found by its command line.
-func TestSessionResumeAgyFindsAnAgyThatHerdrDoesNotList(t *testing.T) {
-	if len(osProcessList()) == 0 {
-		t.Skip("process listing is unavailable in this sandbox")
-	}
-	rg := newResumedAgyRig(t, scaled(8*time.Second))
-	r := rg.resume(t, func() { rg.runAgy(t, rg.repo) })
-	if r.Status != "started" || r.SessionID != rg.id {
-		t.Fatalf("the resume did not register the session: %+v", r)
-	}
-}
-
-// The command line of the pane's agy names the conversation, so that process
-// is the session wherever its folder is.
+// A resumed agy whose MCP process reports from another folder still registers
+// because start_ref identifies the resume.
 func TestSessionResumeAgyRegistersAnAgyInAnotherFolder(t *testing.T) {
 	rg := newResumedAgyRig(t, scaled(8*time.Second))
-	r := rg.resume(t, func() { rg.paneRuns(t, rg.runAgy(t, t.TempDir())) })
+	var r sessionStartTestResult
+	mustJSON(t, rg.n.cli.mustCall("session_resume", map[string]string{"session_id": rg.id}), &r)
+	cmd := fakeInteractiveAgy(t, t.TempDir(), []string{protocol.SessionEnv + "=" + r.ID})
+	lc := &localConn{d: rg.n.d}
+	if _, err := lc.helloInteractiveAgy(helloParams{Client: "mcp", Harness: "agy", Cwd: rg.repo, StartRef: r.ID}, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the agy resume ends", func() bool {
+		mustJSON(t, rg.n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		return r.Status == "started" || r.Status == "failed"
+	})
 	if r.Status != "started" || r.SessionID != rg.id {
 		t.Fatalf("the resume did not register the session: %+v", r)
 	}
 }
 
-// A resume that finds no agy says so, instead of only that its wait ran out.
+// A resume that receives no registration says so clearly, without blaming folder trust.
 func TestSessionResumeAgyFailureNamesTheMissingStep(t *testing.T) {
-	// Set before the daemon starts: its goroutines read processList unlocked.
-	oldList := processList
-	processList = func() []int { return nil }
-	t.Cleanup(func() { processList = oldList })
-	rg := newResumedAgyRig(t, scaled(2*time.Second))
+	rg := newResumedAgyRig(t, scaled(500*time.Millisecond))
 	r := rg.resume(t, func() {})
-	if r.Status != "failed" || !strings.Contains(r.Error, "no agy process that runs this conversation was found") {
+	if r.Status != "failed" || !strings.Contains(r.Error, "did not receive registration") || strings.Contains(strings.ToLower(r.Error), "trust") {
 		t.Fatalf("the failure does not name the missing step: %+v", r)
 	}
 }
@@ -1405,36 +1418,10 @@ func TestSessionResumeAgyOpensTheRunningProcess(t *testing.T) {
 	}
 }
 
-// The agy that runs a resumed conversation is found by its command line. A
-// folder read that fails under load refuses nothing, so the resume does not
-// start a second agy beside a live one.
-func TestAgyByConversationFindsAgyWhoseFolderReadFails(t *testing.T) {
-	setAgyProcess(t, 4242, "agy", "--conversation", "conv-1")
-	setAgyFolderRead(t, func(int) string { return "" })
-	if got := agyByConversation("conv-1", t.TempDir()); got != 4242 {
-		t.Fatalf("agyByConversation = %d, want the agy whose folder read failed", got)
-	}
-}
-
-// A folder read that works and names another folder still refuses the agy.
-func TestAgyByConversationRefusesAgyRunningElsewhere(t *testing.T) {
-	setAgyProcess(t, 4242, "agy", "--conversation", "conv-1")
-	setAgyFolderRead(t, func(int) string { return "/elsewhere" })
-	if got := agyByConversation("conv-1", t.TempDir()); got != 0 {
-		t.Fatalf("agyByConversation = %d, want 0 for an agy in another folder", got)
-	}
-}
-
 // A delivery step wakes an offline agy lead: the daemon resumes the
-// conversation in a pane of agent-net's herdr.
+// conversation in a pane of agent-net's herdr and waits for MCP registration.
 func TestWakeResumesAnOfflineAgyConversation(t *testing.T) {
-	// The only agy is the one in the pane that the wake opens. Set before the
-	// daemon starts: its goroutines read processList unlocked.
-	old := processList
-	processList = func() []int { return nil }
-	t.Cleanup(func() { processList = old })
 	rg := newResumedAgyRig(t, scaled(8*time.Second))
-	rg.paneRuns(t, rg.runAgy(t, rg.repo))
 	wake := func(autonomy bool) error {
 		return rg.n.d.wakeSession(context.Background(), rg.id, "", autonomy)
 	}
@@ -1442,11 +1429,28 @@ func TestWakeResumesAnOfflineAgyConversation(t *testing.T) {
 		t.Fatalf("wake without autonomy: %v", err)
 	}
 	requireNoHerdrCalls(t, rg.log)
-	if err := wake(true); err != nil {
+	done := make(chan error, 1)
+	go func() { done <- wake(true) }()
+	var ref string
+	eventually(t, "the wake registers the agy resume", func() bool {
+		rg.n.d.mu.Lock()
+		for id, s := range rg.n.d.agyStarts {
+			if s.resume && s.native == rg.native {
+				ref = id
+				break
+			}
+		}
+		rg.n.d.mu.Unlock()
+		return ref != ""
+	})
+	cmd := fakeInteractiveAgy(t, rg.repo, []string{protocol.SessionEnv + "=" + ref})
+	lc := &localConn{d: rg.n.d}
+	if _, err := lc.helloInteractiveAgy(helloParams{Client: "mcp", Harness: "agy", Cwd: rg.repo, StartRef: ref}, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
 		t.Fatalf("wake: %v", err)
 	}
-	// The registered session below proves which conversation the pane runs: the
-	// launch arguments are in a file that is gone after a minute.
 	requireHerdrOpened(t, rg.log, "shop")
 	if got := rg.n.d.SessionID("agy", rg.native); got != rg.id {
 		t.Fatalf("session ID after the wake = %q, want %q", got, rg.id)
@@ -1467,4 +1471,149 @@ func TestWakeStartsNoSecondAgyForARecordedLiveOne(t *testing.T) {
 		t.Fatalf("wake: %v", err)
 	}
 	requireNoHerdrCalls(t, rg.log)
+}
+
+// Reproduces the M2Max bug: a folder already holds another agy conversation,
+// and the new start's MCP process announces itself with its start ID and
+// conversation ID (with no SessionStart hook carrying startRef). The start must
+// bind to the new conversation without touching the existing one and without
+// timing out with a misleading trust hint.
+func TestSessionStartAgyRegistersViaMCPWithOtherSessionInFolder(t *testing.T) {
+	_, _ = fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	set := shortSet
+	set.StartTimeout = scaled(2 * time.Second)
+	n := startWorkerNode(t, g, set, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+
+	// Another agy session already lives in the same folder.
+	existing := fakeInteractiveAgy(t, repo, nil)
+	a := n.d.adapters["agy"].(*agyAdapter)
+	agyHookFrom(t, n, existing.Process.Pid, repo, "conv-existing", "SessionStart", "")
+	existingSID := ""
+	eventually(t, "existing agy session is registered", func() bool {
+		a.refresh()
+		existingSID = n.d.SessionID("agy", "conv-existing")
+		return existingSID != ""
+	})
+
+	// Start a new agy session in that same folder.
+	var r protocol.StartedSession
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy"}), &r)
+
+	// The new agy spawns `agent-net mcp --antigravity` with its start ID in env.
+	// It connects to the daemon with start_ref and root_conversation_id.
+	cmd := fakeInteractiveAgy(t, repo, []string{AgyStartEnv + "=" + r.ID, protocol.SessionEnv + "=" + r.ID})
+	lc := &localConn{d: n.d}
+	hello := helloParams{Client: "mcp", Harness: "agy", NativeID: "conv-new", Cwd: repo, StartRef: r.ID}
+	if _, err := lc.helloInteractiveAgy(hello, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the agy start finishes via MCP registration", func() bool {
+		mustJSON(t, n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		if r.Status == "failed" {
+			t.Fatalf("start failed: %+v", r)
+		}
+		return r.Status == "started"
+	})
+	if r.NativeID != "conv-new" || r.SessionID == "" || r.SessionID == existingSID {
+		t.Fatalf("start bound wrong conversation: %+v (existing=%s)", r, existingSID)
+	}
+	if got := n.d.SessionID("agy", "conv-existing"); got != existingSID {
+		t.Fatalf("existing session changed: got %q want %q", got, existingSID)
+	}
+	if !lc.bindInteractiveAgy() || lc.ls == nil || lc.ls.info.NativeID != "conv-new" {
+		t.Fatalf("MCP connection not bound to conv-new: %+v", lc.ls)
+	}
+}
+
+// A start that times out must not blame folder trust when no conversation ID
+// arrived; it reports accurately whether MCP connected without a conversation ID
+// or never registered at all.
+func TestSessionStartAgyTimeoutHasNoTrustHint(t *testing.T) {
+	_, _ = fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	set := shortSet
+	set.StartTimeout = scaled(500 * time.Millisecond)
+	n := startWorkerNode(t, g, set, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+
+	var r protocol.StartedSession
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy"}), &r)
+	eventually(t, "the agy start fails", func() bool {
+		mustJSON(t, n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		return r.Status == "failed"
+	})
+	if strings.Contains(strings.ToLower(r.Error), "trust") {
+		t.Fatalf("timeout error still contains misleading trust hint: %q", r.Error)
+	}
+}
+
+// A resume registers through agent-net mcp carrying AGENT_NET_SESSION (the
+// resume start ID) without needing process scanning or a hook.
+func TestSessionResumeAgyRegistersViaMCP(t *testing.T) {
+	rg := newResumedAgyRig(t, scaled(2*time.Second))
+	var r sessionStartTestResult
+	mustJSON(t, rg.n.cli.mustCall("session_resume", map[string]string{"session_id": rg.id}), &r)
+	cmd := fakeInteractiveAgy(t, rg.repo, []string{protocol.SessionEnv + "=" + r.ID})
+	lc := &localConn{d: rg.n.d}
+	if _, err := lc.helloInteractiveAgy(helloParams{Client: "mcp", Harness: "agy", Cwd: rg.repo, StartRef: r.ID}, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the agy resume ends via MCP registration", func() bool {
+		mustJSON(t, rg.n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		return r.Status == "started" || r.Status == "failed"
+	})
+	if r.Status != "started" || r.SessionID != rg.id {
+		t.Fatalf("resume did not register via MCP: %+v", r)
+	}
+}
+
+// Reproduces the exact M2Max failure before the fix: a folder holds another agy
+// conversation, a start runs, MCP connects without sending start_ref (today's
+// behavior), and the start times out with the misleading trust hint.
+func TestSessionStartAgyMCPWithStartRefMissingRepro(t *testing.T) {
+	_, _ = fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	set := shortSet
+	set.StartTimeout = scaled(500 * time.Millisecond)
+	n := startWorkerNode(t, g, set, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+	existing := fakeInteractiveAgy(t, repo, nil)
+	a := n.d.adapters["agy"].(*agyAdapter)
+	agyHookFrom(t, n, existing.Process.Pid, repo, "conv-existing", "SessionStart", "")
+	eventually(t, "existing agy session is registered", func() bool {
+		a.refresh()
+		return n.d.SessionID("agy", "conv-existing") != ""
+	})
+	var r protocol.StartedSession
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy"}), &r)
+	// Connect MCP with native_id but NO start_ref (what old agent-net mcp does).
+	cmd := fakeInteractiveAgy(t, repo, nil)
+	lc := &localConn{d: n.d}
+	if _, err := lc.helloInteractiveAgy(helloParams{Client: "mcp", Harness: "agy", NativeID: "conv-new", Cwd: repo}, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the agy start fails", func() bool {
+		mustJSON(t, n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		return r.Status == "failed"
+	})
+	if strings.Contains(strings.ToLower(r.Error), "trust") {
+		t.Fatalf("timeout error still blames trust: %q", r.Error)
+	}
 }
