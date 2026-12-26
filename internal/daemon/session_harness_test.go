@@ -97,11 +97,16 @@ func TestSessionHarnessRegistryConformance(t *testing.T) {
 		for what, got := range map[string][]string{
 			"defaultSessionHarnesses": slices.Sorted(maps.Keys(defaultSessionHarnesses())),
 			"the daemon's sessions":   slices.Sorted(maps.Keys(d.sessionHarnesses)),
-			"the daemon's launchers":  slices.Sorted(maps.Keys(d.launchers)),
 		} {
 			if !slices.Equal(got, names) {
 				t.Errorf("%s = %v, want %v", what, got, names)
 			}
+		}
+		// cursor is worker-only: it has a launcher but no owner session harness.
+		wantLaunchers := append(slices.Clone(names), "cursor")
+		slices.Sort(wantLaunchers)
+		if got := slices.Sorted(maps.Keys(d.launchers)); !slices.Equal(got, wantLaunchers) {
+			t.Errorf("the daemon's launchers = %v, want %v", got, wantLaunchers)
 		}
 		for _, name := range names {
 			if (&Daemon{}).sessionHarness(name) == nil {
