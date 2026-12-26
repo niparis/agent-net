@@ -50,6 +50,12 @@ const (
 const (
 	LocalProtocol    = 1
 	MinLocalProtocol = 0 // a client that sends no protocol counts as 0
+
+	// SessionEnv carries an agent-net start or session ID into a launched
+	// harness and its MCP server. StartIDEnv carries the start ID into an
+	// Antigravity launch and its MCP server.
+	SessionEnv = "AGENT_NET_SESSION"
+	StartIDEnv = "AGENT_NET_START_ID"
 )
 
 // Limits enforced by the gateway.

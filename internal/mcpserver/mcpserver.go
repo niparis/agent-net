@@ -563,6 +563,24 @@ type Options struct {
 	NoAutoUpgrade bool
 }
 
+// sessionStartRef returns the agent-net start or session ID passed in the
+// environment, preferring AGENT_NET_START_ID.
+func sessionStartRef() string {
+	if v := strings.TrimSpace(os.Getenv(protocol.StartIDEnv)); v != "" {
+		return v
+	}
+	return strings.TrimSpace(os.Getenv(protocol.SessionEnv))
+}
+
+// withStartRef attaches start_ref to a hello payload when the environment names
+// an agent-net start or session.
+func withStartRef(hello map[string]any) map[string]any {
+	if ref := sessionStartRef(); ref != "" {
+		hello["start_ref"] = ref
+	}
+	return hello
+}
+
 // Run serves MCP on stdio as a Claude session, talking to the daemon on socket.
 //
 // When a newer release replaces this binary, Run switches to it while idle.
@@ -576,9 +594,9 @@ func Run(ctx context.Context, socket string, opts Options) error {
 	conn := newStdioConn(0, os.Stdout, takeHandover(logf), logf)
 	go conn.readLoop()
 	cwd, _ := os.Getwd()
-	d := NewDaemon(socket, map[string]any{"client": "mcp", "harness": "claude",
+	d := NewDaemon(socket, withStartRef(map[string]any{"client": "mcp", "harness": "claude",
 		"native_id": nativeID, "cwd": cwd, "status": "idle", "protocol": protocol.LocalProtocol,
-		"version": opts.Version})
+		"version": opts.Version}))
 	d.Logf = logf
 	defer d.Close()
 	sw := newSwitcher(opts, conn, logf)

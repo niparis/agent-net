@@ -38,7 +38,6 @@ type agyAdapter struct {
 	kept    map[string]protocol.SessionInfo
 	pending map[string][]protocol.Message
 	saved   map[string]agyMainRow // rows in the state database; guarded by refreshMu
-	starts  map[string]agyStart   // the start records, by start ref; guarded by refreshMu
 	owner   agyOwnerInputs
 	// typed are the messages typed into an idle pane, per conversation, whose
 	// turn no hook has shown yet. Guarded by mu.
@@ -167,7 +166,7 @@ const (
 type agyHold struct{ why, note string }
 
 func newAgyAdapter(d *Daemon) *agyAdapter {
-	a := &agyAdapter{d: d, summaries: d.cfg.AgySummaries, kick: make(chan struct{}, 1), peers: map[string]protocol.SessionInfo{}, kept: map[string]protocol.SessionInfo{}, pending: map[string][]protocol.Message{}, saved: map[string]agyMainRow{}, starts: map[string]agyStart{},
+	a := &agyAdapter{d: d, summaries: d.cfg.AgySummaries, kick: make(chan struct{}, 1), peers: map[string]protocol.SessionInfo{}, kept: map[string]protocol.SessionInfo{}, pending: map[string][]protocol.Message{}, saved: map[string]agyMainRow{},
 		typed: map[string][]agyTypedMsg{}, held: map[string]string{}, moves: map[string]*agyMove{}, noRow: map[string]time.Time{}, subagents: map[string]*agyMove{}, rechecks: map[string]*agyRecheck{}}
 	// loadAgyMains ran first: every event now is a row of the state database.
 	d.mu.Lock()
@@ -177,7 +176,6 @@ func newAgyAdapter(d *Daemon) *agyAdapter {
 	restored := len(d.agyEvents) > 0
 	d.mu.Unlock()
 	a.loadTyped()
-	a.loadStarts()
 	if restored {
 		a.wake()
 	}
@@ -486,7 +484,8 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	defer a.refreshMu.Unlock()
 	d := a.d
 	summaries, fresh := a.summariesData()
-	a.recoverAgy(summaries)
+	a.pruneHolders()
+	a.failOver(summaries)
 	events := a.events()
 	now := a.now()
 	var infos, kept []protocol.SessionInfo
@@ -543,7 +542,6 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	for i := range infos {
 		infos[i].Warning = a.warnHolders(infos[i].NativeID, infos[i].PID, shown)
 	}
-	a.noteStarts(shown, a.noRow)
 	agyMarkReplaces(infos, replaced, events)
 	// The mode follows the herdr window within this same pass, so attaching
 	// or detaching a window is visible before the next tick.
@@ -563,7 +561,6 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	a.saveAgyMains(events, registered, func(id string) bool {
 		return replaced[id] != "" || summaries[id].subagent() || d.agyWorkerConversation(id)
 	})
-	a.dropStarts()
 	a.mu.Lock()
 	a.peers = peers
 	// Only this pass's skips stay kept: one whose process is gone, or that
@@ -1942,8 +1939,186 @@ func (a *agyAdapter) takePending(e antigravityEvent) *agyHookReply {
 	return &agyHookReply{value: map[string]any{"injectSteps": []map[string]string{{"userMessage": text}}}, daemon: a.d, messages: delivered}
 }
 
+func (a *agyAdapter) events() map[string]antigravityEvent {
+	a.d.mu.Lock()
+	defer a.d.mu.Unlock()
+	out := make(map[string]antigravityEvent, len(a.d.agyEvents))
+	for id, e := range a.d.agyEvents {
+		out[id] = e
+	}
+	return out
+}
+
+// agyProc is one agy process.
+type agyProc struct {
+	pid   int
+	start string
+}
+
+func (p agyProc) live() bool { return agyMainLive(p.pid, p.start) }
+
+func (e antigravityEvent) proc() agyProc { return agyProc{e.PID, e.ProcessStart} }
+
+// agyShownConv is the conversation a process had its latest hook on.
+type agyShownConv struct {
+	id string
+	at time.Time
+}
+
+// noteAgyHolder records that the process had a hook of the conversation.
+func (d *Daemon) noteAgyHolder(conversation string, p agyProc, at time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.agyHolders == nil {
+		d.agyHolders = map[string]map[agyProc]time.Time{}
+	}
+	if d.agyHolders[conversation] == nil {
+		d.agyHolders[conversation] = map[agyProc]time.Time{}
+	}
+	if old, ok := d.agyHolders[conversation][p]; !ok || at.After(old) {
+		d.agyHolders[conversation][p] = at
+	}
+}
+
+// agyShownLocked is what each process shows by its latest hook. A subagent
+// runs inside a conversation and is never what a process shows. The caller
+// holds d.mu.
+func (d *Daemon) agyShownLocked(summaries map[string]agySummary) map[agyProc]agyShownConv {
+	shown := map[agyProc]agyShownConv{}
+	note := func(p agyProc, id string, at time.Time) {
+		if cur, ok := shown[p]; !summaries[id].subagent() && (!ok || at.After(cur.at) || at.Equal(cur.at) && id < cur.id) {
+			shown[p] = agyShownConv{id, at}
+		}
+	}
+	for id, e := range d.agyEvents {
+		if e.Started {
+			note(e.proc(), id, e.Time)
+		}
+	}
+	for id, holders := range d.agyHolders {
+		for p, at := range holders {
+			note(p, id, at)
+		}
+	}
+	return shown
+}
+
+func (d *Daemon) agyShown(summaries map[string]agySummary) map[agyProc]agyShownConv {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.agyShownLocked(summaries)
+}
+
+func (a *agyAdapter) pruneHolders() {
+	a.d.mu.Lock()
+	all := map[agyProc]bool{}
+	for _, holders := range a.d.agyHolders {
+		for p := range holders {
+			all[p] = false
+		}
+	}
+	a.d.mu.Unlock()
+	for p := range all {
+		all[p] = p.live()
+	}
+	a.d.mu.Lock()
+	defer a.d.mu.Unlock()
+	for id, holders := range a.d.agyHolders {
+		for p := range holders {
+			if live, checked := all[p]; checked && !live {
+				delete(holders, p)
+			}
+		}
+		if len(holders) == 0 {
+			delete(a.d.agyHolders, id)
+		}
+	}
+}
+
+// failOver moves a conversation whose recorded process ended to another live
+// process that already sent a hook for it.
+func (a *agyAdapter) failOver(summaries map[string]agySummary) {
+	for id, e := range a.events() {
+		if !e.Started || e.proc().live() {
+			continue
+		}
+		a.d.mu.Lock()
+		shown := a.d.agyShownLocked(summaries)
+		var next agyProc
+		var at time.Time
+		for p, t := range a.d.agyHolders[id] {
+			if p != e.proc() && shown[p].id == id && (next.pid == 0 || t.After(at)) {
+				next, at = p, t
+			}
+		}
+		// A hook that came meanwhile knows better.
+		if cur := a.d.agyEvents[id]; next.pid != 0 && cur.proc() == e.proc() {
+			cur.PID, cur.ProcessStart, cur.Event, cur.FullyIdle = next.pid, next.start, "Stop", false
+			a.d.agyEvents[id] = cur
+		}
+		a.d.mu.Unlock()
+	}
+}
+
+// warnHolders tells the owner that two processes hold one conversation, so
+// that one can be closed.
+func (a *agyAdapter) warnHolders(id string, pid int, shown map[agyProc]agyShownConv) string {
+	a.d.mu.Lock()
+	pids := []int{pid}
+	for p := range a.d.agyHolders[id] {
+		if p.pid != pid && shown[p].id == id {
+			pids = append(pids, p.pid)
+		}
+	}
+	a.d.mu.Unlock()
+	if len(pids) == 1 {
+		return ""
+	}
+	slices.Sort(pids)
+	list := make([]string, len(pids))
+	for i, p := range pids {
+		list[i] = strconv.Itoa(p)
+	}
+	rest := "the other one"
+	if len(pids) > 2 {
+		rest = "the others"
+	}
+	return fmt.Sprintf("%d agy processes hold this conversation (pid %s and %s). Messages go to pid %d. Close %s.",
+		len(pids), strings.Join(list[:len(list)-1], ", "), list[len(list)-1], pid, rest)
+}
+
+// agyHeadless says whether an agy command line runs one prompt and ends, as a
+// worker's does. It holds no pane to type into.
+func agyHeadless(args []string) bool {
+	for i := 1; i < len(args); i++ {
+		flag, _, _ := strings.Cut(args[i], "=")
+		switch flag {
+		case "-p", "--print", "--prompt":
+			return true
+		case "-i", "--prompt-interactive":
+			i++
+		}
+	}
+	return false
+}
+
+// agyTakesOver says whether a hook comes from another agy process that runs
+// the conversation: the owner opened it twice, and the latest hook says which
+// one is in use.
+func (d *Daemon) agyTakesOver(e antigravityEvent, pid int, paths []string) bool {
+	if len(e.WorkspacePaths) > 0 {
+		paths = e.WorkspacePaths
+	}
+	root := agyAncestor(pid)
+	return root != 0 && !agyHeadless(processArgs(root)) && !agyRefusesFolder(root, paths) &&
+		d.workerForPeer(root) == nil && !d.agyWorkerConversation(e.ConversationID)
+}
+
 func (lc *localConn) helloInteractiveAgy(p helloParams, pid int) (any, error) {
 	d := lc.d
+	if p.StartRef != "" {
+		d.noteAgyMCPStart(p.StartRef, p.NativeID, p.Cwd, pid)
+	}
 	lc.mu.Lock()
 	lc.client, lc.peerPID, lc.agyNativeID = "mcp", pid, p.NativeID
 	lc.mu.Unlock()

@@ -100,8 +100,8 @@ type threadRouter struct {
 }
 
 func (r *threadRouter) newDaemon(thread string) *Daemon {
-	hello := map[string]any{"client": "mcp", "harness": r.harness, "cwd": r.cwd, "status": "idle",
-		"protocol": protocol.LocalProtocol, "version": r.version}
+	hello := withStartRef(map[string]any{"client": "mcp", "harness": r.harness, "cwd": r.cwd, "status": "idle",
+		"protocol": protocol.LocalProtocol, "version": r.version})
 	if thread != "" {
 		hello["native_id"] = thread
 	}

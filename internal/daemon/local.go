@@ -689,6 +689,9 @@ type helloParams struct {
 	// shown in the TASK column until the agent announces a task; it is not the
 	// session's network name, which the gateway takes from the project.
 	Name string `json:"name"`
+	// StartRef is the AGENT_NET_START_ID or AGENT_NET_SESSION inherited by the
+	// MCP process from the daemon launch that started this session.
+	StartRef string `json:"start_ref"`
 	// Protocol is the local protocol version of the client; Version is its
 	// agent-net version (for the error message). Old clients send neither.
 	Protocol int    `json:"protocol"`
