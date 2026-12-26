@@ -1783,14 +1783,7 @@ func TestSessionStartAgyHookWithNoAncestorClaimsStart(t *testing.T) {
 	bins := fakeBin(t, "agy")
 	set := shortSet
 	set.StartTimeout = scaled(2 * time.Second)
-	n := startWorkerNode(t, g, set, func(c *Config) {
-		c.HarnessPaths = bins
-		c.AgySummaries = fakeAgySummaries(t)
-	})
-	var logs syncBuffer
-	n.d.log = log.New(&logs, "", 0)
 	repo := newRepo(t, "shop")
-	n.register(t, repo)
 
 	// Run a harmless process NOT named agy so agyAncestor returns 0.
 	peer := exec.Command("sh", "-c", "sleep 60")
@@ -1805,16 +1798,19 @@ func TestSessionStartAgyHookWithNoAncestorClaimsStart(t *testing.T) {
 
 	// Also ensure processArgs returns nil and parent chain stops at this PID
 	// (simulating macOS kern.procargs2 failure or a detached server where
-	// agyAncestor returns 0).
+	// agyAncestor returns 0). Install and register the restore before
+	// startWorkerNode so the agy adapter goroutine never races with them:
+	// t.Cleanup runs LIFO, so the restore runs after the node stops.
+	peerPID := peer.Process.Pid
 	oldArgs, oldParent := processArgs, processParentPID
 	processArgs = func(pid int) []string {
-		if pid == peer.Process.Pid {
+		if pid == peerPID {
 			return nil
 		}
 		return oldArgs(pid)
 	}
 	processParentPID = func(pid int) (int, error) {
-		if pid == peer.Process.Pid {
+		if pid == peerPID {
 			return 1, nil
 		}
 		return oldParent(pid)
@@ -1823,9 +1819,17 @@ func TestSessionStartAgyHookWithNoAncestorClaimsStart(t *testing.T) {
 		processArgs, processParentPID = oldArgs, oldParent
 	})
 
-	if got := agyAncestor(peer.Process.Pid); got != 0 {
-		t.Fatalf("expected agyAncestor(%d) == 0, got %d", peer.Process.Pid, got)
+	if got := agyAncestor(peerPID); got != 0 {
+		t.Fatalf("expected agyAncestor(%d) == 0, got %d", peerPID, got)
 	}
+
+	n := startWorkerNode(t, g, set, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	var logs syncBuffer
+	n.d.log = log.New(&logs, "", 0)
+	n.register(t, repo)
 
 	var r protocol.StartedSession
 	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy"}), &r)
