@@ -82,6 +82,9 @@ func (lc *localConn) urgentTakeCall(ctx context.Context, client string, ls *loca
 		if json.Unmarshal(raw, &p) != nil || p.NativeID == "" {
 			return protocol.UrgentTakeResult{}, nil
 		}
+		if p.Harness == "claude" && p.StartRef != "" {
+			d.claimClaudeHookStart("urgent_take", p.StartRef, p.NativeID, "", lc.peerPID)
+		}
 		d.mu.Lock()
 		ls = d.sessions[key(p.Harness, p.NativeID)]
 		d.mu.Unlock()

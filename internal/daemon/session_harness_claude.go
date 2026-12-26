@@ -185,6 +185,185 @@ func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, 
 	return spec, model
 }
 
+// claudeClaimOutcome is the result of handling a Claude MCP hello or hook
+// against d.claudeStarts.
+type claudeClaimOutcome int
+
+const (
+	claudeClaimSkipped claudeClaimOutcome = iota
+	claudeClaimAlreadyClosed
+	claudeClaimClaimed
+)
+
+// claudeStartWait is a Claude start or resume waiting for its session to
+// announce itself through agent-net mcp, cto-mcp, or a hook.
+type claudeStartWait struct {
+	path    string
+	jobID   string
+	resume  bool
+	preset  string // previous native ID when resume is true
+	cto     bool
+	native  string // claimed session ID
+	pid     int    // best-effort session process PID hint
+	mcpSeen bool
+	claimed chan struct{}
+	closed  bool
+}
+
+func (d *Daemon) registerClaudeStart(ref, path, resume string, cto bool) {
+	if ref == "" {
+		return
+	}
+	d.mu.Lock()
+	if d.claudeStarts == nil {
+		d.claudeStarts = map[string]*claudeStartWait{}
+	}
+	d.claudeStarts[ref] = &claudeStartWait{
+		path:    path,
+		resume:  resume != "",
+		preset:  resume,
+		cto:     cto,
+		claimed: make(chan struct{}),
+	}
+	d.mu.Unlock()
+}
+
+func (d *Daemon) setClaudeStartJob(ref, jobID string) {
+	if ref == "" || jobID == "" {
+		return
+	}
+	d.mu.Lock()
+	if s := d.claudeStarts[ref]; s != nil {
+		s.jobID = jobID
+	}
+	d.mu.Unlock()
+}
+
+func (d *Daemon) claudeStartClaimed(ref string) <-chan struct{} {
+	if ref == "" {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s := d.claudeStarts[ref]; s != nil {
+		return s.claimed
+	}
+	return nil
+}
+
+func (d *Daemon) claudeStartResult(ref string) (native string, pid int, ok bool) {
+	if ref == "" {
+		return "", 0, false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s := d.claudeStarts[ref]; s != nil && s.closed && s.native != "" {
+		return s.native, s.pid, true
+	}
+	return "", 0, false
+}
+
+func (d *Daemon) claudeStartMCPSeen(ref string) bool {
+	if ref == "" {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s := d.claudeStarts[ref]; s != nil {
+		return s.mcpSeen
+	}
+	return false
+}
+
+func (d *Daemon) forgetClaudeStart(ref string) {
+	if ref == "" {
+		return
+	}
+	d.mu.Lock()
+	delete(d.claudeStarts, ref)
+	d.mu.Unlock()
+}
+
+// claudePeerParentHint returns the parent PID as a best-effort process hint
+// for a Claude MCP or hook peer. Identity is anchored on start_ref, never on
+// ancestry.
+func claudePeerParentHint(peerPID int) int {
+	if peerPID <= 1 {
+		return 0
+	}
+	if ppid, err := parentPID(peerPID); err == nil && ppid > 1 {
+		return ppid
+	}
+	return 0
+}
+
+func (d *Daemon) claimClaudeStart(ref, native, cwd string, peerPID int, fromMCP, cto bool) (claudeClaimOutcome, string) {
+	if ref == "" {
+		return claudeClaimSkipped, "missing_start_ref"
+	}
+	hintPID := claudePeerParentHint(peerPID)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s := d.claudeStarts[ref]
+	if s == nil {
+		return claudeClaimSkipped, "unknown_start"
+	}
+	if fromMCP {
+		s.mcpSeen = true
+	}
+	if s.closed {
+		return claudeClaimAlreadyClosed, "already_closed"
+	}
+	if fromMCP && s.cto != cto {
+		return claudeClaimSkipped, "wrong_client"
+	}
+	if !fromMCP && s.cto {
+		return claudeClaimSkipped, "wrong_client"
+	}
+	if native == "" {
+		return claudeClaimSkipped, "missing_session_id"
+	}
+	if s.path != "" && cwd != "" && !sameDir(cwd, s.path) {
+		return claudeClaimSkipped, "wrong_folder"
+	}
+	s.native = native
+	if hintPID > 1 {
+		s.pid = hintPID
+	}
+	s.closed = true
+	close(s.claimed)
+	return claudeClaimClaimed, "start_ref"
+}
+
+// noteClaudeMCPStart handles start_ref sent by `agent-net mcp` or `cto-mcp`
+// in hello, and logs one line with start_ref, session, and outcome/reason.
+func (d *Daemon) noteClaudeMCPStart(ref, native, cwd string, peerPID int, cto bool) (claudeClaimOutcome, string) {
+	outcome, reason := d.claimClaudeStart(ref, native, cwd, peerPID, true, cto)
+	status := "skipped"
+	if outcome == claudeClaimClaimed {
+		status = "claimed"
+	}
+	client := "mcp"
+	if cto {
+		client = "cto-mcp"
+	}
+	d.Logf("claude mcp hello: client=%s start_ref=%s session=%s cwd=%q pid=%d outcome=%s reason=%s",
+		client, ref, native, cwd, peerPID, status, reason)
+	return outcome, reason
+}
+
+// claimClaudeHookStart handles start_ref reported by a Claude Code hook, and
+// logs one line with event, start_ref, session, and outcome/reason.
+func (d *Daemon) claimClaudeHookStart(event, ref, native, cwd string, peerPID int) {
+	outcome, reason := d.claimClaudeStart(ref, native, cwd, peerPID, false, false)
+	status := "skipped"
+	if outcome == claudeClaimClaimed {
+		status = "claimed"
+	}
+	d.Logf("claude hook: event=%s start_ref=%s session=%s cwd=%q pid=%d outcome=%s reason=%s",
+		event, ref, native, cwd, peerPID, status, reason)
+}
+
 // launchOwnerClaude starts an owner Claude session through startBackground and
 // tracks it until the daemon has registered it. first is sent to the session
 // once it is registered; it is empty when the launch carried it as its prompt.
@@ -192,6 +371,7 @@ func (d *Daemon) launchOwnerClaude(r protocol.StartedSession, bin string, spec c
 	path := d.sessionSearchPATH()
 	spec.Settings = claudeSessionPATH(spec.Settings, path)
 	spec.Settings = claudeSessionEnv(spec.Settings, "AGENT_NET_SESSION", r.ID)
+	spec.StartRef = r.ID
 	resume := spec.Resume
 	d.recordStartedSession(r)
 	// The launch belongs to the daemon, not the requesting socket. Cancelling a
@@ -418,6 +598,7 @@ func (d *Daemon) wakeClaude(ctx context.Context, id, token string, autonomy bool
 	spec, _ := d.claudeResumeSpec(a)
 	spec.Settings = claudeSessionPATH(spec.Settings, path)
 	spec.Settings = claudeSessionEnv(spec.Settings, "AGENT_NET_SESSION", id)
+	spec.StartRef = id
 	sf, err := d.startBackground(ctx, bin, launchDir, spec, "", nil, nil)
 	if err != nil {
 		return err

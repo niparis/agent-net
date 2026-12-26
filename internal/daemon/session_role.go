@@ -95,6 +95,7 @@ func (d *Daemon) applyComposableClaudeRole(in claudeStartInput, spec *claudeBack
 		// server is cto-mcp, never the owner's ordinary agent-net server.
 		mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{ctoClaudeJobName: map[string]any{"command": d.cfg.Exe, "args": []string{"cto-mcp"}}}})
 		spec.Flags = append(spec.Flags, "--mcp-config", string(mcp), "--strict-mcp-config")
+		spec.CTO = true
 		// Every session that Claude's service starts later inherits the
 		// environment of the first launch: do not hand it a variable that
 		// turns the wheel off.

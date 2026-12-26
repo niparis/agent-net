@@ -32,7 +32,12 @@ func TestLostClaudeSessionIsResumedWhileItsLeadIsOnline(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), scaled(20*time.Second))
 	defer cancel()
-	sf, err := c.d.startBackground(ctx, os.Args[0], repo, claudeBackground{Name: "shop"}, "", nil, nil)
+	startRef := protocol.NewID("start")
+	bin, err := c.d.harnessBinary("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sf, err := c.d.startBackground(ctx, bin, repo, claudeBackground{Name: "shop", Settings: claudeSessionEnv("", protocol.StartIDEnv, startRef), StartRef: startRef}, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

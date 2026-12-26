@@ -1,7 +1,7 @@
 # 0249 - Sessions announce themselves; the daemon never searches
 
 Date: 2026-12-26
-Status: Accepted. Shared registration path, Antigravity (`agy`), Codex and OpenCode are moved, and Pi already conformed. Other harnesses follow in later slices.
+Status: Accepted. Shared registration path, Antigravity (`agy`), Codex, OpenCode and Claude Code (`claude`) are moved, and Pi already conformed.
 
 ## Problem
 
@@ -18,7 +18,7 @@ When agent-net started an Antigravity session, the daemon tried to discover the 
 - **The Codex listing stays.** The daemon still lists the shared app server's threads. That is how a Codex window the owner opens by hand becomes a session, and how status is read. No start or resume waits for it.
 - **OpenCode moved.** OpenCode runs on a shared `opencode serve` and uses the TypeScript plugin, not `agent-net mcp`. On real OpenCode v2.6.7, one MCP server runs per project directory (not per session) and `POST /api/session` accepts no `env` field (`additionalProperties: false`). Both `POST /api/session` (start) and `GET /api/session/{id}` (resume) already return the exact session ID. The daemon registers the session row directly from that API answer and deletes the `awaitSessionID` waits in `session_start_opencode.go`. The plugin's `hello` binds to that row by native ID as before. No metadata, `PATCH`, or plugin change is needed. The plugin's `discover()` listing (`ctx.session.list`) stays only for sessions the owner opens by hand, plugin reloads, and service or daemon restarts. Workers run on a private `opencode serve` and read `AGENT_NET_WORKER_SESSION_FILE` with no listing.
 - **Pi already conformed.** agent-net makes the ID (`pi --session-id`) and the extension `hello` confirms it; no code change.
-- **Other harnesses follow later.** Claude start discovery stays unchanged until its own slice.
+- **Claude Code moved.** Owner starts, resumes, wakes, workers, and the CTO launch with `AGENT_NET_SESSION` or `AGENT_NET_START_ID` and register `start_ref` in `d.claudeStarts` before running `claude --bg`. `launchClaudeBackground` waits for `agent-net mcp`, `cto-mcp`, or a Claude hook carrying that `start_ref` and session ID, instead of scanning `ClaudeSessionsDir` or transcripts. `findClaudeBg`, `findClaudeSessionFile`, and `claudeResumeSettled` are deleted. `typed_prompts.go` matches unfinished marks by Claude's 8-character job ID prefix instead of scanning session files. Each MCP hello and hook carrying `start_ref` (or `SessionStart`) logs one line with `start_ref`, `session`, and `claimed` or `skipped` with the reason. A CTO start's `start_ref` only authorizes `cto-mcp`, and an ordinary start's `start_ref` cannot authorize `cto-mcp`. The Claude adapter still polls session files for inbox sockets, status, and manually started sessions.
 
 ## Gap
 

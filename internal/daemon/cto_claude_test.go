@@ -131,7 +131,7 @@ func TestClaudeCTOPrivateToolsAndSession(t *testing.T) {
 	if !n.d.insideSession(rec.ChildPid) {
 		t.Fatal("CTO child passed owner gate")
 	}
-	eventually(t, "Claude adapter discovery", func() bool { sf, ok := findClaudeBg(n.sessions, rec.ID); return ok && sf.SessionID == rec.Session })
+	eventually(t, "Claude adapter discovery", func() bool { sf, ok := findFakeClaudeBg(n.sessions, rec.ID); return ok && sf.SessionID == rec.Session })
 	n.d.SetSessions("claude", []protocol.SessionInfo{{NativeID: rec.Session, PID: rec.Pid, Cwd: rec.Cwd}})
 	n.d.mu.Lock()
 	_, registered := n.d.sessions[key("claude", rec.Session)]

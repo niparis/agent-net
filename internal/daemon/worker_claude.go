@@ -138,9 +138,11 @@ func (d *Daemon) startClaude(ctx context.Context, w *worker, resume string) erro
 	for k, v := range d.workerToolEnv(w) {
 		commitEnv[k] = v
 	}
+	startRef := protocol.NewID("start")
 	settingsEnv := map[string]string{
-		"AGENT_NET_SOCKET": d.cfg.SocketPath,
-		"AGENT_NET_WORKER": w.id,
+		"AGENT_NET_SOCKET":  d.cfg.SocketPath,
+		"AGENT_NET_WORKER":  w.id,
+		protocol.StartIDEnv: startRef,
 	}
 	for k, v := range commitEnv {
 		settingsEnv[k] = v
@@ -152,7 +154,7 @@ func (d *Daemon) startClaude(ctx context.Context, w *worker, resume string) erro
 	launchSettings := claudeSettingsWithMCPAnswers(string(settings), w.path)
 	// No flag that turns permission checks off (decision 0002, W6). The first
 	// prompt is not an argument: the task arrives as a normal message.
-	spec := claudeBackground{Name: claudeWorkerName(w), Settings: launchSettings, Resume: resume}
+	spec := claudeBackground{Name: claudeWorkerName(w), Settings: launchSettings, Resume: resume, StartRef: startRef}
 	// The agent-net MCP server of the worker is this daemon's own binary, so the
 	// tools it offers (agent_handback) are those of this version. --mcp-config
 	// takes the place of the server of the same name in the user's config, for
@@ -191,7 +193,9 @@ func (d *Daemon) startClaude(ctx context.Context, w *worker, resume string) erro
 		return err
 	}
 
-	d.attachWorkerProcess(w, sf.PID)
+	if sf.PID > 1 {
+		d.attachWorkerProcess(w, sf.PID)
+	}
 	if resume != "" && sf.SessionID != resume {
 		d.wmu.Lock()
 		w.nativeID = sf.SessionID
@@ -207,8 +211,10 @@ func (d *Daemon) startClaude(ctx context.Context, w *worker, resume string) erro
 	// Claude's background service started the session, so it is lowered here
 	// and not at a spawn. The `claude --bg` command itself keeps its priority:
 	// it may start that service, which the owner's sessions share.
-	lowprio.Lower(sf.PID)
-	d.containWorker(w, sf.PID)
+	if sf.PID > 1 {
+		lowprio.Lower(sf.PID)
+		d.containWorker(w, sf.PID)
+	}
 	// The adapter discovers the session from the same file. Wait until the
 	// daemon has it, with the worker flag, and the gateway has given it an ID.
 	// The task is sent when the start returns, so the MCP server must be there
@@ -383,64 +389,6 @@ func claudeWorkerName(w *worker) string {
 
 var nameClean = regexp.MustCompile(`[^A-Za-z0-9_.-]`)
 
-// findClaudeBg finds the live background session with this id.
-// claudeResumeSettled tells whether the session file of a resumed job names
-// the conversation the job runs. A cold `claude --bg --resume` first writes
-// its session file under a fresh conversation ID, and switches to the resumed
-// conversation once it has loaded the transcript. On 2026-11-12 a wake read
-// the file in that window and rebound the agent-net lead to the fresh ID, so
-// the resumed conversation registered as a second, new session. Claude names
-// a job after the first eight characters of its conversation ID, so a file
-// whose ID does not start with the job ID has not settled yet, unless that
-// conversation already has a transcript (a real copy of the conversation).
-func claudeResumeSettled(sf claudeSessionFile, job, resume, projectsDir string) bool {
-	if resume == "" || sf.SessionID == resume || strings.HasPrefix(sf.SessionID, job) {
-		return true
-	}
-	if sf.Cwd == "" {
-		return false
-	}
-	_, err := os.Stat(filepath.Join(projectsDir, ClaudeTranscriptDir(sf.Cwd), sf.SessionID+".jsonl"))
-	return err == nil
-}
-
-func findClaudeBg(dir, id string) (claudeSessionFile, bool) {
-	return findClaudeSessionFile(dir, func(sf claudeSessionFile) bool {
-		if sf.JobID != id && !(sf.JobID == "" && strings.HasPrefix(sf.SessionID, id)) {
-			return false
-		}
-		return true
-	})
-}
-
-func findClaudeSessionFile(dir string, match func(claudeSessionFile) bool) (claudeSessionFile, bool) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return claudeSessionFile{}, false
-	}
-	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil {
-			continue
-		}
-		var sf claudeSessionFile
-		if json.Unmarshal(raw, &sf) != nil || sf.PID <= 1 || sf.SessionID == "" {
-			continue
-		}
-		if !match(sf) {
-			continue
-		}
-		if _, alive := procToken(sf.PID); !alive {
-			continue
-		}
-		return sf, true
-	}
-	return claudeSessionFile{}, false
-}
-
 // workerSessionIDOf returns the gateway ID of the worker's session once the
 // daemon has registered it with the worker flag, or "".
 func (d *Daemon) workerSessionIDOf(w *worker) string {
@@ -449,7 +397,7 @@ func (d *Daemon) workerSessionIDOf(w *worker) string {
 	d.wmu.Unlock()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if ls := d.sessions[key(harness, native)]; ls != nil && ls.info.Worker != nil && (harness != "claude" || ls.info.PID == pid) {
+	if ls := d.sessions[key(harness, native)]; ls != nil && ls.info.Worker != nil && (harness != "claude" || pid <= 1 || ls.info.PID == pid) {
 		return ls.sessionID
 	}
 	return ""
@@ -860,11 +808,19 @@ func claudeExtractError(v any) string {
 // at capacity, overloaded), or other API errors.
 func claudeProviderFailure(text string) bool { return providererr.Failure(text) }
 
-// launchClaudeBackground is shared by workers and owner sessions. The caller
-// holds claudeStartMu until the session file is known, before discovery runs.
-// Worker settings, records and lifetime rules belong to the caller.
+// launchClaudeBackground is shared by workers, owner sessions and the CTO.
+// The caller holds claudeStartMu until the session announces itself through
+// agent-net mcp, cto-mcp, or a hook with spec.StartRef.
 func (d *Daemon) launchClaudeBackground(ctx context.Context, bin, path string, spec claudeBackground, logPath string, extraEnv map[string]string, onJob func(string)) (claudeSessionFile, error) {
 	resume := spec.Resume
+	if spec.StartRef == "" {
+		return claudeSessionFile{}, errors.New("claude launch requires a start_ref so the session can announce itself")
+	}
+	// Register before launching so an MCP hello or hook that arrives before
+	// `claude --bg` finishes returning still claims this exact start.
+	d.registerClaudeStart(spec.StartRef, path, resume, spec.CTO)
+	defer d.forgetClaudeStart(spec.StartRef)
+
 	env := os.Environ()
 	if logPath == "" {
 		filtered := env[:0]
@@ -916,56 +872,44 @@ func (d *Daemon) launchClaudeBackground(ctx context.Context, bin, path string, s
 	if id == "" {
 		return claudeSessionFile{}, errors.New("claude --bg did not say the background session id")
 	}
+	d.setClaudeStartJob(spec.StartRef, id)
 	if onJob != nil {
 		onJob(id)
 	}
 
-	// The launcher identifies the new job, including when resume changes the
-	// native session ID. Match the job, not the old conversation ID.
-	var sf claudeSessionFile
-	find := func() (claudeSessionFile, bool) {
-		return findClaudeBg(d.cfg.ClaudeSessionsDir, id)
-	}
-	projectsDir := d.claudeProjectsDir()
-	unsettled := ""
-	for tick := 0; ; tick++ {
-		if f, ok := find(); ok {
-			if claudeResumeSettled(f, id, resume, projectsDir) {
-				sf = f
-				break
+	claimed := d.claudeStartClaimed(spec.StartRef)
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-claimed:
+			native, pid, ok := d.claudeStartResult(spec.StartRef)
+			if !ok {
+				return claudeSessionFile{}, fmt.Errorf("the Claude background session %s did not report a session ID", id)
 			}
-			if unsettled == "" {
-				d.Logf("claude start: the session file of job %s still shows conversation %s; waiting for %s", id, f.SessionID, resume)
-			}
-			unsettled = f.SessionID
-		}
-		// A job blocked on Claude Code's "new MCP server needs approval" prompt
-		// never writes a session file and nobody can answer the prompt. Say so
-		// at once, with the job, instead of waiting for the start deadline.
-		if tick%5 == 4 {
+			return claudeSessionFile{PID: pid, SessionID: native, JobID: id, Kind: "bg", Cwd: path}, nil
+		case <-ticker.C:
+			// A job blocked on Claude Code's "new MCP server needs approval" prompt
+			// never starts its MCP server and nobody can answer the prompt.
 			if blocked := d.claudeJobMCPBlock(id, path); blocked != nil {
 				return claudeSessionFile{}, blocked
 			}
-			// A job that ended before it wrote a session file never will.
+			// A job that ended before it announced itself never will.
 			if status, detail := claudeBgJobState(d.cfg.ClaudeSessionsDir, id); claudeJobEnded(status) {
 				(claudeLauncher{}).stopID(d, id)
 				return claudeSessionFile{}, &claudeJobFailure{detail: detail, ended: true, recoverable: resume != "" && recoverableClaudeResumeFailure(status, detail)}
 			}
-		}
-		select {
 		case <-ctx.Done():
 			if blocked := d.claudeJobMCPBlock(id, path); blocked != nil {
 				return claudeSessionFile{}, blocked
 			}
-			if unsettled != "" {
-				return claudeSessionFile{}, fmt.Errorf("the Claude background session %s still shows conversation %s, not %s; retry the message or resume the conversation with `claude --resume %s`", id, unsettled, resume, resume)
+			if d.claudeStartMCPSeen(spec.StartRef) {
+				return claudeSessionFile{}, fmt.Errorf("Claude MCP connected for background session %s, but never reported a valid session ID: %w", id, ctx.Err())
 			}
 			if resume != "" {
-				return claudeSessionFile{}, fmt.Errorf("the Claude background session %s wrote no session file in time; retry the message or resume the conversation with `claude --resume %s`", id, resume)
+				return claudeSessionFile{}, fmt.Errorf("the daemon did not receive registration for the Claude background session %s; retry the message or resume the conversation with `claude --resume %s`", id, resume)
 			}
-			return claudeSessionFile{}, fmt.Errorf("the Claude background session %s wrote no session file in time; check Claude Code and retry the session start", id)
-		case <-time.After(50 * time.Millisecond):
+			return claudeSessionFile{}, fmt.Errorf("the daemon did not receive registration for the Claude background session %s; check Claude Code and retry the session start", id)
 		}
 	}
-	return sf, nil
 }

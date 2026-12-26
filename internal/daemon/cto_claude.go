@@ -371,6 +371,10 @@ func (d *Daemon) newClaudeCTOJob(ctx context.Context, resume, model string) (cla
 		in.Resume = resume
 		spec := d.claudeStartSpec(in)
 		spec.Settings = claudeSessionPATH(spec.Settings, d.sessionSearchPATH())
+		startRef := protocol.NewID("start")
+		spec.Settings = claudeSessionEnv(spec.Settings, protocol.StartIDEnv, startRef)
+		spec.StartRef = startRef
+		spec.CTO = true
 		launch, cancel := context.WithTimeout(ctx, d.workerSettings("").StartTimeout)
 		defer cancel()
 		d.claudeStartMu.Lock()

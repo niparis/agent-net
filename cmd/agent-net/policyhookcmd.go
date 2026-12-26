@@ -15,6 +15,15 @@ import (
 // every prompt of a Claude Code session, so it gives up quickly and silently.
 const policyBudget = 700 * time.Millisecond
 
+// claudeHookStartRef returns the agent-net start or session ID passed to a
+// Claude hook, preferring AGENT_NET_START_ID over AGENT_NET_SESSION.
+func claudeHookStartRef() string {
+	if v := strings.TrimSpace(os.Getenv(protocol.StartIDEnv)); v != "" {
+		return v
+	}
+	return strings.TrimSpace(os.Getenv(protocol.SessionEnv))
+}
+
 // policyHookInput is the part of the hook input that is needed
 // (https://code.claude.com/docs/en/hooks).
 type policyHookInput struct {
@@ -60,6 +69,10 @@ func runPolicyHook(ctx context.Context, stdin io.Reader, stdout io.Writer,
 	case "SessionStart":
 		if in.Source == "compact" {
 			signalCompaction(ctx, compacted, in.SessionID)
+			return
+		}
+		if ref := claudeHookStartRef(); ref != "" {
+			_, _ = ask(ctx, protocol.PolicyRequest{Harness: "claude", NativeID: in.SessionID, Event: "SessionStart", StartRef: ref})
 		}
 		return
 	case "Stop":
@@ -73,7 +86,7 @@ func runPolicyHook(ctx context.Context, stdin io.Reader, stdout io.Writer,
 	// lose the line the owner typed after it; the daemon removes pasted blocks
 	// before it keeps or matches the owner's words. The stdin read above is
 	// the limit: past it the JSON is incomplete, so nothing is sent at all.
-	res, err := ask(ctx, protocol.PolicyRequest{Harness: "claude", NativeID: in.SessionID, Prompt: in.Prompt, PromptID: in.PromptID, TranscriptPath: in.TranscriptPath})
+	res, err := ask(ctx, protocol.PolicyRequest{Harness: "claude", NativeID: in.SessionID, StartRef: claudeHookStartRef(), Prompt: in.Prompt, PromptID: in.PromptID, TranscriptPath: in.TranscriptPath})
 	if err != nil || (res.Charter == "" && res.Notice == "") {
 		return
 	}
@@ -113,7 +126,7 @@ func runStopHook(ctx context.Context, in policyHookInput,
 	if last == "" && in.TranscriptPath != "" {
 		last = lastAssistantText(in.TranscriptPath)
 	}
-	_, _ = ask(ctx, protocol.PolicyRequest{Harness: "claude", NativeID: in.SessionID, Event: "Stop", LastMessage: last})
+	_, _ = ask(ctx, protocol.PolicyRequest{Harness: "claude", NativeID: in.SessionID, StartRef: claudeHookStartRef(), Event: "Stop", LastMessage: last})
 }
 
 // lastAssistantText is the text of the newest main-conversation assistant
@@ -167,7 +180,7 @@ func signalCompaction(ctx context.Context, compacted func(context.Context, proto
 	if compacted == nil {
 		return
 	}
-	_ = compacted(ctx, protocol.CompactionRequest{Harness: "claude", NativeID: sid})
+	_ = compacted(ctx, protocol.CompactionRequest{Harness: "claude", NativeID: sid, StartRef: claudeHookStartRef()})
 }
 
 func cmdPolicyHook(ctx context.Context, _ []string) error {

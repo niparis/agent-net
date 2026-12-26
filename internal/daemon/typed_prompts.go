@@ -335,12 +335,13 @@ func (d *Daemon) firstMessageMatch(native, promptID, hash string) (skip bool, wa
 		}
 	}
 	f.mu.Unlock()
-	// The session files are read outside the lock.
 	for _, m := range byJob {
 		if skip {
 			break
 		}
-		if sf, ok := findClaudeBg(d.cfg.ClaudeSessionsDir, m.job); ok && sf.SessionID == native {
+		// Claude names a background job after the first 8 characters of its
+		// conversation ID, so match that prefix without scanning session files.
+		if m.job != "" && strings.HasPrefix(native, m.job) {
 			f.mu.Lock()
 			skip = take(m)
 			f.mu.Unlock()

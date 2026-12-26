@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -225,6 +226,17 @@ func (ch *ctoChannel) hello(thread string) map[string]string {
 		if thread != "" {
 			p["native_id"] = thread
 		}
+		return p
+	}
+	p["harness"] = "claude"
+	if id := strings.TrimSpace(os.Getenv("CLAUDE_CODE_SESSION_ID")); id != "" {
+		p["native_id"] = id
+	}
+	if cwd, err := os.Getwd(); err == nil && cwd != "" {
+		p["cwd"] = cwd
+	}
+	if ref := sessionStartRef(); ref != "" {
+		p["start_ref"] = ref
 	}
 	return p
 }
