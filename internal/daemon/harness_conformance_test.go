@@ -3,14 +3,12 @@ package daemon
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -263,42 +261,19 @@ func (p *confAgyProcs) table() map[int]string {
 func confFakeAgyProcs(t *testing.T) *confAgyProcs {
 	t.Helper()
 	p := &confAgyProcs{}
-	oldProcesses := *agyProcesses.Load()
-	oldName, oldAgyArgs, oldArgs := agyProcessName, agyProcessArgs, processArgs
-	list := func() []int {
-		conversations := p.table()
-		if conversations == nil {
-			return oldProcesses()
-		}
-		return slices.Collect(maps.Keys(conversations))
-	}
-	agyProcesses.Store(&list)
-	agyProcessName = func(pid int) string {
+	oldArgs := processArgs
+	processArgs = func(pid int) []string {
 		conversations := p.table()
 		switch {
 		case conversations == nil:
-			return oldName(pid)
+			return oldArgs(pid)
 		case conversations[pid] != "":
-			return "agy"
+			return []string{"agy", "--conversation", conversations[pid]}
 		}
-		return ""
+		return nil
 	}
-	fake := func(real func(int) []string) func(int) []string {
-		return func(pid int) []string {
-			conversations := p.table()
-			switch {
-			case conversations == nil:
-				return real(pid)
-			case conversations[pid] != "":
-				return []string{"agy", "--conversation", conversations[pid]}
-			}
-			return nil
-		}
-	}
-	agyProcessArgs, processArgs = fake(oldAgyArgs), fake(oldArgs)
 	t.Cleanup(func() {
-		agyProcesses.Store(&oldProcesses)
-		agyProcessName, agyProcessArgs, processArgs = oldName, oldAgyArgs, oldArgs
+		processArgs = oldArgs
 	})
 	return p
 }

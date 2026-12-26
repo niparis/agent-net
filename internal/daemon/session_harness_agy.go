@@ -36,19 +36,14 @@ func (agySessionHarness) wake(ctx context.Context, d *Daemon, a protocol.AgentVi
 }
 
 // AgyStartEnv carries the ID of an agent-net start into the agy process its
-// pane opened. The SessionStart hook of that process reports it, so the daemon
-// can claim the conversation agy created for this start.
-const AgyStartEnv = "AGENT_NET_START_ID"
+// pane opened. The MCP server and hooks of that process report it, so the
+// daemon binds the exact conversation without searching.
+const AgyStartEnv = protocol.StartIDEnv
 
 // agyPaneCheckEvery is how often a start that waits for its conversation checks
 // that its pane is still open. herdr closes the pane when agy exits, and then no
 // conversation will come from it.
 const agyPaneCheckEvery = 5 * time.Second
-
-// agyResumeCheckFirst is how soon a resume first looks for agy in the pane it
-// opened. The wait doubles up to agyPaneCheckEvery, so a pane where agy never
-// shows up costs few herdr calls.
-const agyResumeCheckFirst = 200 * time.Millisecond
 
 // agyStartPrompt is the prompt of a start with no first message. agy creates
 // its conversation only with a first prompt, so agent-net gives it one, marked
@@ -195,16 +190,21 @@ func (d *Daemon) forgetAgySettings(name string) {
 	}
 }
 
-// agyStartWait is a start whose conversation ID agy creates. The first
-// SessionStart hook from the pane the daemon opened claims that conversation.
+// agyStartWait is a start or resume waiting for the session to announce itself
+// through agent-net mcp (or its hook).
 type agyStartWait struct {
-	path   string
-	native string
-	// claimed is closed when the hook names the conversation.
+	path    string
+	native  string // preset for resume; filled when claimed for start
+	resume  bool
+	mcpSeen bool
+	rootPID int
+	// claimed is closed when the start or resume has its conversation and
+	// process registered.
 	claimed chan struct{}
+	closed  bool
 }
 
-func (d *Daemon) registerAgyStart(id, path string) {
+func (d *Daemon) registerAgyStart(id, path, resume string) {
 	if id == "" {
 		return
 	}
@@ -212,12 +212,12 @@ func (d *Daemon) registerAgyStart(id, path string) {
 	if d.agyStarts == nil {
 		d.agyStarts = map[string]*agyStartWait{}
 	}
-	d.agyStarts[id] = &agyStartWait{path: path, claimed: make(chan struct{})}
+	d.agyStarts[id] = &agyStartWait{path: path, native: resume, resume: resume != "", claimed: make(chan struct{})}
 	d.mu.Unlock()
 }
 
-// claimAgyStart binds a conversation to the start that opened its pane. A
-// hook with a start ID and another folder cannot claim it.
+// claimAgyStart binds a conversation to the start or resume that opened its
+// pane. A hook with a start ID and another folder cannot claim a start.
 func (d *Daemon) claimAgyStart(id, native, cwd string) {
 	if id == "" || native == "" {
 		return
@@ -225,14 +225,165 @@ func (d *Daemon) claimAgyStart(id, native, cwd string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := d.agyStarts[id]
-	if s == nil || s.native != "" {
+	if s == nil || s.closed {
 		return
 	}
-	if s.path != "" && !sameDir(cwd, s.path) {
-		return
+	if s.resume {
+		if native != s.native {
+			return
+		}
+	} else {
+		if s.native != "" {
+			return
+		}
+		if s.path != "" && !sameDir(cwd, s.path) {
+			return
+		}
+		s.native = native
 	}
-	s.native = native
+	s.closed = true
 	close(s.claimed)
+}
+
+// agyStartRefByRoot returns the active start ID whose MCP child already
+// registered under the exact agy process rootPID, or "". It never searches
+// folders or other processes.
+func (d *Daemon) agyStartRefByRoot(rootPID int) string {
+	if rootPID <= 1 {
+		return ""
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	match := ""
+	for ref, s := range d.agyStarts {
+		if s.rootPID == rootPID && !s.closed {
+			if match != "" {
+				return ""
+			}
+			match = ref
+		}
+	}
+	return match
+}
+
+func (d *Daemon) agyStartMCPSeen(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s := d.agyStarts[id]; s != nil {
+		return s.mcpSeen
+	}
+	return false
+}
+
+// compactUniquePaths returns non-empty unique paths in order.
+func compactUniquePaths(paths ...string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range paths {
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return out
+}
+
+// noteAgyMCPStart handles start_ref sent by `agent-net mcp --antigravity` in
+// hello. On a resume the daemon already knows the conversation ID, so the MCP
+// hello alone registers the resumed process as idle. On a start, if the MCP
+// server also sent native_id (for example from _meta root_conversation_id), it
+// binds the start immediately; otherwise it records that MCP connected for this
+// start and waits for the conversation ID.
+func (d *Daemon) noteAgyMCPStart(ref, native, cwd string, peerPID int) {
+	if ref == "" {
+		return
+	}
+	d.mu.Lock()
+	s := d.agyStarts[ref]
+	if s == nil {
+		d.mu.Unlock()
+		return
+	}
+	s.mcpSeen = true
+	path, preset, resume := s.path, s.native, s.resume
+	d.mu.Unlock()
+
+	if native != "" && d.agyWorkerConversation(native) {
+		return
+	}
+	root := agyAncestor(peerPID)
+	var procStart, procCwd string
+	if root != 0 {
+		procStart = agyProcessStart(root)
+		procCwd = agyFolderRead(root)
+		if d.workerForPeer(root) != nil {
+			root, procStart = 0, ""
+		}
+	}
+
+	wake := false
+	d.mu.Lock()
+	s = d.agyStarts[ref]
+	if s == nil {
+		d.mu.Unlock()
+		return
+	}
+	if root != 0 && s.rootPID == 0 {
+		s.rootPID = root
+	}
+	if s.closed {
+		d.mu.Unlock()
+		return
+	}
+	target := native
+	if resume {
+		if native != "" && native != preset {
+			d.mu.Unlock()
+			return
+		}
+		target = preset
+	} else {
+		if native == "" || s.native != "" {
+			d.mu.Unlock()
+			return
+		}
+		if path != "" && cwd != "" && !sameDir(cwd, path) {
+			d.mu.Unlock()
+			return
+		}
+	}
+	if root != 0 && procStart != "" && target != "" {
+		if d.agyEvents == nil {
+			d.agyEvents = make(map[string]antigravityEvent)
+		}
+		old := d.agyEvents[target]
+		if !old.Started || old.PID != root || old.ProcessStart != procStart {
+			d.agyEvents[target] = antigravityEvent{
+				ConversationID: target,
+				WorkspacePaths: compactUniquePaths(path, cwd, procCwd),
+				Event:          "Stop",
+				FullyIdle:      true,
+				Time:           time.Now(),
+				StartRef:       ref,
+				Started:        true,
+				PID:            root,
+				ProcessStart:   procStart,
+			}
+			wake = true
+		}
+	}
+	if !resume {
+		s.native = target
+	}
+	s.closed = true
+	close(s.claimed)
+	d.mu.Unlock()
+	if wake {
+		if a, ok := d.adapters["agy"].(*agyAdapter); ok {
+			a.wake()
+		}
+	}
 }
 
 func (d *Daemon) agyStartNative(id string) string {
@@ -326,11 +477,9 @@ func (d *Daemon) launchOwnerAgy(ctx context.Context, r protocol.StartedSession, 
 		args = append(args, "--settings", settingsFile, "--conversation", resume)
 	}
 	viewKey := "agy:" + firstNonEmpty(resume, r.ID)
-	if resume == "" {
-		// The hook of this pane claims the start by the environment variable
-		// the pane carries.
-		d.registerAgyStart(r.ID, r.Path)
-	}
+	// Both starts and resumes wait for agent-net mcp (or a hook) to announce
+	// this ID instead of searching processes or folders.
+	d.registerAgyStart(r.ID, r.Path, resume)
 	// agy's own sandbox runs the command with $SHELL and finds bare zsh, git and
 	// python3 on $PATH, so both must name programs that sandbox can exec.
 	path, shell := agySandboxEnv(d.sessionSearchPATH(), os.Getenv("SHELL"))
@@ -360,9 +509,7 @@ func (d *Daemon) launchOwnerAgy(ctx context.Context, r protocol.StartedSession, 
 	d.wg.Add(1)
 	go func(r protocol.StartedSession) {
 		defer d.wg.Done()
-		if resume == "" {
-			defer d.forgetAgyStart(r.ID)
-		}
+		defer d.forgetAgyStart(r.ID)
 		d.finishAgyStart(r, hosted, first, resume, notify, trust, yolo)
 	}(r)
 	return r, nil
@@ -404,20 +551,19 @@ func (d *Daemon) agyResumeInPlace(a protocol.AgentView, r protocol.StartedSessio
 	return r, true, nil
 }
 
-// agyRunning is the live agy process that runs the conversation, or 0. The one
-// its hooks recorded (agy_main_sessions) comes first, so a second process that
-// a resume started on the same conversation is never the one opened.
-func (d *Daemon) agyRunning(native, dir string) int {
+// agyRunning is the live agy process recorded for the conversation, or 0.
+func (d *Daemon) agyRunning(native, _ string) int {
 	d.mu.Lock()
 	e := d.agyEvents[native]
 	d.mu.Unlock()
 	if e.Started && agyMainLive(e.PID, e.ProcessStart) {
 		return e.PID
 	}
-	return agyByConversation(native, dir)
+	return 0
 }
 
-// finishAgyStart waits for the conversation of a start, or for a resume, then reports the start started or failed.
+// finishAgyStart waits for the session to register through agent-net mcp or a
+// hook, then reports the start started or failed.
 // A start or resume that trusted its folder keeps that for its conversation, so
 // a later resume passes the same setting. A failure to keep it only costs that
 // later resume its trust. A run started with yolo keeps the permission skip the
@@ -426,20 +572,21 @@ func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPan
 	cctx, cancel := context.WithTimeout(d.ctoCtx, d.workerSettings("").StartTimeout)
 	defer cancel()
 	var startErr error
-	if resume == "" {
-		native, err := d.waitAgyClaim(cctx, r.ID, hosted)
-		if err == nil {
+	native, err := d.waitAgyClaim(cctx, r.ID, hosted)
+	if err == nil {
+		if resume == "" {
 			err = d.bindAgyClaim(cctx, &r, native)
-		} else if errors.Is(err, context.DeadlineExceeded) {
-			err = fmt.Errorf("the daemon did not see the Antigravity session start; in a new folder agy first asks whether to trust the project, so answer that in the pane: %w", err)
+		} else {
+			err = d.agyStartTail(cctx, &r)
 		}
-		startErr = err
-	} else {
-		if hosted.pane != "" {
-			d.seedResumedAgy(cctx, hosted, r)
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		if d.agyStartMCPSeen(r.ID) {
+			err = fmt.Errorf("Antigravity MCP connected for this start, but never reported a conversation ID: %w", err)
+		} else {
+			err = fmt.Errorf("the daemon did not receive registration for the Antigravity start: %w", err)
 		}
-		startErr = d.agyStartTail(cctx, &r)
 	}
+	startErr = err
 	// A trusted start or resume keeps that yes for the resumes after it.
 	// Without the marker a later resume would ask.
 	if startErr == nil && trust {
@@ -518,103 +665,6 @@ func (d *Daemon) bindAgyClaim(ctx context.Context, r *protocol.StartedSession, n
 		return err
 	}
 	return d.agyStartTail(ctx, r)
-}
-
-// agyScanAfter is how many looks in the pane find no agy before a resume also
-// scans the machine's processes for it. herdr lists only the processes of the
-// pane's terminal group, so an agy that herdr does not list would otherwise
-// never register.
-const agyScanAfter = 2
-
-// seedResumedAgy registers a resumed agy as idle. agy --conversation sends no
-// hook until its first prompt (seen on agy 1.5.18), so without this the session
-// would not show, and its messages would wait until the owner typed. The agy
-// process is the one in the pane agent-net opened for this resume that runs
-// this conversation. It stops when a hook has registered the session.
-func (d *Daemon) seedResumedAgy(ctx context.Context, pane herdrOpenedPane, r protocol.StartedSession) {
-	wait := agyResumeCheckFirst
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	for looks := 0; ; looks++ {
-		d.mu.Lock()
-		old := d.agyEvents[r.NativeID]
-		d.mu.Unlock()
-		if old.Started && !old.Found && agyMainLive(old.PID, old.ProcessStart) {
-			return
-		}
-		pid := d.agyInPane(pane, r.NativeID)
-		if pid == 0 && looks >= agyScanAfter {
-			pid = agyByConversation(r.NativeID, r.Path)
-		}
-		if pid != 0 {
-			if start := agyProcessStart(pid); start != "" {
-				// The command line names the conversation, so the process is the
-				// one that runs it wherever it stands now: its own folder counts
-				// as a folder of the conversation.
-				paths := []string{r.Path}
-				if cwd := agyProcessCwd(pid); cwd != "" {
-					paths = append(paths, cwd)
-				}
-				d.mu.Lock()
-				if d.agyEvents == nil {
-					d.agyEvents = make(map[string]antigravityEvent)
-				}
-				// A hook of this process that came meanwhile knows better.
-				if e := d.agyEvents[r.NativeID]; !e.Started || e.Found || e.PID != pid || e.ProcessStart != start {
-					d.agyEvents[r.NativeID] = antigravityEvent{ConversationID: r.NativeID, WorkspacePaths: paths, Event: "Stop", FullyIdle: true,
-						Time: time.Now(), Started: true, PID: pid, ProcessStart: start}
-				}
-				d.mu.Unlock()
-				if a, ok := d.adapters["agy"].(*agyAdapter); ok {
-					a.wake()
-				}
-				return
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
-		}
-		wait = min(2*wait, agyPaneCheckEvery)
-		timer.Reset(wait)
-	}
-}
-
-// agyArgsConversation says whether args are an agy command line that runs the
-// conversation.
-func agyArgsConversation(args []string, native string) bool {
-	for i := 0; i+1 < len(args); i++ {
-		if args[i] == "--conversation" && args[i+1] == native {
-			return true
-		}
-	}
-	return false
-}
-
-// agyInPane is the agy process in the pane that runs agy --conversation native,
-// or 0.
-func (d *Daemon) agyInPane(pane herdrOpenedPane, native string) int {
-	for _, pid := range d.herdrPaneProcesses(pane.bin, pane.socket, pane.pane) {
-		if agyProcess(pid) && agyArgsConversation(processArgs(pid), native) {
-			return pid
-		}
-	}
-	return 0
-}
-
-// agyByConversation is the agy process of this machine that runs
-// --conversation native in dir, or 0. It is the way to a resumed agy whose pane
-// herdr does not show. Its command line names the conversation. A folder read
-// that fails refuses no process, so only a read that places the agy elsewhere
-// does.
-func agyByConversation(native, dir string) int {
-	for _, pid := range processList() {
-		if agyProcess(pid) && agyArgsConversation(processArgs(pid), native) && !agyRefusesFolder(pid, []string{dir}) {
-			return pid
-		}
-	}
-	return 0
 }
 
 // agyStartTail waits for the daemon to register the start's session, records

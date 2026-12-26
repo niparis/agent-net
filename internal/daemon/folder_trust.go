@@ -74,6 +74,9 @@ func (d *Daemon) folderTrustLocal(ctx context.Context, q protocol.FolderTrustReq
 		if err := claudetrust.Remove(res.Path); err != nil {
 			return res, fmt.Errorf("cannot remove Claude Code trust for %s: %w", res.Path, err)
 		}
+		if err := changeAgyTrustedWorkspace(res.Path, false); err != nil {
+			return res, fmt.Errorf("cannot remove Antigravity trust for %s: %w", res.Path, err)
+		}
 		d.Logf("folder.trust path=%s remove=true", res.Path)
 		return res, nil
 	}
@@ -88,10 +91,23 @@ func (d *Daemon) folderTrustLocal(ctx context.Context, q protocol.FolderTrustReq
 	if err != nil {
 		return res, fmt.Errorf("cannot read Claude Code trust for %s: %w", res.Path, err)
 	}
+	agyHere := agyHomeExists()
+	agyWas := true
+	if agyHere {
+		agyWas, err = agyWorkspaceTrusted(res.Path)
+		if err != nil {
+			return res, fmt.Errorf("cannot read Antigravity trust for %s: %w", res.Path, err)
+		}
+	}
 	if err := claudetrust.Set(res.Path); err != nil {
 		return res, fmt.Errorf("cannot trust %s for Claude Code: %w", res.Path, err)
 	}
-	res.Trusted, res.Added = true, !was
+	if agyHere {
+		if err := changeAgyTrustedWorkspace(res.Path, true); err != nil {
+			return res, fmt.Errorf("cannot trust %s for Antigravity: %w", res.Path, err)
+		}
+	}
+	res.Trusted, res.Added = true, !was || (agyHere && !agyWas)
 	d.Logf("folder.trust path=%s added=%t", res.Path, res.Added)
 	return res, nil
 }

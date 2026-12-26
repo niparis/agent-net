@@ -160,3 +160,111 @@ func TestFolderTrustUndoOutsideHomeChangesNothing(t *testing.T) {
 		t.Fatalf("undo outside home removed the trust: %v %v", ok, err)
 	}
 }
+
+func TestCTOTrustWritesAgyTrustedWorkspaces(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	home := folderTrustEnv(t)
+	n := startWorkerNode(t, g, shortSet, nil)
+	if err := n.d.registerCTOSession(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	settingsPath := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{"model":"gemini-test","permissions":{"allow":["command(ls)"]},"trustedWorkspaces":["/keep/me"]}`
+	if err := os.WriteFile(settingsPath, []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fresh := newHomeRepo(t, home, "code/fresh")
+
+	if _, err := ctoTrustCall(t, n.d, map[string]any{"action": "trust", "path": fresh}); err != nil {
+		t.Fatal(err)
+	}
+	readSettings := func() map[string]any {
+		t.Helper()
+		b, err := os.ReadFile(settingsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(b, &out); err != nil {
+			t.Fatalf("invalid settings json: %v\n%s", err, b)
+		}
+		return out
+	}
+	got := readSettings()
+	if got["model"] != "gemini-test" {
+		t.Fatalf("model key changed: %+v", got)
+	}
+	perms, _ := got["permissions"].(map[string]any)
+	allow, _ := perms["allow"].([]any)
+	if len(allow) != 1 || allow[0] != "command(ls)" {
+		t.Fatalf("permissions key changed: %+v", got["permissions"])
+	}
+	ws, _ := got["trustedWorkspaces"].([]any)
+	if len(ws) != 2 || ws[0] != "/keep/me" || ws[1] != fresh {
+		t.Fatalf("trustedWorkspaces = %+v, want [/keep/me %s]", ws, fresh)
+	}
+
+	// Second trust is idempotent (no duplicate).
+	if _, err := ctoTrustCall(t, n.d, map[string]any{"action": "trust", "path": fresh}); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ = readSettings()["trustedWorkspaces"].([]any)
+	if len(ws) != 2 {
+		t.Fatalf("duplicate trustedWorkspaces: %+v", ws)
+	}
+
+	// Undo removes only the folder agent-net added.
+	n.cli.mustCall(protocol.OpFolderTrust, protocol.FolderTrustRequest{Path: fresh, Remove: true})
+	got = readSettings()
+	ws, _ = got["trustedWorkspaces"].([]any)
+	if len(ws) != 1 || ws[0] != "/keep/me" {
+		t.Fatalf("after undo trustedWorkspaces = %+v, want [/keep/me]", ws)
+	}
+	if got["model"] != "gemini-test" {
+		t.Fatalf("undo changed model key: %+v", got)
+	}
+}
+
+func TestCTOTrustLeavesMalformedAgySettingsUntouched(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	home := folderTrustEnv(t)
+	n := startWorkerNode(t, g, shortSet, nil)
+	if err := n.d.registerCTOSession(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	settingsPath := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bad := []byte(`{"trustedWorkspaces":"not-a-list"}`)
+	if err := os.WriteFile(settingsPath, bad, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fresh := newHomeRepo(t, home, "code/fresh")
+	if _, err := ctoTrustCall(t, n.d, map[string]any{"action": "trust", "path": fresh}); err == nil {
+		t.Fatal("expected error for malformed agy settings")
+	}
+	after, err := os.ReadFile(settingsPath)
+	if err != nil || string(after) != string(bad) {
+		t.Fatalf("malformed agy settings changed: %q %v", after, err)
+	}
+}
+
+func TestCTOTrustSkipsAgySettingsWhenGeminiMissing(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	home := folderTrustEnv(t)
+	n := startWorkerNode(t, g, shortSet, nil)
+	if err := n.d.registerCTOSession(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fresh := newHomeRepo(t, home, "code/fresh")
+	if _, err := ctoTrustCall(t, n.d, map[string]any{"action": "trust", "path": fresh}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".gemini")); !os.IsNotExist(err) {
+		t.Fatalf("expected ~/.gemini not to be created, err=%v", err)
+	}
+}
