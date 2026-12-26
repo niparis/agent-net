@@ -455,7 +455,7 @@ func (d *Daemon) noteWorkerUsage(w *worker, st workerStats) (grew bool) {
 }
 
 // keepWorkerActive restarts the idle clock of a worker that is working, and
-// saves the row as touchWorker does, so an adopted worker does not look idle.
+// updates last_active in daemon.db without rewriting the full worker row.
 func (d *Daemon) keepWorkerActive(w *worker, now time.Time) {
 	d.wmu.Lock()
 	w.lastActive = now
@@ -463,9 +463,24 @@ func (d *Daemon) keepWorkerActive(w *worker, now time.Time) {
 		d.wmu.Unlock()
 		return
 	}
-	save := d.prepareWorkerSaveLocked(w)
+	save := d.prepareWorkerTouchLocked(w)
 	d.wmu.Unlock()
 	save()
+}
+
+// prepareWorkerTouchLocked queues a last_active-only update for w on
+// workerWrites. The caller holds d.wmu, releases it and runs the result.
+func (d *Daemon) prepareWorkerTouchLocked(w *worker) (write func()) {
+	w.savedAt = time.Now()
+	if w.pid == 0 || w.stopping {
+		return func() {} // still starting, or its final record is being saved
+	}
+	id, at := w.id, w.lastActive
+	return d.workerWrites.next(func() {
+		if err := d.st.touchWorkerActive(id, at); err != nil {
+			d.Logf("worker %s: touch: %v", id, err)
+		}
+	})
 }
 
 // sessionBusy reports whether the harness says the worker's session is busy.

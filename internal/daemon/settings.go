@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -37,6 +38,11 @@ func (d *Daemon) loadSettingsSnapshot() error {
 		return nil
 	}
 	d.settingsSnapshot.Store(&snap)
+	if b, err := json.Marshal(snap); err == nil {
+		d.settingsMu.Lock()
+		d.settingsStored, d.settingsRev, d.settingsPayload = true, snap.Revision, b
+		d.settingsMu.Unlock()
+	}
 	return nil
 }
 func (d *Daemon) cleanSettingsSnapshot(raw []byte) (settings.Snapshot, error) {
@@ -115,9 +121,17 @@ func (d *Daemon) useSettingsSnapshot(raw []byte, first bool) (store func() error
 		return func() error { return nil }, nil
 	}
 	d.settingsSnapshot.Store(&snap)
+	if d.settingsStored && d.settingsRev == snap.Revision && bytes.Equal(d.settingsPayload, b) {
+		return func() error { return nil }, nil
+	}
 	var failed error
 	write := d.settingsWrites.next(func() {
 		_, failed = d.st.db.Exec(`INSERT INTO settings_snapshot(id,revision,payload,received_at) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload=excluded.payload,received_at=excluded.received_at`, snap.Revision, string(b), time.Now().UnixNano())
+		if failed == nil {
+			d.settingsMu.Lock()
+			d.settingsStored, d.settingsRev, d.settingsPayload = true, snap.Revision, b
+			d.settingsMu.Unlock()
+		}
 	})
 	return func() error {
 		write()

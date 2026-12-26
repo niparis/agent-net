@@ -492,6 +492,9 @@ type Daemon struct {
 	pluginHellos        pluginHelloLog
 	settingsMu          sync.Mutex
 	settingsWrites      writeOrder // of the snapshot, guarded by settingsMu
+	settingsStored      bool       // guarded by settingsMu
+	settingsRev         int64      // guarded by settingsMu
+	settingsPayload     []byte     // guarded by settingsMu
 	settingsSnapshot    atomic.Pointer[settings.Snapshot]
 	agyEvents           map[string]antigravityEvent      // guarded by mu
 	agyHolders          map[string]map[agyProc]time.Time // conversation to the processes holding it, by last hook; guarded by mu
