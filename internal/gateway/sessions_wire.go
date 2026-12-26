@@ -141,7 +141,7 @@ func (s *Store) sessions() *sessions.Store {
 			},
 			SessionsStableStamp: s.sessionsStableStamp,
 			EnqueueHeartbeat: func(_ string, id string, lastSeen, lastActive, harnessActivity int64) {
-				s.enqueueSessionHeartbeat(id, lastSeen, lastActive, harnessActivity)
+				s.enqueueWB(false, id, lastSeen, lastActive, harnessActivity)
 			},
 		})
 	})

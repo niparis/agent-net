@@ -126,14 +126,6 @@ type Store struct {
 
 	// wb batches heartbeat and node seen_at writes off the caller path.
 	wb writeBehind
-	// noticeCache skips quiet notice/step-task scans when their stamps match.
-	noticeCache noticeCheckState
-	// removedCache avoids querying nodes.removed on every frame.
-	removedCache nodeRemovedCache
-	// ownerItems skips StoredByKeyPrefix when messages have not changed.
-	ownerItems ownerItemsCache
-	// pendingEmpty remembers (node, includeDispatched) pairs with zero pending messages.
-	pendingEmpty pendingEmptyCache
 	// workerCauses caches worker_runs latest causes outside the agents cache.
 	workerCauses workerCausesCache
 }
@@ -1170,7 +1162,7 @@ func (s *Store) Agent(sessionID string) (protocol.AgentView, bool, error) {
 	if err := s.applyLoops(context.Background(), one); err != nil {
 		return a, false, err
 	}
-	s.applySessionHeartbeatOverlay(one)
+	s.applyHeartbeatOverlay(one, nil)
 	return one[0], true, nil
 }
 
@@ -1239,16 +1231,9 @@ func (s *Store) agentsCtx(ctx context.Context, f protocol.QueryAgents) ([]protoc
 	cacheFilter.Lite = false
 	key, err := json.Marshal(cacheFilter)
 	if err != nil {
-		out, err := s.agentsReadCtx(ctx, f)
-		if err != nil {
-			return nil, err
-		}
-		s.applySessionHeartbeatOverlay(out)
-		return out, nil
+		return s.agentsRead(f)
 	}
-	day := s.now().UTC().Format(idleCheckDay)
-	timed := f.WorkersOwnedBy != ""
-	v, err := s.readRecorded(ctx, "agents|"+day+"|"+string(key), timed, func(ctx context.Context) (any, error) {
+	v, err := s.readRecorded(ctx, "agents|"+s.now().UTC().Format(idleCheckDay)+"|"+string(key), f.WorkersOwnedBy != "", func(ctx context.Context) (any, error) {
 		return s.agentsReadCachedCtx(ctx, f)
 	})
 	if err != nil {
@@ -1257,27 +1242,20 @@ func (s *Store) agentsCtx(ctx context.Context, f protocol.QueryAgents) ([]protoc
 	cached := v.(cachedAgents)
 	out := copyOf(cached.views)
 	now := s.now().Unix()
-	s.applySessionHeartbeatOverlay(out)
+	s.applyHeartbeatOverlay(out, nil)
 	filtered := out[:0]
-	for i := range out {
-		a := out[i]
+	for i, a := range out {
 		s.botOnline(&a)
 		a.OwnerUses = decayOwnerUses(cached.rawOwnerUse[i], a.OwnerUsedAt, now)
-		if f.OnlineOnly && !a.Online {
-			continue
+		if !f.OnlineOnly || a.Online {
+			filtered = append(filtered, a)
 		}
-		filtered = append(filtered, a)
 	}
 	return filtered, nil
 }
 
 func (s *Store) agentsRead(f protocol.QueryAgents) ([]protocol.AgentView, error) {
-	return s.agentsReadCtx(context.Background(), f)
-}
-
-// agentsReadCtx is agentsRead inside a read that ctx records.
-func (s *Store) agentsReadCtx(ctx context.Context, f protocol.QueryAgents) ([]protocol.AgentView, error) {
-	c, err := s.agentsReadCachedCtx(ctx, f)
+	c, err := s.agentsReadCachedCtx(context.Background(), f)
 	if err != nil {
 		return nil, err
 	}
@@ -1289,7 +1267,11 @@ func (s *Store) agentsReadCtx(ctx context.Context, f protocol.QueryAgents) ([]pr
 }
 
 func (s *Store) agentsReadCachedCtx(ctx context.Context, f protocol.QueryAgents) (cachedAgents, error) {
-	out, err := s.agentsBaseCtxRaw(ctx, agentListSelect, f)
+	var owners []string
+	if f.WorkersOwnedBy != "" {
+		owners = []string{f.WorkersOwnedBy}
+	}
+	out, err := s.agentsBaseOwned(ctx, agentListSelect, f, owners, false)
 	if err != nil {
 		return cachedAgents{}, err
 	}
@@ -1332,14 +1314,6 @@ func (s *Store) agentsBaseCtx(ctx context.Context, selectSQL string, f protocol.
 		owners = []string{f.WorkersOwnedBy}
 	}
 	return s.agentsBaseOwned(ctx, selectSQL, f, owners, true)
-}
-
-func (s *Store) agentsBaseCtxRaw(ctx context.Context, selectSQL string, f protocol.QueryAgents) ([]protocol.AgentView, error) {
-	var owners []string
-	if f.WorkersOwnedBy != "" {
-		owners = []string{f.WorkersOwnedBy}
-	}
-	return s.agentsBaseOwned(ctx, selectSQL, f, owners, false)
 }
 
 // agentsBaseOwned is agentsBaseWith for the workers of several owners: with
