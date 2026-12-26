@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -170,6 +171,40 @@ func TestCodexStartDoesNotSearchForItsThread(t *testing.T) {
 	}
 	if r.SessionID == "" || r.NativeID == "other-1" || r.NativeID == "other-2" {
 		t.Fatalf("started = %+v", r)
+	}
+}
+
+// A thread named by thread/start or thread/resume must be registered even
+// when a listing begins after the answer and omits it.
+func TestCodexLaunchedThreadSurvivesUnlistedRefresh(t *testing.T) {
+	n, _, f := codexRoleFixture(t, func(c *Config) { c.CodexInterval = time.Hour })
+	repo := newRepo(t, "shop")
+	f.set(fakeThread{ID: "other-1", Cwd: repo, Status: "idle", Source: "cli"})
+	a := n.d.codexAdapter()
+	rpc, err := a.awaitLink(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.refresh(context.Background(), rpc); err != nil {
+		t.Fatal(err)
+	}
+	if n.d.SessionID("codex", "other-1") == "" {
+		t.Fatal("initial thread was not registered")
+	}
+	f.set(fakeThread{ID: "unlisted-launch", Cwd: repo, Status: "idle", Source: "appServer", unlisted: true})
+	n.d.codexLaunched(json.RawMessage(`{"thread":{"id":"unlisted-launch"}}`), "unlisted-launch", repo)
+	if err := a.refresh(context.Background(), rpc); err != nil {
+		t.Fatal(err)
+	}
+	if n.d.SessionID("codex", "unlisted-launch") == "" {
+		t.Fatal("refresh dropped a launched thread before it was registered")
+	}
+	f.remove("unlisted-launch")
+	if err := a.refresh(context.Background(), rpc); err != nil {
+		t.Fatal(err)
+	}
+	if n.d.SessionID("codex", "unlisted-launch") != "" {
+		t.Fatal("refresh kept a launched thread after the app server removed it")
 	}
 }
 
