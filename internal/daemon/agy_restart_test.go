@@ -255,13 +255,21 @@ func TestAgyResumedSessionIsIdleWithoutHook(t *testing.T) {
 	var r sessionStartTestResult
 	mustJSON(t, n.cli.mustCall("session_resume", map[string]string{"session_id": id}), &r)
 	requireHerdrOpened(t, log, "shop", bins["agy"], "--conversation", native)
+	if envData := string(mustRead(t, paneEnvFile(t, log))); !strings.Contains(envData, "export "+protocol.SessionEnv+"="+r.ID) {
+		t.Fatalf("pane environment does not carry %s=%s: %q", protocol.SessionEnv, r.ID, envData)
+	}
 	// agy now runs in the opened pane w1:p1 of agent-net's herdr.
 	own := strings.TrimSpace(string(mustRead(t, filepath.Join(dir, "own-socket"))))
-	env := []string{"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1", "HERDR_SOCKET_PATH=" + own, "HERDR_BIN_PATH=" + herdr}
+	env := []string{"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1", "HERDR_SOCKET_PATH=" + own, "HERDR_BIN_PATH=" + herdr, protocol.SessionEnv + "=" + r.ID}
 	cmd := fakeResumedAgy(t, repo, native, env)
 	fakeProcessEnviron(t, cmd.Process.Pid, env)
 	info := fmt.Sprintf(`{"result":{"process_info":{"shell_pid":11,"foreground_processes":[{"pid":%d}]}}}`, cmd.Process.Pid)
 	if err := os.WriteFile(filepath.Join(dir, "info"), []byte(info), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The resumed agy's agent-net mcp sends start_ref in hello with no hook.
+	lc := &localConn{d: n.d}
+	if _, err := lc.helloInteractiveAgy(helloParams{Client: "mcp", Harness: "agy", Cwd: repo, StartRef: r.ID}, cmd.Process.Pid); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the resume finishes", func() bool {

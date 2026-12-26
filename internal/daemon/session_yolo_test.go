@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -150,6 +151,59 @@ func TestCTOSessionStartYoloClaudeAddsTheSkip(t *testing.T) {
 	}
 }
 
+// awaitAgyResumeRef waits until the daemon registers an active resume wait for
+// native and returns its start ID.
+func awaitAgyResumeRef(t *testing.T, d *Daemon, native string) string {
+	t.Helper()
+	var ref string
+	eventually(t, "the agy resume registers its start ID", func() bool {
+		d.mu.Lock()
+		for id, s := range d.agyStarts {
+			if s.resume && s.native == native && !s.closed {
+				ref = id
+				break
+			}
+		}
+		d.mu.Unlock()
+		return ref != ""
+	})
+	return ref
+}
+
+// registerResumedAgyViaMCP verifies the opened pane environment carries
+// AGENT_NET_SESSION=ref and sends the MCP hello that real agent-net mcp sends.
+func (rg *resumedAgyRig) registerResumedAgyViaMCP(t *testing.T, ref string, pid int) {
+	t.Helper()
+	// Wait for the pane run whose env file carries this resume's start ID
+	// (a test may restart and wake more than once).
+	re := regexp.MustCompile(regexp.QuoteMeta(os.TempDir()) + `/agent-net-herdr-env-[0-9]+`)
+	want := "export " + protocol.SessionEnv + "=" + ref
+	eventually(t, "the pane environment carries "+want, func() bool {
+		raw, err := os.ReadFile(rg.log)
+		if err != nil {
+			return false
+		}
+		lastEnv := ""
+		for _, line := range strings.Split(string(raw), "\n") {
+			if _, cmd, ok := strings.Cut(line, "pane run w1:p1 "); ok {
+				if f := re.FindString(cmd); f != "" {
+					lastEnv = f
+				}
+			}
+		}
+		if lastEnv == "" {
+			return false
+		}
+		b, err := os.ReadFile(lastEnv)
+		return err == nil && strings.Contains(string(b), want)
+	})
+	rg.paneRuns(t, pid)
+	lc := &localConn{d: rg.n.d}
+	if _, err := lc.helloInteractiveAgy(helloParams{Client: "mcp", Harness: "agy", Cwd: rg.repo, StartRef: ref}, pid); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // An automatic resume (the gateway wake) of a conversation that keeps the
 // marker opens the harness with the same skip, without any new CTO call.
 func TestYoloSurvivesAnAutomaticAgyResume(t *testing.T) {
@@ -158,9 +212,12 @@ func TestYoloSurvivesAnAutomaticAgyResume(t *testing.T) {
 	t.Cleanup(func() { processList = old })
 	rg := newResumedAgyRig(t, scaled(8*time.Second))
 	setYoloMarker(t, rg.n.d.cfg.StateDir, "agy", rg.native)
-	rg.paneRuns(t, rg.runAgy(t, rg.repo))
 
-	if err := rg.n.d.wakeSession(context.Background(), rg.id, "", true); err != nil {
+	done := make(chan error, 1)
+	go func() { done <- rg.n.d.wakeSession(context.Background(), rg.id, "", true) }()
+	ref := awaitAgyResumeRef(t, rg.n.d, rg.native)
+	rg.registerResumedAgyViaMCP(t, ref, rg.runAgy(t, rg.repo))
+	if err := <-done; err != nil {
 		t.Fatalf("wake: %v", err)
 	}
 	if calls := herdrLaunch(t, rg.log); !strings.Contains(calls, "--dangerously-skip-permissions") {
@@ -196,7 +253,8 @@ func TestCTORestartWithoutYoloDropsIt(t *testing.T) {
 	if hasYoloMarker(t, rg.n.d.cfg.StateDir, "agy", rg.native) {
 		t.Fatal("a restart without yolo kept the marker")
 	}
-	rg.paneRuns(t, rg.runAgy(t, rg.repo))
+	ref := awaitAgyResumeRef(t, rg.n.d, rg.native)
+	rg.registerResumedAgyViaMCP(t, ref, rg.runAgy(t, rg.repo))
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -230,17 +288,51 @@ func TestCTORestartWithYoloKeepsIt(t *testing.T) {
 	if !hasYoloMarker(t, rg.n.d.cfg.StateDir, "agy", rg.native) {
 		t.Fatal("a restart with yolo left no marker")
 	}
-	rg.paneRuns(t, rg.runAgy(t, rg.repo))
+	ref := awaitAgyResumeRef(t, rg.n.d, rg.native)
+	firstPID := rg.runAgy(t, rg.repo)
+	firstStart := agyProcessStart(firstPID)
+	rg.registerResumedAgyViaMCP(t, ref, firstPID)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+
+	// End the restarted agy, close its fake herdr pane as real herdr does on
+	// exit, and let the adapter drop it so the next automatic resume launches
+	// a new one instead of focusing or re-attaching to the old pane.
+	_ = syscall.Kill(firstPID, syscall.SIGKILL)
+	_ = os.Remove(filepath.Join(filepath.Dir(rg.log), "created"))
+	eventually(t, "the restarted agy exits and is dropped", func() bool {
+		if a, ok := rg.n.d.adapters["agy"].(*agyAdapter); ok {
+			a.refresh()
+		}
+		return !agyMainLive(firstPID, firstStart) && rg.n.d.sessionByID(rg.id) == nil
+	})
 
 	// The next automatic resume, with no CTO call at all.
 	if err := rg.g.gw.Store().SetSessionOffline(rg.n.d.cfg.NodeID, rg.id); err != nil {
 		t.Fatal(err)
 	}
-	rg.paneRuns(t, rg.runAgy(t, rg.repo))
-	if err := rg.n.d.wakeSession(context.Background(), rg.id, "", true); err != nil {
+	wakeDone := make(chan error, 1)
+	go func() { wakeDone <- rg.n.d.wakeSession(context.Background(), rg.id, "", true) }()
+	var wakeRef string
+	eventually(t, "the wake registers its start ID", func() bool {
+		select {
+		case err := <-wakeDone:
+			t.Fatalf("wake returned before registering a resume: %v", err)
+		default:
+		}
+		rg.n.d.mu.Lock()
+		for id, s := range rg.n.d.agyStarts {
+			if s.resume && s.native == rg.native && !s.closed {
+				wakeRef = id
+				break
+			}
+		}
+		rg.n.d.mu.Unlock()
+		return wakeRef != ""
+	})
+	rg.registerResumedAgyViaMCP(t, wakeRef, rg.runAgy(t, rg.repo))
+	if err := <-wakeDone; err != nil {
 		t.Fatalf("wake: %v", err)
 	}
 	if calls := herdrLaunch(t, rg.log); !strings.Contains(calls, "--dangerously-skip-permissions") {
