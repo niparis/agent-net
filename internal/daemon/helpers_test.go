@@ -496,6 +496,9 @@ func startNode(t *testing.T, g *testGateway, o nodeOpts) *node {
 	if o.cfg != nil {
 		o.cfg(&cfg)
 	}
+	if cfg.HarnessPaths["claude"] == os.Args[0] && cfg.SocketPath != "" {
+		cfg.HarnessPaths["claude"] = fakeHarnessLauncher(t, "claude", map[string]string{"AGENT_NET_SOCKET": cfg.SocketPath})
+	}
 	cfg.HarnessSearch = sealHarnessSearch(cfg.HarnessSearch)
 	cfg.testOutsideHerdr = failOutsideHerdr(t)
 	d, err := New(cfg)

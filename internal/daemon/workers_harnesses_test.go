@@ -55,9 +55,6 @@ func startClaudeNodeWith(t *testing.T, g *testGateway, set WorkerSettings, cfg f
 		if cfg != nil {
 			cfg(c)
 		}
-		if c.HarnessPaths["claude"] == os.Args[0] && c.SocketPath != "" {
-			c.HarnessPaths["claude"] = fakeHarnessLauncher(t, "claude", map[string]string{"AGENT_NET_SOCKET": c.SocketPath})
-		}
 	})
 	return &claudeNode{workerNode: w, sessions: sessions, stopLog: stopLog, adapter: adapter}
 }
