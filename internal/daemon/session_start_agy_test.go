@@ -226,7 +226,10 @@ func TestAgyStartReportsModelOnSession(t *testing.T) {
 		}
 		return r.Status == "started" && r.SessionID != ""
 	})
-	n.d.bg.Wait()
+	eventually(t, "agy session shows requested model", func() bool {
+		agent := n.agentOf(t, r.SessionID)
+		return agent != nil && agent.Model == "gemini-helium-high" && agent.RequestedModel == "gemini-helium-high"
+	})
 	// Subsequent refresh where agy reports Model="" must keep the model.
 	a.refresh()
 	agent := n.agentOf(t, r.SessionID)

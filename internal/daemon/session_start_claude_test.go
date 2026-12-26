@@ -233,7 +233,10 @@ func TestClaudeStartReportsModelOnSession(t *testing.T) {
 		}
 		return r.Status == "started" && r.SessionID != ""
 	})
-	c.d.bg.Wait()
+	eventually(t, "claude session shows requested model", func() bool {
+		a := c.agentOf(t, r.SessionID)
+		return a != nil && a.Model == "claude-haiku-5-5" && a.RequestedModel == "claude-haiku-5-5"
+	})
 	a := c.agentOf(t, r.SessionID)
 	if a == nil || a.Model != "claude-haiku-5-5" || a.RequestedModel != "claude-haiku-5-5" {
 		t.Fatalf("registered Claude session = %+v, want model=claude-haiku-5-5 requested_model=claude-haiku-5-5", a)
@@ -241,11 +244,9 @@ func TestClaudeStartReportsModelOnSession(t *testing.T) {
 	if drift := protocol.ModelDrift(a.RequestedModel, a.Model); drift != "" {
 		t.Fatalf("unexpected model drift: %q", drift)
 	}
-	// A harness-reported model replaces the fallback and keeps RequestedModel for drift.
-	c.d.SetSessions("claude", []protocol.SessionInfo{{
-		Harness: "claude", NativeID: r.NativeID, PID: os.Getpid(), Cwd: repo, Status: "idle",
-		Model: "claude-fable-5-2",
-	}})
+	// A harness-reported model in the transcript replaces the fallback and keeps RequestedModel for drift.
+	fakeClaudeTranscriptLine(c.sessions, repo, r.NativeID,
+		`{"type":"assistant","message":{"role":"assistant","model":"claude-fable-5-2","content":[{"type":"text","text":"ok"}]}}`)
 	eventually(t, "reported model wins", func() bool {
 		cur := c.agentOf(t, r.SessionID)
 		return cur != nil && cur.Model == "claude-fable-5-2" && cur.RequestedModel == "claude-haiku-5-5"
