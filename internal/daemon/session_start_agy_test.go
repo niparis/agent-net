@@ -519,9 +519,9 @@ func TestSessionResumeAgyRunsConversation(t *testing.T) {
 	}
 	requireHerdrOpened(t, log, "shop", bins["agy"], "--conversation", native)
 
-	cmd := fakeInteractiveAgy(t, repo, nil)
+	cmd := fakeInteractiveAgy(t, repo, []string{protocol.SessionEnv + "=" + r.ID})
 	a := n.d.adapters["agy"].(*agyAdapter)
-	raw, _ := json.Marshal(map[string]any{"conversationId": native, "event": "SessionStart", "workspacePaths": []string{repo}})
+	raw, _ := json.Marshal(map[string]any{"conversationId": native, "event": "SessionStart", "workspacePaths": []string{repo}, "startRef": r.ID})
 	if _, err := n.d.antigravityHook(raw, cmd.Process.Pid); err != nil {
 		t.Fatal(err)
 	}
@@ -630,9 +630,21 @@ func TestCTORestartAgyTrustsFolderWhenTheStartDidNot(t *testing.T) {
 	eventually(t, "the restart opens its conversation", func() bool {
 		return strings.Contains(herdrLaunch(t, log), "--conversation conv-restart")
 	})
-	// The agy the pane runs.
-	cmd := fakeInteractiveAgy(t, repo, nil)
-	agyHookFrom(t, n, cmd.Process.Pid, repo, "conv-restart", "SessionStart", "")
+	// The agy the pane runs inherits AGENT_NET_SESSION with the resume start ID.
+	var ref string
+	eventually(t, "the restart registers the agy resume", func() bool {
+		n.d.mu.Lock()
+		for id, s := range n.d.agyStarts {
+			if s.resume && s.native == "conv-restart" {
+				ref = id
+				break
+			}
+		}
+		n.d.mu.Unlock()
+		return ref != ""
+	})
+	cmd := fakeInteractiveAgy(t, repo, []string{protocol.SessionEnv + "=" + ref})
+	agyHookFrom(t, n, cmd.Process.Pid, repo, "conv-restart", "SessionStart", ref)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -1282,17 +1294,6 @@ func (rg *resumedAgyRig) resume(t *testing.T, launched func()) sessionStartTestR
 	var r sessionStartTestResult
 	mustJSON(t, rg.n.cli.mustCall("session_resume", map[string]string{"session_id": rg.id}), &r)
 	launched()
-	eventually(t, "the agy resume ends", func() bool {
-		mustJSON(t, rg.n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
-		return r.Status == "started" || r.Status == "failed"
-	})
-	// The daemon sends the resume its own start ID in AGENT_NET_SESSION.
-	// The MCP process of the resumed agy sends that start_ref in hello.
-	cmd := fakeInteractiveAgy(t, rg.repo, []string{protocol.SessionEnv + "=" + r.ID})
-	lc := &localConn{d: rg.n.d}
-	if _, err := lc.helloInteractiveAgy(helloParams{Client: "mcp", Harness: "agy", Cwd: rg.repo, StartRef: r.ID}, cmd.Process.Pid); err != nil {
-		t.Fatal(err)
-	}
 	eventually(t, "the agy resume ends", func() bool {
 		mustJSON(t, rg.n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
 		return r.Status == "started" || r.Status == "failed"

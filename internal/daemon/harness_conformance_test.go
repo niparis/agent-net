@@ -436,8 +436,8 @@ func confResume(t *testing.T, f *confFixture, s confSession) {
 	case "pi":
 		helloPi(t, f.n.node, s.native, f.repo, true)
 	case "agy":
-		cmd := fakeInteractiveAgy(t, f.repo, nil)
-		agyHookFrom(t, f.n, cmd.Process.Pid, f.repo, s.native, "SessionStart", "")
+		cmd := fakeInteractiveAgy(t, f.repo, []string{protocol.SessionEnv + "=" + r.ID})
+		agyHookFrom(t, f.n, cmd.Process.Pid, f.repo, s.native, "SessionStart", r.ID)
 	}
 	if r.Status != "started" || r.SessionID == "" {
 		r = waitConfStart(t, f, r.ID)

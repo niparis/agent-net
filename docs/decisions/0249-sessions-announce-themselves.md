@@ -1,4 +1,4 @@
-# 0248 - Sessions announce themselves; the daemon never searches
+# 0249 - Sessions announce themselves; the daemon never searches
 
 Date: 2026-12-26
 Status: Accepted. Shared registration path and Antigravity (`agy`) are moved. Other harnesses follow in later slices.

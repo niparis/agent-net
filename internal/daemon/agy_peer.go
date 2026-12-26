@@ -485,6 +485,7 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	d := a.d
 	summaries, fresh := a.summariesData()
 	a.pruneHolders()
+	a.failOver(summaries)
 	events := a.events()
 	now := a.now()
 	var infos, kept []protocol.SessionInfo
@@ -2031,6 +2032,31 @@ func (a *agyAdapter) pruneHolders() {
 		if len(holders) == 0 {
 			delete(a.d.agyHolders, id)
 		}
+	}
+}
+
+// failOver moves a conversation whose recorded process ended to another live
+// process that already sent a hook for it.
+func (a *agyAdapter) failOver(summaries map[string]agySummary) {
+	for id, e := range a.events() {
+		if !e.Started || e.proc().live() {
+			continue
+		}
+		a.d.mu.Lock()
+		shown := a.d.agyShownLocked(summaries)
+		var next agyProc
+		var at time.Time
+		for p, t := range a.d.agyHolders[id] {
+			if p != e.proc() && shown[p].id == id && (next.pid == 0 || t.After(at)) {
+				next, at = p, t
+			}
+		}
+		// A hook that came meanwhile knows better.
+		if cur := a.d.agyEvents[id]; next.pid != 0 && cur.proc() == e.proc() {
+			cur.PID, cur.ProcessStart, cur.Event, cur.FullyIdle = next.pid, next.start, "Stop", false
+			a.d.agyEvents[id] = cur
+		}
+		a.d.mu.Unlock()
 	}
 }
 
