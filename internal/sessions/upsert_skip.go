@@ -33,32 +33,22 @@ func sessionSeenKey(nodeID string, in protocol.SessionInfo) string {
 	return nodeID + "\x00" + in.Harness + "\x00" + in.NativeID
 }
 
-// stableHeartbeatHash hashes in without volatile heartbeat timestamps, so a
-// report that only advances last_active or harness_activity matches the last
-// committed row.
+// stableHeartbeatHash hashes in without volatile heartbeat timestamps.
 func stableHeartbeatHash(in protocol.SessionInfo) ([sha256.Size]byte, error) {
-	in.LastActive = 0
-	in.HarnessActivity = 0
+	in.LastActive, in.HarnessActivity = 0, 0
 	raw, err := json.Marshal(in)
-	if err != nil {
-		return [sha256.Size]byte{}, err
-	}
-	return sha256.Sum256(raw), nil
+	return sha256.Sum256(raw), err
 }
 
 // skipSessionReport says whether a report repeats the one already written and
-// the row still looks as that write left it. A row that went offline, was
-// archived or lost its harness, or whose last_seen moved, is written again.
+// the row still looks as that write left it.
 func (s *Store) skipSessionReport(key string, hash [sha256.Size]byte) (string, bool) {
 	v, ok := s.upsertSeen.Load(key)
 	if !ok {
 		return "", false
 	}
 	seen := v.(sessionSeen)
-	if seen.hash != hash {
-		return "", false
-	}
-	if s.now().UnixNano()-seen.lastSeen >= int64(SessionKeepalive) {
+	if seen.hash != hash || s.now().UnixNano()-seen.lastSeen >= int64(SessionKeepalive) {
 		return "", false
 	}
 	if s.deps.SessionsStableStamp != nil {
@@ -67,9 +57,6 @@ func (s *Store) skipSessionReport(key string, hash [sha256.Size]byte) (string, b
 		}
 		return "", false
 	}
-	// The row must still be what that write left, in every column the report
-	// sets: a column changed by another path (a name repair, an offline mark)
-	// is put right by writing again.
 	if lastSeen, err := dbsessions.On(s.db).SessionLastSeen(stmtCtx, seen.id); err != nil || lastSeen != seen.lastSeen {
 		return "", false
 	}
@@ -159,15 +146,7 @@ func (s *Store) UpsertSessionReportOnline(nodeID string, in protocol.SessionInfo
 		s.logNewSession(id, nodeID, in)
 	}
 	if lastSeen >= started {
-		s.upsertSeen.Store(key, sessionSeen{
-			hash:        hash,
-			stableHash:  stableHash,
-			id:          id,
-			lastSeen:    lastSeen,
-			columns:     after,
-			stableStamp: stableStamp,
-			online:      reportOnline(after),
-		})
+		s.upsertSeen.Store(key, sessionSeen{hash, stableHash, id, lastSeen, after, stableStamp, reportOnline(after)})
 	} else {
 		s.upsertSeen.Delete(key)
 	}

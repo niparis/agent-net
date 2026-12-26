@@ -123,7 +123,6 @@ func (h *startHolds) add(a *agentStart) bool {
 		h.agents = map[[3]string]*agentStart{}
 	}
 	h.agents[key] = a
-	h.version.Add(1)
 	return true
 }
 
@@ -134,7 +133,6 @@ func (h *startHolds) take(match func(*agentStart) bool) *agentStart {
 	for k, a := range h.agents {
 		if match(a) {
 			delete(h.agents, k)
-			h.version.Add(1)
 			return a
 		}
 	}
@@ -290,7 +288,6 @@ func (s *Store) failAgentStart(tx *sql.Tx, a *agentStart, reason string) error {
 		s.holds.failed = map[[2]string]*agentStart{}
 	}
 	s.holds.failed[[2]string{a.node, a.ref}] = a
-	s.holds.version.Add(1)
 	return nil
 }
 
