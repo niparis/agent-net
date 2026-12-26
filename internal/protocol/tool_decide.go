@@ -15,6 +15,7 @@ const MethodToolDecide = "tool_decide"
 type ToolDecideRequest struct {
 	Harness  string          `json:"harness,omitempty"`
 	NativeID string          `json:"native_id,omitempty"`
+	StartRef string          `json:"start_ref,omitempty"`
 	Tool     string          `json:"tool"`
 	Input    json.RawMessage `json:"input,omitempty"`
 	Folder   string          `json:"folder,omitempty"`

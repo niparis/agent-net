@@ -1,7 +1,7 @@
 # 0249 - Sessions announce themselves; the daemon never searches
 
 Date: 2026-12-26
-Status: Accepted. Shared registration path and Antigravity (`agy`) are moved. Other harnesses follow in later slices.
+Status: Accepted. Shared registration path, Antigravity (`agy`), and Claude Code (`claude`) are moved. Other harnesses follow in later slices.
 
 ## Problem
 
@@ -14,7 +14,8 @@ When agent-net started an Antigravity session, the daemon tried to discover the 
 - **No daemon search.** The daemon waits for that registration instead of scanning processes, folders, or conversation history.
 - **Antigravity moved first.** `internal/daemon/agy_discover.go`, its `agy_starts` lookup table, and the resume process scan (`agyByConversation` / `seedResumedAgy`) are deleted. On a resume, the daemon already knows the conversation ID, so `start_ref` in MCP `hello` registers the resumed process as idle. On a start, if MCP connects without a conversation ID, the daemon records the MCP peer's agy ancestor PID so a hook from that exact process still claims the start even if its hook env lost `AGENT_NET_START_ID`.
 - **Accurate timeout errors.** The misleading folder-trust hint is removed from the agy start timeout. The error states whether MCP connected without a conversation ID or never registered at all.
-- **Other harnesses follow later.** Claude, Codex, OpenCode, and Pi start discovery stay unchanged until their own slices.
+- **Claude Code moved.** Owner starts, resumes, wakes, workers, and the CTO launch with `AGENT_NET_SESSION` or `AGENT_NET_START_ID` and register `start_ref` in `d.claudeStarts` before running `claude --bg`. `launchClaudeBackground` waits for `agent-net mcp`, `cto-mcp`, or a Claude hook carrying that `start_ref` and session ID, instead of scanning `ClaudeSessionsDir` or transcripts. `findClaudeBg`, `findClaudeSessionFile`, and `claudeResumeSettled` are deleted. `typed_prompts.go` matches unfinished marks by Claude's 8-character job ID prefix instead of scanning session files. Each MCP hello and hook carrying `start_ref` (or `SessionStart`) logs one line with `start_ref`, `session`, and `claimed` or `skipped` with the reason. A CTO start's `start_ref` only authorizes `cto-mcp`, and an ordinary start's `start_ref` cannot authorize `cto-mcp`. The Claude adapter still polls session files for inbox sockets, status, and manually started sessions.
+- **Other harnesses follow later.** Codex, OpenCode, and Pi start discovery stay unchanged until their own slices.
 
 ## Gap
 

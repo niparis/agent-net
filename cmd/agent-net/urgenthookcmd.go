@@ -82,7 +82,7 @@ func runUrgentHook(ctx context.Context, stdin io.Reader, stdout io.Writer, state
 	}
 	ctx, cancel := context.WithTimeout(ctx, urgentHookBudget)
 	defer cancel()
-	res, err := take(ctx, protocol.UrgentTakeRequest{Harness: "claude", NativeID: in.SessionID,
+	res, err := take(ctx, protocol.UrgentTakeRequest{Harness: "claude", NativeID: in.SessionID, StartRef: claudeHookStartRef(),
 		DeadlineMS: int(urgentTakeDeadline / time.Millisecond), ToInbox: toInbox})
 	if err != nil || res.Text == "" {
 		return

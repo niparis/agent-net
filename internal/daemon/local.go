@@ -725,19 +725,29 @@ func (lc *localConn) hello(raw json.RawMessage) (any, error) {
 		if p.Harness == "codex" {
 			return lc.helloCTOCodex(p, pid)
 		}
-		// Claude may start its MCP child before --bg returns its session id.
-		// Wait for the start to finish writing its session file.
-		deadline := time.NewTimer(15 * time.Second)
-		defer deadline.Stop()
-		for !d.isCTOPeer(pid) && d.claudeCTOStarting.Load() {
-			select {
-			case <-deadline.C:
-				return nil, errors.New("CTO session startup timed out")
-			case <-time.After(25 * time.Millisecond):
+		claimedByRef := false
+		if p.StartRef != "" {
+			outcome, reason := d.noteClaudeMCPStart(p.StartRef, p.NativeID, p.Cwd, pid, true)
+			if outcome == claudeClaimSkipped && (reason == "wrong_folder" || reason == "wrong_client" || reason == "missing_session_id") {
+				return nil, fmt.Errorf("CTO start_ref refused: %s", reason)
 			}
+			claimedByRef = outcome == claudeClaimClaimed
 		}
-		if !d.isCTOPeer(pid) {
-			return nil, errors.New("only the CTO server's process tree can use this channel")
+		if !claimedByRef {
+			// Claude may start its MCP child before --bg returns its session id.
+			// Wait for the start to finish.
+			deadline := time.NewTimer(15 * time.Second)
+			defer deadline.Stop()
+			for !d.isCTOPeer(pid) && d.claudeCTOStarting.Load() {
+				select {
+				case <-deadline.C:
+					return nil, errors.New("CTO session startup timed out")
+				case <-time.After(25 * time.Millisecond):
+				}
+			}
+			if !d.isCTOPeer(pid) {
+				return nil, errors.New("only the CTO server's process tree can use this channel")
+			}
 		}
 		lc.mu.Lock()
 		lc.client, lc.peerPID = "cto-mcp", pid
@@ -775,19 +785,29 @@ func (lc *localConn) hello(raw json.RawMessage) (any, error) {
 		if p.Harness != "claude" || p.NativeID == "" {
 			return nil, errors.New("mcp clients must say harness claude and a native_id")
 		}
-		ppid, err := parentPID(pid)
-		if err != nil {
-			return nil, fmt.Errorf("cannot read the parent process: %w", err)
+		claimedByRef := false
+		if p.StartRef != "" {
+			outcome, reason := d.noteClaudeMCPStart(p.StartRef, p.NativeID, p.Cwd, pid, false)
+			if outcome == claudeClaimSkipped && (reason == "wrong_folder" || reason == "wrong_client" || reason == "missing_session_id") {
+				return nil, fmt.Errorf("claude start_ref refused: %s", reason)
+			}
+			claimedByRef = outcome == claudeClaimClaimed
 		}
-		raw, err := os.ReadFile(filepath.Join(d.cfg.ClaudeSessionsDir, strconv.Itoa(ppid)+".json"))
-		if err != nil {
-			return nil, fmt.Errorf("peer check failed: parent process %d is not a Claude Code session", ppid)
-		}
-		var sf struct {
-			SessionID string `json:"sessionId"`
-		}
-		if json.Unmarshal(raw, &sf) != nil || sf.SessionID != p.NativeID {
-			return nil, errors.New("peer check failed: native_id does not match the Claude session of the parent process")
+		if !claimedByRef {
+			ppid, err := parentPID(pid)
+			if err != nil {
+				return nil, fmt.Errorf("cannot read the parent process: %w", err)
+			}
+			raw, err := os.ReadFile(filepath.Join(d.cfg.ClaudeSessionsDir, strconv.Itoa(ppid)+".json"))
+			if err != nil {
+				return nil, fmt.Errorf("peer check failed: parent process %d is not a Claude Code session", ppid)
+			}
+			var sf struct {
+				SessionID string `json:"sessionId"`
+			}
+			if json.Unmarshal(raw, &sf) != nil || sf.SessionID != p.NativeID {
+				return nil, errors.New("peer check failed: native_id does not match the Claude session of the parent process")
+			}
 		}
 		var ls *localSession
 		deadline := time.Now().Add(d.cfg.ClaudeDiscoveryGrace)

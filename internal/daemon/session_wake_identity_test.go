@@ -64,15 +64,14 @@ func TestWakeInWorktreeKeepsSessionIDWhenResumeSettlesLate(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "settled")
 	t.Setenv(envFakeResumeSettleGate, gate)
 	r.send(t, "wake the worktree session")
-	// Let the resume settle once the wake has read the early session file:
-	// either it moved the record off its conversation, or it waits.
-	eventually(t, "the wake reads the early session file", func() bool {
-		a, ok, err := r.g.gw.Store().Agent(r.id)
-		if err != nil || !ok {
-			return false
-		}
-		return a.NativeID != wakeNative || len(r.c.logs.lines("claude start", "waiting for")) > 0
+	// While the resume is unsettled and MCP has not announced, the daemon must
+	// not rebind the session to the early placeholder session ID.
+	eventually(t, "the fake writes the early session file", func() bool {
+		return claudeLaunches(t, r.c.sessions) == 1
 	})
+	if a, ok, err := r.g.gw.Store().Agent(r.id); err != nil || !ok || a.NativeID != wakeNative {
+		t.Fatalf("wake moved off %s before MCP announced: %+v %v", wakeNative, a, err)
+	}
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

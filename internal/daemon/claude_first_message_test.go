@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,8 +62,25 @@ func (l *firstMessageLaunch) restart() {
 func (l *firstMessageLaunch) launch(text, resume string, onJob func(string)) <-chan launchResult {
 	done := make(chan launchResult, 1)
 	d := l.d
+	startRef := protocol.NewID("start")
+	settings := claudeSessionEnv("", protocol.StartIDEnv, startRef)
 	go func() {
-		sf, err := d.startBackground(context.Background(), os.Args[0], l.dir, claudeBackground{Name: "first", Resume: resume, FirstMessage: text, NonOwnerFirstMessage: true}, "", nil, onJob)
+		sf, err := d.startBackground(context.Background(), os.Args[0], l.dir, claudeBackground{Name: "first", Resume: resume, FirstMessage: text, NonOwnerFirstMessage: true, Settings: settings, StartRef: startRef}, "", nil, func(job string) {
+			if onJob != nil {
+				onJob(job)
+			}
+			// firstMessageLaunch has no local socket so fakeClaudeMCP cannot
+			// dial it. Announce once the fake writes its session file.
+			go func() {
+				for range 400 {
+					if sf, ok := findFakeClaudeBg(l.sessions, job); ok && (resume == "" || sf.SessionID == resume || strings.HasPrefix(sf.SessionID, job)) {
+						d.noteClaudeMCPStart(startRef, sf.SessionID, l.dir, sf.PID, false)
+						return
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}()
+		})
 		done <- launchResult{sf, err}
 	}()
 	return done
@@ -248,7 +266,7 @@ func TestClaudeFirstMessageOfAResumeCutByARestart(t *testing.T) {
 	transcript := filepath.Join(t.TempDir(), native+".jsonl")
 	typed(t, transcript, msg, "p-first")
 	eventually(t, "the session file names the new conversation", func() bool {
-		sf, ok := findClaudeBg(l.sessions, native[:8])
+		sf, ok := findFakeClaudeBg(l.sessions, native[:8])
 		return ok && sf.SessionID == native
 	})
 	l.hook(native, msg, "p-first", transcript)

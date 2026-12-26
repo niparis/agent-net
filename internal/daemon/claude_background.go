@@ -34,6 +34,13 @@ type claudeBackground struct {
 	// start Claude's background service, and every session that service starts
 	// later inherits the environment of that launch.
 	DropEnv []string
+	// StartRef is the unguessable start or session ID passed to the session's
+	// MCP server and hooks (via AGENT_NET_START_ID or AGENT_NET_SESSION).
+	// launchClaudeBackground waits for that announcement instead of scanning
+	// session files or transcripts.
+	StartRef string
+	// CTO marks a CTO launch, so only cto-mcp may claim its start_ref.
+	CTO bool
 }
 
 // claudeJobFailure is a background job that ended before it was a session, or

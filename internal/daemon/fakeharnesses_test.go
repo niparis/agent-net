@@ -483,7 +483,7 @@ func fakeClaudeCLI() {
 			fmt.Println("stopped", id)
 			return
 		}
-		if sf, ok := findClaudeBg(dir, id); ok {
+		if sf, ok := findFakeClaudeBg(dir, id); ok {
 			syscall.Kill(sf.PID, syscall.SIGTERM)
 			os.Remove(filepath.Join(dir, strconv.Itoa(sf.PID)+".json"))
 		}
@@ -845,6 +845,35 @@ func fakeClaudeTranscriptLine(sessionsDir, cwd, session, line string) {
 	f.WriteString(line + "\n")
 }
 
+// findFakeClaudeBg locates the fake Claude child's session file for `stop`.
+func findFakeClaudeBg(dir, id string) (claudeSessionFile, bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return claudeSessionFile{}, false
+	}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		var sf claudeSessionFile
+		if json.Unmarshal(raw, &sf) != nil || sf.PID <= 1 || sf.SessionID == "" {
+			continue
+		}
+		if sf.JobID != id && !(sf.JobID == "" && strings.HasPrefix(sf.SessionID, id)) {
+			continue
+		}
+		if _, alive := procToken(sf.PID); !alive {
+			continue
+		}
+		return sf, true
+	}
+	return claudeSessionFile{}, false
+}
+
 // fakeClaudeMCP is `agent-net mcp` inside the session: it says hello as the
 // session (the daemon checks that its parent is the session process), and acts
 // on the messages the session gets.
@@ -858,8 +887,14 @@ func fakeClaudeMCP() {
 	next := 0
 	hello := func() {
 		next++
-		b, _ := json.Marshal(map[string]any{"id": strconv.Itoa(next), "method": "hello", "params": map[string]any{
-			"client": os.Getenv("FAKE_CLAUDE_MCP_CLIENT"), "harness": "claude", "native_id": session, "cwd": cwd}})
+		params := map[string]any{
+			"client": os.Getenv("FAKE_CLAUDE_MCP_CLIENT"), "harness": "claude", "native_id": session, "cwd": cwd}
+		if ref := os.Getenv(protocol.StartIDEnv); ref != "" {
+			params["start_ref"] = ref
+		} else if ref := os.Getenv(protocol.SessionEnv); ref != "" {
+			params["start_ref"] = ref
+		}
+		b, _ := json.Marshal(map[string]any{"id": strconv.Itoa(next), "method": "hello", "params": params})
 		c.Write(append(b, '\n'))
 	}
 	dial := func() bool {

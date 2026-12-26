@@ -148,6 +148,16 @@ func (lc *localConn) policyCall(ctx context.Context, client string, ls *localSes
 		return nil, errors.New("bad policy params")
 	}
 	d := lc.d
+	if client == "cli" && p.Harness == "claude" && (p.StartRef != "" || p.Event == "SessionStart") {
+		event := p.Event
+		if event == "" {
+			event = "UserPromptSubmit"
+		}
+		d.claimClaudeHookStart(event, p.StartRef, p.NativeID, "", lc.peerPID)
+		if p.Event == "SessionStart" {
+			return protocol.PolicyResult{}, nil
+		}
+	}
 	// The CTO's Claude conversation is kept out of d.sessions, so its hook
 	// has a path of its own.
 	if client == "cli" && p.Harness == "claude" && d.isClaudeCTONative(p.NativeID) {

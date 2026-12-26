@@ -35,6 +35,7 @@ const MethodCompaction = "compaction"
 type CompactionRequest struct {
 	Harness  string `json:"harness,omitempty"`
 	NativeID string `json:"native_id,omitempty"`
+	StartRef string `json:"start_ref,omitempty"`
 }
 
 // CharterChangedNotice is the one line before a charter block that changed
@@ -70,6 +71,7 @@ type PolicyGot struct {
 type PolicyRequest struct {
 	Harness  string `json:"harness,omitempty"`
 	NativeID string `json:"native_id,omitempty"`
+	StartRef string `json:"start_ref,omitempty"`
 	Prompt   string `json:"prompt,omitempty"`
 	// Event is "Stop" when a Claude Code turn ends; empty for a turn start.
 	// LastMessage is then the turn's final assistant text.

@@ -171,6 +171,9 @@ func (lc *localConn) waitingCall(ctx context.Context, client string, ls *localSe
 	d := lc.d
 	ph := phasesOf(ctx)
 	if client == "cli" {
+		if p.Harness == "claude" && p.StartRef != "" {
+			d.claimClaudeHookStart("waiting", p.StartRef, p.NativeID, "", lc.peerPID)
+		}
 		if p.NativeID == "" {
 			return nil, nil
 		}

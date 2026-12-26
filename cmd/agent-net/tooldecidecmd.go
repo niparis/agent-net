@@ -51,7 +51,7 @@ func runToolDecide(ctx context.Context, stdin io.Reader, stdout io.Writer,
 	}
 	ctx, cancel := context.WithTimeout(ctx, toolDecideBudget)
 	defer cancel()
-	res, err := ask(ctx, protocol.ToolDecideRequest{Harness: "claude", NativeID: in.SessionID, Tool: in.ToolName, Input: in.ToolInput, Folder: in.Cwd})
+	res, err := ask(ctx, protocol.ToolDecideRequest{Harness: "claude", NativeID: in.SessionID, StartRef: claudeHookStartRef(), Tool: in.ToolName, Input: in.ToolInput, Folder: in.Cwd})
 	if err != nil || !res.Allow {
 		return
 	}

@@ -46,6 +46,7 @@ type WaitingRequest struct {
 	// Harness and NativeID are only read from a command-line client.
 	Harness  string `json:"harness,omitempty"`
 	NativeID string `json:"native_id,omitempty"`
+	StartRef string `json:"start_ref,omitempty"`
 }
 
 // Waiting is what a session asks its user. Since is the Unix time in seconds

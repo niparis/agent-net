@@ -73,6 +73,9 @@ func (lc *localConn) toolDecideCall(ctx context.Context, client string, ls *loca
 	}
 	d := lc.d
 	if client == "cli" {
+		if p.Harness == "claude" && p.StartRef != "" {
+			d.claimClaudeHookStart("tool_decide", p.StartRef, p.NativeID, p.Folder, lc.peerPID)
+		}
 		d.mu.Lock()
 		ls = d.sessions[key(p.Harness, p.NativeID)]
 		d.mu.Unlock()

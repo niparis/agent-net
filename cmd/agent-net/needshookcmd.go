@@ -79,7 +79,7 @@ func runNeedsHook(ctx context.Context, stdin io.Reader, stdout io.Writer,
 	if json.Unmarshal(raw, &in) != nil || in.SessionID == "" {
 		return
 	}
-	req := protocol.WaitingRequest{Harness: "claude", NativeID: in.SessionID}
+	req := protocol.WaitingRequest{Harness: "claude", NativeID: in.SessionID, StartRef: claudeHookStartRef()}
 	switch {
 	case (in.EventName == "PreToolUse" || in.EventName == "PermissionRequest") && asksTheUser(in.ToolName):
 		// AskUserQuestion and ExitPlanMode always stop for the user. PreToolUse

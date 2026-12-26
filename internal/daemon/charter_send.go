@@ -119,6 +119,9 @@ func (lc *localConn) compactionCall(ctx context.Context, client string, raw json
 		return nil, errors.New("bad compaction params")
 	}
 	d := lc.d
+	if p.StartRef != "" {
+		d.claimClaudeHookStart("PostCompact", p.StartRef, p.NativeID, "", lc.peerPID)
+	}
 	// The CTO's Claude conversation is not in d.sessions. Only its own native
 	// ID resets its block.
 	if d.isClaudeCTONative(p.NativeID) {
