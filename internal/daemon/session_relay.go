@@ -48,7 +48,7 @@ func (d *Daemon) sessionOwnerRelay(ctx context.Context, typ string, raw []byte) 
 			}
 			return d.relayedStartPlan(d.restartSessionView(ctx, a, a.Online, p.TrustFolder, p.Yolo))
 		}
-		return d.relayedStartPlan(d.sessionResumeLocal(ctx, p.SessionID, p.TrustFolder, p.Yolo, p.ResumeOffline))
+		return d.relayedStartPlan(d.sessionResumeLocal(ctx, p.SessionID, p.TrustFolder, p.Yolo, p.ResumeOffline, p.Model))
 	case protocol.FrameSessionOwnerStop:
 		return d.sessionStopLocal(ctx, p.SessionID)
 	case protocol.FrameSessionOwnerGet:

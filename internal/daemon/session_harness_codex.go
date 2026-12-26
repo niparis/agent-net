@@ -167,12 +167,12 @@ func (d *Daemon) prepareOwnerCodexOnWithRefresh(ctx context.Context, r protocol.
 	}
 	d.retainOwnerCodex(r.NativeID, rpc)
 	retained = true
+	d.noteRequestedModel("codex", r.NativeID, r.Model)
 	if resume {
 		if ls := d.sessionByID(r.SessionID); ls != nil {
 			d.pushSession(ls)
 		}
 	}
-	d.noteRequestedModel("codex", r.NativeID, r.Model)
 	d.rememberSessionProcess(r)
 	return r, nil
 }
@@ -315,7 +315,7 @@ func leaveCodexRequestUnanswered(string, json.RawMessage) any { return codexNoRe
 // daemon registers it, and the gateway delivers the queued messages with
 // thread/queue/add. No turn starts here and no window opens.
 func (d *Daemon) wakeCodex(ctx context.Context, a protocol.AgentView) error {
-	r := protocol.StartedSession{Resumes: a.SessionID, ID: protocol.NewID("wake"), Status: "starting", NodeID: d.cfg.NodeID, Hostname: d.hostName(), Harness: "codex", Path: a.Cwd, NativeID: a.NativeID, Type: resumedRole(a)}
+	r := protocol.StartedSession{Resumes: a.SessionID, ID: protocol.NewID("wake"), Status: "starting", NodeID: d.cfg.NodeID, Hostname: d.hostName(), Harness: "codex", Path: a.Cwd, NativeID: a.NativeID, Type: resumedRole(a), Model: resumedModel(a, "")}
 	r, err := d.prepareOwnerCodexThread(ctx, r, true)
 	if err != nil {
 		return fmt.Errorf("cannot resume the Codex thread: %w", err)

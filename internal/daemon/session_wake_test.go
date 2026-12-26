@@ -92,6 +92,31 @@ func TestMessageWakesRetiredClaude(t *testing.T) {
 		t.Fatalf("resume args %v, listing calls %d", rec.Args, r.listCalls())
 	}
 }
+
+func TestWakeClaudeKeepsModel(t *testing.T) {
+	r := newWakeRig(t, "done")
+	if _, err := r.g.gw.Store().UpsertSession(r.c.d.NodeID(), protocol.SessionInfo{
+		Harness: "claude", NativeID: wakeNative, Cwd: r.repo, Name: "shop", Mode: protocol.ModeBackground,
+		RequestedModel: "claude-haiku-5-5",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.g.gw.Store().SetSessionOffline(r.c.d.NodeID(), r.id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { killFakeClaude(t, r.repo) })
+	if err := r.c.d.wakeRetiredClaude(context.Background(), r.id, ""); err != nil {
+		t.Fatal(err)
+	}
+	rec := readClaude(t, r.repo)
+	if got := argValue(rec.Args, "--model"); got != "claude-haiku-5-5" {
+		t.Fatalf("wake launched with --model %q (args %v), want claude-haiku-5-5", got, rec.Args)
+	}
+	eventually(t, "woken session shows model", func() bool {
+		a := r.c.agentOf(t, r.id)
+		return a != nil && a.Model == "claude-haiku-5-5" && a.RequestedModel == "claude-haiku-5-5"
+	})
+}
 func TestMessageWakesStoppedClaude(t *testing.T) {
 	r := newWakeRig(t, "stopped")
 	r.send(t, "wake stopped session")

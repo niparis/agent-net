@@ -124,3 +124,70 @@ func TestCodexStartAndResumeInstructionsCarryNoCharter(t *testing.T) {
 	}
 	check("resume", sharedThreadParams(f, resumed.NativeID))
 }
+
+func TestCodexResumeAndWakeKeepModel(t *testing.T) {
+	n, g, f := codexRoleFixture(t)
+	dir := t.TempDir()
+	id, err := g.gw.Store().UpsertSession(n.d.NodeID(), protocol.SessionInfo{
+		Harness: "codex", NativeID: "model-thread", Cwd: dir, RequestedModel: "gpt-5.4:high",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.gw.Store().SetSessionOffline(n.d.NodeID(), id); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := n.d.sessionResume(ctx, protocol.SessionResumeRequest{SessionID: id}); err != nil {
+		t.Fatal(err)
+	}
+	params := sharedThreadParams(f, "model-thread")
+	cfg, _ := params["config"].(map[string]any)
+	if params["model"] != "gpt-5.4" || cfg["model_reasoning_effort"] != "high" {
+		t.Fatalf("resume thread params = %v, want model=gpt-5.4 effort=high", params)
+	}
+	eventually(t, "resumed codex session shows model", func() bool {
+		a := n.agentOf(t, id)
+		return a != nil && a.Model == "gpt-5.4" && a.RequestedModel == "gpt-5.4:high"
+	})
+
+	if _, err := n.d.sessionStopLocal(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "stopped thread offline", func() bool {
+		a := n.agentOf(t, id)
+		return a != nil && !a.Online
+	})
+	a, err := n.d.agentView(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.d.wakeCodex(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	params = sharedThreadParams(f, "model-thread")
+	cfg, _ = params["config"].(map[string]any)
+	if params["model"] != "gpt-5.4" || cfg["model_reasoning_effort"] != "high" {
+		t.Fatalf("wake thread params = %v, want model=gpt-5.4 effort=high", params)
+	}
+
+	if _, err := n.d.sessionStopLocal(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "stopped thread offline before explicit resume", func() bool {
+		a := n.agentOf(t, id)
+		return a != nil && !a.Online
+	})
+	if _, err := n.d.sessionResume(ctx, protocol.SessionResumeRequest{SessionID: id, Model: "gpt-5.5:low"}); err != nil {
+		t.Fatal(err)
+	}
+	params = sharedThreadParams(f, "model-thread")
+	cfg, _ = params["config"].(map[string]any)
+	if params["model"] != "gpt-5.5" || cfg["model_reasoning_effort"] != "low" {
+		t.Fatalf("explicit resume thread params = %v, want model=gpt-5.5 effort=low", params)
+	}
+	eventually(t, "explicit resumed codex session shows model", func() bool {
+		a := n.agentOf(t, id)
+		return a != nil && a.RequestedModel == "gpt-5.5:low"
+	})
+}

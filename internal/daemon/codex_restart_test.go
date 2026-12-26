@@ -147,7 +147,7 @@ func TestCodexSharedRelayedResumeAfterRecordComesOnline(t *testing.T) {
 	n, _, sid := sharedCodexRestartFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	r, err := n.d.sessionResumeLocal(ctx, sid, false, nil, true)
+	r, err := n.d.sessionResumeLocal(ctx, sid, false, nil, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}

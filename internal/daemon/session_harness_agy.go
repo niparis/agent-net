@@ -524,6 +524,14 @@ func (d *Daemon) launchOwnerAgy(ctx context.Context, r protocol.StartedSession, 
 	if err != nil {
 		return protocol.StartedSession{}, fmt.Errorf("cannot write the Antigravity settings on %s: %w", d.hostName(), err)
 	}
+	var modelArgs []string
+	if r.Model != "" {
+		selection := protocol.ParseModelSelection("agy", "", r.Model, "")
+		modelArgs, err = selection.Arguments([]string{selection.ModelID()})
+		if err != nil {
+			return protocol.StartedSession{}, err
+		}
+	}
 	var args []string
 	if resume == "" {
 		prompt := agyStartPrompt
@@ -537,15 +545,7 @@ func (d *Daemon) launchOwnerAgy(ctx context.Context, r protocol.StartedSession, 
 				return protocol.StartedSession{}, err
 			}
 		}
-		args = []string{bin}
-		if r.Model != "" {
-			selection := protocol.ParseModelSelection("agy", "", r.Model, "")
-			modelArgs, err := selection.Arguments([]string{selection.ModelID()})
-			if err != nil {
-				return protocol.StartedSession{}, err
-			}
-			args = append(args, modelArgs...)
-		}
+		args = append([]string{bin}, modelArgs...)
 		args = append(args, "--settings", settingsFile)
 		if yolo {
 			args = append(args, "--dangerously-skip-permissions")
@@ -553,7 +553,7 @@ func (d *Daemon) launchOwnerAgy(ctx context.Context, r protocol.StartedSession, 
 		args = append(args, "-i", prompt)
 	} else {
 		r.NativeID = resume
-		args = []string{bin}
+		args = append([]string{bin}, modelArgs...)
 		if yolo {
 			args = append(args, "--dangerously-skip-permissions")
 		}

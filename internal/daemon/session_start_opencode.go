@@ -165,7 +165,7 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 	if !resume {
 		message = joinBlocks(roleInstructionsBlock(r.InitialPrompt, r.RoleSkills), message)
 	}
-	if r.Model != "" {
+	if !resume && r.Model != "" {
 		provider, model, ok := strings.Cut(r.Model, "/")
 		if !ok || provider == "" || model == "" {
 			return protocol.StartedSession{}, errors.New("OpenCode model must look like provider/model")
@@ -425,7 +425,11 @@ func (d *Daemon) wakeOpenCode(ctx context.Context, a protocol.AgentView) error {
 	if _, err := read(opencodeapi.Location, ""); err != nil {
 		return err
 	}
-	return d.waitWokenSession(ctx, "opencode", a)
+	if err := d.waitWokenSession(ctx, "opencode", a); err != nil {
+		return err
+	}
+	d.noteRequestedModel("opencode", a.NativeID, resumedModel(a, ""))
+	return nil
 }
 
 // loadOpenCodeSession loads a saved session in the owner's service, in its

@@ -115,7 +115,11 @@ func (claudeSessionHarness) resume(_ context.Context, d *Daemon, in sessionResum
 		return protocol.StartedSession{}, err
 	}
 	r := in.r
-	spec, model := d.claudeResumeSpec(in.a)
+	a := in.a
+	if r.Model != "" {
+		a.RequestedModel = r.Model
+	}
+	spec, model := d.claudeResumeSpec(a)
 	r.Model = model
 	return d.launchOwnerClaude(r, bin, spec, startView{socket: in.socket, pane: in.pane}, false, startFirstMessage{}), nil
 }
@@ -199,13 +203,11 @@ func (d *Daemon) noteClaudeResumeResult(key, resume, live, cwd string) {
 }
 
 func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, model string) {
-	role := a.Type == "merger" || a.Harness == "cto" || (a.SessionID != "" && a.SessionID == d.ctoSessionID())
 	// Claude Code resumes a conversation on its own default model unless told
-	// otherwise. A role session goes back to the model it was asked to run,
-	// or else the one it runs, never to that default.
-	if role {
-		model = firstNonEmpty(a.RequestedModel, a.Model)
-	}
+	// otherwise. Resume goes back to the model the session was asked to run,
+	// or else the one it runs, and uses Claude's default only when the session
+	// never had one.
+	model = resumedModel(a, "")
 	resume := d.claudeResumeTarget(a.SessionID, a.NativeID, a.Cwd)
 	yolo := d.yoloOn("claude", resume) || d.yoloOn("claude", a.NativeID)
 	spec = d.claudeStartSpec(claudeStartInput{Resume: resume, Model: model, Settings: claudeSettingsWithMCPAnswers("", a.Cwd), Yolo: yolo})
@@ -641,7 +643,7 @@ func (d *Daemon) wakeClaude(ctx context.Context, id, token string, autonomy bool
 	}
 	// This is the same background launcher as owner resume, without any view.
 	// The MCP choice of the folder goes in the launch settings, as on resume.
-	spec, _ := d.claudeResumeSpec(a)
+	spec, model := d.claudeResumeSpec(a)
 	spec.Settings = claudeSessionPATH(spec.Settings, path)
 	spec.Settings = claudeSessionEnv(spec.Settings, "AGENT_NET_SESSION", id)
 	spec.StartRef = id
@@ -670,6 +672,7 @@ func (d *Daemon) wakeClaude(ctx context.Context, id, token string, autonomy bool
 	defer ticker.Stop()
 	for {
 		if ls := d.sessionByID(id); ls != nil {
+			d.noteRequestedModel("claude", sf.SessionID, model)
 			d.rememberSessionProcess(protocol.StartedSession{ID: id, SessionID: id, Harness: "claude", NativeID: sf.SessionID})
 			return nil
 		}

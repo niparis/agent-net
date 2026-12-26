@@ -71,6 +71,41 @@ func TestSessionResumeAgyUsesLoginShellPATH(t *testing.T) {
 	requirePaneLoginPATH(t, rg.log, login, daemonPath)
 }
 
+func TestAgyResumeKeepsModelAndExplicitWins(t *testing.T) {
+	t.Run("keeps stored model", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		rg := newResumedAgyRig(t, scaled(8*time.Second))
+		if _, err := rg.g.gw.Store().UpsertSession(rg.n.d.NodeID(), protocol.SessionInfo{
+			Harness: "agy", NativeID: rg.native, Cwd: rg.repo, Name: "shop",
+			RequestedModel: "gemini-helium-high",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := rg.g.gw.Store().SetSessionOffline(rg.n.d.NodeID(), rg.id); err != nil {
+			t.Fatal(err)
+		}
+		var r sessionStartTestResult
+		mustJSON(t, rg.n.cli.mustCall("session_resume", map[string]any{"session_id": rg.id}), &r)
+		requireHerdrOpened(t, rg.log, "shop", rg.n.d.cfg.HarnessPaths["agy"], "--model", "gemini-helium-high", "--conversation", rg.native)
+	})
+	t.Run("explicit model wins", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		rg := newResumedAgyRig(t, scaled(8*time.Second))
+		if _, err := rg.g.gw.Store().UpsertSession(rg.n.d.NodeID(), protocol.SessionInfo{
+			Harness: "agy", NativeID: rg.native, Cwd: rg.repo, Name: "shop",
+			RequestedModel: "gemini-helium-high",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := rg.g.gw.Store().SetSessionOffline(rg.n.d.NodeID(), rg.id); err != nil {
+			t.Fatal(err)
+		}
+		var r sessionStartTestResult
+		mustJSON(t, rg.n.cli.mustCall("session_resume", map[string]any{"session_id": rg.id, "model": "gemini-carbon-low"}), &r)
+		requireHerdrOpened(t, rg.log, "shop", rg.n.d.cfg.HarnessPaths["agy"], "--model", "gemini-carbon-low", "--conversation", rg.native)
+	})
+}
+
 // The fake sandbox reports the same failure when PATH chooses the stale shell.
 func TestAgySessionPATHScenario(t *testing.T) {
 	t.Setenv("COLUMNS", "120")

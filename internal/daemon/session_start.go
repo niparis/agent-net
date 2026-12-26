@@ -519,16 +519,17 @@ func (d *Daemon) sessionResume(ctx context.Context, p protocol.SessionResumeRequ
 		return d.moveToBackground(ctx, a, p.HerdrSocket, p.HerdrPaneID)
 	}
 	if a.NodeID != d.cfg.NodeID {
-		return d.relaySessionResume(ctx, a, p.SessionID, p.HerdrSocket, p.HerdrPaneID, p.TrustFolder, p.Yolo)
+		return d.relaySessionResume(ctx, a, p.SessionID, p.HerdrSocket, p.HerdrPaneID, p.TrustFolder, p.Yolo, p.Model)
 	}
-	return d.resumeAgent(ctx, a, p.HerdrSocket, p.HerdrPaneID, p.TrustFolder, p.Yolo)
+	return d.resumeAgentWithModel(ctx, a, p.HerdrSocket, p.HerdrPaneID, p.TrustFolder, p.Yolo, p.Model)
 }
 
 // sessionResumeLocal resumes an offline session that must be on this machine.
 // It is the gateway's path, so it never bounces the request again. trust is
-// the owner's yes to the folder of an agy session, and yolo the optional
-// permission-skip choice (see resumeAgent).
-func (d *Daemon) sessionResumeLocal(ctx context.Context, sessionID string, trust bool, yolo *bool, wasOffline bool) (protocol.StartedSession, error) {
+// the owner's yes to the folder of an agy session, yolo the optional
+// permission-skip choice, and model an optional explicit model override
+// (see resumeAgentWithModel).
+func (d *Daemon) sessionResumeLocal(ctx context.Context, sessionID string, trust bool, yolo *bool, wasOffline bool, model string) (protocol.StartedSession, error) {
 	a, err := d.agentView(ctx, sessionID)
 	if err != nil {
 		return protocol.StartedSession{}, err
@@ -541,7 +542,7 @@ func (d *Daemon) sessionResumeLocal(ctx context.Context, sessionID string, trust
 			a.Online = false
 		}
 	}
-	return d.resumeAgent(ctx, a, "", "", trust, yolo)
+	return d.resumeAgentWithModel(ctx, a, "", "", trust, yolo, model)
 }
 
 // resumeAgent resumes a conversation in the background or in a pane. trust is
@@ -552,6 +553,13 @@ func (d *Daemon) sessionResumeLocal(ctx context.Context, sessionID string, trust
 // harness launcher then passes the skip, so an automatic resume with no CTO
 // call (nil) keeps it.
 func (d *Daemon) resumeAgent(ctx context.Context, a protocol.AgentView, socket, pane string, trust bool, yolo *bool) (protocol.StartedSession, error) {
+	return d.resumeAgentWithModel(ctx, a, socket, pane, trust, yolo, "")
+}
+
+// resumeAgentWithModel is resumeAgent with an optional explicit model override.
+// When model is empty, the session keeps its durable model (requested_model,
+// or else the last model reported by the harness).
+func (d *Daemon) resumeAgentWithModel(ctx context.Context, a protocol.AgentView, socket, pane string, trust bool, yolo *bool, model string) (protocol.StartedSession, error) {
 	if a.SessionID != "" && a.SessionID == d.ctoSessionID() {
 		if err := refuseCTOSelfControl(ctx); err != nil {
 			return protocol.StartedSession{}, err
@@ -580,11 +588,22 @@ func (d *Daemon) resumeAgent(ctx context.Context, a protocol.AgentView, socket, 
 		return protocol.StartedSession{}, fmt.Errorf("session folder is gone: %s", a.Cwd)
 	}
 	d.applyYolo(a.Harness, a.NativeID, yolo)
-	return h.resume(ctx, d, sessionResumeInput{a: a, r: d.resumeRecord(a), socket: socket, pane: pane, trust: trust})
+	r := d.resumeRecord(a)
+	if model != "" {
+		r.Model = model
+	}
+	return h.resume(ctx, d, sessionResumeInput{a: a, r: r, socket: socket, pane: pane, trust: trust})
+}
+
+// resumedModel returns the model a resume or wake should use: an explicit
+// override when given, else the durable model stored on the gateway session
+// record (requested_model, or else last reported model).
+func resumedModel(a protocol.AgentView, explicit string) string {
+	return firstNonEmpty(explicit, a.RequestedModel, a.Model)
 }
 
 func (d *Daemon) resumeRecord(a protocol.AgentView) protocol.StartedSession {
-	return protocol.StartedSession{Resumes: a.SessionID, ID: protocol.NewID("start"), Status: "starting", NodeID: d.cfg.NodeID, Hostname: d.hostName(), Harness: a.Harness, Project: firstNonEmpty(a.Profile.Name, a.Title, a.NativeID), Path: a.Cwd, NativeID: a.NativeID, StartedAt: time.Now().Unix()}
+	return protocol.StartedSession{Resumes: a.SessionID, ID: protocol.NewID("start"), Status: "starting", NodeID: d.cfg.NodeID, Hostname: d.hostName(), Harness: a.Harness, Project: firstNonEmpty(a.Profile.Name, a.Title, a.NativeID), Path: a.Cwd, NativeID: a.NativeID, Model: resumedModel(a, ""), StartedAt: time.Now().Unix()}
 }
 
 // resumedRole is the role a woken or resumed session keeps. Only a merger has
@@ -596,12 +615,12 @@ func resumedRole(a protocol.AgentView) string {
 	return ""
 }
 
-func (d *Daemon) relaySessionResume(ctx context.Context, a protocol.AgentView, sessionID, socket, pane string, trust bool, yolo *bool) (protocol.StartedSession, error) {
+func (d *Daemon) relaySessionResume(ctx context.Context, a protocol.AgentView, sessionID, socket, pane string, trust bool, yolo *bool, model string) (protocol.StartedSession, error) {
 	owner := d.ownerSessionID()
 	if owner == "" {
 		return protocol.StartedSession{}, errors.New("the owner session is not registered yet (is the gateway reachable?)")
 	}
-	frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: sessionID, TrustFolder: trust, Yolo: yolo, ResumeOffline: !a.Online}
+	frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: sessionID, TrustFolder: trust, Yolo: yolo, Model: model, ResumeOffline: !a.Online}
 	res, err := decodeReply[protocol.StartedSession](d.call(ctx, protocol.FrameSessionResume, frame))
 	if err != nil {
 		return protocol.StartedSession{}, err

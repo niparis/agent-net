@@ -158,3 +158,60 @@ func TestOpenCodeRoleResumeAddsUnattendedPermission(t *testing.T) {
 	}
 	check()
 }
+
+func TestOpenCodeResumeAndWakeKeepModel(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	g := startGateway(t, t.TempDir(), "")
+	n := startWorkerNode(t, g, shortSet, func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} })
+	dir := t.TempDir()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/session/ses_model":
+			fmt.Fprint(w, `{"data":{"id":"ses_model"}}`)
+		case "GET /api/location":
+			helloOpenCode(t, n.node, "ses_model", dir)
+			fmt.Fprint(w, `{"data":{}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	writeOwnerOpenCodeService(t, state, server.URL)
+	sid, err := g.gw.Store().UpsertSession(n.d.NodeID(), protocol.SessionInfo{
+		Harness: "opencode", NativeID: "ses_model", Cwd: dir, Name: "shop",
+		RequestedModel: "opencode-go/deepseek-v4.1-flash",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.gw.Store().SetSessionOffline(n.d.NodeID(), sid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.d.sessionResume(context.Background(), protocol.SessionResumeRequest{SessionID: sid}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "resumed opencode session keeps model", func() bool {
+		a := n.agentOf(t, sid)
+		return a != nil && a.Model == "opencode-go/deepseek-v4.1-flash" && a.RequestedModel == "opencode-go/deepseek-v4.1-flash"
+	})
+
+	// Clear in-memory requestedModel to simulate a daemon restart before wake.
+	n.d.mu.Lock()
+	delete(n.d.sessions, key("opencode", "ses_model"))
+	n.d.mu.Unlock()
+	if err := g.gw.Store().SetSessionOffline(n.d.NodeID(), sid); err != nil {
+		t.Fatal(err)
+	}
+	a, err := n.d.agentView(context.Background(), sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.d.wakeOpenCode(context.Background(), a); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "woken opencode session keeps model", func() bool {
+		cur := n.agentOf(t, sid)
+		return cur != nil && cur.Model == "opencode-go/deepseek-v4.1-flash" && cur.RequestedModel == "opencode-go/deepseek-v4.1-flash"
+	})
+}

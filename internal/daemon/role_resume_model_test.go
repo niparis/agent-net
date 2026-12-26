@@ -26,6 +26,9 @@ func TestClaudeRoleResumePassesItsModel(t *testing.T) {
 	}{
 		{"merger asked", protocol.AgentView{SessionID: "s-merger", Type: "merger", NativeID: "n1", RequestedModel: "claude-sonnet-5-5", Model: "claude-fable-5-2"}, "claude-sonnet-5-5"},
 		{"merger running", protocol.AgentView{SessionID: "s-merger", Type: "merger", NativeID: "n1", Model: "claude-opus-5-5"}, "claude-opus-5-5"},
+		{"ordinary asked", protocol.AgentView{SessionID: "s-plain", NativeID: "n2", RequestedModel: "claude-haiku-5-5", Model: "claude-fable-5-2"}, "claude-haiku-5-5"},
+		{"ordinary running", protocol.AgentView{SessionID: "s-plain", NativeID: "n2", Model: "claude-sonnet-5-5"}, "claude-sonnet-5-5"},
+		{"ordinary no model", protocol.AgentView{SessionID: "s-plain", NativeID: "n2"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.a.Cwd = t.TempDir()

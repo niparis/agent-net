@@ -205,6 +205,9 @@ type SessionRelay struct {
 	// Yolo carries the permission-skip choice of a resume or restart to the
 	// machine that holds the session (see SessionResumeRequest.Yolo).
 	Yolo *bool `json:"yolo,omitempty"`
+	// Model overrides the session's stored model on this resume. Empty keeps
+	// the session's durable model (requested_model, or else last reported model).
+	Model string `json:"model,omitempty"`
 }
 
 // SessionOwnerRequest is the gateway's frame to the machine that owns the
@@ -323,6 +326,9 @@ type SessionResumeRequest struct {
 	// of an agy or Claude session. nil leaves the session's record as it is;
 	// true turns it on; false turns it off. Only the CTO's session tools set it.
 	Yolo *bool `json:"yolo,omitempty"`
+	// Model overrides the session's stored model on this resume. Empty keeps
+	// the session's durable model (requested_model, or else last reported model).
+	Model string `json:"model,omitempty"`
 }
 
 // SessionStopResult describes the harness stop without removing the conversation.

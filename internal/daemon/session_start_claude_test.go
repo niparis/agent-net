@@ -533,3 +533,79 @@ func TestClaudeWakeWithoutTranscriptKeepsSourceIDAcrossStop(t *testing.T) {
 		t.Fatalf("resume after wake stop targeted %q, want %q", got, wakeNative)
 	}
 }
+
+func TestClaudeResumeKeepsModelAndExplicitWins(t *testing.T) {
+	t.Setenv("FAKE_CLAUDE_NEW_RESUME_ID", "1")
+	g := startGateway(t, t.TempDir(), "")
+	c := startClaudeNode(t, g, shortSet)
+	repo := newRepo(t, "shop")
+	c.register(t, repo)
+	trustClaudeFolder(t, repo)
+	t.Setenv("AGENT_NET_CLAUDE_SESSIONS_DIR", c.sessions)
+	t.Cleanup(func() { killFakeClaude(t, repo) })
+
+	var r sessionStartTestResult
+	mustJSON(t, c.cli.mustCall("session_start", map[string]any{
+		"project": "shop",
+		"harness": "claude",
+		"model":   "claude-haiku-5-5",
+	}), &r)
+	eventually(t, "claude start completes", func() bool {
+		mustJSON(t, c.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		if r.Status == "failed" {
+			t.Fatalf("start failed: %+v", r)
+		}
+		return r.Status == "started" && r.SessionID != ""
+	})
+	id := r.SessionID
+	eventually(t, "start shows requested model", func() bool {
+		a := c.agentOf(t, id)
+		return a != nil && a.Model == "claude-haiku-5-5" && a.RequestedModel == "claude-haiku-5-5"
+	})
+
+	// Stop and resume with no model: must launch with --model claude-haiku-5-5 and show it.
+	c.cli.mustCall("session_stop", map[string]string{"session_id": id})
+	eventually(t, "session offline after stop", func() bool {
+		a := c.agentOf(t, id)
+		return a != nil && !a.Online
+	})
+	var r1 sessionStartTestResult
+	mustJSON(t, c.cli.mustCall("session_resume", map[string]any{"session_id": id}), &r1)
+	eventually(t, "first resume started", func() bool {
+		mustJSON(t, c.cli.mustCall("session_start_get", map[string]string{"id": r1.ID}), &r1)
+		if r1.Status == "failed" {
+			t.Fatalf("first resume failed: %+v", r1)
+		}
+		return r1.Status == "started"
+	})
+	if got := argValue(readClaude(t, repo).Args, "--model"); got != "claude-haiku-5-5" {
+		t.Fatalf("resume without model launched with --model %q, want claude-haiku-5-5", got)
+	}
+	eventually(t, "resumed session keeps model", func() bool {
+		a := c.agentOf(t, id)
+		return a != nil && a.Online && a.Model == "claude-haiku-5-5" && a.RequestedModel == "claude-haiku-5-5"
+	})
+
+	// Stop and resume with an explicit model: the explicit model wins.
+	c.cli.mustCall("session_stop", map[string]string{"session_id": id})
+	eventually(t, "session offline before explicit resume", func() bool {
+		a := c.agentOf(t, id)
+		return a != nil && !a.Online
+	})
+	var r2 sessionStartTestResult
+	mustJSON(t, c.cli.mustCall("session_resume", map[string]any{"session_id": id, "model": "claude-sonnet-5-5"}), &r2)
+	eventually(t, "explicit resume started", func() bool {
+		mustJSON(t, c.cli.mustCall("session_start_get", map[string]string{"id": r2.ID}), &r2)
+		if r2.Status == "failed" {
+			t.Fatalf("explicit resume failed: %+v", r2)
+		}
+		return r2.Status == "started"
+	})
+	if got := argValue(readClaude(t, repo).Args, "--model"); got != "claude-sonnet-5-5" {
+		t.Fatalf("resume with explicit model launched with --model %q, want claude-sonnet-5-5", got)
+	}
+	eventually(t, "explicit resumed model shown", func() bool {
+		a := c.agentOf(t, id)
+		return a != nil && a.Online && a.Model == "claude-sonnet-5-5" && a.RequestedModel == "claude-sonnet-5-5"
+	})
+}
