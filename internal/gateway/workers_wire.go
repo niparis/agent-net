@@ -15,6 +15,7 @@ import (
 	"time"
 
 	dbdelivery "github.com/niparis/agent-net/internal/db/delivery"
+	dbworkers "github.com/niparis/agent-net/internal/db/workers"
 	"github.com/niparis/agent-net/internal/model"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
@@ -378,8 +379,91 @@ func (s *Store) AddRating(f protocol.RateFrame) (protocol.RateResult, error) {
 	return out, wrapWorkersErr(err)
 }
 
+// workerCausesCache keeps each worker session's latest run cause keyed by the
+// worker_runs table stamp, so query.agents does not hit worker_runs on every
+// poll while still avoiding reloading the whole agent list on run writes.
+type workerCausesCache struct {
+	mu     sync.Mutex
+	stamp  uint64
+	loaded bool
+	causes map[string]string
+}
+
 func (s *Store) AgentsWithCauses(f protocol.QueryAgents) ([]protocol.AgentView, error) {
-	return s.workers().AgentsWithCauses(f)
+	if s.connector == nil {
+		return s.workers().AgentsWithCauses(f)
+	}
+	agents, err := s.Agents(f)
+	if err != nil {
+		return nil, err
+	}
+	var sessions []string
+	for i := range agents {
+		if agents[i].Worker != nil {
+			sessions = append(sessions, agents[i].SessionID)
+		}
+	}
+	if len(sessions) == 0 {
+		return agents, nil
+	}
+	stamp := s.connector.Stamp("worker_runs")
+	c := &s.workerCauses
+	c.mu.Lock()
+	if c.loaded && c.stamp == stamp {
+		allCached := true
+		for _, id := range sessions {
+			if _, ok := c.causes[id]; !ok {
+				allCached = false
+				break
+			}
+		}
+		if allCached {
+			for i := range agents {
+				if agents[i].Worker != nil {
+					if cause := c.causes[agents[i].SessionID]; cause != "" {
+						agents[i].Worker.Cause = cause
+					}
+				}
+			}
+			c.mu.Unlock()
+			return agents, nil
+		}
+	}
+	c.mu.Unlock()
+
+	rows, err := dbworkers.LatestCauses(s.db, sessions)
+	if err != nil {
+		return nil, err
+	}
+	found := make(map[string]string, len(sessions))
+	for _, id := range sessions {
+		found[id] = ""
+	}
+	for _, r := range rows {
+		found[r.SessionID] = r.Cause
+	}
+	c.mu.Lock()
+	if s.connector.Stamp("worker_runs") == stamp {
+		if !c.loaded || c.stamp != stamp {
+			c.causes = found
+			c.stamp = stamp
+			c.loaded = true
+		} else {
+			for id, cause := range found {
+				c.causes[id] = cause
+			}
+		}
+	}
+	c.mu.Unlock()
+
+	for i := range agents {
+		if agents[i].Worker != nil {
+			if cause := found[agents[i].SessionID]; cause != "" {
+				agents[i].Worker.Cause = cause
+			}
+		}
+	}
+	return agents, nil
 }
 
 func (s *Store) ExpireStarts(unknownTimeout time.Duration) ([]protocol.Message, error) {

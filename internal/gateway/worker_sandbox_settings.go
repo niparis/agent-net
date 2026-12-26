@@ -20,6 +20,18 @@ func workerProjectNames(tx *sql.Tx, legacy bool) (map[string][]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return foldWorkerProjectNames(candidates), nil
+}
+
+func workerProjectNamesCurrent(q dbnodes.Querier) (map[string][]string, error) {
+	candidates, err := dbnodes.WorkerProjectCandidatesCurrent(q)
+	if err != nil {
+		return nil, err
+	}
+	return foldWorkerProjectNames(candidates), nil
+}
+
+func foldWorkerProjectNames(candidates []dbnodes.WorkerProjectCandidate) map[string][]string {
 	names := map[string][]string{}
 	seen := map[string]bool{}
 	for _, c := range candidates {
@@ -32,5 +44,5 @@ func workerProjectNames(tx *sql.Tx, legacy bool) (map[string][]string, error) {
 			seen[c.Name] = true
 		}
 	}
-	return names, nil
+	return names
 }

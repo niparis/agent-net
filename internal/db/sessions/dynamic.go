@@ -648,6 +648,25 @@ func ResetStalled(q interface {
 	return err
 }
 
+// TouchSessionHeartbeat advances only the heartbeat columns of session id
+// forward. It leaves online, status, waiting, repo, agent and archive columns
+// untouched, so a delayed heartbeat flush can never undo a later state change.
+func TouchSessionHeartbeat(q interface {
+	Exec(string, ...any) (sql.Result, error)
+}, id string, lastSeen, lastActive, harnessActivity int64) (sql.Result, error) {
+	return q.Exec(`UPDATE sessions
+SET last_seen = CASE WHEN last_seen < ? THEN ? ELSE last_seen END,
+    last_active = CASE WHEN last_active < ? THEN ? ELSE last_active END,
+    harness_activity = CASE WHEN harness_activity < ? THEN ? ELSE harness_activity END
+WHERE id = ?
+  AND (last_seen < ? OR last_active < ? OR harness_activity < ?)`,
+		lastSeen, lastSeen,
+		lastActive, lastActive,
+		harnessActivity, harnessActivity,
+		id,
+		lastSeen, lastActive, harnessActivity)
+}
+
 // NameRow is one row of a NameQuery.
 type NameRow struct {
 	Name          string

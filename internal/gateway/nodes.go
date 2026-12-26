@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"net/netip"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	storedb "github.com/niparis/agent-net/internal/db"
 	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -23,9 +25,11 @@ func (s *Store) SetNodeHello(nodeID, hostname, version string) error {
 
 // SetNodeSeen records the last frame the gateway got from a node, of any kind.
 // It only moves forward, so a late write from an old link cannot make a
-// machine that has already returned look quiet.
+// machine that has already returned look quiet. The write is queued in memory
+// and batched by the write-behind flusher so callers never wait on disk.
 func (s *Store) SetNodeSeen(nodeID string, t time.Time) error {
-	return dbnodes.On(s.db).SetNodeSeen(stmtCtx, dbnodes.SetNodeSeenParams{At: t.UnixNano(), ID: nodeID})
+	s.enqueueNodeSeen(nodeID, t.UnixNano())
+	return nil
 }
 
 // ErrNodeName is a display name the owner may not use.
@@ -124,7 +128,23 @@ func (s *Store) SetNodeTailscaleIP(nodeID, ip string) error {
 // Nodes lists every node that has connected at least once. Online is left
 // false; the gateway fills it from its live connections.
 func (s *Store) Nodes() ([]protocol.NodeView, error) {
-	rows, err := dbnodes.On(s.db).ListNodes(stmtCtx)
+	return s.nodesCtx(context.Background())
+}
+
+func (s *Store) nodesCtx(ctx context.Context) ([]protocol.NodeView, error) {
+	v, err := s.readRecorded(ctx, "nodes", false, func(ctx context.Context) (any, error) {
+		return s.nodesReadCtx(ctx)
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := copyOf(v.([]protocol.NodeView))
+	s.applyNodeSeenOverlay(out)
+	return out, nil
+}
+
+func (s *Store) nodesReadCtx(ctx context.Context) ([]protocol.NodeView, error) {
+	rows, err := dbnodes.On(storedb.ForRead(ctx, s.db)).ListNodes(ctx)
 	if err != nil {
 		return nil, err
 	}

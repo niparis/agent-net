@@ -1,11 +1,13 @@
 package gateway
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
 
+	storedb "github.com/niparis/agent-net/internal/db"
 	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/repoinfo"
@@ -166,7 +168,11 @@ func (s *Store) projectsAt(nodeID, name, path string) (found []protocol.ProjectE
 // registeredProjects lists the registry as project rows, keeping only
 // projects with the given name (case-insensitive) when name is set.
 func (s *Store) registeredProjects(name string) ([]protocol.ProjectView, error) {
-	rows, err := dbnodes.On(s.db).RegisteredProjects(stmtCtx)
+	return s.registeredProjectsCtx(context.Background(), name)
+}
+
+func (s *Store) registeredProjectsCtx(ctx context.Context, name string) ([]protocol.ProjectView, error) {
+	rows, err := dbnodes.On(storedb.ForRead(ctx, s.db)).RegisteredProjects(ctx)
 	if err != nil {
 		return nil, err
 	}

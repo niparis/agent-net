@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"time"
 
 	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
@@ -10,7 +11,41 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
+// nodeRemovedCache keeps nodes.removed answers keyed by the nodes.removed
+// stamp so g.handle does not hit SQLite on every frame.
+type nodeRemovedCache struct {
+	mu      sync.Mutex
+	stamp   uint64
+	loaded  bool
+	removed map[string]bool
+}
+
 func (s *Store) machineRemoved(id string) bool {
+	if s.connector != nil {
+		stamp := s.connector.Stamp("nodes.removed")
+		c := &s.removedCache
+		c.mu.Lock()
+		if c.loaded && c.stamp == stamp {
+			if rem, ok := c.removed[id]; ok {
+				c.mu.Unlock()
+				return rem
+			}
+		}
+		c.mu.Unlock()
+		removed, err := dbnodes.On(s.db).NodeRemoved(stmtCtx, id)
+		rem := removed != 0
+		if err == nil && s.connector.Stamp("nodes.removed") == stamp {
+			c.mu.Lock()
+			if !c.loaded || c.stamp != stamp {
+				c.removed = map[string]bool{}
+				c.stamp = stamp
+				c.loaded = true
+			}
+			c.removed[id] = rem
+			c.mu.Unlock()
+		}
+		return rem
+	}
 	removed, _ := dbnodes.On(s.db).NodeRemoved(stmtCtx, id)
 	return removed != 0
 }

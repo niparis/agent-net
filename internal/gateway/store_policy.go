@@ -1,8 +1,10 @@
 package gateway
 
 import (
+	"context"
 	"strings"
 
+	storedb "github.com/niparis/agent-net/internal/db"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
@@ -26,16 +28,18 @@ type permissionReader struct {
 }
 
 func (s *Store) workerPermissionReader() (*permissionReader, error) {
-	tx, err := s.db.Begin()
+	return s.workerPermissionReaderCtx(context.Background())
+}
+
+// workerPermissionReaderCtx reads worker project names and settings on the read
+// pool (never the writer) and records them into ctx for readRecorded.
+func (s *Store) workerPermissionReaderCtx(ctx context.Context) (*permissionReader, error) {
+	q := storedb.ForRead(ctx, s.db)
+	names, err := workerProjectNamesCurrent(q)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
-	names, err := workerProjectNamesTx(tx)
-	if err != nil {
-		return nil, err
-	}
-	snap, err := settingsSnapshotTx(tx)
+	snap, err := s.settingsSnapshotCtx(ctx)
 	if err != nil {
 		return nil, err
 	}

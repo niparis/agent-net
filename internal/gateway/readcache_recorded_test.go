@@ -47,6 +47,14 @@ func recordedCases() []recordedCase {
 			_, err := s.listChangesCtx(ctx, protocol.ChangeListRequest{Limit: 100})
 			return err
 		}},
+		{"projects", func(ctx context.Context, s *Store) error {
+			_, err := s.projectsCtx(ctx, "")
+			return err
+		}},
+		{"nodes", func(ctx context.Context, s *Store) error {
+			_, err := s.nodesCtx(ctx)
+			return err
+		}},
 	}
 }
 

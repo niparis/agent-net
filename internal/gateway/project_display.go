@@ -1,10 +1,12 @@
 package gateway
 
 import (
+	"context"
 	"database/sql"
 	"strings"
 	"unicode"
 
+	storedb "github.com/niparis/agent-net/internal/db"
 	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
 	"github.com/niparis/agent-net/internal/protocol"
@@ -23,7 +25,11 @@ func (s *Store) ProjectDisplayName(project string) (protocol.ProjectDisplayResul
 
 // projectDisplayNames is ProjectDisplayName for every project that has one.
 func (s *Store) projectDisplayNames() (map[string]string, error) {
-	rows, err := dbnodes.On(s.db).RepoDisplayNames(stmtCtx)
+	return s.projectDisplayNamesCtx(context.Background())
+}
+
+func (s *Store) projectDisplayNamesCtx(ctx context.Context) (map[string]string, error) {
+	rows, err := dbnodes.On(storedb.ForRead(ctx, s.db)).RepoDisplayNames(ctx)
 	if err != nil {
 		return nil, err
 	}

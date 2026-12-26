@@ -3,6 +3,7 @@ package sessions
 import (
 	"database/sql"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
@@ -16,11 +17,15 @@ import (
 // maps: code that holds it never waits on the database, because a registration
 // takes it while its transaction holds the one write connection.
 type startHolds struct {
-	mu     sync.Mutex
-	repo   map[[2]string]*repoHold   // machine, start reference
-	agents map[[3]string]*agentStart // machine, harness, native ID ('' until known)
-	failed map[[2]string]*agentStart // machine, start reference
+	mu      sync.Mutex
+	version atomic.Uint64
+	repo    map[[2]string]*repoHold   // machine, start reference
+	agents  map[[3]string]*agentStart // machine, harness, native ID ('' until known)
+	failed  map[[2]string]*agentStart // machine, start reference
 }
+
+// HoldsVersion returns a counter that moves whenever a start hold is added or removed.
+func (s *Store) HoldsVersion() uint64 { return s.holds.version.Load() }
 
 type repoHold struct {
 	repo, harness, native string

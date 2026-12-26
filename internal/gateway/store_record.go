@@ -1,12 +1,14 @@
 package gateway
 
 import (
+	"context"
 	"math"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	storedb "github.com/niparis/agent-net/internal/db"
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	dbnodes "github.com/niparis/agent-net/internal/db/nodes"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
@@ -21,18 +23,34 @@ import (
 // registered ones (see store_projects.go) merged with the project folders of
 // the stored sessions. Source says which of the two a row comes from.
 func (s *Store) Projects(name string) ([]protocol.ProjectView, error) {
-	out, err := s.projectsMerged(name)
+	return s.projectsCtx(context.Background(), name)
+}
+
+// projectsCtx is Projects inside a read that ctx records.
+func (s *Store) projectsCtx(ctx context.Context, name string) ([]protocol.ProjectView, error) {
+	key := "projects|" + strings.ToLower(name)
+	v, err := s.readRecorded(ctx, key, false, func(ctx context.Context) (any, error) {
+		return s.projectsReadCtx(ctx, name)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return copyOf(v.([]protocol.ProjectView)), nil
+}
+
+func (s *Store) projectsReadCtx(ctx context.Context, name string) ([]protocol.ProjectView, error) {
+	out, err := s.projectsMergedCtx(ctx, name)
 	if err != nil {
 		return nil, err
 	}
 	if len(out) == 0 {
 		return out, nil
 	}
-	perms, err := s.workerPermissionReader()
+	perms, err := s.workerPermissionReaderCtx(ctx)
 	if err != nil {
 		return nil, err
 	}
-	display, err := s.projectDisplayNames()
+	display, err := s.projectDisplayNamesCtx(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -52,22 +70,33 @@ func (s *Store) Projects(name string) ([]protocol.ProjectView, error) {
 // their name, machine and folder. The permissions of each project need the
 // settings, which a caller that only places projects does not use.
 func (s *Store) projectLocations(name string) ([]protocol.ProjectView, error) {
-	out, err := s.projectsMerged(name)
+	key := "project_locations|" + strings.ToLower(name)
+	v, err := s.readRecorded(context.Background(), key, false, func(ctx context.Context) (any, error) {
+		out, err := s.projectsMergedCtx(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		sortProjects(out)
+		return out, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	sortProjects(out)
-	return out, nil
+	return copyOf(v.([]protocol.ProjectView)), nil
 }
 
 // projectsMerged joins the seen and the registered projects, unsorted and
 // without display names and permissions.
 func (s *Store) projectsMerged(name string) ([]protocol.ProjectView, error) {
-	seen, err := s.seenProjects(name)
+	return s.projectsMergedCtx(context.Background(), name)
+}
+
+func (s *Store) projectsMergedCtx(ctx context.Context, name string) ([]protocol.ProjectView, error) {
+	seen, err := s.seenProjectsCtx(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	reg, err := s.registeredProjects(name)
+	reg, err := s.registeredProjectsCtx(ctx, name)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +143,11 @@ func sortProjects(out []protocol.ProjectView) {
 // send no repository info are grouped by working folder and named after it.
 // name, when set, keeps only projects with that name (case-insensitive).
 func (s *Store) seenProjects(name string) ([]protocol.ProjectView, error) {
-	rows, err := dbsessions.On(s.db).SeenSessionFolders(stmtCtx)
+	return s.seenProjectsCtx(context.Background(), name)
+}
+
+func (s *Store) seenProjectsCtx(ctx context.Context, name string) ([]protocol.ProjectView, error) {
+	rows, err := dbsessions.On(storedb.ForRead(ctx, s.db)).SeenSessionFolders(ctx)
 	if err != nil {
 		return nil, err
 	}

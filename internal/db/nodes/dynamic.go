@@ -166,6 +166,17 @@ func WorkerProjectCandidates(q interface {
 	if err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name='archived_at')`).Scan(&hasArchive); err != nil {
 		return nil, err
 	}
+	return workerProjectCandidates(q, legacy, hasArchive)
+}
+
+// WorkerProjectCandidatesCurrent is WorkerProjectCandidates when the schema is
+// already migrated, so it does not query pragma_table_info (which a recorded
+// read cannot describe).
+func WorkerProjectCandidatesCurrent(q Querier) ([]WorkerProjectCandidate, error) {
+	return workerProjectCandidates(q, false, true)
+}
+
+func workerProjectCandidates(q Querier, legacy, hasArchive bool) ([]WorkerProjectCandidate, error) {
 	filter := ""
 	if hasArchive {
 		filter = "archived_at=0 AND "

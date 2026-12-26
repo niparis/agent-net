@@ -79,6 +79,10 @@ func machineState(online bool, lastFrame, now time.Time, downState string, downS
 func (s *Store) NodeLinkDown(nodeID string, t time.Time) error {
 	s.linkMu.Lock()
 	defer s.linkMu.Unlock()
+	overlaySeen := s.nodeSeenOverlay(nodeID)
+	if overlaySeen > t.UnixNano() {
+		return nil
+	}
 	q := dbnodes.On(s.db)
 	switch seen, err := q.NodeSeenAt(stmtCtx, nodeID); err {
 	case nil:

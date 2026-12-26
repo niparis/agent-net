@@ -87,6 +87,15 @@ type StoreDeps struct {
 	SendToLeadOrCTOTx     func(q AskDB, project, excludeSession, ref, body string) (protocol.Message, bool, error)
 	FormatPairs           func(kv ...any) string
 	StoreAutomaticMessage func(p protocol.MsgSend) (protocol.Message, bool, error)
+
+	// SessionsStableStamp, when set, returns a monotonic stamp of all
+	// non-heartbeat columns in sessions (and inserts/deletes), so repeated
+	// reports can verify the row in memory without reading SQLite.
+	SessionsStableStamp func() uint64
+	// EnqueueHeartbeat, when set, queues a heartbeat-only update for an
+	// already-known online session and lets UpsertSessionReportOnline answer
+	// without waiting for the SQLite writer.
+	EnqueueHeartbeat func(nodeID, id string, lastSeen, lastActive, harnessActivity int64)
 }
 
 // Store is the session lifecycle's SQLite store.

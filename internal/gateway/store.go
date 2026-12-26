@@ -123,6 +123,19 @@ type Store struct {
 
 	// ownerWords holds what the owner typed, in memory only (owner_words.go).
 	ownerWords ownerWords
+
+	// wb batches heartbeat and node seen_at writes off the caller path.
+	wb writeBehind
+	// noticeCache skips quiet notice/step-task scans when their stamps match.
+	noticeCache noticeCheckState
+	// removedCache avoids querying nodes.removed on every frame.
+	removedCache nodeRemovedCache
+	// ownerItems skips StoredByKeyPrefix when messages have not changed.
+	ownerItems ownerItemsCache
+	// pendingEmpty remembers (node, includeDispatched) pairs with zero pending messages.
+	pendingEmpty pendingEmptyCache
+	// workerCauses caches worker_runs latest causes outside the agents cache.
+	workerCauses workerCausesCache
 }
 
 type bucket struct {
@@ -254,15 +267,22 @@ func openStoreWith(path string, o storeOpen) (*Store, error) {
 	// The first binding check compares with the stamp of an opened store, so a
 	// start does not announce a change nobody made.
 	s.bindingLast = s.readStamp(bindingTables)
+	s.startWriteBehind()
 	return s, nil
 }
 
 // Close checkpoints what is left and closes the file.
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	s.stopWriteBehind(true)
+	return s.db.Close()
+}
 
 // closeForExit closes the store of a process that is ending, without waiting
 // for the disk.
-func (s *Store) closeForExit() error { return s.db.CloseForExit() }
+func (s *Store) closeForExit() error {
+	s.stopWriteBehind(false)
+	return s.db.CloseForExit()
+}
 
 // MaybeVacuum compacts gateway.db when enough of it is free, at most weekly.
 func (s *Store) MaybeVacuum(now time.Time) (before, after int64, ran bool, err error) {
@@ -1150,6 +1170,7 @@ func (s *Store) Agent(sessionID string) (protocol.AgentView, bool, error) {
 	if err := s.applyLoops(context.Background(), one); err != nil {
 		return a, false, err
 	}
+	s.applySessionHeartbeatOverlay(one)
 	return one[0], true, nil
 }
 
@@ -1196,11 +1217,17 @@ func (s *Store) workerForContinue(ref, owner string) (protocol.AgentView, bool, 
 	return a, true, nil
 }
 
+type cachedAgents struct {
+	views       []protocol.AgentView
+	rawOwnerUse []int
+}
+
 // Agents lists the agent views that match f.
 //
-// The read is kept until something it read is written, but never past the
-// second it was read in: the view holds windows and decays that depend on the
-// time. Each caller gets a copy.
+// The read is kept until something it read is written. Time-dependent fields
+// (owner-use decay and bot liveness) and pending write-behind heartbeats are
+// applied on each returned copy so everyday polls stay in memory. Only
+// WorkersOwnedBy keeps the 1-second timed limit (for RecentWorkerWindow).
 func (s *Store) Agents(f protocol.QueryAgents) ([]protocol.AgentView, error) {
 	return s.agentsCtx(context.Background(), f)
 }
@@ -1212,13 +1239,36 @@ func (s *Store) agentsCtx(ctx context.Context, f protocol.QueryAgents) ([]protoc
 	cacheFilter.Lite = false
 	key, err := json.Marshal(cacheFilter)
 	if err != nil {
-		return s.agentsReadCtx(ctx, f)
+		out, err := s.agentsReadCtx(ctx, f)
+		if err != nil {
+			return nil, err
+		}
+		s.applySessionHeartbeatOverlay(out)
+		return out, nil
 	}
-	v, err := s.readRecorded(ctx, "agents|"+string(key), true, func(ctx context.Context) (any, error) { return s.agentsReadCtx(ctx, f) })
+	day := s.now().UTC().Format(idleCheckDay)
+	timed := f.WorkersOwnedBy != ""
+	v, err := s.readRecorded(ctx, "agents|"+day+"|"+string(key), timed, func(ctx context.Context) (any, error) {
+		return s.agentsReadCachedCtx(ctx, f)
+	})
 	if err != nil {
 		return nil, err
 	}
-	return copyOf(v.([]protocol.AgentView)), nil
+	cached := v.(cachedAgents)
+	out := copyOf(cached.views)
+	now := s.now().Unix()
+	s.applySessionHeartbeatOverlay(out)
+	filtered := out[:0]
+	for i := range out {
+		a := out[i]
+		s.botOnline(&a)
+		a.OwnerUses = decayOwnerUses(cached.rawOwnerUse[i], a.OwnerUsedAt, now)
+		if f.OnlineOnly && !a.Online {
+			continue
+		}
+		filtered = append(filtered, a)
+	}
+	return filtered, nil
 }
 
 func (s *Store) agentsRead(f protocol.QueryAgents) ([]protocol.AgentView, error) {
@@ -1227,24 +1277,40 @@ func (s *Store) agentsRead(f protocol.QueryAgents) ([]protocol.AgentView, error)
 
 // agentsReadCtx is agentsRead inside a read that ctx records.
 func (s *Store) agentsReadCtx(ctx context.Context, f protocol.QueryAgents) ([]protocol.AgentView, error) {
-	out, err := s.agentsBaseCtx(ctx, agentListSelect, f)
+	c, err := s.agentsReadCachedCtx(ctx, f)
 	if err != nil {
 		return nil, err
 	}
+	now := s.now().Unix()
+	for i := range c.views {
+		c.views[i].OwnerUses = decayOwnerUses(c.rawOwnerUse[i], c.views[i].OwnerUsedAt, now)
+	}
+	return c.views, nil
+}
+
+func (s *Store) agentsReadCachedCtx(ctx context.Context, f protocol.QueryAgents) (cachedAgents, error) {
+	out, err := s.agentsBaseCtxRaw(ctx, agentListSelect, f)
+	if err != nil {
+		return cachedAgents{}, err
+	}
 	charters := s.org().ForRead(ctx)
 	if err := wrapOrgErr(charters.ApplyAgentCharters(out, true)); err != nil {
-		return nil, err
+		return cachedAgents{}, err
 	}
 	if err := s.applyPendingCtx(ctx, out); err != nil {
-		return nil, err
+		return cachedAgents{}, err
 	}
 	if err := wrapOrgErr(charters.ApplyAgentScopes(out)); err != nil {
-		return nil, err
+		return cachedAgents{}, err
 	}
 	if err := s.applyLoops(ctx, out); err != nil {
-		return nil, err
+		return cachedAgents{}, err
 	}
-	return out, nil
+	rawUses := make([]int, len(out))
+	for i := range out {
+		rawUses[i] = out[i].OwnerUses
+	}
+	return cachedAgents{views: out, rawOwnerUse: rawUses}, nil
 }
 
 // agentsBase is Agents without charters and pending requests. A
@@ -1265,13 +1331,21 @@ func (s *Store) agentsBaseCtx(ctx context.Context, selectSQL string, f protocol.
 	if f.WorkersOwnedBy != "" {
 		owners = []string{f.WorkersOwnedBy}
 	}
-	return s.agentsBaseOwned(ctx, selectSQL, f, owners)
+	return s.agentsBaseOwned(ctx, selectSQL, f, owners, true)
+}
+
+func (s *Store) agentsBaseCtxRaw(ctx context.Context, selectSQL string, f protocol.QueryAgents) ([]protocol.AgentView, error) {
+	var owners []string
+	if f.WorkersOwnedBy != "" {
+		owners = []string{f.WorkersOwnedBy}
+	}
+	return s.agentsBaseOwned(ctx, selectSQL, f, owners, false)
 }
 
 // agentsBaseOwned is agentsBaseWith for the workers of several owners: with
 // owners, it keeps each owner's own row and the workers they started that are
 // running or ended in the last two minutes.
-func (s *Store) agentsBaseOwned(ctx context.Context, selectSQL string, f protocol.QueryAgents, owners []string) ([]protocol.AgentView, error) {
+func (s *Store) agentsBaseOwned(ctx context.Context, selectSQL string, f protocol.QueryAgents, owners []string, decayNow bool) ([]protocol.AgentView, error) {
 	q := storedb.ForRead(ctx, s.db)
 	filter := dbsessions.AgentFilter{Harness: f.Harness, OnlineOnly: f.OnlineOnly, IncludeOwners: f.IncludeOwners, Owners: owners}
 	if len(owners) > 0 {
@@ -1285,7 +1359,9 @@ func (s *Store) agentsBaseOwned(ctx context.Context, selectSQL string, f protoco
 	text := strings.ToLower(f.Text)
 	for _, a := range rows {
 		s.botOnline(&a)
-		a.OwnerUses = decayOwnerUses(a.OwnerUses, a.OwnerUsedAt, s.now().Unix())
+		if decayNow {
+			a.OwnerUses = decayOwnerUses(a.OwnerUses, a.OwnerUsedAt, s.now().Unix())
+		}
 		if f.OnlineOnly && !a.Online {
 			continue
 		}

@@ -139,6 +139,10 @@ func (s *Store) sessions() *sessions.Store {
 				m, ok, err := s.storeAutomaticMessage(p)
 				return m, ok, toSessionsErr(err)
 			},
+			SessionsStableStamp: s.sessionsStableStamp,
+			EnqueueHeartbeat: func(_ string, id string, lastSeen, lastActive, harnessActivity int64) {
+				s.enqueueSessionHeartbeat(id, lastSeen, lastActive, harnessActivity)
+			},
 		})
 	})
 	return s.sessionsStore

@@ -173,6 +173,31 @@ func (s *Store) readStamp(keys []string) uint64 {
 	return s.connector.Stamp(keys...)
 }
 
+// advanceColumns advances cached entries when an exclusive write-behind commit
+// changed only the given table.column keys. If any other write touched an
+// entry's keys, its stamp no longer equals cur - delta and it stays stale.
+func (s *Store) advanceColumns(deltas map[string]uint64) {
+	if s.connector == nil || len(deltas) == 0 {
+		return
+	}
+	s.rc.mu.Lock()
+	defer s.rc.mu.Unlock()
+	for k, e := range s.rc.m {
+		var d uint64
+		for _, key := range e.keys {
+			d += deltas[key]
+		}
+		if d == 0 {
+			continue
+		}
+		cur := s.readStamp(e.keys)
+		if cur >= d && e.stamp == cur-d {
+			e.stamp = cur
+			s.rc.m[k] = e
+		}
+	}
+}
+
 // copyOf returns a copy of v that shares no slice, map or pointer with it.
 // The body lives in internal/org.
 func copyOf[T any](v T) T { return org.CopyOf(v) }

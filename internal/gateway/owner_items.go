@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 
 	storedb "github.com/niparis/agent-net/internal/db"
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
@@ -150,11 +151,41 @@ func (s *Store) storeOwnerNotice(db askDB, from, to, typ, ref, body string) (pro
 	return m, true, nil
 }
 
+// ownerItemsCache skips scanning messages for owner_item:* rows when the
+// messages table has not changed since the last empty scan.
+type ownerItemsCache struct {
+	mu    sync.Mutex
+	clean bool
+	stamp uint64
+}
+
 // dispatchOwnerItems dispatches stored owner items written inside a store
 // transaction.
 func (g *Gateway) dispatchOwnerItems(ctx context.Context) {
+	s := g.store
+	var stamp uint64
+	if s.connector != nil {
+		stamp = s.connector.Stamp("messages")
+		s.ownerItems.mu.Lock()
+		clean := s.ownerItems.clean && s.ownerItems.stamp == stamp
+		s.ownerItems.mu.Unlock()
+		if clean {
+			return
+		}
+	}
 	// What could be read goes out; the next call tries the rest.
-	msgs, _ := dbmessages.StoredByKeyPrefix(g.store.db, ownerItemKeyPrefix)
+	msgs, err := dbmessages.StoredByKeyPrefix(s.db, ownerItemKeyPrefix)
+	if s.connector != nil {
+		ok := err == nil && len(msgs) == 0 && s.connector.Stamp("messages") == stamp
+		s.ownerItems.mu.Lock()
+		if ok {
+			s.ownerItems.clean = true
+			s.ownerItems.stamp = stamp
+		} else {
+			s.ownerItems.clean = false
+		}
+		s.ownerItems.mu.Unlock()
+	}
 	for _, m := range msgs {
 		g.dispatch(ctx, m)
 	}

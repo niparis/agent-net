@@ -20,14 +20,30 @@ const SessionKeepalive = 2 * time.Minute
 
 // sessionSeen is the last report written for one session.
 type sessionSeen struct {
-	hash     [sha256.Size]byte
-	id       string
-	lastSeen int64  // the last_seen value that write left in the row
-	columns  string // the report columns of the row after that write
+	hash        [sha256.Size]byte
+	stableHash  [sha256.Size]byte
+	id          string
+	lastSeen    int64  // the last_seen value that write left in the row
+	columns     string // the report columns of the row after that write
+	stableStamp uint64 // stamp of non-heartbeat sessions columns when recorded
+	online      bool
 }
 
 func sessionSeenKey(nodeID string, in protocol.SessionInfo) string {
 	return nodeID + "\x00" + in.Harness + "\x00" + in.NativeID
+}
+
+// stableHeartbeatHash hashes in without volatile heartbeat timestamps, so a
+// report that only advances last_active or harness_activity matches the last
+// committed row.
+func stableHeartbeatHash(in protocol.SessionInfo) ([sha256.Size]byte, error) {
+	in.LastActive = 0
+	in.HarnessActivity = 0
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return [sha256.Size]byte{}, err
+	}
+	return sha256.Sum256(raw), nil
 }
 
 // skipSessionReport says whether a report repeats the one already written and
@@ -43,6 +59,12 @@ func (s *Store) skipSessionReport(key string, hash [sha256.Size]byte) (string, b
 		return "", false
 	}
 	if s.now().UnixNano()-seen.lastSeen >= int64(SessionKeepalive) {
+		return "", false
+	}
+	if s.deps.SessionsStableStamp != nil {
+		if seen.stableStamp == s.deps.SessionsStableStamp() {
+			return seen.id, true
+		}
 		return "", false
 	}
 	// The row must still be what that write left, in every column the report
@@ -79,6 +101,28 @@ func (s *Store) UpsertSessionReportOnline(nodeID string, in protocol.SessionInfo
 	if id, ok := s.skipSessionReport(key, hash); ok {
 		return id, false, false, nil
 	}
+	stableHash, err := stableHeartbeatHash(in)
+	if err != nil {
+		return "", false, false, err
+	}
+	// A keepalive repeat or activity-only heartbeat for an already-online
+	// session does not need to wait on the single SQLite writer. Update the
+	// in-memory state, enqueue a batched heartbeat flush, and answer at once.
+	if s.deps.EnqueueHeartbeat != nil && s.deps.SessionsStableStamp != nil && in.Status != "exited" {
+		if v, ok := s.upsertSeen.Load(key); ok {
+			seen := v.(sessionSeen)
+			if seen.online && seen.stableHash == stableHash && seen.stableStamp == s.deps.SessionsStableStamp() {
+				now := s.now().UnixNano()
+				lastActive := in.LastActive * int64(time.Second)
+				harnessActivity := max(in.HarnessActivity*int64(time.Second), BusyInitialActivity(in.Status, now))
+				seen.hash = hash
+				seen.lastSeen = now
+				s.upsertSeen.Store(key, seen)
+				s.deps.EnqueueHeartbeat(nodeID, seen.id, now, lastActive, harnessActivity)
+				return seen.id, false, false, nil
+			}
+		}
+	}
 	if _, err := s.ExpireSessionAgentStarts(); err != nil {
 		return "", false, false, err
 	}
@@ -107,11 +151,23 @@ func (s *Store) UpsertSessionReportOnline(nodeID string, in protocol.SessionInfo
 	if err = tx.Commit(); err != nil {
 		return "", false, false, err
 	}
+	var stableStamp uint64
+	if s.deps.SessionsStableStamp != nil {
+		stableStamp = s.deps.SessionsStableStamp()
+	}
 	if created {
 		s.logNewSession(id, nodeID, in)
 	}
 	if lastSeen >= started {
-		s.upsertSeen.Store(key, sessionSeen{hash: hash, id: id, lastSeen: lastSeen, columns: after})
+		s.upsertSeen.Store(key, sessionSeen{
+			hash:        hash,
+			stableHash:  stableHash,
+			id:          id,
+			lastSeen:    lastSeen,
+			columns:     after,
+			stableStamp: stableStamp,
+			online:      reportOnline(after),
+		})
 	} else {
 		s.upsertSeen.Delete(key)
 	}
