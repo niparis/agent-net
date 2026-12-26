@@ -285,3 +285,198 @@ func TestClaudeStartRefIsolationAndWrongFolder(t *testing.T) {
 		t.Fatalf("cto claim = %v, want claimed", outcome)
 	}
 }
+
+// A Claude resume whose MCP hello reports a new session ID without writing a
+// transcript must keep the source native ID until the new transcript exists, so
+// stopping before any turn and resuming again still targets the existing
+// source transcript.
+func TestClaudeResumeWithoutTranscriptKeepsSourceIDAcrossStop(t *testing.T) {
+	t.Setenv("FAKE_CLAUDE_NEW_RESUME_ID", "1")
+	t.Setenv(envFakeClaudeNoResumeTranscript, "1")
+	g := startGateway(t, t.TempDir(), "")
+	c := startClaudeNode(t, g, shortSet)
+	repo := newRepo(t, "shop")
+	c.register(t, repo)
+
+	source := "11111111-0000-4000-8000-000000000000"
+	fakeClaudeTranscriptLine(c.sessions, repo, source, `{"type":"user","message":{"role":"user","content":"initial"}}`)
+	projectsDir := filepath.Join(filepath.Dir(c.sessions), "projects")
+	if ClaudeTranscriptPath(projectsDir, source, repo) == "" {
+		t.Fatal("missing source transcript fixture")
+	}
+
+	id, err := g.gw.Store().UpsertSession(c.d.cfg.NodeID, protocol.SessionInfo{
+		Harness: "claude", NativeID: source, Cwd: repo, Name: "shop",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.gw.Store().SetSessionOffline(c.d.cfg.NodeID, id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { killFakeClaude(t, repo) })
+
+	// First resume gets a new native ID from MCP hello with no transcript.
+	var r1 sessionStartTestResult
+	mustJSON(t, c.cli.mustCall("session_resume", map[string]string{"session_id": id}), &r1)
+	eventually(t, "first resume started", func() bool {
+		mustJSON(t, c.cli.mustCall("session_start_get", map[string]string{"id": r1.ID}), &r1)
+		if r1.Status == "failed" {
+			t.Fatalf("first resume failed: %+v", r1)
+		}
+		return r1.Status == "started"
+	})
+	rec1 := readClaude(t, repo)
+	if rec1.Session == source {
+		t.Fatalf("fake did not assign a new session ID on resume: %+v", rec1)
+	}
+	if ClaudeTranscriptPath(projectsDir, rec1.Session, repo) != "" {
+		t.Fatalf("unexpected transcript for unwritten resume copy %s", rec1.Session)
+	}
+
+	// Stop before any turn happens, then wait for the session to go offline.
+	c.cli.mustCall("session_stop", map[string]string{"session_id": id})
+	eventually(t, "session offline after stop", func() bool {
+		a := c.agentOf(t, id)
+		return a != nil && !a.Online
+	})
+
+	// Second resume must still target an ID whose transcript exists (source).
+	var r2 sessionStartTestResult
+	mustJSON(t, c.cli.mustCall("session_resume", map[string]string{"session_id": id}), &r2)
+	eventually(t, "second resume started", func() bool {
+		mustJSON(t, c.cli.mustCall("session_start_get", map[string]string{"id": r2.ID}), &r2)
+		if r2.Status == "failed" {
+			t.Fatalf("second resume failed: %+v", r2)
+		}
+		return r2.Status == "started"
+	})
+	rec2 := readClaude(t, repo)
+	target := argValue(rec2.Args, "--resume")
+	if target != source {
+		t.Fatalf("second resume targeted %q (transcript exists=%t), want %q",
+			target, ClaudeTranscriptPath(projectsDir, target, repo) != "", source)
+	}
+	if ClaudeTranscriptPath(projectsDir, target, repo) == "" {
+		t.Fatalf("second resume targeted %q which has no transcript", target)
+	}
+}
+
+// Once a resumed copy writes its transcript on a turn, the session moves its
+// native ID to that new ID so a subsequent stop and resume continues the new
+// conversation.
+func TestClaudeResumeMovesToNewIDOnceTranscriptExists(t *testing.T) {
+	t.Setenv("FAKE_CLAUDE_NEW_RESUME_ID", "1")
+	t.Setenv(envFakeClaudeNoResumeTranscript, "1")
+	t.Setenv(envFakeClaudeTranscribe, "1")
+	g := startGateway(t, t.TempDir(), "")
+	c := startClaudeNode(t, g, shortSet)
+	repo := newRepo(t, "shop")
+	c.register(t, repo)
+
+	source := "22222222-0000-4000-8000-000000000000"
+	fakeClaudeTranscriptLine(c.sessions, repo, source, `{"type":"user","message":{"role":"user","content":"initial"}}`)
+	projectsDir := filepath.Join(filepath.Dir(c.sessions), "projects")
+
+	id, err := g.gw.Store().UpsertSession(c.d.cfg.NodeID, protocol.SessionInfo{
+		Harness: "claude", NativeID: source, Cwd: repo, Name: "shop",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.gw.Store().SetSessionOffline(c.d.cfg.NodeID, id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { killFakeClaude(t, repo) })
+
+	var r1 sessionStartTestResult
+	mustJSON(t, c.cli.mustCall("session_resume", map[string]string{"session_id": id}), &r1)
+	eventually(t, "first resume started", func() bool {
+		mustJSON(t, c.cli.mustCall("session_start_get", map[string]string{"id": r1.ID}), &r1)
+		if r1.Status == "failed" {
+			t.Fatalf("first resume failed: %+v", r1)
+		}
+		return r1.Status == "started"
+	})
+	rec1 := readClaude(t, repo)
+	if r1.NativeID != rec1.Session || rec1.Session == source {
+		t.Fatalf("first resume native=%q session=%q, want new ID != %q", r1.NativeID, rec1.Session, source)
+	}
+	if ClaudeTranscriptPath(projectsDir, rec1.Session, repo) != "" {
+		t.Fatalf("unexpected transcript for unwritten resume copy %s", rec1.Session)
+	}
+
+	// Send a message so the resumed copy writes its transcript.
+	if _, err := c.cli.call("owner_send", protocol.OwnerSendRequest{To: id, Body: "take a turn"}); err != nil {
+		t.Fatalf("owner_send: %v", err)
+	}
+	eventually(t, "new transcript exists", func() bool {
+		return ClaudeTranscriptPath(projectsDir, rec1.Session, repo) != ""
+	})
+
+	c.cli.mustCall("session_stop", map[string]string{"session_id": id})
+	eventually(t, "session offline after stop", func() bool {
+		a := c.agentOf(t, id)
+		return a != nil && !a.Online
+	})
+
+	var r2 sessionStartTestResult
+	mustJSON(t, c.cli.mustCall("session_resume", map[string]string{"session_id": id}), &r2)
+	eventually(t, "second resume started", func() bool {
+		mustJSON(t, c.cli.mustCall("session_start_get", map[string]string{"id": r2.ID}), &r2)
+		if r2.Status == "failed" {
+			t.Fatalf("second resume failed: %+v", r2)
+		}
+		return r2.Status == "started"
+	})
+	rec2 := readClaude(t, repo)
+	if got := argValue(rec2.Args, "--resume"); got != rec1.Session {
+		t.Fatalf("second resume targeted %q, want %q", got, rec1.Session)
+	}
+}
+
+// A background wake whose resumed copy reports a new session ID without
+// writing a transcript keeps the source native ID until the transcript exists,
+// so stopping and resuming again still targets the existing source transcript.
+func TestClaudeWakeWithoutTranscriptKeepsSourceIDAcrossStop(t *testing.T) {
+	t.Setenv("FAKE_CLAUDE_NEW_RESUME_ID", "1")
+	t.Setenv(envFakeClaudeNoResumeTranscript, "1")
+	r := newWakeRig(t, "done")
+	r.c.register(t, r.repo)
+	fakeClaudeTranscriptLine(r.c.sessions, r.repo, wakeNative, `{"type":"user","message":{"role":"user","content":"initial"}}`)
+	projectsDir := filepath.Join(filepath.Dir(r.c.sessions), "projects")
+	t.Cleanup(func() { killFakeClaude(t, r.repo) })
+
+	r.send(t, "wake without transcript")
+	eventually(t, "woken session online", func() bool {
+		a := r.c.agentOf(t, r.id)
+		return a != nil && a.Online
+	})
+	rec1 := readClaude(t, r.repo)
+	if rec1.Session == wakeNative {
+		t.Fatalf("fake did not assign a new session ID on wake: %+v", rec1)
+	}
+	if ClaudeTranscriptPath(projectsDir, rec1.Session, r.repo) != "" {
+		t.Fatalf("unexpected transcript for unwritten wake copy %s", rec1.Session)
+	}
+
+	r.c.cli.mustCall("session_stop", map[string]string{"session_id": r.id})
+	eventually(t, "woken session offline after stop", func() bool {
+		a := r.c.agentOf(t, r.id)
+		return a != nil && !a.Online
+	})
+
+	var res sessionStartTestResult
+	mustJSON(t, r.c.cli.mustCall("session_resume", map[string]string{"session_id": r.id}), &res)
+	eventually(t, "resume after wake stop started", func() bool {
+		mustJSON(t, r.c.cli.mustCall("session_start_get", map[string]string{"id": res.ID}), &res)
+		if res.Status == "failed" {
+			t.Fatalf("resume failed: %+v", res)
+		}
+		return res.Status == "started"
+	})
+	rec2 := readClaude(t, r.repo)
+	if got := argValue(rec2.Args, "--resume"); got != wakeNative {
+		t.Fatalf("resume after wake stop targeted %q, want %q", got, wakeNative)
+	}
+}
