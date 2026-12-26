@@ -1038,7 +1038,8 @@ func (d *Daemon) spawnWorkerIO(w *worker, bin string, args []string, env []strin
 	// signals the daemon's group or session may reach it: launchd, a terminal
 	// hangup, a service manager's group kill.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
+	// No terminal that a command gets inside the worker may stop it.
+	if err := startNoTerminalStop(cmd); err != nil {
 		logf.Close()
 		return fmt.Errorf("cannot run %s: %w", bin, err)
 	}
