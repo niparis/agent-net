@@ -64,6 +64,10 @@ func TestClaudeStartBindsByStartRefWithOtherSessionsInFolder(t *testing.T) {
 	if !ok || native != "sess-new" {
 		t.Fatalf("claimed result = (%q, %v), want (sess-new, true)", native, ok)
 	}
+	eventually(t, "claimed hello log line", func() bool {
+		gotLog := n.logs.String()
+		return strings.Contains(gotLog, "start_ref="+startRef) && strings.Contains(gotLog, "session=sess-new") && strings.Contains(gotLog, "outcome=claimed")
+	})
 	gotLog := n.logs.String()
 	if !strings.Contains(gotLog, "start_ref=start_unknown") || !strings.Contains(gotLog, "outcome=skipped") || !strings.Contains(gotLog, "reason=unknown_start") {
 		t.Errorf("log missing unknown_start skip line:\n%s", gotLog)
