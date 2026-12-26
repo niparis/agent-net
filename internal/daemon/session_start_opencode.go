@@ -250,27 +250,17 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 		if err != nil {
 			return protocol.StartedSession{}, err
 		}
+		if r.SessionID, err = d.registerOpenCodeSession(r); err != nil {
+			return protocol.StartedSession{}, err
+		}
 		plan := openCodeAttachPlan(bin, service.URL, r.NativeID, service.Password, r)
 		opened := d.viewPlan("opencode:"+r.NativeID, r.Project, false, plan)
 		r.Status = "started"
 		r.EnterPlan = &opened
 		d.recordStartedSession(r)
-		d.wg.Add(1)
-		go func(r protocol.StartedSession) {
-			defer d.wg.Done()
-			wait, cancel := context.WithTimeout(d.ctoCtx, d.workerSettings("").StartTimeout)
-			defer cancel()
-			id, err := d.awaitSessionID(wait, "opencode", r.NativeID)
-			if err != nil {
-				d.Logf("OpenCode resumed viewer opened; session registration is still pending")
-				return
-			}
-			r.SessionID = id
-			d.recordStartedSession(r)
-			// An OpenCode session that could not be opened under the old
-			// native ID is a new conversation: move the old work to it.
-			d.adoptResumedSession(wait, r.Resumes, r.SessionID)
-		}(r)
+		// An OpenCode session that could not be opened under the old
+		// native ID is a new conversation: move the old work to it.
+		d.adoptResumedSession(ctx, r.Resumes, r.SessionID)
 		return r, nil
 	}
 	d.recordStartedSession(r)
@@ -302,10 +292,7 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 			sendFirst()
 		}
 		if startErr == nil {
-			var err error
-			if r.SessionID, err = d.awaitSessionID(cctx, "opencode", r.NativeID); err != nil {
-				startErr = errors.New("the daemon did not register the OpenCode session")
-			}
+			r.SessionID, startErr = d.registerOpenCodeSession(r)
 		}
 		if startErr == nil {
 			d.noteRequestedModel("opencode", r.NativeID, r.Model)
@@ -325,6 +312,48 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 		d.finishStartedSession(r, notify)
 	}(r)
 	return r, nil
+}
+
+// registerOpenCodeSession inserts or reuses the session row for the native ID
+// returned by OpenCode and registers it with the gateway immediately. A later
+// plugin hello binds its connection to that row by native ID.
+func (d *Daemon) registerOpenCodeSession(r protocol.StartedSession) (string, error) {
+	repo, noProject := d.sessionRepo(r.Path, true)
+	title := d.pluginTitle(r.Project, r.Path)
+	k := key("opencode", r.NativeID)
+	d.mu.Lock()
+	ls := d.sessions[k]
+	if ls == nil {
+		ls = &localSession{
+			reportedMode: protocol.ModeUnknown,
+			info: protocol.SessionInfo{
+				Harness:   "opencode",
+				NativeID:  r.NativeID,
+				Cwd:       r.Path,
+				Name:      title,
+				Status:    "idle",
+				Delivery:  "plugin",
+				Repo:      repo,
+				NoProject: noProject,
+				Mode:      protocol.ModeUnknown,
+				Model:     protocol.CleanModel(r.Model),
+			},
+		}
+		d.sessions[k] = ls
+	}
+	if r.Model != "" {
+		ls.requestedModel = r.Model
+	}
+	d.mu.Unlock()
+	d.pushSession(ls)
+	sid := d.currentSessionID(ls)
+	if sid == "" {
+		if last := d.lastUpsertError(ls); last != "" {
+			return "", errors.New(last)
+		}
+		return "", errors.New("the daemon did not register the OpenCode session")
+	}
+	return sid, nil
 }
 
 // ensureOpenCodeUnattendedPermissions installs the allow-all rule on a session.

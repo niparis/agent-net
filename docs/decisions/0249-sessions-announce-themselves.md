@@ -1,7 +1,7 @@
 # 0249 - Sessions announce themselves; the daemon never searches
 
 Date: 2026-12-26
-Status: Accepted. Shared registration path, Antigravity (`agy`) and Codex are moved. Other harnesses follow in later slices.
+Status: Accepted. Shared registration path, Antigravity (`agy`), Codex, and OpenCode are moved. Other harnesses follow in later slices.
 
 ## Problem
 
@@ -16,7 +16,8 @@ When agent-net started an Antigravity session, the daemon tried to discover the 
 - **Accurate timeout errors.** The misleading folder-trust hint is removed from the agy start timeout. The error states whether MCP connected without a conversation ID or never registered at all.
 - **Codex moved.** Codex does not give its MCP process the thread ID at start. It gives it only on `tools/call`. The answer of `thread/start` or `thread/resume` names the thread, so the daemon registers that thread and no longer waits for a listing to find it, for owner and role sessions and for the CTO. The thread's config puts `AGENT_NET_START_ID` in the environment of its `agent-net mcp --codex`, which matches the first hello to the start. A start does not depend on that hello: a resume of a loaded thread starts no new MCP process, and the owner may have no agent-net server in Codex's config. Workers already took the ID from the answer of their private app server and run no agent-net MCP server.
 - **The Codex listing stays.** The daemon still lists the shared app server's threads. That is how a Codex window the owner opens by hand becomes a session, and how status is read. No start or resume waits for it.
-- **Other harnesses follow later.** Claude, OpenCode, and Pi start discovery stay unchanged until their own slices.
+- **OpenCode moved.** OpenCode runs on a shared `opencode serve` and uses the TypeScript plugin, not `agent-net mcp`. On real OpenCode v2.6.7, one MCP server runs per project directory (not per session) and `POST /api/session` accepts no `env` field (`additionalProperties: false`). Both `POST /api/session` (start) and `GET /api/session/{id}` (resume) already return the exact session ID. The daemon registers the session row directly from that API answer and deletes the `awaitSessionID` waits in `session_start_opencode.go`. The plugin's `hello` binds to that row by native ID as before. No metadata, `PATCH`, or plugin change is needed. The plugin's `discover()` listing (`ctx.session.list`) stays only for sessions the owner opens by hand, plugin reloads, and service or daemon restarts. Workers run on a private `opencode serve` and read `AGENT_NET_WORKER_SESSION_FILE` with no listing.
+- **Other harnesses follow later.** Claude and Pi start discovery stay unchanged until their own slices.
 
 ## Gap
 
