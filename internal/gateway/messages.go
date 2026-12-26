@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
-	"sync"
 
 	dbmessages "github.com/niparis/agent-net/internal/db/messages"
 	dbsessions "github.com/niparis/agent-net/internal/db/sessions"
@@ -237,49 +236,12 @@ func (s *Store) logStep(event, id string, extra ...any) {
 	s.logf(event, append(kv, extra...)...)
 }
 
-var pendingEmptyKeys = []string{
-	"messages",
-	"sessions.node_id",
-	"sessions.online",
-	"sessions.harness",
-	"sessions.native_id",
-	"sessions.worker_stopped_at",
-}
-
-type pendingEmptyKey struct {
-	nodeID            string
-	includeDispatched bool
-}
-
-// pendingEmptyCache remembers (nodeID, includeDispatched) queries that returned
-// zero undelivered messages while their stamps and start holds are unchanged.
-type pendingEmptyCache struct {
-	mu           sync.Mutex
-	stamp        uint64
-	holdsVersion uint64
-	empty        map[pendingEmptyKey]bool
-}
-
 // Pending returns undelivered messages for the node's online sessions, oldest first.
+// Obsolete notices are retired on the minute tick and at start-up so Pending
+// stays off the writer and off the delivery tables on every report.
 func (s *Store) Pending(nodeID string, includeDispatched bool) ([]protocol.Message, error) {
-	if err := s.retireObsoleteNotices(); err != nil {
-		return nil, err
-	}
 	if _, err := s.ExpireSessionAgentStarts(); err != nil {
 		return nil, err
-	}
-	var stamp, holdsVer uint64
-	pkey := pendingEmptyKey{nodeID: nodeID, includeDispatched: includeDispatched}
-	if s.connector != nil {
-		stamp = s.readStamp(pendingEmptyKeys)
-		holdsVer = s.sessions().HoldsVersion()
-		c := &s.pendingEmpty
-		c.mu.Lock()
-		hit := c.stamp == stamp && c.holdsVersion == holdsVer && c.empty[pkey]
-		c.mu.Unlock()
-		if hit {
-			return nil, nil
-		}
 	}
 	held, args := s.heldSQL("r")
 	out, err := dbmessages.Pending(s.db, nodeID, includeDispatched, held, args, s.now().UnixNano())
@@ -296,17 +258,6 @@ func (s *Store) Pending(nodeID string, includeDispatched bool) ([]protocol.Messa
 			continue
 		}
 		filtered = append(filtered, m)
-	}
-	if s.connector != nil && len(filtered) == 0 && s.readStamp(pendingEmptyKeys) == stamp && s.sessions().HoldsVersion() == holdsVer {
-		c := &s.pendingEmpty
-		c.mu.Lock()
-		if c.stamp != stamp || c.holdsVersion != holdsVer || c.empty == nil {
-			c.stamp = stamp
-			c.holdsVersion = holdsVer
-			c.empty = map[pendingEmptyKey]bool{}
-		}
-		c.empty[pkey] = true
-		c.mu.Unlock()
 	}
 	return filtered, nil
 }
