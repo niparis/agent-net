@@ -173,6 +173,31 @@ func (d *Daemon) moveToBackground(ctx context.Context, a protocol.AgentView, soc
 // claudeResumeSpec is the owner resume. The wake fallback uses the same spec,
 // so a wake and session_change resume open the same way. model is the model
 // the spec names, empty when Claude keeps its own choice.
+// claudeResumeTarget returns nativeID when its transcript exists, or else the
+// source native ID last resumed for key if that transcript exists.
+func (d *Daemon) claudeResumeTarget(key, nativeID, cwd string) string {
+	if nativeID == "" || claudeTranscriptExists(d.claudeProjectsDir(), nativeID, cwd) {
+		return nativeID
+	}
+	if src := d.st.claudeResumeSource(key); src != "" && claudeTranscriptExists(d.claudeProjectsDir(), src, cwd) {
+		return src
+	}
+	return nativeID
+}
+
+// noteClaudeResumeResult remembers resume as the fallback source for key when
+// Claude assigned a new session ID whose transcript does not exist on disk yet.
+func (d *Daemon) noteClaudeResumeResult(key, resume, live, cwd string) {
+	if key == "" || resume == "" {
+		return
+	}
+	if live == "" || live == resume || claudeTranscriptExists(d.claudeProjectsDir(), live, cwd) {
+		d.st.forgetClaudeResumeSource(key)
+		return
+	}
+	d.st.rememberClaudeResumeSource(key, resume)
+}
+
 func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, model string) {
 	role := a.Type == "merger" || a.Harness == "cto" || (a.SessionID != "" && a.SessionID == d.ctoSessionID())
 	// Claude Code resumes a conversation on its own default model unless told
@@ -181,7 +206,9 @@ func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, 
 	if role {
 		model = firstNonEmpty(a.RequestedModel, a.Model)
 	}
-	spec = d.claudeStartSpec(claudeStartInput{Resume: a.NativeID, Model: model, Settings: claudeSettingsWithMCPAnswers("", a.Cwd), Yolo: d.yoloOn("claude", a.NativeID)})
+	resume := d.claudeResumeTarget(a.SessionID, a.NativeID, a.Cwd)
+	yolo := d.yoloOn("claude", resume) || d.yoloOn("claude", a.NativeID)
+	spec = d.claudeStartSpec(claudeStartInput{Resume: resume, Model: model, Settings: claudeSettingsWithMCPAnswers("", a.Cwd), Yolo: yolo})
 	return spec, model
 }
 
@@ -401,14 +428,16 @@ func (d *Daemon) launchOwnerClaude(r protocol.StartedSession, bin string, spec c
 		d.claudeStartMu.Lock()
 		sf, err := d.startBackground(cctx, bin, r.Path, spec, "", nil, nil)
 		if err == nil && r.Resumes != "" && sf.SessionID != "" {
+			d.noteClaudeResumeResult(r.Resumes, resume, sf.SessionID, r.Path)
 			// The skip belongs to the conversation, also when Claude gives
 			// the resumed one a new native ID.
+			d.moveYolo("claude", r.NativeID, sf.SessionID)
 			d.moveYolo("claude", resume, sf.SessionID)
 		}
 		if err == nil && r.Resumes == "" && r.Yolo && sf.SessionID != "" {
 			d.rememberYolo("claude", sf.SessionID)
 		}
-		if err == nil && r.Resumes != "" && sf.SessionID != "" && sf.SessionID != resume {
+		if err == nil && r.Resumes != "" && sf.SessionID != "" && sf.SessionID != r.NativeID {
 			// Claude gives a resumed background conversation a new native ID.
 			// Keep the gateway record, and with it every worker, change and
 			// message that belongs to the session. Discovery takes this lock,
@@ -620,8 +649,10 @@ func (d *Daemon) wakeClaude(ctx context.Context, id, token string, autonomy bool
 	if err != nil {
 		return err
 	}
+	d.noteClaudeResumeResult(id, spec.Resume, sf.SessionID, launchDir)
 	// A Claude copy gets a new native ID; its permission-skip record follows.
 	d.moveYolo("claude", a.NativeID, sf.SessionID)
+	d.moveYolo("claude", spec.Resume, sf.SessionID)
 	if sf.SessionID != a.NativeID {
 		if token == "" {
 			return errors.New("resumed Claude copy has no wake token")

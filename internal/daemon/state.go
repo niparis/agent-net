@@ -160,6 +160,7 @@ CREATE TABLE IF NOT EXISTS session_activity (harness TEXT NOT NULL, native_id TE
 CREATE TABLE IF NOT EXISTS session_announced (harness TEXT NOT NULL, native_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
 CREATE TABLE IF NOT EXISTS charter_sent (session_id TEXT PRIMARY KEY, hash TEXT NOT NULL, notes_hash TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS session_owner_stopped (harness TEXT NOT NULL, native_id TEXT NOT NULL, at_ms INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
+CREATE TABLE IF NOT EXISTS claude_resume_sources (session_key TEXT PRIMARY KEY, source_native TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cleanup_sessions (marker TEXT PRIMARY KEY, session_id TEXT NOT NULL, ended_at INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS cleanup_sessions_session ON cleanup_sessions(session_id);
 CREATE TABLE IF NOT EXISTS cleanup_worktrees (
@@ -642,4 +643,29 @@ func dropWorkerQueue(db *sql.DB) error {
 			'reason','agent-net was upgraded while this start waited in the queue. Start it again'), 1, unixepoch() FROM worker_queue;
 		DROP TABLE worker_queue`, outcomeNotStarted)
 	return err
+}
+
+func (s *state) claudeResumeSource(key string) string {
+	if s == nil || s.db == nil || key == "" {
+		return ""
+	}
+	var src string
+	if s.db.QueryRow(`SELECT source_native FROM claude_resume_sources WHERE session_key=?`, key).Scan(&src) != nil {
+		return ""
+	}
+	return src
+}
+
+func (s *state) rememberClaudeResumeSource(key, source string) {
+	if s == nil || s.db == nil || key == "" || source == "" {
+		return
+	}
+	_, _ = s.db.Exec(`INSERT INTO claude_resume_sources(session_key,source_native) VALUES(?,?) ON CONFLICT(session_key) DO UPDATE SET source_native=excluded.source_native`, key, source)
+}
+
+func (s *state) forgetClaudeResumeSource(key string) {
+	if s == nil || s.db == nil || key == "" {
+		return
+	}
+	_, _ = s.db.Exec(`DELETE FROM claude_resume_sources WHERE session_key=?`, key)
 }
