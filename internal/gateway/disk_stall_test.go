@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -49,6 +50,10 @@ func TestGatewayAnswersDuringDiskStall(t *testing.T) {
 	if _, err := g.handle(ctx, nc, "session.upsert", upsertRaw); err != nil {
 		t.Fatal(err)
 	}
+	// Let background hooks triggered by the initial session.upsert finish
+	// before warming the read caches and installing the stall observer.
+	g.bgWG.Wait()
+	g.delivery().DispatchStepTasks(ctx)
 
 	// Warm caller-facing reads.
 	agentsRaw, _ := json.Marshal(protocol.QueryAgents{})
@@ -89,8 +94,13 @@ func TestGatewayAnswersDuringDiskStall(t *testing.T) {
 	t.Cleanup(releaseAll)
 
 	var sqlCalls atomic.Int64
+	var seenMu sync.Mutex
+	var seenQueries []string
 	g.store.connector.SetObserver(func(st sqlitecache.Statement) {
 		sqlCalls.Add(1)
+		seenMu.Lock()
+		seenQueries = append(seenQueries, st.Query)
+		seenMu.Unlock()
 		timer := time.NewTimer(10 * time.Second)
 		defer timer.Stop()
 		select {
@@ -147,7 +157,10 @@ func TestGatewayAnswersDuringDiskStall(t *testing.T) {
 	}
 
 	if n := sqlCalls.Load(); n != 0 {
-		t.Errorf("expected 0 SQLite calls from caller-facing answers during stall, got %d", n)
+		seenMu.Lock()
+		qs := append([]string(nil), seenQueries...)
+		seenMu.Unlock()
+		t.Errorf("expected 0 SQLite calls from caller-facing answers during stall, got %d: %q", n, qs)
 	}
 
 	// Once the disk recovers, the write-behind updates must reach SQLite.
