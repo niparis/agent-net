@@ -193,6 +193,51 @@ func TestSessionStartAgyOpensInProjectAndFindsSession(t *testing.T) {
 	}
 }
 
+func TestAgyStartReportsModelOnSession(t *testing.T) {
+	_, log := fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+
+	var r sessionStartTestResult
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{
+		"project": "shop",
+		"harness": "agy",
+		"model":   "gemini-helium-high",
+	}), &r)
+	requireHerdrOpened(t, log, "shop", bins["agy"])
+
+	cmd := fakeInteractiveAgy(t, repo, []string{AgyStartEnv + "=" + r.ID})
+	a := n.d.adapters["agy"].(*agyAdapter)
+	agyHookFrom(t, n, cmd.Process.Pid, repo, "conv-model", "SessionStart", r.ID)
+	eventually(t, "the started agy session is discovered", func() bool {
+		a.refresh()
+		return a.has("conv-model", cmd.Process.Pid)
+	})
+	eventually(t, "the agy start finishes", func() bool {
+		mustJSON(t, n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		if r.Status == "failed" {
+			t.Fatalf("start: %+v", r)
+		}
+		return r.Status == "started" && r.SessionID != ""
+	})
+	n.d.bg.Wait()
+	// Subsequent refresh where agy reports Model="" must keep the model.
+	a.refresh()
+	agent := n.agentOf(t, r.SessionID)
+	if agent == nil || agent.Model != "gemini-helium-high" || agent.RequestedModel != "gemini-helium-high" {
+		t.Fatalf("registered agy session after refresh = %+v, want model=gemini-helium-high requested_model=gemini-helium-high", agent)
+	}
+	if drift := protocol.ModelDrift(agent.RequestedModel, agent.Model); drift != "" {
+		t.Fatalf("unexpected model drift: %q", drift)
+	}
+}
+
 // agy creates its conversation only with a first prompt. A start with no first
 // message still passes one, written and marked by agent-net, so the session
 // comes online with nobody typing in the pane. trust_folder adds agy's one-run

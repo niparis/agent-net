@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -202,4 +203,51 @@ func TestClaudeStartRefIsolationAndWrongFolder(t *testing.T) {
 	if outcome, _ := n.d.noteClaudeMCPStart("start_cto", "sess-b", repo, os.Getpid(), true); outcome != claudeClaimClaimed {
 		t.Fatalf("cto claim = %v, want claimed", outcome)
 	}
+}
+
+func TestClaudeStartReportsModelOnSession(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	c := startClaudeNode(t, g, shortSet)
+	repo := newRepo(t, "shop")
+	c.register(t, repo)
+	trustClaudeFolder(t, repo)
+	t.Setenv("AGENT_NET_CLAUDE_SESSIONS_DIR", c.sessions)
+
+	var r sessionStartTestResult
+	mustJSON(t, c.cli.mustCall("session_start", map[string]any{
+		"project": "shop",
+		"harness": "claude",
+		"model":   "claude-haiku-5-5",
+	}), &r)
+	t.Cleanup(func() {
+		raw, _ := os.ReadFile(filepath.Join(repo, "fake-claude.json"))
+		var rec fakeClaudeRecord
+		if json.Unmarshal(raw, &rec) == nil && rec.Pgid > 1 {
+			syscall.Kill(-rec.Pgid, syscall.SIGKILL)
+		}
+	})
+	eventually(t, "claude start completes", func() bool {
+		mustJSON(t, c.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		if r.Status == "failed" {
+			t.Fatalf("start failed: %+v", r)
+		}
+		return r.Status == "started" && r.SessionID != ""
+	})
+	c.d.bg.Wait()
+	a := c.agentOf(t, r.SessionID)
+	if a == nil || a.Model != "claude-haiku-5-5" || a.RequestedModel != "claude-haiku-5-5" {
+		t.Fatalf("registered Claude session = %+v, want model=claude-haiku-5-5 requested_model=claude-haiku-5-5", a)
+	}
+	if drift := protocol.ModelDrift(a.RequestedModel, a.Model); drift != "" {
+		t.Fatalf("unexpected model drift: %q", drift)
+	}
+	// A harness-reported model replaces the fallback and keeps RequestedModel for drift.
+	c.d.SetSessions("claude", []protocol.SessionInfo{{
+		Harness: "claude", NativeID: r.NativeID, PID: os.Getpid(), Cwd: repo, Status: "idle",
+		Model: "claude-fable-5-2",
+	}})
+	eventually(t, "reported model wins", func() bool {
+		cur := c.agentOf(t, r.SessionID)
+		return cur != nil && cur.Model == "claude-fable-5-2" && cur.RequestedModel == "claude-haiku-5-5"
+	})
 }

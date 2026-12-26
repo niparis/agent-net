@@ -1528,6 +1528,9 @@ func (d *Daemon) infoLocked(ls *localSession) protocol.SessionInfo {
 	info.TurnError, info.TurnErrorAt = ls.turnError, ls.turnErrorAt
 	if ls.requestedModel != "" {
 		info.RequestedModel = ls.requestedModel
+		if info.Model == "" {
+			info.Model = protocol.CleanModel(ls.requestedModel)
+		}
 	}
 	if !ls.harnessActivity.IsZero() {
 		info.HarnessActivity = ls.harnessActivity.Unix()
