@@ -455,7 +455,8 @@ func (d *Daemon) noteWorkerUsage(w *worker, st workerStats) (grew bool) {
 }
 
 // keepWorkerActive restarts the idle clock of a worker that is working, and
-// updates last_active in daemon.db without rewriting the full worker row.
+// updates last_active in daemon.db without rewriting the full worker row when
+// it already exists.
 func (d *Daemon) keepWorkerActive(w *worker, now time.Time) {
 	d.wmu.Lock()
 	w.lastActive = now
@@ -469,16 +470,33 @@ func (d *Daemon) keepWorkerActive(w *worker, now time.Time) {
 }
 
 // prepareWorkerTouchLocked queues a last_active-only update for w on
-// workerWrites. The caller holds d.wmu, releases it and runs the result.
+// workerWrites, falling back to a full save when w has no row yet. The caller
+// holds d.wmu, releases it and runs the result.
 func (d *Daemon) prepareWorkerTouchLocked(w *worker) (write func()) {
 	w.savedAt = time.Now()
 	if w.pid == 0 || w.stopping {
 		return func() {} // still starting, or its final record is being saved
 	}
-	id, at := w.id, w.lastActive
+	row := d.rowLocked(w, "")
 	return d.workerWrites.next(func() {
-		if err := d.st.touchWorkerActive(id, at); err != nil {
-			d.Logf("worker %s: touch: %v", id, err)
+		n, err := d.st.touchWorkerActive(row.ID, row.LastActive)
+		if err != nil {
+			d.Logf("worker %s: touch: %v", row.ID, err)
+			return
+		}
+		if n > 0 {
+			return
+		}
+		exists, err := d.st.workerExists(row.ID)
+		if err != nil {
+			d.Logf("worker %s: touch check: %v", row.ID, err)
+			return
+		}
+		if exists {
+			return
+		}
+		if err := d.st.saveWorker(row); err != nil {
+			d.Logf("worker %s: save: %v", row.ID, err)
 		}
 	})
 }

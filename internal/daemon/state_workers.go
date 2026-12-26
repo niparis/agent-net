@@ -125,11 +125,25 @@ func (s *state) saveWorker(w workerRow) error {
 
 // touchWorkerActive updates only last_active for a running worker row, so
 // periodic activity ticks do not rewrite the full row (including task_full
-// and run_evidence) or touch cleanup_worktrees.
-func (s *state) touchWorkerActive(id string, at time.Time) error {
-	_, err := s.db.Exec(`UPDATE workers SET last_active=? WHERE id=? AND ended_reason='' AND last_active<?`,
+// and run_evidence) or touch cleanup_worktrees. It returns the number of rows
+// updated.
+func (s *state) touchWorkerActive(id string, at time.Time) (int64, error) {
+	res, err := s.db.Exec(`UPDATE workers SET last_active=? WHERE id=? AND ended_reason='' AND last_active<?`,
 		at.UnixNano(), id, at.UnixNano())
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// workerExists reports whether the workers table has a row for id.
+func (s *state) workerExists(id string) (bool, error) {
+	var one int
+	err := s.db.QueryRow(`SELECT 1 FROM workers WHERE id=?`, id).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (s *state) cleanupWorktrees(project string) ([]cleanupWorktree, error) {
