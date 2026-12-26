@@ -39,6 +39,12 @@ func TestOSSandboxBwrapWriteFence(t *testing.T) {
 	checkWriteFence(t)
 }
 
+// No command of a worker under bubblewrap can be stopped by a terminal.
+func TestOSSandboxBwrapNoTerminalStop(t *testing.T) {
+	requireBwrap(t)
+	checkWrappedNoTerminalStop(t)
+}
+
 // groupMembers lists the processes in a process group, as the daemon sees
 // them.
 func groupMembers(pgid int) []int {

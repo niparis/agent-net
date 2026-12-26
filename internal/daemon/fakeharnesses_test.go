@@ -126,6 +126,8 @@ func fakeReadsHang() bool {
 // whether it did, in which case the test binary must stop.
 func runFakeHarness() bool {
 	switch {
+	case os.Getenv(envFakeTTY) != "":
+		fakeTTY()
 	case os.Getenv(envFakeTestRun) != "":
 		fakeTestRun()
 	case os.Getenv(envFakeSocketProbe) != "":
