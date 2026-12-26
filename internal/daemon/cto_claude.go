@@ -398,12 +398,18 @@ func (d *Daemon) newClaudeCTOJob(ctx context.Context, resume, model string) (cla
 		}
 		return sf, err
 	}
+	if resume != "" {
+		resume = d.claudeResumeTarget("cto:claude", resume, dir)
+	}
 	sf, err := start(resume)
 	restarted := false
 	var failure *claudeJobFailure
 	if resume != "" && errors.As(err, &failure) && failure.recoverable {
 		sf, err = start("")
 		restarted = err == nil
+	}
+	if err == nil && resume != "" && !restarted {
+		d.noteClaudeResumeResult("cto:claude", resume, sf.SessionID, dir)
 	}
 	if err != nil {
 		if errors.As(err, &failure) || errors.Is(err, errClaudeCTOGone) || strings.Contains(err.Error(), "does not trust") {

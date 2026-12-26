@@ -82,10 +82,14 @@ const (
 	envFakeClaudeSockets  = "FAKE_CLAUDE_SOCKETS"  // the folder of the inbox sockets
 	// envFakeClaudeStatus is the status the session file starts with, "idle"
 	// when empty. A test of a turn already running sets "busy".
-	envFakeClaudeStatus = "FAKE_CLAUDE_STATUS"
-	envFakeStopIgnored  = "FAKE_CLAUDE_STOP_IGNORED" // `claude stop` does nothing
-	envFakeIgnoreTerm   = "FAKE_IGNORE_TERM"
-	envFakeStartFails   = "FAKE_START_FAILS" // the fake exits at once
+	// envFakeClaudeNoResumeTranscript skips writing a synthetic placeholder
+	// line to the resumed session's transcript on launch, matching real Claude
+	// Code when a forked resume has not yet had its first turn.
+	envFakeClaudeNoResumeTranscript = "FAKE_CLAUDE_NO_RESUME_TRANSCRIPT"
+	envFakeClaudeStatus             = "FAKE_CLAUDE_STATUS"
+	envFakeStopIgnored              = "FAKE_CLAUDE_STOP_IGNORED" // `claude stop` does nothing
+	envFakeIgnoreTerm               = "FAKE_IGNORE_TERM"
+	envFakeStartFails               = "FAKE_START_FAILS" // the fake exits at once
 	// envFakeResumeSettleGate makes a resume write its session file first
 	// under a fresh conversation ID, and switch to the resumed one only when
 	// this file exists.
@@ -733,7 +737,7 @@ func fakeClaudeSession() {
 	}
 	go mcp.Wait()
 	writeRecord(in.Cwd, "fake-claude.json", rec)
-	if argValue(in.Args, "--resume") != "" {
+	if argValue(in.Args, "--resume") != "" && os.Getenv(envFakeClaudeNoResumeTranscript) == "" {
 		// A worker is stopped right after its hand-back, before its turn ends.
 		// Claude Code (2.1.318) closes that turn when the session is resumed:
 		// it writes this placeholder to the transcript, seen on a real worker.

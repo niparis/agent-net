@@ -154,6 +154,10 @@ func (d *Daemon) startClaude(ctx context.Context, w *worker, resume string) erro
 	launchSettings := claudeSettingsWithMCPAnswers(string(settings), w.path)
 	// No flag that turns permission checks off (decision 0002, W6). The first
 	// prompt is not an argument: the task arrives as a normal message.
+	prevNative := resume
+	if resume != "" {
+		resume = d.claudeResumeTarget(w.id, resume, w.path)
+	}
 	spec := claudeBackground{Name: claudeWorkerName(w), Settings: launchSettings, Resume: resume, StartRef: startRef}
 	// The agent-net MCP server of the worker is this daemon's own binary, so the
 	// tools it offers (agent_handback) are those of this version. --mcp-config
@@ -196,12 +200,15 @@ func (d *Daemon) startClaude(ctx context.Context, w *worker, resume string) erro
 	if sf.PID > 1 {
 		d.attachWorkerProcess(w, sf.PID)
 	}
-	if resume != "" && sf.SessionID != resume {
-		d.wmu.Lock()
-		w.nativeID = sf.SessionID
-		save := d.prepareWorkerSaveLocked(w)
-		d.wmu.Unlock()
-		save()
+	if resume != "" {
+		d.noteClaudeResumeResult(w.id, resume, sf.SessionID, w.path)
+		if sf.SessionID != prevNative {
+			d.wmu.Lock()
+			w.nativeID = sf.SessionID
+			save := d.prepareWorkerSaveLocked(w)
+			d.wmu.Unlock()
+			save()
+		}
 	}
 	if err := d.bindWorkerNative(w, sf.SessionID); err != nil {
 		return err
@@ -528,6 +535,17 @@ func ClaudeTranscriptPath(projectsDir, session, cwd string) string {
 		return matches[0]
 	}
 	return ""
+}
+
+// claudeTranscriptExists reports whether a non-empty transcript file exists
+// for session in projectsDir.
+func claudeTranscriptExists(projectsDir, session, cwd string) bool {
+	p := ClaudeTranscriptPath(projectsDir, session, cwd)
+	if p == "" {
+		return false
+	}
+	fi, err := os.Stat(p)
+	return err == nil && fi.Size() > 0
 }
 
 // claudeWorkerLastAssistant returns the text of the newest assistant message
