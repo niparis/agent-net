@@ -143,6 +143,7 @@ func (s *Store) sessions() *sessions.Store {
 			EnqueueHeartbeat: func(_ string, id string, lastSeen, lastActive, harnessActivity int64) {
 				s.enqueueWB(false, id, lastSeen, lastActive, harnessActivity)
 			},
+			PendingHeartbeat: s.pendingHeartbeat,
 		})
 	})
 	return s.sessionsStore

@@ -88,6 +88,7 @@ func (s *Store) flushWriteBehind() {
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
+		s.logf("writebehind.flush_failed", "err", err)
 		return
 	}
 	defer tx.Rollback()
@@ -98,10 +99,12 @@ func (s *Store) flushWriteBehind() {
 			_, err = dbsessions.TouchSessionHeartbeat(tx, k.id, hb.lastSeen, hb.lastActive, hb.harnessActivity)
 		}
 		if err != nil {
+			s.logf("writebehind.flush_failed", "err", err)
 			return
 		}
 	}
-	if tx.Commit() != nil {
+	if err := tx.Commit(); err != nil {
+		s.logf("writebehind.flush_failed", "err", err)
 		return
 	}
 	s.wb.mu.Lock()
@@ -126,6 +129,13 @@ func (s *Store) applyHeartbeatOverlay(agents []protocol.AgentView, nodes []proto
 		}
 	}
 	s.wb.mu.Unlock()
+}
+
+func (s *Store) pendingHeartbeat(id string) (lastSeen, lastActive, harnessActivity int64) {
+	s.wb.mu.Lock()
+	hb := s.wb.pending[wbKey{id: id}]
+	s.wb.mu.Unlock()
+	return hb.lastSeen, hb.lastActive, hb.harnessActivity
 }
 
 func (s *Store) nodeSeenOverlay(id string) int64 {
