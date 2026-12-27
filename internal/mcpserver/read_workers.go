@@ -101,7 +101,7 @@ func roFindWorkers(ctx context.Context, call Caller, in roWorkersFindIn) (roWork
 	if err != nil {
 		return roWorkersFindOut{}, err
 	}
-	agents, err := roAgentList(ctx, call)
+	agents, err := roWorkerAgentList(ctx, call, full)
 	if err != nil {
 		return roWorkersFindOut{}, err
 	}
@@ -186,6 +186,21 @@ func roFindWorkers(ctx context.Context, call Caller, in roWorkersFindIn) (roWork
 			pending.Unread + "), so this list may miss some.")
 	}
 	return out, nil
+}
+
+func roWorkerAgentList(ctx context.Context, call Caller, full bool) ([]protocol.AgentView, error) {
+	if full {
+		return roAgentList(ctx, call)
+	}
+	raw, err := call(ctx, "list", protocol.QueryAgents{WorkerRead: true})
+	if err != nil {
+		return nil, err
+	}
+	var result protocol.AgentsResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return result.Agents, nil
 }
 
 // roPendingStarts reads the starts that have no worker yet.

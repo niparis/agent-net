@@ -743,6 +743,8 @@ type (
 		WantETag bool   `json:"want_etag,omitempty"`
 		// Lite leaves out fields no list screen shows. The TUI sets it.
 		Lite bool `json:"lite,omitempty"`
+		// WorkerRead requests the fields needed by the concise worker list.
+		WorkerRead bool `json:"worker_read,omitempty"`
 	}
 	// QueryNodes asks for NodesInfo. IfVersion is the nodes topic version the
 	// caller already holds; an unchanged topic answers NotModified. IfETag and

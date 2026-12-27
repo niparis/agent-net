@@ -1968,6 +1968,9 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if p.Lite {
 			liteAgentViews(agents)
 		}
+		if p.WorkerRead {
+			workerReadAgentViews(agents)
+		}
 		res := protocol.AgentsResult{Agents: agents}
 		if wantETag {
 			res.ETag = etagOf(agents)

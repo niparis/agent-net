@@ -6,6 +6,22 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
+// workerReadAgentViews keeps only fields used by the concise worker read.
+// Project before sending over the link, where large assessments and charters
+// would otherwise arrive before the daemon can filter and page the rows.
+func workerReadAgentViews(agents []protocol.AgentView) {
+	for i, a := range agents {
+		v := protocol.AgentView{SessionID: a.SessionID, NodeID: a.NodeID, Hostname: a.Hostname,
+			Harness: a.Harness, Model: a.Model, Online: a.Online}
+		v.Profile.Name = a.Profile.Name
+		if w := a.Worker; w != nil {
+			v.Worker = &protocol.WorkerInfo{Owner: w.Owner, Project: w.Project, StartedAt: w.StartedAt,
+				Task: w.Task, Title: w.Title, DifficultyAsked: w.DifficultyAsked, DifficultyUsed: w.DifficultyUsed}
+		}
+		agents[i] = v
+	}
+}
+
 // liteAgentViews removes what no TUI list screen shows. The owner's TUI asks
 // for it on every refresh; the full rows stay for every other reader. The
 // fields left out are read again by opening the session or its card, which
