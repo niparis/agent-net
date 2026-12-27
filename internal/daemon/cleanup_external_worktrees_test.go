@@ -393,3 +393,28 @@ func TestExternalWorktreeCleanupRewrittenHistory(t *testing.T) {
 		})
 	}
 }
+
+func TestExternalWorktreeCleanupRemoteTrackingBranch(t *testing.T) {
+	now := time.Now()
+	repo, _ := newRepoWithOrigin(t, "project")
+	w, logs := startExternalCleanupNode(t, now, repo)
+	root := t.TempDir()
+	wave := addExternalWorktree(t, repo, root, "wave", "--detach")
+	cleanupCommit(t, wave, "wave.txt", "trial")
+	gitIn(t, wave, "push", "origin", "HEAD:refs/heads/merge-check/x")
+	unpushed := addExternalWorktree(t, repo, root, "unpushed", "--detach")
+	gitIn(t, unpushed, "reset", "--hard", "origin/merge-check/x")
+	cleanupCommit(t, unpushed, "extra.txt", "not pushed")
+	for _, path := range []string{wave, unpushed} {
+		ageWorktree(t, path, now.Add(-orphanAgentNetTmpAge-time.Hour))
+	}
+	if err := w.d.cleanupProjectWorktrees(context.Background(), repo, "", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(wave); !os.IsNotExist(err) {
+		t.Errorf("remote-tracked worktree remains: %v\n%s", err, logs.String())
+	}
+	if _, err := os.Stat(unpushed); err != nil {
+		t.Errorf("worktree with unpushed commit removed: %v\n%s", err, logs.String())
+	}
+}

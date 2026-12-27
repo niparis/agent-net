@@ -1396,7 +1396,7 @@ does not use it.
 
 Worker cleanup removes only clean managed worktrees after the worker has ended. It keeps the worker branch and every committed change, regardless of delivery state. It keeps a folder with tracked changes or non-ignored untracked files. Ignored files are removed with the folder. It also keeps folders used by running workers, live sessions, processes whose working directory is inside the folder, queued branches, starts in progress, owner worktrees and branches checked out elsewhere. If git cannot prove the folder clean, such as with a broken index, cleanup leaves it in place. Cleanup logs the bytes removed.
 
-Project worktree cleanup also requires evidence that committed work reached the origin default branch. It accepts an ancestor, or patch-equivalent commits when the worktree has no unmerged merge commits. For a rewritten merge it also accepts an identical complete tree among the most recent 200 origin commits since the merge base. Git errors or missing evidence keep the worktree. The clean, idle and in-use checks still apply.
+Project worktree cleanup also requires evidence that committed work has a remote copy or reached the origin default branch. It accepts a head contained in any remote-tracking branch, or patch-equivalent commits on the default branch when the worktree has no unmerged merge commits. For a rewritten merge it also accepts an identical complete tree among the most recent 200 origin commits since the merge base. Git errors or missing evidence keep the worktree. The clean, idle and in-use checks still apply.
 
 ### Shared MCP server owner actions
 

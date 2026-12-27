@@ -322,7 +322,7 @@ func (d *Daemon) cleanupOpenPaths() ([]string, error) {
 
 // cleanupProjectWorktrees removes idle, clean, unlocked linked worktrees
 // outside daemon/worktrees whose branch or detached HEAD is merged into the
-// repo's default branch on origin, and prunes stale entries.
+// a remote-tracking branch or landed on origin's default branch, and prunes stale entries.
 // When any check is unsure or fails, the worktree is kept.
 func (d *Daemon) cleanupProjectWorktrees(ctx context.Context, projectPath, configuredDefault string, now time.Time) error {
 	if ctx.Err() != nil {
@@ -376,9 +376,6 @@ func (d *Daemon) cleanupProjectWorktrees(ctx context.Context, projectPath, confi
 			continue
 		}
 		if d.isOwnerWorktree(wt.path) || d.inMergersDir(wt.path) {
-			continue
-		}
-		if defaultRef == "" {
 			continue
 		}
 		if d.liveWorktree(orphanRecord{path: wt.path}) {
@@ -466,11 +463,18 @@ func (d *Daemon) cleanupProjectWorktrees(ctx context.Context, projectPath, confi
 	return nil
 }
 
-// cleanupProjectWorktreeLanded proves that a worktree's committed content
-// reached the origin branch, including rewritten commits and merge trees.
+// cleanupProjectWorktreeLanded checks for a remote copy or evidence that
+// committed content reached the origin branch after a rewrite.
 func cleanupProjectWorktreeLanded(ctx context.Context, dir, head, ref string) bool {
-	if _, err := gitOut(ctx, dir, "merge-base", "--is-ancestor", head, ref); err == nil {
+	remote, err := gitOut(ctx, dir, "for-each-ref", "--format=%(refname)", "--contains", head, "refs/remotes/")
+	if err != nil {
+		return false
+	}
+	if remote != "" {
 		return true
+	}
+	if ref == "" {
+		return false
 	}
 	base, err := gitOut(ctx, dir, "merge-base", head, ref)
 	if err != nil || base == "" {
