@@ -83,6 +83,39 @@ func parseLsofCWD(out []byte) map[int]string {
 	return res
 }
 
+// parseLsofPaths reads the output of `lsof -n -P -Fpn`, returning unique
+// absolute paths and whether targetPID appeared in the output.
+func parseLsofPaths(out []byte, targetPID int) ([]string, bool) {
+	seen := make(map[string]struct{})
+	pid := 0
+	sawTarget := false
+	for _, line := range strings.Split(string(out), "\n") {
+		if line == "" {
+			continue
+		}
+		switch line[0] {
+		case 'p':
+			n, err := strconv.Atoi(line[1:])
+			if err != nil {
+				n = 0
+			}
+			pid = n
+			if pid == targetPID && targetPID > 0 {
+				sawTarget = true
+			}
+		case 'n':
+			if pid > 0 && strings.HasPrefix(line[1:], "/") {
+				seen[line[1:]] = struct{}{}
+			}
+		}
+	}
+	paths := make([]string, 0, len(seen))
+	for p := range seen {
+		paths = append(paths, p)
+	}
+	return paths, sawTarget
+}
+
 // processEnvVar reads one variable of a process's environment. It returns ""
 // when the process is not ours or the variable is not set.
 func processEnvVar(pid int, key string) string {

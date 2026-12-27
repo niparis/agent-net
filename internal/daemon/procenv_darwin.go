@@ -4,6 +4,8 @@ package daemon
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
@@ -77,4 +79,24 @@ func osProcessCWDs(pids []int) map[int]string {
 	// lsof exits 1 when some pid is gone, and still prints the others.
 	out, _ := exec.CommandContext(ctx, "lsof", "-a", "-d", "cwd", "-Fpn", "-p", strings.Join(list, ",")).Output()
 	return parseLsofCWD(out)
+}
+
+// osProcessOpenPaths lists open file paths of accessible processes using one
+// lsof call. It fails if lsof fails to inspect the current process.
+func osProcessOpenPaths() ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), lsofTimeout)
+	defer cancel()
+	// lsof exits 1 when a process exits mid-scan, while still printing the rest.
+	out, err := exec.CommandContext(ctx, "lsof", "-n", "-P", "-Fpn").Output()
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("cannot inspect open files: %w", ctx.Err())
+	}
+	paths, sawSelf := parseLsofPaths(out, os.Getpid())
+	if !sawSelf {
+		if err != nil {
+			return nil, fmt.Errorf("cannot inspect open files: %w", err)
+		}
+		return nil, errors.New("cannot inspect open files: current process missing from lsof output")
+	}
+	return paths, nil
 }

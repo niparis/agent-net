@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -185,7 +186,284 @@ func (d *Daemon) cleanupProjects(ctx context.Context) {
 				}
 			}
 		}
+		if ctx.Err() != nil {
+			return
+		}
+		if err := d.cleanupProjectWorktrees(ctx, p.Path, p.DefaultBranch, now); err != nil && d.log != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			if d.shouldLogProjectCleanup(p.Path, now) {
+				d.Logf("worker.cleanup project=%q error=%v", p.Path, err)
+			}
+		}
 	}
+}
+
+type registeredWorktree struct {
+	path     string
+	head     string
+	branch   string // full ref, e.g. "refs/heads/foo"
+	detached bool
+	bare     bool
+	locked   bool
+	prunable bool
+}
+
+// parseWorktreeListPorcelain parses `git worktree list --porcelain -z`.
+func parseWorktreeListPorcelain(data string) []registeredWorktree {
+	var out []registeredWorktree
+	var cur registeredWorktree
+	has := false
+	flush := func() {
+		if has && cur.path != "" {
+			out = append(out, cur)
+		}
+		cur = registeredWorktree{}
+		has = false
+	}
+	for _, field := range strings.Split(data, "\x00") {
+		switch {
+		case field == "":
+			flush()
+		case strings.HasPrefix(field, "worktree "):
+			flush()
+			cur.path = strings.TrimPrefix(field, "worktree ")
+			has = true
+		case strings.HasPrefix(field, "HEAD "):
+			cur.head = strings.TrimPrefix(field, "HEAD ")
+		case strings.HasPrefix(field, "branch "):
+			cur.branch = strings.TrimPrefix(field, "branch ")
+		case field == "detached":
+			cur.detached = true
+		case field == "bare":
+			cur.bare = true
+		case field == "locked" || strings.HasPrefix(field, "locked "):
+			cur.locked = true
+		case field == "prunable" || strings.HasPrefix(field, "prunable "):
+			cur.prunable = true
+		}
+	}
+	flush()
+	return out
+}
+
+// cleanupOriginDefaultRef returns refs/remotes/origin/<default> when the
+// repo's default branch exists on origin, or "" when it cannot be determined.
+func cleanupOriginDefaultRef(ctx context.Context, dir, configured string) string {
+	branch := cleanupDefaultBranch(ctx, dir, configured)
+	if branch == "" {
+		return ""
+	}
+	ref := "refs/remotes/origin/" + branch
+	if _, err := gitOut(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err != nil {
+		return ""
+	}
+	return ref
+}
+
+// worktreeWrittenSince reports whether any file or folder inside dir was
+// written after since. Any stat or walk error returns true with the error so
+// callers keep the worktree when unsure.
+func worktreeWrittenSince(dir string, since time.Time) (bool, error) {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return true, err
+	}
+	if info.ModTime().After(since) {
+		return true, nil
+	}
+	recent := false
+	var walkErr error
+	_ = filepath.WalkDir(dir, func(_ string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			walkErr = err
+			recent = true
+			return filepath.SkipAll
+		}
+		fi, err := entry.Info()
+		if err != nil {
+			walkErr = err
+			recent = true
+			return filepath.SkipAll
+		}
+		if fi.ModTime().After(since) {
+			recent = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return recent, walkErr
+}
+
+// pathWithinDir checks whether path p (which may be a deleted path) is inside dir.
+func pathWithinDir(p, dir string) bool {
+	if processCWDWithin(p, dir) {
+		return true
+	}
+	pClean := filepath.Clean(strings.TrimSuffix(p, " (deleted)"))
+	dirClean := filepath.Clean(dir)
+	return sessionLeftover(nil, pClean, "", dirClean)
+}
+
+func (d *Daemon) inMergersDir(path string) bool {
+	if d.cfg.StateDir == "" || path == "" {
+		return false
+	}
+	return pathWithinDir(path, filepath.Join(d.cfg.StateDir, "mergers"))
+}
+
+func (d *Daemon) cleanupOpenPaths() ([]string, error) {
+	if d.cfg.testCleanupOpenPaths != nil {
+		return d.cfg.testCleanupOpenPaths()
+	}
+	return osProcessOpenPaths()
+}
+
+// cleanupProjectWorktrees removes idle, clean, unlocked linked worktrees
+// outside daemon/worktrees whose branch or detached HEAD is merged into the
+// repo's default branch on origin, and prunes stale entries.
+// When any check is unsure or fails, the worktree is kept.
+func (d *Daemon) cleanupProjectWorktrees(ctx context.Context, projectPath, configuredDefault string, now time.Time) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	data, err := gitOut(ctx, projectPath, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return err
+	}
+	worktrees := parseWorktreeListPorcelain(data)
+	if len(worktrees) <= 1 {
+		return nil
+	}
+	defaultRef := cleanupOriginDefaultRef(ctx, projectPath, configuredDefault)
+	since := now.Add(-orphanAgentNetTmpAge)
+	wtRoot := d.worktreesDir()
+
+	var (
+		needsPrune  bool
+		cwdsLoaded  bool
+		cwds        []string
+		cwdsErr     error
+		opensLoaded bool
+		openPaths   []string
+		opensErr    error
+	)
+
+	for i, wt := range worktrees {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if i == 0 || wt.bare || sameDir(wt.path, projectPath) {
+			continue
+		}
+		if wt.locked {
+			continue
+		}
+		if wt.prunable {
+			needsPrune = true
+			continue
+		}
+		info, err := os.Lstat(wt.path)
+		if os.IsNotExist(err) {
+			needsPrune = true
+			continue
+		}
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if d.inWorktreesDir(wt.path) || (wtRoot != "" && pathWithinDir(wt.path, wtRoot)) {
+			continue
+		}
+		if d.isOwnerWorktree(wt.path) || d.inMergersDir(wt.path) {
+			continue
+		}
+		if defaultRef == "" {
+			continue
+		}
+		if d.liveWorktree(orphanRecord{path: wt.path}) {
+			continue
+		}
+		head, err := gitOut(ctx, wt.path, "rev-parse", "--verify", "HEAD^{commit}")
+		if err != nil || head == "" || (wt.head != "" && head != wt.head) {
+			continue
+		}
+		if _, err := gitOut(ctx, projectPath, "merge-base", "--is-ancestor", head, defaultRef); err != nil {
+			continue
+		}
+		recent, err := worktreeWrittenSince(wt.path, since)
+		if err != nil || recent {
+			continue
+		}
+		dirty, err := cleanupHoldsWork(ctx, wt.path)
+		if err != nil || dirty {
+			continue
+		}
+		if !cwdsLoaded {
+			cwds, cwdsErr = d.cleanupProcessCWDs()
+			cwdsLoaded = true
+		}
+		if cwdsErr != nil {
+			if d.log != nil && d.shouldLogWorktreeError(wt.path, cwdsErr.Error(), now) {
+				d.Logf("project.worktree_cleanup path=%q error=%v", wt.path, cwdsErr)
+			}
+			continue
+		}
+		inUse := false
+		for _, cwd := range cwds {
+			if pathWithinDir(cwd, wt.path) {
+				inUse = true
+				break
+			}
+		}
+		if inUse {
+			continue
+		}
+		if !opensLoaded {
+			openPaths, opensErr = d.cleanupOpenPaths()
+			opensLoaded = true
+		}
+		if opensErr != nil {
+			if d.log != nil && d.shouldLogWorktreeError(wt.path, opensErr.Error(), now) {
+				d.Logf("project.worktree_cleanup path=%q error=%v", wt.path, opensErr)
+			}
+			continue
+		}
+		for _, p := range openPaths {
+			if pathWithinDir(p, wt.path) {
+				inUse = true
+				break
+			}
+		}
+		if inUse {
+			continue
+		}
+		if d.liveWorktree(orphanRecord{path: wt.path}) {
+			continue
+		}
+		size := folderBytes(wt.path)
+		makeWritable(wt.path)
+		if _, err := gitOut(ctx, projectPath, "worktree", "remove", "--force", wt.path); err != nil {
+			if _, statErr := os.Lstat(wt.path); os.IsNotExist(statErr) {
+				needsPrune = true
+				continue
+			}
+			if d.log != nil && d.shouldLogWorktreeError(wt.path, err.Error(), now) {
+				d.Logf("project.worktree_cleanup path=%q error=%v", wt.path, err)
+			}
+			continue
+		}
+		needsPrune = true
+		if d.log != nil {
+			d.Logf("project.worktree_cleanup path=%q branch=%q head=%s freed=%d", wt.path, strings.TrimPrefix(wt.branch, "refs/heads/"), shortCommit(head), size)
+		}
+	}
+	if needsPrune && ctx.Err() == nil {
+		if _, err := gitOut(ctx, projectPath, "worktree", "prune"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type worktreeErrKey struct {

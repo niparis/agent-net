@@ -123,6 +123,8 @@ type Config struct {
 	testCleanupNow func() time.Time
 	// testCleanupProcessCWDs limits process inspection to test processes.
 	testCleanupProcessCWDs func() ([]string, error)
+	// testCleanupOpenPaths limits open-file inspection to test paths.
+	testCleanupOpenPaths func() ([]string, error)
 	// testHerdrClientAttached replaces the herdr window check of agy mode
 	// discovery, so a test needs no herdr socket.
 	testHerdrClientAttached func(socket string) (attached, known bool)
