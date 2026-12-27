@@ -388,7 +388,7 @@ func (d *Daemon) cleanupProjectWorktrees(ctx context.Context, projectPath, confi
 		if err != nil || head == "" || (wt.head != "" && head != wt.head) {
 			continue
 		}
-		if _, err := gitOut(ctx, projectPath, "merge-base", "--is-ancestor", head, defaultRef); err != nil {
+		if !cleanupProjectWorktreeLanded(ctx, projectPath, head, defaultRef) {
 			continue
 		}
 		recent, err := worktreeWrittenSince(wt.path, since)
@@ -464,6 +464,44 @@ func (d *Daemon) cleanupProjectWorktrees(ctx context.Context, projectPath, confi
 		}
 	}
 	return nil
+}
+
+// cleanupProjectWorktreeLanded proves that a worktree's committed content
+// reached the origin branch, including rewritten commits and merge trees.
+func cleanupProjectWorktreeLanded(ctx context.Context, dir, head, ref string) bool {
+	if _, err := gitOut(ctx, dir, "merge-base", "--is-ancestor", head, ref); err == nil {
+		return true
+	}
+	base, err := gitOut(ctx, dir, "merge-base", head, ref)
+	if err != nil || base == "" {
+		return false
+	}
+	// git cherry omits merge commits, which may contain conflict resolutions.
+	merges, err := gitOut(ctx, dir, "rev-list", "--merges", ref+".."+head)
+	if err != nil {
+		return false
+	}
+	if merges == "" && cleanupCherryMerged(ctx, dir, head, ref) {
+		return true
+	}
+	if merges == "" {
+		return false
+	}
+	// A rewritten merge can instead be proved by an identical complete tree.
+	tree, err := gitOut(ctx, dir, "rev-parse", "--verify", head+"^{tree}")
+	if err != nil || tree == "" {
+		return false
+	}
+	trees, err := gitOut(ctx, dir, "log", "--format=%T", fmt.Sprintf("--max-count=%d", cleanupSquashCommits), ref, "--not", base)
+	if err != nil {
+		return false
+	}
+	for _, candidate := range strings.Split(trees, "\n") {
+		if candidate == tree {
+			return true
+		}
+	}
+	return false
 }
 
 type worktreeErrKey struct {

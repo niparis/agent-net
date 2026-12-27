@@ -342,3 +342,54 @@ func TestParseWorktreeListPorcelain(t *testing.T) {
 		t.Fatalf("unexpected prunable entry: %+v", wts[2])
 	}
 }
+
+func TestExternalWorktreeCleanupRewrittenHistory(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		merge bool
+		land  bool
+	}{
+		{name: "rebased", land: true},
+		{name: "merge-tree-landed", merge: true, land: true},
+		{name: "unlanded"},
+		{name: "merge-with-unlanded-change", merge: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now()
+			repo, _ := newRepoWithOrigin(t, "project")
+			w, logs := startExternalCleanupNode(t, now, repo)
+			wt := addExternalWorktree(t, repo, t.TempDir(), "wave", "--detach")
+			base := gitOutT(t, wt, "rev-parse", "HEAD")
+			cleanupCommit(t, wt, "wave.txt", "wave change")
+			change := gitOutT(t, wt, "rev-parse", "HEAD")
+			if tc.merge {
+				if !tc.land {
+					cleanupCommit(t, wt, "extra.txt", "unlanded merge change")
+				}
+				tree := gitOutT(t, wt, "rev-parse", "HEAD^{tree}")
+				merge := gitOutT(t, wt, "commit-tree", tree, "-p", base, "-p", change, "-m", "wave merge")
+				gitIn(t, wt, "reset", "--hard", merge)
+			}
+			if tc.land || tc.merge {
+				cleanupCommit(t, repo, "other.txt", "main change")
+				gitIn(t, repo, "cherry-pick", change)
+				if tc.merge && tc.land {
+					// Match the wave tree while keeping a different commit identity.
+					gitIn(t, repo, "rm", "-q", "other.txt")
+					gitIn(t, repo, "commit", "-qm", "match wave tree")
+				}
+				gitIn(t, repo, "push", "-q", "origin", "main")
+			}
+			ageWorktree(t, wt, now.Add(-orphanAgentNetTmpAge-time.Hour))
+			if err := w.d.cleanupProjectWorktrees(context.Background(), repo, "", now); err != nil {
+				t.Fatal(err)
+			}
+			_, err := os.Stat(wt)
+			if tc.land && !os.IsNotExist(err) {
+				t.Errorf("landed worktree remains: %v\n%s", err, logs.String())
+			} else if !tc.land && err != nil {
+				t.Errorf("unlanded worktree removed: %v\n%s", err, logs.String())
+			}
+		})
+	}
+}
