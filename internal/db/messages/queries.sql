@@ -127,10 +127,10 @@ DELETE FROM delivery_retries WHERE message_id=?;
 DELETE FROM delivery_retries WHERE message_id=? AND EXISTS (SELECT 1 FROM messages WHERE id=? AND state=?);
 
 -- name: UpdateParentState :exec
-UPDATE messages SET state = ? WHERE id = ? AND state IN (?,?,?,?);
+UPDATE messages SET state = ? WHERE id = ? AND held_for_busy = 0 AND state IN (?,?,?,?);
 
 -- name: ThreadReplyState :exec
-UPDATE messages SET state = ? WHERE conversation_id = ? AND sender = ? AND recipient = ? AND (type = ? OR is_order = 1) AND state IN (?,?,?,?);
+UPDATE messages SET state = ? WHERE conversation_id = ? AND sender = ? AND recipient = ? AND (type = ? OR is_order = 1) AND held_for_busy = 0 AND state IN (?,?,?,?);
 
 -- name: DeleteThreadRetries :exec
 DELETE FROM delivery_retries WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ? AND sender = ? AND recipient = ? AND (type = ? OR is_order = 1) AND state = ?);

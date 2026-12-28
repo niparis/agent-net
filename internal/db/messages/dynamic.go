@@ -938,7 +938,7 @@ const (
 	// +state keeps the state filter out of index choice. Without it the planner
 	// prefers messages_state, which reads every delivered message, over the
 	// batch or id lookup that the statement is written for.
-	SQLReplyBatch  = `UPDATE messages SET state=? WHERE batch_id=? AND batch_id<>'' AND +state IN ('stored','dispatched','delivered','held_by_session')`
+	SQLReplyBatch  = `UPDATE messages SET state=? WHERE batch_id=? AND batch_id<>'' AND held_for_busy=0 AND +state IN ('stored','dispatched','delivered','held_by_session')`
 	SQLHoldCarried = `WITH RECURSIVE carried(id) AS (
 			SELECT ?
 			UNION

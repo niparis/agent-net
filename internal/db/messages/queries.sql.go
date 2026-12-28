@@ -848,7 +848,7 @@ func (q *Queries) StoredSenders(ctx context.Context, arg StoredSendersParams) ([
 }
 
 const threadReplyState = `-- name: ThreadReplyState :exec
-UPDATE messages SET state = ? WHERE conversation_id = ? AND sender = ? AND recipient = ? AND (type = ? OR is_order = 1) AND state IN (?,?,?,?)
+UPDATE messages SET state = ? WHERE conversation_id = ? AND sender = ? AND recipient = ? AND (type = ? OR is_order = 1) AND held_for_busy = 0 AND state IN (?,?,?,?)
 `
 
 type ThreadReplyStateParams struct {
@@ -930,7 +930,7 @@ func (q *Queries) UpdateCombinedNotice(ctx context.Context, arg UpdateCombinedNo
 }
 
 const updateParentState = `-- name: UpdateParentState :exec
-UPDATE messages SET state = ? WHERE id = ? AND state IN (?,?,?,?)
+UPDATE messages SET state = ? WHERE id = ? AND held_for_busy = 0 AND state IN (?,?,?,?)
 `
 
 type UpdateParentStateParams struct {

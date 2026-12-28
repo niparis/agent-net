@@ -333,6 +333,56 @@ func TestBusyReleaseKeepsFilesOutOfTheBatch(t *testing.T) {
 	}
 }
 
+// A reply to a message held for a busy session must not close the held
+// message's delivery state: when the turn ends, the message and its file still
+// reach the recipient's inbox.
+func TestReplyToBusyHeldMessageStillDeliversIt(t *testing.T) {
+	t.Parallel()
+	s, c := newTestStore(t)
+	a, b := twoSessions(t, s)
+	busyStatus(t, s, b, "busy")
+	files := []protocol.FileEntry{{ID: "f1", Name: "recovery.bundle", Size: 90, SHA256: filesTestSum}}
+	parent, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeRequest,
+		Body: "the recovery bundle", IdempotencyKey: "held-file", Files: files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.HoldForBusy(parent) {
+		t.Fatal("the message was not held for the busy session")
+	}
+	c.advance(time.Minute)
+	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: b, Recipient: a, ParentID: parent.ID,
+		Type: protocol.TypeReply, Body: "thanks, I see it is held until turn end", IdempotencyKey: "reply-held"}); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := s.Message(parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != protocol.StateStored || !got.HeldForBusy {
+		t.Fatalf("held parent after reply = state %q held=%v, want stored and still held", got.State, got.HeldForBusy)
+	}
+	busyStatus(t, s, b, "idle")
+	carrier, n, err := releaseOne(t, s, b, false)
+	if err != nil || n != 1 || carrier.ID != parent.ID {
+		t.Fatalf("release = %+v n=%d err=%v, want the held message %s", carrier, n, err, parent.ID)
+	}
+	if len(carrier.Files) != 1 || carrier.Files[0].Name != "recovery.bundle" {
+		t.Fatalf("released files = %+v, want the recovery bundle", carrier.Files)
+	}
+	pending, err := s.Pending(mustNode(t, s, b), false)
+	if err != nil || len(pending) != 1 || pending[0].ID != parent.ID || len(pending[0].Files) != 1 {
+		t.Fatalf("pending after the turn = %+v, %v; want the held message with its file", pending, err)
+	}
+	if err := s.ApplyDelivery(parent.ID, protocol.StateDelivered, ""); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ = s.Message(parent.ID)
+	if got.State != protocol.StateDelivered {
+		t.Fatalf("delivered parent state = %q, want delivered", got.State)
+	}
+}
+
 // releaseOne releases a session's held messages for a test that expects them
 // to go as one carrier, which holds when no held message has files.
 func releaseOne(t *testing.T, s *Store, id string, force bool) (protocol.Message, int, error) {
