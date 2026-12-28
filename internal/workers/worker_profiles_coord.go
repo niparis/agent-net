@@ -108,7 +108,18 @@ func WithWorkerProfileAvailability(profiles []protocol.WorkerProfile, nodes []pr
 				}
 				resolved, ambiguous := protocol.ResolveWorkerProfileModel(out[i].Selection().ModelID(), harness.Models)
 				status := protocol.WorkerProfileMachineAvailability{Machine: machine}
-				if node.Online && harness.SignedIn != "no" {
+				canRun := node.Online && harness.SignedIn != "no"
+				if len(harness.Models) > 0 && protocol.HarnessListsModels(out[i].Harness) && resolved == "" {
+					canRun = false
+				}
+				loginModel := resolved
+				if loginModel == "" {
+					loginModel = out[i].Selection().ModelID()
+				}
+				if harness.LoginMissing(loginModel) {
+					canRun = false
+				}
+				if canRun {
 					status.Available = true
 					available = true
 				}
@@ -279,6 +290,20 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 			models []string
 		}
 		var lists []liveList
+		var failures []string
+		machineName := func(node protocol.NodeView) string {
+			if node.Hostname != "" {
+				return node.Hostname
+			}
+			return node.NodeID
+		}
+		notListed := func(node protocol.NodeView, live []string, query string) string {
+			msg := fmt.Sprintf("model %s is not listed by %s live", query, machineName(node))
+			if closest := protocol.ClosestModels(query, live, 3); len(closest) > 0 {
+				msg += "; closest: " + strings.Join(closest, ", ")
+			}
+			return msg
+		}
 		unknown := false
 		checkCtx, cancel := context.WithCancel(ctx)
 		if limit := c.profileCheckLimit(); limit > 0 {
@@ -303,7 +328,8 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 					unknown = true
 					continue
 				}
-				return nil, checkErr(err)
+				failures = append(failures, err.Error())
+				continue
 			}
 			if len(live.Harnesses) == 0 {
 				unknown = true
@@ -315,7 +341,8 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 					unknown = true
 					continue
 				}
-				return nil, reject("machine %s could not list %s models live: %s", node.Hostname, harness, listed.Error)
+				failures = append(failures, fmt.Sprintf("machine %s could not list %s models live: %s", machineName(node), harness, listed.Error))
+				continue
 			}
 			if len(listed.Models) == 0 {
 				unknown = true
@@ -363,6 +390,9 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 		}
 		if len(models) == 0 {
 			if !unknown {
+				if len(failures) > 0 {
+					return nil, reject("%s", strings.Join(failures, "; "))
+				}
 				return nil, reject("no online machine lists models for %s", harness)
 			}
 			// The live list is unknown on every target. Leave the exact
@@ -374,32 +404,48 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 		} else if harness == "agy" && effort != "" {
 			id, err := protocol.ResolveAgyEffortModel(model, effort, models)
 			if err != nil {
-				return nil, reject("model: %v", err)
+				reasons := []string{fmt.Sprintf("model: %v", err)}
+				for _, list := range lists {
+					reasons = append(reasons, notListed(list.node, list.models, model))
+				}
+				reasons = append(reasons, failures...)
+				return nil, reject("%s", strings.Join(reasons, "; "))
 			}
 			resolved = id
 		} else {
 			resolution, err := protocol.ResolveModelRanked(model, models, usage, providers, failed, succeeded)
 			if err != nil {
-				return nil, reject("model: %v", err)
+				reasons := []string{fmt.Sprintf("model: %v", err)}
+				for _, list := range lists {
+					reasons = append(reasons, notListed(list.node, list.models, model))
+				}
+				reasons = append(reasons, failures...)
+				return nil, reject("%s", strings.Join(reasons, "; "))
 			}
 			resolved = resolution.Model
 		}
+		var passing []protocol.NodeView
 		for _, list := range lists {
-			if found, _ := protocol.ResolveWorkerProfileModel(resolved, list.models); found == "" {
-				msg := fmt.Sprintf("model %s is not listed by %s live", resolved, list.node.Hostname)
-				if closest := protocol.ClosestModels(resolved, list.models, 3); len(closest) > 0 {
-					msg += "; closest: " + strings.Join(closest, ", ")
-				}
-				return nil, reject("%s", msg)
+			if found, _ := protocol.ResolveWorkerProfileModel(resolved, list.models); found != "" {
+				passing = append(passing, list.node)
+			} else {
+				failures = append(failures, notListed(list.node, list.models, resolved))
 			}
 		}
+		if len(lists) > 0 && len(passing) == 0 {
+			return nil, reject("no machine can run %s: %s", resolved, strings.Join(failures, "; "))
+		}
 		if p.Test {
-			tested, err := c.testModel(checkCtx, targets[0], harness, resolved, effort)
+			testNode := targets[0]
+			if len(passing) > 0 {
+				testNode = passing[0]
+			}
+			tested, err := c.testModel(checkCtx, testNode, harness, resolved, effort)
 			if err != nil {
 				return nil, checkErr(err)
 			}
 			if !tested.OK {
-				return nil, reject("test start on %s failed: %s", targets[0].Hostname, tested.Output)
+				return nil, reject("test start on %s failed: %s", machineName(testNode), tested.Output)
 			}
 		}
 		name := strings.TrimSpace(p.Name)

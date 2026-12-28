@@ -26,8 +26,13 @@ and when a harness update check needs it. A stored model list may still appear
 in the old inventory for display, but no decision refuses a start because of it.
 
 A worker profile's `available_on` comes from its configured `machines` plus the
-machines where it started a worker successfully before (`worker_runs`). The
-picker uses the same availability.
+machines where it started a worker successfully before (`worker_runs`), limited
+to machines whose reported models include the profile model and whose provider
+has a login there. The picker uses the same availability.
+
+Amended 2026-12-28: a profile add saves the profile when at least one chosen
+machine lists the model live, and refuses only when none does, naming each
+machine's reason.
 
 ## Why
 

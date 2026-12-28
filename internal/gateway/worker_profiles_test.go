@@ -54,14 +54,14 @@ func TestWorkerProfileAvailabilityResolvesAcrossProviders(t *testing.T) {
 	if got[0].Available == nil || !*got[0].Available || len(got[0].MachineAvailability) != 3 {
 		t.Fatalf("profile should resolve on both provider variants: %+v", got[0])
 	}
-	if got[0].MachineAvailability[0].Machine != "ambiguous" || !got[0].MachineAvailability[0].Available ||
+	if got[0].MachineAvailability[0].Machine != "ambiguous" || got[0].MachineAvailability[0].Available ||
 		got[0].MachineAvailability[1].Machine != "mac" || !got[0].MachineAvailability[1].Available ||
 		got[0].MachineAvailability[2].Machine != "research" || !got[0].MachineAvailability[2].Available ||
 		got[0].MachineAvailability[2].ResolvedModel != "openai/gpt-6.1-terra" {
 		t.Fatalf("per-machine provider resolution: %+v", got[0].MachineAvailability)
 	}
-	if got[1].Available == nil || !*got[1].Available || len(got[1].MachineAvailability) != 3 {
-		t.Fatalf("availability comes from the machine, not a stored model list: %+v", got[1])
+	if got[1].Available == nil || *got[1].Available || len(got[1].MachineAvailability) != 3 {
+		t.Fatalf("a model no machine lists should be unavailable everywhere: %+v", got[1])
 	}
 	var ambiguous []string
 	for _, machine := range got[1].MachineAvailability {
