@@ -214,8 +214,8 @@ settings:
     default: []
     live: true
   - key: machines.reserved
-    description: Whether this machine is reserved.
-    kind: advice
+    description: Keep workers off this machine unless a start names it or requires one of its tags.
+    kind: rule
     type: bool
     levels: [machine]
     default: false

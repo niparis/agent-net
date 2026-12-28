@@ -188,7 +188,7 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | key | levels | default | values or range | tier | description |
 |---|---|---|---|---|---|
 | `machines.tags` | machine | [] | - | 3 | Capability tags for this machine. |
-| `machines.reserved` | machine | false | - | 3 | Whether this machine is reserved. |
+| `machines.reserved` | machine | false | - | 3 | Keep workers off this machine unless a start names it or requires one of its tags. |
 
 ### `merger.*`
 
