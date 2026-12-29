@@ -469,7 +469,14 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 	changeID, deliveryProblem := "", ""
 	var pick handbackHead
 	if t.complete {
-		rec := d.submitHandbackChangeFrom(ctx, w, nil, req.Report, t.committedFrom, req.VisualEvidence)
+		beforeCommit := t.committedFrom
+		d.wmu.Lock()
+		reworked := w.changeID != "" && (w.fixCount > 0 || w.continueCount > 0)
+		d.wmu.Unlock()
+		if committed != "" && reworked {
+			beforeCommit = ""
+		}
+		rec := d.submitHandbackChangeFrom(ctx, w, nil, req.Report, beforeCommit, req.VisualEvidence)
 		changeID, deliveryProblem, pick = rec.changeID, rec.problem, rec.pick
 		if rec.offline {
 			if harnessKeepsHandback(w.harness) {
@@ -665,6 +672,7 @@ func (d *Daemon) commitAtHandback(w *worker, req protocol.WorkerHandbackRequest)
 	d.wmu.Lock()
 	subject := strings.TrimSpace(strings.SplitN(w.title, "\n", 2)[0])
 	dir, base, branch := w.worktree, w.base, w.branch
+	reworked := w.changeID != "" && (w.fixCount > 0 || w.continueCount > 0)
 	d.wmu.Unlock()
 	if subject == "" {
 		subject = strings.TrimSpace(strings.SplitN(req.Report, "\n", 2)[0])
@@ -676,7 +684,7 @@ func (d *Daemon) commitAtHandback(w *worker, req protocol.WorkerHandbackRequest)
 	// hand may be lost. pickHandbackHead is the one place that decides which
 	// head a hand-back records.
 	named := false
-	if complete && dir != "" && protocol.ValidCommit(base) && reportCommitPattern.MatchString(req.Report) {
+	if complete && !reworked && dir != "" && protocol.ValidCommit(base) && reportCommitPattern.MatchString(req.Report) {
 		if head, err := gitOut(context.Background(), dir, "rev-parse", "HEAD"); err == nil {
 			if pick, err := pickHandbackHead(context.Background(), dir, branch, base, req.Report); err == nil && pick.claimed == "named" && pick.head == head {
 				named = true
