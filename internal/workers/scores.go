@@ -14,7 +14,7 @@ func (s *Store) Scores() ([]protocol.ModelScore, error) {
 	return scores, err
 }
 
-// SetModelScore sets or clears one model and effort owner score in one
+// SetModelScore sets or clears one model and effort score in one
 // transaction, so two writers never lose each other's change. The override is
 // keyed by model plus effort; an empty effort is its own key and covers every
 // effort of the model.
@@ -36,7 +36,11 @@ func (s *Store) SetModelScore(model, effort string, score *float64, actor string
 		}
 	}
 	if score != nil {
-		out = append(out, protocol.ModelScore{Match: model, Effort: effort, Score: *score, Source: "owner", SetAt: s.now().UnixNano()})
+		source := "cto"
+		if actor == "owner" {
+			source = "owner"
+		}
+		out = append(out, protocol.ModelScore{Match: model, Effort: effort, Score: *score, Source: source, SetAt: s.now().UnixNano()})
 	}
 	changed, err := s.deps.SetOwnerTx(tx, ScoresKey, out, actor)
 	if err != nil {
