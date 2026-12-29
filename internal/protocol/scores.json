@@ -396,6 +396,24 @@
     "source": "artificialanalysis"
   },
   {
+    "match": "muse-ember-1-1",
+    "effort": "high",
+    "score": 34,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "muse-ember-1-1",
+    "effort": "max",
+    "score": 37,
+    "source": "artificialanalysis"
+  },
+  {
+    "match": "muse-ember-1-1",
+    "effort": "xhigh",
+    "score": 36,
+    "source": "artificialanalysis"
+  },
+  {
     "match": "muse-wonder",
     "effort": "high",
     "score": 37,

@@ -98,8 +98,15 @@ func TestScoreEffort(t *testing.T) {
 			}
 		})
 	}
-	if n := len(EmbeddedModelScores()); n != 72 {
+	if n := len(EmbeddedModelScores()); n != 75 {
 		t.Fatalf("got %d scores", n)
+	}
+}
+
+func TestMuseEmberProfileScore(t *testing.T) {
+	got, ok := LookupModelScoreWithDefaultEffort("muse-ember-1.1-xhigh", "", nil)
+	if !ok || got.Score != 36 || got.Effort != "xhigh" {
+		t.Fatalf("got %+v, %v; want xhigh score 36", got, ok)
 	}
 }
 
