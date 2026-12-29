@@ -98,7 +98,7 @@ func TestScoreEffort(t *testing.T) {
 			}
 		})
 	}
-	if n := len(EmbeddedModelScores()); n != 71 {
+	if n := len(EmbeddedModelScores()); n != 72 {
 		t.Fatalf("got %d scores", n)
 	}
 }
@@ -202,6 +202,23 @@ func TestRegisteredProfileScores(t *testing.T) {
 		got, ok := LookupModelScoreWithDefaultEffort(tt.model, tt.effort, nil)
 		if (tt.score == 0 && ok) || (tt.score != 0 && (!ok || got.Score != tt.score)) {
 			t.Errorf("%s: %+v %v", tt.model, got, ok)
+		}
+	}
+}
+
+func TestDeepSeekCurrentAndSnapshotScores(t *testing.T) {
+	for _, tt := range []struct {
+		model, effort string
+		score         float64
+	}{
+		{"deepseek-v4.1-flash", "max", 40},
+		{"deepseek-v4.1-flash-1214", "high", 37},
+		{"deepseek-v4.1-flash-1214", "low", 35},
+		{"deepseek-v4.1-flash-1017", "max", 31},
+	} {
+		got, ok := LookupModelScoreWithDefaultEffort(tt.model, tt.effort, nil)
+		if !ok || got.Score != tt.score {
+			t.Errorf("%s:%s: got %+v, %v; want %v", tt.model, tt.effort, got, ok, tt.score)
 		}
 	}
 }
