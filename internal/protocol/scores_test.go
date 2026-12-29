@@ -261,24 +261,23 @@ func TestScoreVersionNumbersMustMatch(t *testing.T) {
 		wantScore     float64
 		wantFallback  string
 	}{
-		{"claude-sonnet-5-6", "high", false, "", 0, ""},
-		{"claude-opus-5-6", "high", false, "", 0, ""},
-		{"claude-opus-5-6-high", "", false, "", 0, ""},
-		{"gpt-6.2-sol-high", "", false, "", 0, ""},
-		{"claude-sonnet-5-5", "high", true, "claude-sonnet-5-5", 41.1, ""},
-		{"claude-opus-5-5", "high", true, "claude-opus-5-5", 51.7, ""},
-		// kimi-k3 in scores.json only has effort "low" (17.4), so high falls back to low.
-		{"kimi-k3-high", "", true, "kimi-k3", 17.4, "low"},
-		// glm-5-3 in scores.json only has low (23.1) and max (31.7), so high falls back to low.
-		{"glm-5p3-high", "", true, "glm-5-3", 23.1, "low"},
+		{"claude-sonnet-5-6", "high", true, "claude-sonnet-5-6", 54, ""},
+		{"claude-opus-5-6", "high", true, "claude-opus-5-6", 61, ""},
+		{"claude-opus-5-6-high", "", true, "claude-opus-5-6", 61, ""},
+		{"claude-sonnet-9-9", "high", false, "", 0, ""},
+		{"claude-sonnet-5-5", "high", true, "claude-sonnet-5-5", 38, ""},
+		{"claude-opus-5-5", "high", true, "claude-opus-5-5", 48, ""},
+		// DeepSeek 1214 has high (37), max (40), and low (35), so xhigh falls back to high.
+		{"deepseek-v4.1-flash-1214-xhigh", "", true, "deepseek-v4-1-flash", 37, "high"},
+		// Mistral Large 4 only has high (24), so low falls back to high.
+		{"mistral-large-4-low", "", true, "mistral-large-4", 24, "high"},
 		// Cursor LegacyModel() appends :<effort> onto an id that already carries -<effort>.
-		{"glm-5p3-high:high", "high", true, "glm-5-3", 23.1, "low"},
-		{"claude-opus-5-6-high:high", "high", false, "", 0, ""},
-		{"kimi-k3-high:high", "high", true, "kimi-k3", 17.4, "low"},
+		{"mistral-large-4-low:low", "low", true, "mistral-large-4", 24, "high"},
+		{"claude-opus-5-6-high:high", "high", true, "claude-opus-5-6", 61, ""},
 		// Order and count of numbers must match too.
-		{"claude-sonnet-5", "high", false, "", 0, ""},
-		{"gemini-helium-2", "high", false, "", 0, ""},
-		{"claude-sonnet-4-5", "high", false, "", 0, ""},
+		{"claude-sonnet-9-9", "high", false, "", 0, ""},
+		{"gemini-helium-99", "high", false, "", 0, ""},
+		{"gpt-9.9-sol", "high", false, "", 0, ""},
 	} {
 		t.Run(tt.model+":"+tt.effort, func(t *testing.T) {
 			got, ok := LookupModelScoreWithDefaultEffort(tt.model, tt.effort, nil)
@@ -329,7 +328,7 @@ func TestSplitScoreLevelAndExactVersionOverrides(t *testing.T) {
 		{Match: "claude-opus-5-6", Effort: "high", Score: 61, Source: "test"},
 		{Match: "glm-5-3", Effort: "high", Score: 29, Source: "test"},
 		{Match: "kimi-k3", Effort: "high", Score: 33, Source: "test"},
-		{Match: "claude-sonnet-5-5", Effort: "high", Score: 41.1, Source: "test"},
+		{Match: "claude-sonnet-5-5", Effort: "high", Score: 38, Source: "test"},
 	}
 	for _, tt := range []struct {
 		model, effort string
@@ -342,7 +341,8 @@ func TestSplitScoreLevelAndExactVersionOverrides(t *testing.T) {
 		{"glm-5p3-high", "", true, "glm-5-3", 29},
 		{"glm-5p3-high:high", "high", true, "glm-5-3", 29},
 		{"kimi-k3-high", "", true, "kimi-k3", 33},
-		{"claude-sonnet-5-6", "high", false, "", 0},
+		{"claude-sonnet-5-6", "high", true, "claude-sonnet-5-6", 54},
+		{"claude-sonnet-9-9", "high", false, "", 0},
 	} {
 		t.Run("override:"+tt.model, func(t *testing.T) {
 			got, ok := LookupModelScoreWithDefaultEffort(tt.model, tt.effort, overrides)
@@ -354,20 +354,20 @@ func TestSplitScoreLevelAndExactVersionOverrides(t *testing.T) {
 }
 
 func TestModelScoresForVersionMismatch(t *testing.T) {
-	if got := ModelScoresFor("claude-sonnet-5-6", nil); len(got) != 0 {
-		t.Fatalf("claude-sonnet-5-6 got %+v, want none", got)
+	if got := ModelScoresFor("claude-sonnet-5-6", nil); len(got) != 5 {
+		t.Fatalf("claude-sonnet-5-6 got %+v, want 5 current effort entries", got)
 	}
-	if got := ModelScoresFor("claude-opus-5-6-high", nil); len(got) != 0 {
-		t.Fatalf("claude-opus-5-6-high got %+v, want none", got)
+	if got := ModelScoresFor("claude-opus-5-6-high", nil); len(got) != 5 {
+		t.Fatalf("claude-opus-5-6-high got %+v, want 5 current effort entries", got)
 	}
-	if got := ModelScoresFor("gpt-6.2-sol-high", nil); len(got) != 0 {
-		t.Fatalf("gpt-6.2-sol-high got %+v, want none", got)
+	if got := ModelScoresFor("claude-sonnet-9-9", nil); len(got) != 0 {
+		t.Fatalf("claude-sonnet-9-9 got %+v, want none", got)
 	}
-	if got := ModelScoresFor("glm-5p3-high", nil); len(got) != 2 {
-		t.Fatalf("glm-5p3-high got %+v, want 2 glm-5-3 entries", got)
+	if got := ModelScoresFor("muse-ember-1-1-xhigh", nil); len(got) != 3 {
+		t.Fatalf("muse-ember-1-1-xhigh got %+v, want 3 muse-ember-1-1 entries", got)
 	}
-	if got := ModelScoresFor("kimi-k3-high", nil); len(got) != 1 || got[0].Effort != "low" || got[0].Score != 17.4 {
-		t.Fatalf("kimi-k3-high got %+v, want [{low 17.4}]", got)
+	if got := ModelScoresFor("mistral-large-4-low", nil); len(got) != 1 || got[0].Effort != "high" || got[0].Score != 24 {
+		t.Fatalf("mistral-large-4-low got %+v, want [{high 24}]", got)
 	}
 	if got := ModelScoresFor("claude-sonnet-5-5", nil); len(got) != 5 {
 		t.Fatalf("claude-sonnet-5-5 got %+v, want 5 entries", got)
