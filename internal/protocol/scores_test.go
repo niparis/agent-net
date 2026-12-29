@@ -219,3 +219,124 @@ func TestScoreProviderPrefixedBaseModel(t *testing.T) {
 		t.Fatalf("fallback to base model when build has none: got %+v %v, want 30", got, ok)
 	}
 }
+
+func TestScoreVersionNumbersMustMatch(t *testing.T) {
+	for _, tt := range []struct {
+		model, effort string
+		wantOK        bool
+		wantMatch     string
+		wantScore     float64
+		wantFallback  string
+	}{
+		{"claude-sonnet-5-6", "high", false, "", 0, ""},
+		{"claude-opus-5-6", "high", false, "", 0, ""},
+		{"claude-opus-5-6-high", "", false, "", 0, ""},
+		{"gpt-6.2-sol-high", "", false, "", 0, ""},
+		{"claude-sonnet-5-5", "high", true, "claude-sonnet-5-5", 41.1, ""},
+		{"claude-opus-5-5", "high", true, "claude-opus-5-5", 51.7, ""},
+		// kimi-k3 in scores.json only has effort "low" (17.4), so high falls back to low.
+		{"kimi-k3-high", "", true, "kimi-k3", 17.4, "low"},
+		// glm-5-3 in scores.json only has low (23.1) and max (31.7), so high falls back to low.
+		{"glm-5p3-high", "", true, "glm-5-3", 23.1, "low"},
+		// Cursor LegacyModel() appends :<effort> onto an id that already carries -<effort>.
+		{"glm-5p3-high:high", "high", true, "glm-5-3", 23.1, "low"},
+		{"claude-opus-5-6-high:high", "high", false, "", 0, ""},
+		{"kimi-k3-high:high", "high", true, "kimi-k3", 17.4, "low"},
+		// Order and count of numbers must match too.
+		{"claude-sonnet-5", "high", false, "", 0, ""},
+		{"gemini-helium-2", "high", false, "", 0, ""},
+		{"claude-sonnet-4-5", "high", false, "", 0, ""},
+	} {
+		t.Run(tt.model+":"+tt.effort, func(t *testing.T) {
+			got, ok := LookupModelScoreWithDefaultEffort(tt.model, tt.effort, nil)
+			if ok != tt.wantOK {
+				t.Fatalf("ok = %v (got %+v), want %v", ok, got, tt.wantOK)
+			}
+			if !tt.wantOK {
+				return
+			}
+			if got.Match != tt.wantMatch || got.Score != tt.wantScore || got.FallbackEffort != tt.wantFallback {
+				t.Fatalf("got %+v, want match=%q score=%v fallback=%q", got, tt.wantMatch, tt.wantScore, tt.wantFallback)
+			}
+		})
+	}
+}
+
+func TestSplitScoreLevelAndExactVersionOverrides(t *testing.T) {
+	for _, tt := range []struct {
+		in, wantBase, wantLevel string
+	}{
+		{"claude-opus-5-6-high", "claude-opus-5-6", "high"},
+		{"claude-opus-5-6-high:high", "claude-opus-5-6", "high"},
+		{"claude-opus-5-6-high:medium", "claude-opus-5-6", "medium"},
+		{"glm-5p3-high", "glm-5p3", "high"},
+		{"kimi-k3-high", "kimi-k3", "high"},
+		{"openrouter/anthropic/claude-opus-5.5-high", "openrouter/anthropic/claude-opus-5.5", "high"},
+		{"gpt-max", "gpt-max", ""},
+		{"vendor/-high", "vendor/-high", ""},
+	} {
+		base, level := splitScoreLevel(tt.in)
+		if base != tt.wantBase || level != tt.wantLevel {
+			t.Errorf("splitScoreLevel(%q) = (%q, %q), want (%q, %q)", tt.in, base, level, tt.wantBase, tt.wantLevel)
+		}
+	}
+
+	if got := scoreName("glm-5p3-high"); got != "glm-5-3" {
+		t.Errorf("scoreName(glm-5p3-high) = %q, want glm-5-3", got)
+	}
+	if got := scoreName("claude-opus-5-6-high"); got != "claude-opus-5-6" {
+		t.Errorf("scoreName(claude-opus-5-6-high) = %q, want claude-opus-5-6", got)
+	}
+	if got := scoreName("kimi-k3-high"); got != "kimi-k3" {
+		t.Errorf("scoreName(kimi-k3-high) = %q, want kimi-k3", got)
+	}
+
+	// Exact version overrides match dash-suffixed and "p"-dotted spellings.
+	overrides := []ModelScore{
+		{Match: "claude-opus-5-6", Effort: "high", Score: 61, Source: "test"},
+		{Match: "glm-5-3", Effort: "high", Score: 29, Source: "test"},
+		{Match: "kimi-k3", Effort: "high", Score: 33, Source: "test"},
+		{Match: "claude-sonnet-5-5", Effort: "high", Score: 41.1, Source: "test"},
+	}
+	for _, tt := range []struct {
+		model, effort string
+		wantOK        bool
+		wantMatch     string
+		wantScore     float64
+	}{
+		{"claude-opus-5-6-high", "", true, "claude-opus-5-6", 61},
+		{"claude-opus-5-6-high:high", "high", true, "claude-opus-5-6", 61},
+		{"glm-5p3-high", "", true, "glm-5-3", 29},
+		{"glm-5p3-high:high", "high", true, "glm-5-3", 29},
+		{"kimi-k3-high", "", true, "kimi-k3", 33},
+		{"claude-sonnet-5-6", "high", false, "", 0},
+	} {
+		t.Run("override:"+tt.model, func(t *testing.T) {
+			got, ok := LookupModelScoreWithDefaultEffort(tt.model, tt.effort, overrides)
+			if ok != tt.wantOK || (tt.wantOK && (got.Match != tt.wantMatch || got.Score != tt.wantScore || got.FallbackEffort != "")) {
+				t.Fatalf("got %+v, %v; want ok=%v match=%q score=%v", got, ok, tt.wantOK, tt.wantMatch, tt.wantScore)
+			}
+		})
+	}
+}
+
+func TestModelScoresForVersionMismatch(t *testing.T) {
+	if got := ModelScoresFor("claude-sonnet-5-6", nil); len(got) != 0 {
+		t.Fatalf("claude-sonnet-5-6 got %+v, want none", got)
+	}
+	if got := ModelScoresFor("claude-opus-5-6-high", nil); len(got) != 0 {
+		t.Fatalf("claude-opus-5-6-high got %+v, want none", got)
+	}
+	if got := ModelScoresFor("gpt-6.2-sol-high", nil); len(got) != 0 {
+		t.Fatalf("gpt-6.2-sol-high got %+v, want none", got)
+	}
+	if got := ModelScoresFor("glm-5p3-high", nil); len(got) != 2 {
+		t.Fatalf("glm-5p3-high got %+v, want 2 glm-5-3 entries", got)
+	}
+	if got := ModelScoresFor("kimi-k3-high", nil); len(got) != 1 || got[0].Effort != "low" || got[0].Score != 17.4 {
+		t.Fatalf("kimi-k3-high got %+v, want [{low 17.4}]", got)
+	}
+	if got := ModelScoresFor("claude-sonnet-5-5", nil); len(got) != 5 {
+		t.Fatalf("claude-sonnet-5-5 got %+v, want 5 entries", got)
+	}
+}

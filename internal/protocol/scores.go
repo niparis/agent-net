@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -51,7 +52,34 @@ func EmbeddedModelScores() []ModelScore {
 
 // scoreName normalizes provider prefixes, effort, free and snapshot suffixes.
 var scoreSnapshot = regexp.MustCompile(`(?:[-:]\d{4,})$`)
-var scoreVersionDot = regexp.MustCompile(`(\d)\.(\d)`)
+
+func isASCIIByteDigit(c byte) bool {
+	return c >= '0' && c <= '9'
+}
+
+// normalizeScoreVersion replaces a dot or "p" between digits (as in "5.6" or
+// "5p3") with a dash so version spellings share one form.
+func normalizeScoreVersion(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c == '.' || c == 'p' || c == 'P') && i > 0 && i+1 < len(s) && isASCIIByteDigit(s[i-1]) && isASCIIByteDigit(s[i+1]) {
+			if b.Len() == 0 {
+				b.Grow(len(s))
+				b.WriteString(s[:i])
+			}
+			b.WriteByte('-')
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteByte(c)
+		}
+	}
+	if b.Len() == 0 {
+		return s
+	}
+	return b.String()
+}
 
 // nameCache remembers a pure function of a model name. Model names come from
 // a small set (the bundled table, advertised models, profiles), so the cache
@@ -78,9 +106,10 @@ func (c *nameCache[V]) get(key string, compute func(string) V) V {
 
 var (
 	scoreNames nameCache[string]
-	// scoreWords holds the token sets looseScoreMatch compares. Callers must
-	// not change them.
-	scoreWords nameCache[map[string]bool]
+	// scoreWords and scoreNumbers hold the tokens and digit runs
+	// looseScoreMatch compares. Callers must not change them.
+	scoreWords   nameCache[map[string]bool]
+	scoreNumbers nameCache[[]string]
 )
 
 func scoreName(model string) string {
@@ -95,20 +124,39 @@ func scoreTokenSet(s string) map[string]bool {
 	return out
 }
 
+func scoreNumberList(s string) []string {
+	var out []string
+	for i := 0; i < len(s); {
+		if !isASCIIByteDigit(s[i]) {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(s) && isASCIIByteDigit(s[j]) {
+			j++
+		}
+		out = append(out, s[i:j])
+		i = j
+	}
+	return out
+}
+
 func scoreNameCompute(model string) string {
 	model = strings.ToLower(strings.TrimSpace(model))
 	if i := strings.LastIndexByte(model, '/'); i >= 0 {
 		model = model[i+1:]
 	}
-	model, _ = SplitModelLevel(model)
 	model = strings.TrimSuffix(strings.TrimSuffix(model, ":free"), "-free")
+	model, _ = splitScoreLevel(model)
 	model = scoreSnapshot.ReplaceAllString(model, "")
-	model = scoreVersionDot.ReplaceAllString(model, "${1}-${2}")
+	model = normalizeScoreVersion(model)
 	return model
 }
 
-// looseScoreMatch requires all pattern tokens and the same variant words.
-func looseScoreMatch(pattern, model string) bool {
+// looseScoreMatch requires all pattern tokens, the same variant words, and the
+// same numbers in order. When allowNumberless is true (owner overrides), a
+// pattern with no numbers may match a numbered model (such as "terra").
+func looseScoreMatch(pattern, model string, allowNumberless bool) bool {
 	if pattern == "" || model == "" {
 		return false
 	}
@@ -119,6 +167,10 @@ func looseScoreMatch(pattern, model string) bool {
 			return false
 		}
 	}
+	pNums, mNums := scoreNumbers.get(pattern, scoreNumberList), scoreNumbers.get(model, scoreNumberList)
+	if (!allowNumberless || len(pNums) > 0) && !slices.Equal(pNums, mNums) {
+		return false
+	}
 	for token := range p {
 		if !m[token] {
 			return false
@@ -127,25 +179,30 @@ func looseScoreMatch(pattern, model string) bool {
 	return true
 }
 
-// dashScoreLevels are the efforts agy writes after a dash, as in
-// "gemini-4-argon-high". Words that can end a model name, such as "max" or
-// "ultra", are left out.
+// dashScoreLevels are the efforts written after a dash, as in
+// "gemini-4-argon-high" or "claude-opus-5-6-high". Words that can end a model
+// name, such as "max" or "ultra", are left out.
 var dashScoreLevels = map[string]bool{"minimal": true, "low": true, "medium": true, "high": true, "xhigh": true}
 
-// splitScoreLevel is SplitModelLevel that also reads agy's dash suffix.
+// splitScoreLevel strips a trailing ":<level>" and any trailing "-<effort>"
+// suffix for every harness. When both are present (such as Cursor's
+// "claude-opus-5-6-high:high"), the colon level wins and the dash effort is
+// still stripped from the base name.
 func splitScoreLevel(model string) (base, level string) {
-	selection := ParseModelSelection("agy", "", model, "")
-	base = selection.Model
-	if selection.Provider != "" {
-		base = selection.Provider + "/" + base
+	base, level = SplitModelLevel(model)
+	if i := strings.LastIndexByte(base, '-'); i > 0 && base[i-1] != '/' && dashScoreLevels[strings.ToLower(base[i+1:])] {
+		if level == "" {
+			level = base[i+1:]
+		}
+		base = base[:i]
 	}
-	return base, selection.Effort
+	return base, level
 }
 
 // matchModelRank scores the specificity of a model name match.
-func matchModelRank(s ModelScore, model, base, part, partBase, partBaseNorm, partNorm string) int {
+func matchModelRank(s ModelScore, model, base, part, partBase, partBaseNorm, partNorm string, allowNumberless bool) int {
 	match := strings.TrimSpace(s.Match)
-	matchNorm := scoreVersionDot.ReplaceAllString(match, "${1}-${2}")
+	matchNorm := normalizeScoreVersion(match)
 	switch {
 	case strings.EqualFold(match, model):
 		return 4
@@ -158,7 +215,7 @@ func matchModelRank(s ModelScore, model, base, part, partBase, partBaseNorm, par
 	default:
 		if scoreName(match) == scoreName(model) && scoreName(model) != "" {
 			return 1
-		} else if looseScoreMatch(scoreName(match), scoreName(model)) {
+		} else if looseScoreMatch(scoreName(match), scoreName(model), allowNumberless) {
 			return 0
 		}
 	}
@@ -179,17 +236,17 @@ func LookupModelScoreWithDefaultEffort(model, defaultEffort string, overrides []
 	if i := strings.LastIndexByte(part, '/'); i >= 0 {
 		part = part[i+1:]
 	}
-	partBase, _ := SplitModelLevel(part)
-	partBaseNorm := scoreVersionDot.ReplaceAllString(partBase, "${1}-${2}")
-	partNorm := scoreVersionDot.ReplaceAllString(part, "${1}-${2}")
+	partBase, _ := splitScoreLevel(part)
+	partBaseNorm := normalizeScoreVersion(partBase)
+	partNorm := normalizeScoreVersion(part)
 
-	lookupExact := func(scores []ModelScore) (ModelScore, bool) {
+	lookupExact := func(scores []ModelScore, allowNumberless bool) (ModelScore, bool) {
 		best := -1
 		var result ModelScore
 		for _, s := range scores {
 			entryEffort := s.Effort
 			if entryEffort == "" {
-				_, wantLevel := SplitModelLevel(s.Match)
+				_, wantLevel := splitScoreLevel(s.Match)
 				entryEffort = wantLevel
 			}
 			effortRank := 0
@@ -202,7 +259,7 @@ func LookupModelScoreWithDefaultEffort(model, defaultEffort string, overrides []
 					continue
 				}
 			}
-			rank := matchModelRank(s, model, base, part, partBase, partBaseNorm, partNorm)
+			rank := matchModelRank(s, model, base, part, partBase, partBaseNorm, partNorm, allowNumberless)
 			if rank >= 0 {
 				totalRank := rank*3 + effortRank
 				if totalRank > best {
@@ -213,15 +270,15 @@ func LookupModelScoreWithDefaultEffort(model, defaultEffort string, overrides []
 		return result, best >= 0
 	}
 
-	if result, ok := lookupExact(overrides); ok {
+	if result, ok := lookupExact(overrides, true); ok {
 		return result, true
 	}
 	scores := embeddedScoreTable()
-	if result, ok := lookupExact(scores); ok {
+	if result, ok := lookupExact(scores, false); ok {
 		return result, true
 	}
 
-	_, modelLevel := SplitModelLevel(model)
+	_, modelLevel := splitScoreLevel(model)
 	if modelLevel == "" && defaultEffort == "" {
 		var found ModelScore
 		count := 0
@@ -236,7 +293,7 @@ func LookupModelScoreWithDefaultEffort(model, defaultEffort string, overrides []
 		}
 	}
 
-	lookupFallback := func(list []ModelScore) (ModelScore, bool) {
+	lookupFallback := func(list []ModelScore, allowNumberless bool) (ModelScore, bool) {
 		bestModelRank := -1
 		bestIsLower := false
 		bestDist := 999
@@ -249,13 +306,13 @@ func LookupModelScoreWithDefaultEffort(model, defaultEffort string, overrides []
 		}
 
 		for _, s := range list {
-			mRank := matchModelRank(s, model, base, part, partBase, partBaseNorm, partNorm)
+			mRank := matchModelRank(s, model, base, part, partBase, partBaseNorm, partNorm, allowNumberless)
 			if mRank < 0 {
 				continue
 			}
 			effortStr := s.Effort
 			if effortStr == "" {
-				_, effortStr = SplitModelLevel(s.Match)
+				_, effortStr = splitScoreLevel(s.Match)
 			}
 			effortStr = strings.ToLower(strings.TrimSpace(effortStr))
 			if effortStr == "" || strings.EqualFold(effortStr, requested) || effortStr == "default" {
@@ -302,10 +359,10 @@ func LookupModelScoreWithDefaultEffort(model, defaultEffort string, overrides []
 		return bestResult, hasCandidate
 	}
 
-	if result, ok := lookupFallback(overrides); ok {
+	if result, ok := lookupFallback(overrides, true); ok {
 		return result, true
 	}
-	if result, ok := lookupFallback(scores); ok {
+	if result, ok := lookupFallback(scores, false); ok {
 		return result, true
 	}
 
@@ -325,7 +382,7 @@ var scoreEffortOrder = map[string]int{"minimal": 0, "low": 1, "medium": 2, "high
 
 // scoreMatchesModel is the name match of LookupModelScoreWithDefaultEffort
 // without the effort filter: it says whether an entry describes this model.
-func scoreMatchesModel(s ModelScore, model string) bool {
+func scoreMatchesModel(s ModelScore, model string, allowNumberless bool) bool {
 	match := strings.TrimSpace(s.Match)
 	if match == "" || model == "" {
 		return false
@@ -342,7 +399,7 @@ func scoreMatchesModel(s ModelScore, model string) bool {
 	if scoreName(model) == "" {
 		return false
 	}
-	return scoreName(match) == scoreName(model) || looseScoreMatch(scoreName(match), scoreName(model))
+	return scoreName(match) == scoreName(model) || looseScoreMatch(scoreName(match), scoreName(model), allowNumberless)
 }
 
 // ModelScoresFor returns every score that applies to model, one per effort.
@@ -356,7 +413,7 @@ func ModelScoresFor(model string, overrides []ModelScore) []ModelEffortScore {
 	}
 	var matched []ModelScore
 	for _, s := range overrides {
-		if scoreMatchesModel(s, model) {
+		if scoreMatchesModel(s, model, true) {
 			matched = append(matched, s)
 		}
 	}
@@ -374,7 +431,7 @@ func ModelScoresFor(model string, overrides []ModelScore) []ModelEffortScore {
 			covered[strings.ToLower(strings.TrimSpace(s.Effort))] = true
 		}
 		for _, s := range embeddedScoreTable() {
-			if scoreMatchesModel(s, model) && !covered[strings.ToLower(strings.TrimSpace(s.Effort))] {
+			if scoreMatchesModel(s, model, false) && !covered[strings.ToLower(strings.TrimSpace(s.Effort))] {
 				chosen = append(chosen, s)
 			}
 		}
