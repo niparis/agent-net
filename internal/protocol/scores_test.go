@@ -10,8 +10,8 @@ func TestModelScore(t *testing.T) {
 		source    string
 		ok        bool
 	}{
-		{"deepseek/deepseek-v4.1-flash:max", nil, 32.5, "artificialanalysis", true},
-		{"deepseek/deepseek-v4.1-flash:high", nil, 32.5, "artificialanalysis", true},
+		{"deepseek/deepseek-v4.1-flash:max", nil, 40, "artificialanalysis", true},
+		{"deepseek/deepseek-v4.1-flash:high", nil, 37, "artificialanalysis", true},
 		{"unknown", nil, 0, "", false},
 		{"deepseek/deepseek-v4.1-flash:high", []ModelScore{{Match: "deepseek-v4.1-flash", Score: 45, Source: "owner"}}, 45, "owner", true},
 		{"p/model:high", []ModelScore{{Match: "model", Score: 20, Source: "owner"}, {Match: "p/model:high", Score: 50, Source: "owner"}}, 50, "owner", true},
@@ -48,7 +48,7 @@ func TestScoreNames(t *testing.T) {
 		score float64
 		ok    bool
 	}{
-		{"openrouter/anthropic/claude-opus-5.5", 48.1, true}, {"claude-opus-5-5-free", 48.1, true}, {"claude-opus-5-5:free", 48.1, true}, {"claude-opus-5-5-0902", 48.1, true}, {"claude-opus-5-5:1017", 48.1, true},
+		{"openrouter/anthropic/claude-opus-5.5", 45, true}, {"claude-opus-5-5-free", 45, true}, {"claude-opus-5-5:free", 45, true}, {"claude-opus-5-5-0902", 45, true}, {"claude-opus-5-5:1017", 45, true},
 		// An alias names a family, not a version: it gets no score, like any unknown name.
 		{"opus", 0, false}, {"sonnet", 0, false}, {"haiku", 0, false},
 		{"gpt-6.1-sol-fast", 0, false}, {"gpt-6.1-sol-pro", 0, false}, {"gpt-6.1-sol-ultrafast", 0, false}, {"gpt-6.1-sol-flash", 0, false}, {"gpt-6.1-sol-lite", 0, false},
@@ -87,9 +87,9 @@ func TestScoreEffort(t *testing.T) {
 		score float64
 		ok    bool
 	}{
-		{"gpt-6.1-terra:high", 42.3, true}, {"gpt-6.1-terra:low", 29.2, true}, {"gpt-6.1-terra", 38.1, true}, {"gpt-6.1-terra:ultra", 51, true}, {"kimi-k3.1-pro", 46, true},
+		{"gpt-6.1-terra:high", 38, true}, {"gpt-6.1-terra:low", 25, true}, {"gpt-6.1-terra", 34, true}, {"gpt-6.1-terra:ultra", 47, true}, {"kimi-k3.1-pro", 43, true},
 		// agy names the effort after a dash.
-		{"gemini-4-argon-high", 50.4, true}, {"claude-opus-5-5-high", 51.7, true}, {"gemini-3.8-flash-low", 22.3, true},
+		{"gemini-4-carbon-high", 55, true}, {"claude-opus-5-5-high", 48, true}, {"gemini-4-hydrogen-low", 22, true},
 	} {
 		t.Run(tt.model, func(t *testing.T) {
 			got, ok := LookupModelScoreWithDefaultEffort(tt.model, "", nil)
@@ -98,7 +98,7 @@ func TestScoreEffort(t *testing.T) {
 			}
 		})
 	}
-	if n := len(EmbeddedModelScores()); n != 99 {
+	if n := len(EmbeddedModelScores()); n != 71 {
 		t.Fatalf("got %d scores", n)
 	}
 }
@@ -110,9 +110,9 @@ func TestAgyGeminiEffortScores(t *testing.T) {
 		model, effort string
 		score         float64
 	}{
-		{"gemini-4-hydrogen", "high", 47}, {"gemini-4-hydrogen-high", "", 47}, {"gemini-4-hydrogen", "xhigh", 50},
+		{"gemini-4-hydrogen", "high", 47}, {"gemini-4-hydrogen-high", "", 47}, {"gemini-4-hydrogen", "xhigh", 51},
 		{"gemini-4-neon", "high", 57}, {"gemini-4-neon-medium", "", 51},
-		{"gemini-helium", "high", 50}, {"gemini-helium-low", "", 25},
+		{"gemini-helium", "high", 50}, {"gemini-helium-low", "", 25}, {"gemini-helium", "minimal", 21},
 		{"gemini-4-carbon", "low", 50}, {"gemini-4-carbon", "medium", 53}, {"gemini-4-carbon", "high", 55},
 	} {
 		t.Run(tt.model+":"+tt.effort, func(t *testing.T) {
@@ -129,7 +129,7 @@ func TestScoreHarnessDefaultEffort(t *testing.T) {
 		effort string
 		score  float64
 		ok     bool
-	}{{"high", 42.3, true}, {"", 38.1, true}, {"max", 51, true}, {"ultra", 51, true}} {
+	}{{"high", 38, true}, {"", 34, true}, {"max", 47, true}, {"ultra", 47, true}} {
 		got, ok := LookupModelScoreWithDefaultEffort("gpt-6.1-terra", tt.effort, nil)
 		if ok != tt.ok || ok && got.Score != tt.score {
 			t.Errorf("%s: %+v %v", tt.effort, got, ok)
@@ -185,13 +185,22 @@ func TestRegisteredProfileScores(t *testing.T) {
 		model, effort string
 		score         float64
 	}{
-		{"gpt-6.1-terra:high", "", 42.3},
-		{"gpt-6-luna:xhigh", "", 0},
-		{"openai-codex/gpt-6.1-terra", "", 38.1},
-		{"opencode-go/deepseek-v4.1-flash", "", 32.5},
+		{"gpt-6.1-terra:high", "", 38},
+		{"gpt-6-luna:xhigh", "", 21},
+		{"openai-codex/gpt-6.1-terra", "", 34},
+		{"opencode-go/deepseek-v4.1-flash", "max", 40},
+		{"claude-sonnet-5-6", "max", 59},
+		{"claude-opus-5-6", "max", 65},
+		{"claude-haiku-5-5", "low", 17},
+		{"gemini-4-neon", "xhigh", 59},
+		{"gemini-helium", "minimal", 21},
+		{"deepseek-v4.1-flash-1214", "high", 37},
+		{"gpt-6.1-sol", "", 0},
+		{"glm-5.3", "", 0},
+		{"composer-2.5", "", 0},
 	} {
 		got, ok := LookupModelScoreWithDefaultEffort(tt.model, tt.effort, nil)
-		if !ok || (tt.score != 0 && got.Score != tt.score) {
+		if (tt.score == 0 && ok) || (tt.score != 0 && (!ok || got.Score != tt.score)) {
 			t.Errorf("%s: %+v %v", tt.model, got, ok)
 		}
 	}
@@ -199,15 +208,15 @@ func TestRegisteredProfileScores(t *testing.T) {
 
 func TestScoreProviderPrefixedBaseModel(t *testing.T) {
 	// Provider-prefixed model id resolves to base model score
-	got, ok := LookupModelScoreWithDefaultEffort("alibaba-token-plan/deepseek-v4.1-flash-1017", "max", nil)
-	if !ok || got.Score != 32.5 {
-		t.Fatalf("provider-prefixed base model score: got %+v %v, want 32.5", got, ok)
+	got, ok := LookupModelScoreWithDefaultEffort("alibaba-token-plan/deepseek-v4.1-flash-1214", "max", nil)
+	if !ok || got.Score != 40 {
+		t.Fatalf("provider-prefixed base model score: got %+v %v, want 40", got, ok)
 	}
 
 	// Effort fallback to nearest higher effort
-	got, ok = LookupModelScoreWithDefaultEffort("alibaba-token-plan/deepseek-v4.1-flash-1017", "high", nil)
-	if !ok || got.Score != 32.5 || got.FallbackEffort != "max" {
-		t.Fatalf("effort fallback: got %+v %v, want 32.5 via max", got, ok)
+	got, ok = LookupModelScoreWithDefaultEffort("alibaba-token-plan/deepseek-v4.1-flash-1214", "high", nil)
+	if !ok || got.Score != 37 || got.FallbackEffort != "" {
+		t.Fatalf("high effort score: got %+v %v, want 37 without fallback", got, ok)
 	}
 
 	// Falls back to base model deepseek-v4.1-flash when exact build has none
