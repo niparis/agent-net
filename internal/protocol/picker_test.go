@@ -1343,3 +1343,20 @@ func TestPickerCeilingRuleAtABucketEdge(t *testing.T) {
 		t.Errorf("rule off: deepseek = %+v, want unchanged (allowed)", got[2])
 	}
 }
+
+func TestPickerOwnerScoreSource(t *testing.T) {
+	for _, source := range []string{"owner", "cto"} {
+		t.Run(source, func(t *testing.T) {
+			candidate := WorkerModelCandidate{Harness: "pi", Model: "m"}
+			scores := []ModelScore{{Match: "pi/m", Source: source, Score: 0}}
+			if got := WorkerModelPaused(candidate, scores); got != (source == "owner") {
+				t.Errorf("paused = %v", got)
+			}
+			scores[0].Score = 54
+			_, _, _, owner, ok := workerBenchmarkCeiling(candidate, scores, nil)
+			if !ok || owner != (source == "owner") {
+				t.Errorf("ceiling owner = %v, found = %v", owner, ok)
+			}
+		})
+	}
+}

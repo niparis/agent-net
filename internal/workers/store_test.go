@@ -316,3 +316,24 @@ func TestEditWorkerProfilesWithoutNotifyDoesNotPanic(t *testing.T) {
 		t.Fatalf("EditWorkerProfiles: %v", err)
 	}
 }
+
+func TestSetModelScoreSourceByActor(t *testing.T) {
+	for _, tc := range []struct{ actor, source string }{
+		{"owner", "owner"}, {"cto", "cto"}, {protocol.CTOOwnerWordsActor, "cto"},
+	} {
+		t.Run(tc.actor, func(t *testing.T) {
+			s := openTestStore(t, nil)
+			score := 54.0
+			if _, err := s.SetModelScore("pi/m", "", &score, tc.actor); err != nil {
+				t.Fatal(err)
+			}
+			stored, err := s.Scores()
+			if err != nil || len(stored) != 1 {
+				t.Fatalf("scores = %+v, %v", stored, err)
+			}
+			if stored[0].Source != tc.source {
+				t.Errorf("source = %q, want %q", stored[0].Source, tc.source)
+			}
+		})
+	}
+}

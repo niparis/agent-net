@@ -56,7 +56,7 @@ func TestCTOScoreSetByEffort(t *testing.T) {
 		t.Fatalf("scores = %+v", scores)
 	}
 	for _, s := range scores {
-		if s.Match != "claude-sonnet-5-6" || s.Score != want[s.Effort] || s.Source != "owner" {
+		if s.Match != "claude-sonnet-5-6" || s.Score != want[s.Effort] || s.Source != "cto" {
 			t.Fatalf("score = %+v", s)
 		}
 	}
