@@ -163,6 +163,38 @@ func TestHarnessCheckFindsAHarnessInstalledAfterStart(t *testing.T) {
 	}
 }
 
+func TestHarnessCheckFindsCursorAgentInstalledAfterStart(t *testing.T) {
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	dir := t.TempDir()
+	search := &harnesses.Options{PATH: dir, Dirs: []string{}, LoginShellPATH: func(context.Context) string { return "" }}
+	var runs atomic.Int32
+	detect := func(ctx context.Context) []protocol.HarnessInfo {
+		runs.Add(1)
+		if p := harnesses.Executable(ctx, "cursor", *search); p != "" {
+			return []protocol.HarnessInfo{{Name: "cursor", Path: p, Version: "fake"}}
+		}
+		return []protocol.HarnessInfo{}
+	}
+	logger := log.New(&logBuf{}, "", 0)
+	d := &Daemon{cfg: Config{DetectHarnesses: detect, HarnessSearch: search, Logger: logger}, log: logger}
+	d.refreshHarnessInventory(context.Background())
+	if list, _ := d.inventory(); len(list) != 0 {
+		t.Fatalf("cursor was already in the inventory: %+v", list)
+	}
+
+	want := fakeHarnessScript(t, dir, "cursor-agent")
+	if !d.harnessCheck(context.Background()) {
+		t.Fatal("harnessCheck did not refresh for cursor-agent")
+	}
+	list, _ := d.inventory()
+	if len(list) != 1 || list[0].Name != "cursor" || list[0].Path != want {
+		t.Fatalf("inventory after cursor-agent install: %+v, want cursor at %s", list, want)
+	}
+	if got := runs.Load(); got != 2 {
+		t.Fatalf("detection ran %d times, want 2", got)
+	}
+}
+
 // TestHarnessBinaryDetectsAHarnessInstalledAfterStart covers a start that asks
 // for a harness the inventory does not list: the daemon looks it up, detects
 // again, and later starts find it in the inventory.

@@ -172,10 +172,11 @@ func Locate(ctx context.Context, name string, o Options) string {
 // The login shell's copy takes precedence, as it does for harnesses.
 func Executable(ctx context.Context, name string, o Options) string {
 	s := prepare(ctx, &o)
-	if p := find(name, s.loginDirs); p != "" {
+	binName := execName(name)
+	if p := find(binName, s.loginDirs); p != "" {
 		return p
 	}
-	return find(name, s.dirs)
+	return find(binName, s.dirs)
 }
 
 // RunUpdate runs the selected harness in the same search environment as the
