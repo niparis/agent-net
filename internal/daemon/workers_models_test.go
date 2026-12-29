@@ -89,19 +89,19 @@ func TestCodexModelMissingFromStoredListIsTried(t *testing.T) {
 // loose name matches several models.
 func TestCodexRecentSuccessBreaksTheTie(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
-	w := startCodexNodeWithModels(t, g, shortSet, []string{"gpt-6-luna", "gpt-6.1-luna"})
+	w := startCodexNodeWithModels(t, g, shortSet, []string{"test-9-alpha", "test-9.1-alpha"})
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
-	first := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "codex", Model: "gpt-6.1-luna", Task: "say ok"})
+	first := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "codex", Model: "test-9.1-alpha", Task: "say ok"})
 	w.waitNotice(t, 1)
 	eventually(t, "the gateway remembers the successful model", func() bool {
 		ok, _ := g.gw.Store().SucceededModels(w.d.NodeID(), "codex")
-		_, hit := ok["gpt-6.1-luna"]
+		_, hit := ok["test-9.1-alpha"]
 		return hit
 	})
 	_ = first
-	res := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "codex", Model: "luna 6", Task: "say ok"})
-	if res.Model != "gpt-6.1-luna" || !strings.HasPrefix(res.ModelNote, "difficulty") || !strings.HasSuffix(res.ModelNote, "luna 6 -> gpt-6.1-luna; explicit model overrides the max-or-one-level-below eligibility rule") {
+	res := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "codex", Model: "alpha 9", Task: "say ok"})
+	if res.Model != "test-9.1-alpha" || !strings.HasPrefix(res.ModelNote, "difficulty") || !strings.HasSuffix(res.ModelNote, "alpha 9 -> test-9.1-alpha") {
 		t.Fatalf("after a success: %+v", res)
 	}
 }
