@@ -230,7 +230,7 @@ func TestScoreProviderPrefixedBaseModel(t *testing.T) {
 		t.Fatalf("provider-prefixed base model score: got %+v %v, want 40", got, ok)
 	}
 
-	// Effort fallback to nearest higher effort
+	// High effort uses its own Artificial Analysis score.
 	got, ok = LookupModelScoreWithDefaultEffort("alibaba-token-plan/deepseek-v4.1-flash-1214", "high", nil)
 	if !ok || got.Score != 37 || got.FallbackEffort != "" {
 		t.Fatalf("high effort score: got %+v %v, want 37 without fallback", got, ok)
