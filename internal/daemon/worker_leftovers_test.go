@@ -388,3 +388,39 @@ func TestCodexHandbackWhileGatewayDownLeavesTheTurnToTheThread(t *testing.T) {
 		t.Error("the worker stays marked as waiting for a hand-back that nobody sends")
 	}
 }
+
+func TestFixHandbackRecordsDaemonLeftoverCommit(t *testing.T) {
+	w, _, wt := leftoverWorker(t)
+	old := gitHead(t, wt, "HEAD")
+	w.changeID = "ch_1"
+	w.fixCount = 1
+	d, f := handbackRecordDaemon(t)
+	change := protocol.Change{ID: w.changeID, Project: w.project, Branch: w.branch, HeadCommit: old, State: protocol.ChangeOpen, Revision: 1}
+	f.answer(protocol.FrameChangeGet, func(json.RawMessage) (any, error) { return deliveryTestView(change), nil })
+	f.answer(protocol.FrameChangeSubmit, func(raw json.RawMessage) (any, error) {
+		var q protocol.ChangeSubmitRequest
+		if err := json.Unmarshal(raw, &q); err != nil {
+			t.Fatal(err)
+		}
+		if q.ChangeID != change.ID {
+			t.Errorf("change ID %q, want %q", q.ChangeID, change.ID)
+		}
+		if q.HeadCommit != change.HeadCommit {
+			change.Revision++
+		}
+		change.HeadCommit = q.HeadCommit
+		return protocol.ChangeSubmitResult{Change: deliveryTestView(change)}, nil
+	})
+	writeFiles(t, wt, map[string]string{"a.txt": "fixed\n", "new.txt": "new fix\n"})
+	notice := handBack(t, d, w, protocol.WorkerHandbackRequest{Status: protocol.StatusDone, Report: "Fix on " + old[:9]})
+	head := gitHead(t, wt, "HEAD")
+	if head == old {
+		t.Fatal("daemon did not commit the fix")
+	}
+	if files := gitOutT(t, wt, "diff-tree", "--no-commit-id", "--name-only", "-r", head); files != "a.txt\nnew.txt" {
+		t.Fatalf("committed files %q, want tracked and untracked fixes", files)
+	}
+	if change.Revision != 2 || change.HeadCommit != head {
+		t.Fatalf("change revision %d head %s, want revision 2 head %s; notice: %s", change.Revision, change.HeadCommit, head, notice)
+	}
+}
