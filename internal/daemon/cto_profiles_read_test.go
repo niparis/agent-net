@@ -40,7 +40,7 @@ func TestCTOReadsWorkerProfiles(t *testing.T) {
 			for _, row := range out.Items {
 				rows[row["name"].(string)] = row
 			}
-			if row := rows["terra"]; row["score"] != 42.3 || row["score_source"] != "artificialanalysis" {
+			if row := rows["terra"]; row["score"] != float64(38) || row["score_source"] != "artificialanalysis" {
 				t.Errorf("scored profile: %v", row)
 			}
 			row, ok := rows["unknown"]

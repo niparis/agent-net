@@ -113,7 +113,7 @@ func TestWorkerChoiceMarksStayOnTheirHarness(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("worker", "linux")
-	model := "gpt-6.1-sol:medium"
+	model := "model-choice-test:medium"
 	if err := s.RecordWorkerRun(protocol.WorkerRun{NodeID: node, Harness: "opencode", Model: model, Outcome: protocol.OutcomeFailed, EndedAt: s.now().Unix()}); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,8 @@ func TestWorkerChoiceMarksStayOnTheirHarness(t *testing.T) {
 		if c.Failed != (harness == "opencode") || c.Succeeded != (harness == "opencode") {
 			t.Fatalf("marks leaked: %+v", c)
 		}
-		choice, err := chooseModelTest([]protocol.WorkerModelCandidate{c}, "hard", nil, nil, nil, nil)
+		scores := []protocol.ModelScore{{Match: "model-choice-test", Effort: "medium", Score: 60, Source: "owner"}}
+		choice, err := chooseModelTest([]protocol.WorkerModelCandidate{c}, "hard", scores, nil, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -32,12 +32,10 @@ func workersOwnerModel(width int) Model {
 		{Name: "deepseek opencode", Harness: "opencode", Model: "opencode-go/deepseek-v4-pro"},
 	}
 	m.snap.Scores = []protocol.ModelScore{
-		{Match: "claude-sonnet-5-5", Effort: "xhigh", Score: 52.1, Source: "artificialanalysis"},
-		{Match: "gpt-6.1-terra", Effort: "max", Score: 55, Source: "artificialanalysis"},
-		{Match: "claude-haiku-5-5", Effort: "high", Score: 29.6, Source: "artificialanalysis"},
-		{Match: "claude-haiku-5-5", Effort: "xhigh", Score: 34.3, Source: "artificialanalysis"},
-		{Match: "gpt-6.1-sol", Effort: "medium", Score: 40, Source: "artificialanalysis"},
-		{Match: "deepseek-v4-pro", Effort: "max", Score: 32.5, Source: "artificialanalysis"},
+		{Match: "claude-sonnet-5-5", Effort: "xhigh", Score: 46, Source: "artificialanalysis"},
+		{Match: "gpt-6.1-terra", Effort: "max", Score: 47, Source: "artificialanalysis"},
+		{Match: "claude-haiku-5-5", Effort: "high", Score: 26, Source: "artificialanalysis"},
+		{Match: "claude-haiku-5-5", Effort: "xhigh", Score: 31, Source: "artificialanalysis"},
 	}
 	m.snap.WorkerProviders = []string{"claude", "codex", "opencode"}
 	m.snap.ProtectedProviders.Providers = []string{"anthropic", "openai"}
@@ -189,26 +187,30 @@ func TestWorkersPanelPickLineKeepsUnmatchedText(t *testing.T) {
 }
 
 // A score shows the effort it is for only when the profile runs that effort.
-// deepseek has no effort and a benchmark only at max: "max" would be made up.
+// A no-effort profile uses the harness default, so "max" would be made up.
 func TestWorkersPanelScoreEffortIsTheProfilesOwn(t *testing.T) {
 	m := workersOwnerModel(120)
+	model := "opencode-go/test-no-effort-model"
+	m.snap.Nodes[0].Harnesses[2].Models = []string{model}
+	m.snap.WorkerProfiles[5].Model = model
+	m.snap.Scores = append(m.snap.Scores, protocol.ModelScore{Match: "test-no-effort-model", Effort: "max", Score: 32.5, Source: "test"})
 	view := ansi.Strip(strings.Join(m.quotaModelsView(120), "\n"))
 	for _, line := range strings.Split(view, "\n") {
 		switch {
-		case strings.HasPrefix(strings.TrimLeft(line, "│ "), "deepseek-v4-pro") && strings.Contains(line, "opencode"):
+		case strings.HasPrefix(strings.TrimLeft(line, "│ "), "test-no-effort-model") && strings.Contains(line, "opencode"):
 			if strings.Contains(line, "/max") {
-				t.Errorf("the deepseek score shows a made-up effort: %q", line)
+				t.Errorf("the test score shows a made-up effort: %q", line)
 			}
 		case strings.HasPrefix(strings.TrimLeft(line, "│ "), "gpt-6.1-terra:max") && strings.Contains(line, "codex"):
-			if !strings.Contains(line, "55/max") {
+			if !strings.Contains(line, "/max") {
 				t.Errorf("the terra score lost its effort: %q", line)
 			}
 		}
 	}
 	// With a harness default effort that matches, it is shown.
-	m.snap.Nodes[0].Harnesses[2].ModelDefaultEfforts = map[string]string{"opencode-go/deepseek-v4-pro": "max"}
+	m.snap.Nodes[0].Harnesses[2].ModelDefaultEfforts = map[string]string{model: "max"}
 	view = ansi.Strip(strings.Join(m.quotaModelsView(120), "\n"))
-	if !strings.Contains(view, "/max") {
+	if !strings.Contains(view, "32.5/max") {
 		t.Errorf("a default effort that matches the score is not shown:\n%s", view)
 	}
 }

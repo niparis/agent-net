@@ -56,7 +56,7 @@ func TestWorkerProfileListIncludesModelScore(t *testing.T) {
 	}
 
 	embedded := list()
-	if embedded.Score == nil || *embedded.Score != 29.6 || embedded.ScoreSource != "artificialanalysis" {
+	if embedded.Score == nil || *embedded.Score != 26 || embedded.ScoreSource != "artificialanalysis" {
 		t.Fatalf("embedded score: %+v", embedded)
 	}
 
@@ -199,11 +199,11 @@ func TestMachineGetListsModelScores(t *testing.T) {
 		t.Fatalf("haiku row missing: %+v", out.Models.Items)
 	}
 	want := []protocol.ModelEffortScore{
-		{Effort: "low", Score: 18.6, Source: "artificialanalysis"},
-		{Effort: "medium", Score: 24.6, Source: "artificialanalysis"},
-		{Effort: "high", Score: 29.6, Source: "artificialanalysis"},
-		{Effort: "xhigh", Score: 34.3, Source: "artificialanalysis"},
-		{Effort: "max", Score: 36.2, Source: "artificialanalysis"},
+		{Effort: "low", Score: 17, Source: "artificialanalysis"},
+		{Effort: "medium", Score: 22, Source: "artificialanalysis"},
+		{Effort: "high", Score: 26, Source: "artificialanalysis"},
+		{Effort: "xhigh", Score: 31, Source: "artificialanalysis"},
+		{Effort: "max", Score: 34, Source: "artificialanalysis"},
 	}
 	if !reflect.DeepEqual(haiku.Scores, want) {
 		t.Fatalf("haiku scores = %+v, want %+v", haiku.Scores, want)

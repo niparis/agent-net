@@ -11,11 +11,11 @@
 │ MODEL                      HARNESS  SCORE        T       S       N       H       V        USED                       │
 │ gpt-6.1-zed                pi       -            ·       ·       ·       ·       ·        unused                     │
 │   model gone - ask the CTO to fix                                                                                    │
-│ claude-opus-5-5:high       claude   51.7/high    ·       ·       ·       ·       ▸        12 · 83% done · 2 failed   │
-│ gpt-6.1-sol:medium         codex    46.1/medium  ▸       ▸       ·       ·       ·        unused                     │
-│ gpt-6.1-terra:high         codex    42.3/high    ·       ·       ▸       ▸       ·        unused                     │
-│ gpt-6.1-terra              pi       38.1         ·       ·       ·       ·       ·        unused                     │
+│ claude-opus-5-5:high       claude   48/high      ·       ·       ·       ·       ▸        12 · 83% done · 2 failed   │
+│ gpt-6.1-terra:high         codex    38/high      ·       ·       ▸       ▸       ·        unused                     │
+│ gpt-6.1-terra              pi       34           ·       ·       ·       ·       ·        unused                     │
 │   not on research                                                                                                    │
+│ gpt-6.1-sol:medium         codex    -            ▸       ▸       ·       ·       ·        unused                     │
 │ T sol · S sol · N terra · H terra · V opus                                                                           │
 │ T:trivial S:simple N:normal H:hard V:very complex · ▸ = chosen                                                       │
 │ the gateway's picker preview at the middle of each level, not simulated                                              │
