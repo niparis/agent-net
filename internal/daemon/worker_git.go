@@ -110,8 +110,9 @@ func gitWithInput(ctx context.Context, dir string, extra []string, stdin []byte,
 	}
 	cmd := exec.CommandContext(ctx, git, append([]string{"-C", dir}, args...)...)
 	// Git transports can inherit the output pipes and outlive git itself.
+	// SIGTERM lets git remove its lock files before WaitDelay forces an exit.
 	setProcessGroup(cmd)
-	cmd.WaitDelay = 200 * time.Millisecond
+	cmd.WaitDelay = 500 * time.Millisecond
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
