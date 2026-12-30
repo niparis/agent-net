@@ -256,14 +256,25 @@ env = { AGENT_NET_SOCKET = %q, AGENT_NET_NO_AUTO_UPGRADE = "1" }
 	waitFor(t, "the thread shows the message", 15*time.Second, func() bool {
 		return sawNote("item/started", `"userMessage"`, "please check the build", `"clientId":"`+m.ID+`"`)
 	})
-	waitFor(t, "the model got it, framed", 15*time.Second, func() bool {
+	// The daemon may prepend a charter block (and, after compaction, the start
+	// block) in front of the framed message, so do not require the body at index 0.
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		found := false
 		for _, u := range model.users() {
-			if strings.HasPrefix(u, "please check the build") && strings.Contains(u, "[agent-net] request "+m.ID) {
-				return true
+			if strings.Contains(u, "please check the build") && strings.Contains(u, "[agent-net] request "+m.ID) {
+				found = true
+				break
 			}
 		}
-		return false
-	})
+		if found {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for: the model got it, framed; user texts: %q", model.users())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	waitFor(t, "the turn ended", 15*time.Second, func() bool { return sawNote("turn/completed") })
 
 	// 3. Send: the thread's own agent-net MCP server (a child of the app
