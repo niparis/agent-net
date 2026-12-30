@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
@@ -31,9 +32,9 @@ type claudeStartInput struct {
 // none.
 func (d *Daemon) claudeStartSpec(in claudeStartInput) claudeBackground {
 	spec := claudeBackground{Name: in.Name, Settings: in.Settings, Resume: in.Resume, FirstMessage: in.FirstMessage, NonOwnerFirstMessage: in.NonOwnerFirstMessage}
-	if in.Model != "" {
-		spec.ModelArgs = []string{"--model", in.Model}
-	}
+	// Claude Code takes the effort as its own flag and answers model_not_found
+	// for model:effort. The Claude case of Arguments has no error.
+	spec.ModelArgs, _ = protocol.ParseModelSelection("claude", "", in.Model, "").Arguments(nil)
 	if in.Yolo {
 		spec.Flags = append(spec.Flags, "--dangerously-skip-permissions")
 	}

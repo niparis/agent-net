@@ -392,6 +392,17 @@ func TestCTOSessionChangeMCPServersAction(t *testing.T) {
 	}
 }
 
+func TestCTOSessionResumeAndRestartAcceptAModel(t *testing.T) {
+	for _, action := range []string{"resume", "restart"} {
+		if err := ValidateCTOActionSchema("session_change", json.RawMessage(`{"action":"`+action+`","session_id":"s_1","model":"claude-opus-5-6:high"}`)); err != nil {
+			t.Errorf("%s: %v", action, err)
+		}
+	}
+	if err := ValidateCTOActionSchema("session_change", json.RawMessage(`{"action":"stop","session_id":"s_1","model":"claude-opus-5-6"}`)); err == nil {
+		t.Error("stop accepted a model")
+	}
+}
+
 func TestCTOScoreActionAcceptsEffort(t *testing.T) {
 	for _, args := range []string{
 		`{"area":"score","model":"claude-sonnet-5-6","score":54,"effort":"high"}`,

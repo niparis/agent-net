@@ -84,8 +84,8 @@ var ctoActionSpecs = func() []CTOActionSpec {
 	add("session_change", "merger_start", "merger_start", []string{"project", "node_id", "harness", "model"}, "project")
 	add("session_change", "merger_stop", "merger_stop", []string{"project", "node_id"}, "project")
 	add("session_change", "stop", "session_stop", []string{"session_id"}, "session_id")
-	add("session_change", "resume", "session_resume", []string{"session_id", "trust", "yolo"}, "session_id")
-	add("session_change", "restart", "session_restart", []string{"session_id", "trust", "yolo"}, "session_id")
+	add("session_change", "resume", "session_resume", []string{"session_id", "model", "trust", "yolo"}, "session_id")
+	add("session_change", "restart", "session_restart", []string{"session_id", "model", "trust", "yolo"}, "session_id")
 
 	add("mcp_change", "add", "mcp_add", []string{"server", "on"}, "server")
 	add("mcp_change", "remove", "mcp_remove", []string{"name"}, "name")

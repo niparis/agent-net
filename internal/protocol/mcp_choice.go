@@ -30,6 +30,9 @@ const (
 // Reason codes of a failed session start that a caller can act on.
 const (
 	StartErrorMCPApprovalNeeded = "mcp_approval_needed"
+	// StartErrorModelRefused says the provider refused the session's model on
+	// its first turn: it does not exist or the account has no access to it.
+	StartErrorModelRefused = "model_not_found"
 )
 
 // MCPServerInfo is one server of a .mcp.json file: its name, what it runs and

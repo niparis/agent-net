@@ -240,6 +240,7 @@ func (d *Daemon) executeCTOAction(ctx context.Context, name string, raw json.Raw
 			return nil, errors.New("merger model: " + err.Error())
 		}
 		p.Harness, p.Model = pick.Harness, pick.Model
+		ctx = context.WithValue(ctx, startRequesterKey{}, d.ctoSessionID())
 		return d.sessionStart(ctx, p)
 	case "session_stop", "session_resume", "session_restart":
 		return d.ctoSessionControl(ctx, name, raw)

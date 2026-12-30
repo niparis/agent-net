@@ -12,7 +12,10 @@ import (
 
 var local = []string{"sqlerror", "sqlite", "database", "tool.error", "tool error"}
 
-var modelMarkers = []string{"not exist", "no access", "not have access", "model not found", "model_not_found", "model unavailable", "model not available", "unknown model", "invalid model", "issue with the selected model", "not included in your weekly usage"}
+// refusedModelMarkers name the model itself as the fault. The rest of
+// modelMarkers can also be about a file or an account.
+var refusedModelMarkers = []string{"model not found", "model_not_found", "unknown model", "invalid model", "issue with the selected model"}
+var modelMarkers = append([]string{"not exist", "no access", "not have access", "model unavailable", "model not available", "not included in your weekly usage"}, refusedModelMarkers...)
 var authMarkers = []string{"401", "403", "unauthorized", "forbidden", "not logged in", "authentication", "invalid api key", "invalid_api_key"}
 var upstreamMarkers = []string{"402", "payment required", "insufficient", "billing", "funds", "no route", "no-route", "provider.auth", "provider.quota", "provider.rate"}
 
@@ -35,6 +38,13 @@ func hasAny(s string, markers []string) bool {
 // access, auth (401/403), quota, rate limit or capacity, or another API error.
 func Failure(text string) bool {
 	return failure(text, true)
+}
+
+// ModelRefused tells whether text, a provider error, says the provider does not
+// know the model or does not give the account access to it. The same model
+// fails again on every turn.
+func ModelRefused(text string) bool {
+	return hasAny(strings.ToLower(text), refusedModelMarkers)
 }
 
 // UpstreamFailure is Failure for a harness that names the error kind apart from

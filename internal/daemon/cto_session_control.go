@@ -71,6 +71,18 @@ func (d *Daemon) ctoSessionControl(ctx context.Context, concrete string, raw jso
 	if action != "stop" && view.Harness == "pi" {
 		return nil, errors.New("Pi cannot reopen an old session, so it cannot be resumed or restarted. Stop it and start a new Pi session")
 	}
+	model := strings.TrimSpace(q.Model)
+	if action != "stop" && model != "" {
+		// Checked before a restart stops anything.
+		if err := resumeModelRefusal(view.Harness, model); err != nil {
+			return nil, err
+		}
+		if _, err := d.namedModelHarness(ctx, view.NodeID, view.Harness, model); err != nil {
+			return nil, err
+		}
+	}
+	// The CTO asked, so the CTO is told if the session cannot run its model.
+	ctx = context.WithValue(ctx, startRequesterKey{}, d.ctoSessionID())
 	out := &ctoSessionControlResult{Action: action, SessionID: id, Name: cleanLine(firstNonEmpty(view.Profile.Name, view.Title, view.Repo.Project, view.NativeID))}
 	switch action {
 	case "stop":
@@ -80,17 +92,20 @@ func (d *Daemon) ctoSessionControl(ctx context.Context, concrete string, raw jso
 		}
 		out.Note = res.Note
 	case "resume":
-		start, err := d.ctoResume(ctx, id, q.TrustFolder, q.Yolo)
+		start, err := d.ctoResume(ctx, id, q.TrustFolder, q.Yolo, model)
 		if err != nil {
 			return nil, err
 		}
 		out.Start = &start
 		out.Note = resumeNote("Resumed", out.Name, start)
+		if start.Attached && model != "" {
+			out.Note += " Its model did not change: use restart for that."
+		}
 	case "restart":
 		// A restart always sets the choice: without yolo it turns the skip
 		// off, which is the one way the CTO takes it back.
 		yolo := q.Yolo != nil && *q.Yolo
-		start, err := d.restartSessionView(ctx, view, view.Online, q.TrustFolder, &yolo)
+		start, err := d.restartSessionView(ctx, view, view.Online, q.TrustFolder, &yolo, model)
 		if err != nil {
 			return nil, err
 		}
@@ -122,10 +137,12 @@ func (d *Daemon) restartSession(ctx context.Context, id string, online, trust bo
 	if err != nil {
 		return protocol.StartedSession{}, err
 	}
-	return d.restartSessionView(ctx, a, online, trust, nil)
+	return d.restartSessionView(ctx, a, online, trust, nil, "")
 }
 
-func (d *Daemon) restartSessionView(ctx context.Context, a protocol.AgentView, online, trust bool, yolo *bool) (protocol.StartedSession, error) {
+// restartSessionView is restartSession for a session already read. model is the
+// model to run from now on; empty keeps the session's own.
+func (d *Daemon) restartSessionView(ctx context.Context, a protocol.AgentView, online, trust bool, yolo *bool, model string) (protocol.StartedSession, error) {
 	id := a.SessionID
 	if a.Harness == "codex" && a.Type != "cto" {
 		if a.NodeID != d.cfg.NodeID {
@@ -133,7 +150,7 @@ func (d *Daemon) restartSessionView(ctx context.Context, a protocol.AgentView, o
 			if owner == "" {
 				return protocol.StartedSession{}, errors.New("the owner session is not registered yet (is the gateway reachable?)")
 			}
-			frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: id, TrustFolder: trust, Yolo: yolo, Restart: true}
+			frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: id, TrustFolder: trust, Yolo: yolo, Model: model, Restart: true}
 			res, err := decodeReply[protocol.StartedSession](d.call(ctx, protocol.FrameSessionResume, frame))
 			if err != nil {
 				return res, err
@@ -143,6 +160,7 @@ func (d *Daemon) restartSessionView(ctx context.Context, a protocol.AgentView, o
 		if adapter, ok := d.adapters["codex"].(*codexAdapter); ok && adapter.isThread(a.NativeID) {
 			d.Logf("codex.restart session=%s thread=%s", id, a.NativeID)
 			r := d.resumeRecord(a)
+			r.Model = resumedModel(a, model)
 			r.Type = resumedRole(a)
 			return d.resumeOwnerCodexWithRefresh(ctx, r, "", "", true)
 		}
@@ -159,16 +177,17 @@ func (d *Daemon) restartSessionView(ctx context.Context, a protocol.AgentView, o
 		// The session is here, so the record is too. A remote one gets the
 		// choice in the resume relay instead.
 		d.applyYolo(a.Harness, a.NativeID, yolo)
-		return d.ctoResume(ctx, id, trust, nil)
+		return d.ctoResume(ctx, id, trust, nil, model)
 	}
-	return d.ctoResume(ctx, id, trust, yolo)
+	return d.ctoResume(ctx, id, trust, yolo, model)
 }
 
 // ctoResume resumes the session with no herdr location, so no view opens, and
 // waits for a background launch to finish so the CTO reports the real outcome.
-// yolo is the optional permission-skip choice (see resumeAgent).
-func (d *Daemon) ctoResume(ctx context.Context, id string, trust bool, yolo *bool) (protocol.StartedSession, error) {
-	start, err := d.sessionResume(ctx, protocol.SessionResumeRequest{SessionID: id, TrustFolder: trust, Yolo: yolo})
+// yolo is the optional permission-skip choice (see resumeAgent). model is the
+// model to run from now on; empty keeps the session's own.
+func (d *Daemon) ctoResume(ctx context.Context, id string, trust bool, yolo *bool, model string) (protocol.StartedSession, error) {
+	start, err := d.sessionResume(ctx, protocol.SessionResumeRequest{SessionID: id, TrustFolder: trust, Yolo: yolo, Model: model})
 	if err != nil {
 		return start, err
 	}

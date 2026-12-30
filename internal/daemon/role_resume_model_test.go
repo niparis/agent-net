@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"strings"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -37,6 +38,33 @@ func TestClaudeRoleResumePassesItsModel(t *testing.T) {
 				t.Fatalf("resume model args %v, model %q, want %q", spec.ModelArgs, model, tc.want)
 			}
 		})
+	}
+}
+
+// Every Claude start of an owner session, a resume and a wake split
+// model:effort as a worker start does. Claude Code answers model_not_found for
+// the joined text.
+func TestClaudeSessionStartSplitsModelAndEffort(t *testing.T) {
+	d := &Daemon{log: log.New(io.Discard, "", 0)}
+	d.cfg.StateDir = t.TempDir()
+	for _, tc := range []struct{ model, want string }{
+		{"claude-opus-5-6:high", "--model claude-opus-5-6 --effort high"},
+		{"claude-opus-5-6", "--model claude-opus-5-6"},
+		{"opus[1m]", "--model opus[1m]"},
+		{"", ""},
+	} {
+		start := d.claudeStartSpec(claudeStartInput{Name: "shop", Model: tc.model})
+		// The resume, the restart and the wake share this spec.
+		resume, kept := d.claudeResumeSpec(protocol.AgentView{SessionID: "s", NativeID: "n", Cwd: t.TempDir(), RequestedModel: tc.model})
+		if got := strings.Join(start.ModelArgs, " "); got != tc.want {
+			t.Errorf("start %q: args %q, want %q", tc.model, got, tc.want)
+		}
+		if got := strings.Join(resume.ModelArgs, " "); got != tc.want {
+			t.Errorf("resume %q: args %q, want %q", tc.model, got, tc.want)
+		}
+		if kept != tc.model {
+			t.Errorf("resume %q keeps %q: the effort must stay for the next resume", tc.model, kept)
+		}
 	}
 }
 

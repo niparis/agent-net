@@ -1239,6 +1239,12 @@ with `session.start.failed`. The gateway accepts it only from the owner session
 of the sending machine. It records a `session.start_failed` event with the start
 ID, project, harness and the error cut to 300 characters. The frame cannot start,
 stop or change a session. Only the daemon of that machine sends it. When the CTO asked for the start, the daemon also sends the CTO a notification from the owner session with the error text. That text names `.mcp.json` servers and the commands they run, which the CTO may already read as the owner's project files.
+A relayed start or resume carries the session that asked (`requester`), so the
+machine that runs it can name who is told. The relaying daemon sets it and drops
+a value in the request. It selects only the receiver of that notice and gives no
+right. When the provider refuses the model on the first turn of a Claude start,
+the daemon stops that session itself. It does so only for a background session
+that it launched, that is not a worker, and whose model has never answered.
 
 `session_stop` accepts a session ID on this machine or, through the gateway,
 on another machine. It runs `claude stop`

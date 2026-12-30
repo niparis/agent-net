@@ -376,6 +376,10 @@ was delivered and had no finished turn gets one notice from `agent-net`:
 The daemon asks the gateway for it with `delivery.not_delivered`; the message
 keeps its state, and the gateway stores one notice per message.
 
+Claude Code has no plugin that reports turns. The daemon reads the newest
+assistant entry of the transcript: an API error there is the session's
+`turn_error`, and the next answer clears it.
+
 A Codex thread gets its project's charter and the note titles as developer
 instructions when it starts. After a compaction, the next turn of a session
 carries its start block again (charter and note titles). Claude Code gets it from its
@@ -504,7 +508,7 @@ machine removal and machine token rotation run only with the owner's words in
 | `cto_ui_show` | `tab` with optional `select`, `filter` and `why`, or `notice` with a short text |
 | `graph_change` | `action: charter_set`, `node_add`, `edge_set`, `edge_remove`, `settings_set`, `repo_create`, `agent_create` or `undo`. Lifecycle removal (`node_remove`, `agent_tombstone`, `repo_archive`) is in `cto_op` and runs only with the owner's words in `owner_words`. |
 | `sessions_archive` | Archive offline sessions by `ids`, `name` or `folder` glob, `project` (empty string means no project), `harness`, `created_before`, or `ended_workers`. Reversible with `sessions_archive` `restore`. |
-| `session_change` | `action: rename`, `trust`, `mcp_servers`, `policy`, `session_start`, `merger_start`, `merger_stop`, `stop`, `resume` or `restart`. `stop`, `resume` and `restart` take `session_id`; see [CTO session stop, resume and restart](#cto-session-stop-resume-and-restart). `trust` takes either `session_id` with `on` (peer trust) or one of `project` or `path`, with optional `node_id`, to trust a folder for Claude Code and, when `~/.gemini` exists, Antigravity (`trustedWorkspaces`). `mcp_servers` takes one of `project` or `path`, optional `node_id`, and `mcp_servers: approve` or `disable`, to record the choice for the `.mcp.json` servers Claude Code would load there. `session_start` takes `trust: true` to trust the folder, approve the servers of the folder's own `.mcp.json`, and start in one step, and `mcp_servers` to record that choice first (an explicit `mcp_servers` still wins). `session_start` also takes `agent_id` and `name`. `agent_id` starts the session in that lasting Agent instead of the Repo owner default. The Agent must exist already; an unknown one is refused before anything starts, so create it first with `graph_change` action `agent_create`. `name` is the session's name, set once the session registers, the same way `session_rename` sets it, so it is an owner name that later reports do not change. If the gateway refuses the name (for example another live session has it), the session still starts in its Agent with its automatic name, and the start record (`session_start_get`) carries the reason in `name_error`. `yolo: true` on `session_start` runs an agy or Claude session with the harness's own permission skip; `yolo` on `resume` sets that choice, and `yolo` on `restart` sets it exactly, so a restart without it turns the skip off (see [CTO yolo](#cto-yolo)). See [CTO folder trust](#cto-folder-trust) and [Claude MCP server approval](#claude-mcp-server-approval) |
+| `session_change` | `action: rename`, `trust`, `mcp_servers`, `policy`, `session_start`, `merger_start`, `merger_stop`, `stop`, `resume` or `restart`. `stop`, `resume` and `restart` take `session_id`, and `resume` and `restart` also take `model`; see [CTO session stop, resume and restart](#cto-session-stop-resume-and-restart). `trust` takes either `session_id` with `on` (peer trust) or one of `project` or `path`, with optional `node_id`, to trust a folder for Claude Code and, when `~/.gemini` exists, Antigravity (`trustedWorkspaces`). `mcp_servers` takes one of `project` or `path`, optional `node_id`, and `mcp_servers: approve` or `disable`, to record the choice for the `.mcp.json` servers Claude Code would load there. `session_start` takes `trust: true` to trust the folder, approve the servers of the folder's own `.mcp.json`, and start in one step, and `mcp_servers` to record that choice first (an explicit `mcp_servers` still wins). `session_start` also takes `agent_id` and `name`. `agent_id` starts the session in that lasting Agent instead of the Repo owner default. The Agent must exist already; an unknown one is refused before anything starts, so create it first with `graph_change` action `agent_create`. `name` is the session's name, set once the session registers, the same way `session_rename` sets it, so it is an owner name that later reports do not change. If the gateway refuses the name (for example another live session has it), the session still starts in its Agent with its automatic name, and the start record (`session_start_get`) carries the reason in `name_error`. `yolo: true` on `session_start` runs an agy or Claude session with the harness's own permission skip; `yolo` on `resume` sets that choice, and `yolo` on `restart` sets it exactly, so a restart without it turns the skip off (see [CTO yolo](#cto-yolo)). See [CTO folder trust](#cto-folder-trust) and [Claude MCP server approval](#claude-mcp-server-approval) |
 | `agent_worker_start`, `agent_worker_start_override`, `agent_worker_stop` | the shared worker tools the CTO now uses: start with the picker (an optional `requires` list of machine capability tags), start with a model the owner named (with his `owner_words`), or stop a worker |
 | `answer` | `kind: held` or `outcome` |
 | `mcp_change` | `action: add`, `remove`, `test` or `enable` |
@@ -2395,6 +2399,7 @@ The owner can ask the CTO to stop, resume or restart an owner or agent session, 
 - `stop` is the same guarded path as the TUI stop and operator method `session_stop`. A shared-server Codex thread ends through `thread/archive`, which keeps its conversation in Codex and leaves unrelated threads running. Other terminal sessions signal only the registered harness process. The audit line has an undo, which is `session_resume` for the same session. For archived Codex history, resume restores it with `thread/unarchive` before reopening the same native thread.
 - `resume` reopens the same conversation in its recorded folder with the same harness, as `session_resume` does when the owner presses Enter on an offline session. It runs in the background and never opens a view, so the herdr rules of decision 0046 hold. The owner opens it with Enter. The CTO waits for the background launch to finish and reports a failure. Pi cannot reopen an old session, so `resume` and `restart` refuse a Pi session.
 - `restart` stops the session, waits up to 30 seconds until the gateway reports it ended, then resumes it. A fresh Claude Code process reads `~/.claude.json` again, which brings back user MCP servers such as agent-net. A session that is already offline is only resumed. A Pi session is refused before anything is stopped.
+- `resume` and `restart` take an optional `model`, written `model` or `model:effort`. The session runs that model from now on: the gateway keeps it as the session's requested model, and later resumes and wakes use it. Without `model` nothing changes. A model that the machine offers only for another harness is refused before anything is stopped. OpenCode keeps the model of a session in its own service, so a `model` for an OpenCode session is refused too.
 
 A restart, and the owner's resume with Enter, keeps the session ID. A session ID is what its workers, open delivery changes, step claims and queued messages name, so a new ID would leave them behind. The gateway and the daemon keep it in two ways:
 
@@ -2676,7 +2681,18 @@ registration has `status: "failed"` and `error`. A failure after the answer
 line `event=session.start_failed`, records a `session.start_failed` event in the
 gateway feed, and the owner's TUI shows the error. A start the CTO asked for also
 sends the CTO a notification with the same error (see [Claude MCP server
-approval](#claude-mcp-server-approval)). A failed record can carry `error_code`. A start can first answer
+approval](#claude-mcp-server-approval)). A failed record can carry `error_code`.
+For Claude, `model:effort` is passed as `--model` and `--effort`, on a start, a
+resume, a restart and a wake. A Claude start can also fail after it was
+`started`: when the first turn ends with an API error that refuses the model
+(it does not exist, or the account has no access), the record changes to
+`failed` with `error_code: "model_not_found"` and the cause. The daemon stops
+the session, so it is not listed as online and no message wakes it. The failure
+is logged, recorded and told as above, also to a CTO on another machine. The
+conversation stays: resume it with another `model`. A resume whose conversation
+never had an answer is checked in the same way. Once the model has answered, a
+refused model is only a failed turn: it shows as `turn_error` and the session
+keeps running. A start can first answer
 `needs_create` or `needs_trust`; those are not polled. An unknown id is refused. Records live in
 memory for this daemon run. A daemon restart loses the records; the harness's
 session remains discoverable as a normal session. Cancelling the requesting

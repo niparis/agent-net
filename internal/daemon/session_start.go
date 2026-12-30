@@ -22,6 +22,8 @@ func (d *Daemon) sessionStart(ctx context.Context, p protocol.SessionStartReques
 	p.Project = strings.TrimSpace(p.Project)
 	p.Path = strings.TrimSpace(p.Path)
 	p.NodeID = strings.TrimSpace(p.NodeID)
+	// Only this daemon says who asked (relaySessionStart).
+	p.Requester = ""
 	if err := validateCloneStart(p); err != nil {
 		return protocol.StartedSession{}, err
 	}
@@ -325,10 +327,9 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 			return *prep.early, nil
 		}
 	}
-	requester, _ := ctx.Value(startRequesterKey{}).(string)
 	r := protocol.StartedSession{
 		MCPChoice:     prep.mcpChoice,
-		Requester:     requester,
+		Requester:     startRequester(ctx),
 		Actor:         ctoActor(ctx),
 		AgentID:       p.AgentID,
 		StartName:     strings.TrimSpace(p.Name),
@@ -371,6 +372,7 @@ func (d *Daemon) relaySessionStart(ctx context.Context, p protocol.SessionStartR
 	if owner == "" {
 		return protocol.StartedSession{}, errors.New("the owner session is not registered yet (is the gateway reachable?)")
 	}
+	p.Requester = startRequester(ctx)
 	socket, pane := p.HerdrSocket, p.HerdrPaneID
 	p.HerdrSocket, p.HerdrPaneID = "", ""
 	// The other machine cannot send as a session of this one, and never sends
@@ -421,7 +423,7 @@ func (d *Daemon) relaySessionStart(ctx context.Context, p protocol.SessionStartR
 
 // An approved remote start must be opened even when no form is polling it.
 func (d *Daemon) watchApprovedSessionStart(approval context.Context, id string) {
-	requester, _ := approval.Value(startRequesterKey{}).(string)
+	requester := startRequester(approval)
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
@@ -586,6 +588,9 @@ func (d *Daemon) resumeAgentWithModel(ctx context.Context, a protocol.AgentView,
 	if a.Online {
 		return protocol.StartedSession{}, errors.New("session is already online")
 	}
+	if err := resumeModelRefusal(a.Harness, model); err != nil {
+		return protocol.StartedSession{}, err
+	}
 	if attacher, ok := h.(sessionLiveAttacher); ok {
 		if res, done, err := attacher.attachIfLive(ctx, d, a); done {
 			return res, err
@@ -601,6 +606,15 @@ func (d *Daemon) resumeAgentWithModel(ctx context.Context, a protocol.AgentView,
 		r.Model = model
 	}
 	return h.resume(ctx, d, sessionResumeInput{a: a, r: r, socket: socket, pane: pane, trust: trust})
+}
+
+// resumeModelRefusal refuses a model on the resume of a harness that cannot
+// take one there: the OpenCode service keeps the model of a session.
+func resumeModelRefusal(harness, model string) error {
+	if model != "" && harness == "opencode" {
+		return errors.New("OpenCode keeps the model of a session, so a resume cannot change it: open the session and pick the model there")
+	}
+	return nil
 }
 
 // resumedModel returns the model a resume or wake should use: an explicit
@@ -628,7 +642,7 @@ func (d *Daemon) relaySessionResume(ctx context.Context, a protocol.AgentView, s
 	if owner == "" {
 		return protocol.StartedSession{}, errors.New("the owner session is not registered yet (is the gateway reachable?)")
 	}
-	frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: sessionID, TrustFolder: trust, Yolo: yolo, Model: model, ResumeOffline: !a.Online}
+	frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: sessionID, TrustFolder: trust, Yolo: yolo, Model: model, Requester: startRequester(ctx), ResumeOffline: !a.Online}
 	res, err := decodeReply[protocol.StartedSession](d.call(ctx, protocol.FrameSessionResume, frame))
 	if err != nil {
 		return protocol.StartedSession{}, err
@@ -917,6 +931,11 @@ func (d *Daemon) startFailed(r protocol.StartedSession, notify bool) {
 // startRequesterKey carries the session that asked for a start (the CTO) to
 // the place where the start fails, which can be long after the call returned.
 type startRequesterKey struct{}
+
+func startRequester(ctx context.Context) string {
+	s, _ := ctx.Value(startRequesterKey{}).(string)
+	return s
+}
 
 // repoStartReservation returns a structured refusal so the caller can offer a
 // settings change without parsing an error string.

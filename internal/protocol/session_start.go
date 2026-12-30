@@ -3,6 +3,7 @@ package protocol
 import (
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -142,6 +143,9 @@ type SessionStartRequest struct {
 	// FirstMessageWriterCTO says that writer is the CTO session, which the
 	// label then marks as model output.
 	FirstMessageWriterCTO bool `json:"first_message_writer_cto,omitempty"`
+	// Requester is the session told when a relayed start fails after it was
+	// answered as started. The daemon that relays the start sets it.
+	Requester string `json:"requester,omitempty"`
 	// FirstMessageID is the message ID that a relayed prompt start names, so
 	// the started session can reply. The daemon that holds the writer picks it
 	// and stores the message under it once the session is up.
@@ -208,6 +212,9 @@ type SessionRelay struct {
 	// Model overrides the session's stored model on this resume. Empty keeps
 	// the session's durable model (requested_model, or else last reported model).
 	Model string `json:"model,omitempty"`
+	// Requester is the session told when the resumed session cannot run (see
+	// SessionStartRequest.Requester).
+	Requester string `json:"requester,omitempty"`
 }
 
 // SessionOwnerRequest is the gateway's frame to the machine that owns the
@@ -297,6 +304,9 @@ type StartedSession struct {
 	// Requester is the session that asked for the start and is told when it
 	// fails. It is local bookkeeping and is not sent anywhere.
 	Requester string `json:"-"`
+	// LaunchedAt is when this daemon launched the harness, for a harness whose
+	// first turn is checked (Claude). Local only.
+	LaunchedAt time.Time `json:"-"`
 	// Actor is the CTO actor of the start, empty for the owner. Local only.
 	Actor string `json:"-"`
 	// UnsentFirstMessage is the first message of a start that could not send

@@ -168,7 +168,7 @@ func (d *Daemon) mcpRestart(ctx context.Context, view protocol.AgentView) error 
 		return d.cfg.testMCPRestart(ctx, view.SessionID)
 	}
 	// The repair is not the CTO's call, so it leaves the yolo choice alone.
-	_, err := d.restartSessionView(ctx, view, true, false, nil)
+	_, err := d.restartSessionView(ctx, view, true, false, nil, "")
 	return err
 }
 

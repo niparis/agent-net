@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/niparis/agent-net/internal/daemon"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/providererr"
 )
@@ -53,6 +54,8 @@ type modelEntry struct {
 	model  string
 	exited bool
 	limit  providererr.Limited
+	turn   daemon.TurnEnd
+	turned bool // turn is known: the transcript has an answer
 }
 
 // modelReader finds the model and final exit command of a Claude Code session.
@@ -127,8 +130,9 @@ func (r *modelReader) Model(sessionID, cwd string) string {
 	if !found {
 		model = prev.model
 	}
+	turn, turned := transcriptTurn(path, fi.Size())
 	r.mu.Lock()
-	r.cache[sessionID] = modelEntry{path: path, size: fi.Size(), mtime: fi.ModTime(), model: model, exited: transcriptExited(path, fi.Size()), limit: transcriptLimit(path, fi.Size())}
+	r.cache[sessionID] = modelEntry{path: path, size: fi.Size(), mtime: fi.ModTime(), model: model, exited: transcriptExited(path, fi.Size()), limit: turnLimit(turn), turn: turn, turned: turned}
 	r.mu.Unlock()
 	return model
 }
@@ -150,6 +154,16 @@ func (r *modelReader) Limit(sessionID, cwd string) providererr.Limited {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.cache[sessionID].limit
+}
+
+// Turn returns how the session's newest answered turn went; ok is false when
+// it has none. It shares the cache of Model.
+func (r *modelReader) Turn(sessionID, cwd string) (t daemon.TurnEnd, ok bool) {
+	r.Model(sessionID, cwd)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e := r.cache[sessionID]
+	return e.turn, e.turned
 }
 
 // LastWrite returns when the session's transcript was last written, or the
@@ -271,40 +285,59 @@ func modelOfLine(line []byte) (string, bool) {
 	return protocol.CleanModel(m), true
 }
 
-// transcriptLimit reads the newest main-conversation assistant entry. When it
-// is an API error that names a usage or rate limit, the limit ends at the
-// reset the error text gives, counted from the entry's own time.
-func transcriptLimit(path string, size int64) providererr.Limited {
-	var out providererr.Limited
-	lastTranscriptMatch(path, size, func(line []byte) (string, bool) {
+// transcriptTurn reads how the newest answered turn of the main conversation
+// went, from its newest assistant entry. ok is false when there is none. After
+// an API error it reads on to learn whether the model ever answered; a
+// transcript too long to read whole counts as answered.
+func transcriptTurn(path string, size int64) (t daemon.TurnEnd, ok bool) {
+	stopped := scanTail(path, size, func(line []byte) bool {
+		if ok {
+			_, answered := modelOfLine(line)
+			return answered
+		}
 		if !bytes.Contains(line, assistantMark) {
-			return "", false
+			return false
 		}
 		var e struct {
 			Type        string    `json:"type"`
 			IsSidechain bool      `json:"isSidechain"`
 			IsAPIError  bool      `json:"isApiErrorMessage"`
+			Error       any       `json:"error"`
 			Timestamp   time.Time `json:"timestamp"`
 			Message     struct {
 				Content json.RawMessage `json:"content"`
 			} `json:"message"`
 		}
 		if json.Unmarshal(line, &e) != nil || e.Type != "assistant" || e.IsSidechain {
-			return "", false
+			return false
 		}
-		if e.IsAPIError {
-			text := contentText(e.Message.Content)
-			at := e.Timestamp
-			if at.IsZero() {
-				at = time.Now()
-			}
-			if l, ok := providererr.Limit(text, at); ok {
-				out = l
-			}
+		ok = true
+		if !e.IsAPIError {
+			return true
 		}
-		return "", true
+		code, _ := e.Error.(string)
+		t.Error = strings.TrimSpace(contentText(e.Message.Content))
+		if t.Error == "" {
+			t.Error = code
+		}
+		if t.Error == "" {
+			t.Error = "API error"
+		}
+		t.ModelRefused = code == protocol.StartErrorModelRefused || providererr.ModelRefused(t.Error)
+		if t.At = e.Timestamp; t.At.IsZero() {
+			t.At = time.Now()
+		}
+		return false
 	})
-	return out
+	t.First = t.Error != "" && !stopped && size <= tailMaxBytes
+	return t, ok
+}
+
+// turnLimit is the usage or rate limit the turn's error names. It ends at the
+// reset the error text gives, counted from the entry's own time.
+func turnLimit(t daemon.TurnEnd) providererr.Limited {
+	l, _ := providererr.Limit(t.Error, t.At)
+	return l
 }
 
 // transcriptExited ignores bookkeeping and local command output after /exit.

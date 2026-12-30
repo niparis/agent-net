@@ -109,7 +109,7 @@ func (claudeSessionHarness) start(ctx context.Context, d *Daemon, in sessionStar
 	return d.launchOwnerClaude(r, in.bin, spec, view, in.notify, first), nil
 }
 
-func (claudeSessionHarness) resume(_ context.Context, d *Daemon, in sessionResumeInput) (protocol.StartedSession, error) {
+func (claudeSessionHarness) resume(ctx context.Context, d *Daemon, in sessionResumeInput) (protocol.StartedSession, error) {
 	bin, err := d.harnessBinary("claude")
 	if err != nil {
 		return protocol.StartedSession{}, err
@@ -121,6 +121,7 @@ func (claudeSessionHarness) resume(_ context.Context, d *Daemon, in sessionResum
 	}
 	spec, model := d.claudeResumeSpec(a)
 	r.Model = model
+	r.Requester = startRequester(ctx)
 	return d.launchOwnerClaude(r, bin, spec, startView{socket: in.socket, pane: in.pane}, false, startFirstMessage{}), nil
 }
 
@@ -419,6 +420,7 @@ func (d *Daemon) launchOwnerClaude(r protocol.StartedSession, bin string, spec c
 	spec.Settings = claudeSessionEnv(spec.Settings, "AGENT_NET_SESSION", r.ID)
 	spec.StartRef = r.ID
 	resume := spec.Resume
+	r.LaunchedAt = time.Now()
 	d.recordStartedSession(r)
 	// The launch belongs to the daemon, not the requesting socket. Cancelling a
 	// request or closing the TUI must not stop an owner's background session.
@@ -476,6 +478,11 @@ func (d *Daemon) launchOwnerClaude(r protocol.StartedSession, bin string, spec c
 		}
 		if err != nil {
 			r.Status, r.Error = "failed", err.Error()
+			if r.Resumes != "" {
+				// Whoever asked for a resume waits for the launch and gets
+				// this error as the answer.
+				r.Requester = ""
+			}
 			var blocked *claudeMCPApprovalError
 			if errors.As(err, &blocked) {
 				r.ErrorCode, r.JobID, r.JobAlive, r.MCPServers = protocol.StartErrorMCPApprovalNeeded, blocked.JobID, blocked.Alive, blocked.Servers

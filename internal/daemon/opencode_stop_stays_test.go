@@ -152,7 +152,7 @@ func TestOpenCodeStopEndsWhenTheOwnerReopensIt(t *testing.T) {
 	r := newStopRig(t, "ses_dot")
 	d := r.n.node.d
 	r.stop(t, "ses_dot")
-	start, err := d.ctoResume(context.Background(), r.ids["ses_dot"], false, nil)
+	start, err := d.ctoResume(context.Background(), r.ids["ses_dot"], false, nil, "")
 	if err != nil || start.Status != "started" || start.Attached {
 		t.Fatalf("resume: %+v %v", start, err)
 	}

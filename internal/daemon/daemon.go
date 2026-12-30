@@ -73,6 +73,21 @@ type Host interface {
 	// ClaudeHeldReleased reports that the session released the frame with this
 	// reply socket and content hash.
 	ClaudeHeldReleased(ctx context.Context, recipient, replySock, frameHash string, at time.Time)
+	// NoteTurn reports how the newest answered turn of a session went, for a
+	// harness whose adapter reads that from a transcript (Claude Code).
+	NoteTurn(harness, nativeID string, t TurnEnd)
+}
+
+// TurnEnd is the outcome of the newest answered turn of a session. An empty
+// Error means the model answered.
+type TurnEnd struct {
+	Error string
+	At    time.Time
+	// ModelRefused says the provider does not know the session's model, or
+	// does not give the account access to it.
+	ModelRefused bool
+	// First says the model has never answered in this conversation.
+	First bool
 }
 
 // ClaudeHeldEntry is one hold notice from a Claude transcript. UUID is the
@@ -430,8 +445,11 @@ type localSession struct {
 	// owedBeforeTurn and owedInTurn are the messages delivered to a plugin
 	// session that have no turn yet, and those whose turn runs now. All are
 	// protected by d.mu (limits.go).
-	turnError      string
-	turnErrorAt    int64
+	turnError   string
+	turnErrorAt int64
+	// startRefused says the start of this session is being reported as failed
+	// because the provider refused its model (first_turn.go).
+	startRefused   bool
 	turnStarts     int64
 	owedBeforeTurn []string
 	owedInTurn     []string

@@ -218,7 +218,7 @@ func TestCodexSharedRestartKeepsMergerRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Type = "merger"
-	r, err := n.d.restartSessionView(ctx, a, true, false, nil)
+	r, err := n.d.restartSessionView(ctx, a, true, false, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}

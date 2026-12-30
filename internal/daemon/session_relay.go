@@ -21,6 +21,9 @@ func (d *Daemon) sessionOwnerRelay(ctx context.Context, typ string, raw []byte) 
 	if err := d.checkOwnerRelay(ctx, p.Owner, p.FromNode); err != nil {
 		return nil, err
 	}
+	if p.Requester != "" {
+		ctx = context.WithValue(ctx, startRequesterKey{}, p.Requester)
+	}
 	switch typ {
 	case protocol.FrameSessionOwnerProposalStart, protocol.FrameSessionOwnerProposalClone:
 		if typ == protocol.FrameSessionOwnerProposalClone && p.Remote == "" {
@@ -46,7 +49,7 @@ func (d *Daemon) sessionOwnerRelay(ctx context.Context, typ string, raw []byte) 
 			if err != nil {
 				return nil, err
 			}
-			return d.relayedStartPlan(d.restartSessionView(ctx, a, a.Online, p.TrustFolder, p.Yolo))
+			return d.relayedStartPlan(d.restartSessionView(ctx, a, a.Online, p.TrustFolder, p.Yolo, p.Model))
 		}
 		return d.relayedStartPlan(d.sessionResumeLocal(ctx, p.SessionID, p.TrustFolder, p.Yolo, p.ResumeOffline, p.Model))
 	case protocol.FrameSessionOwnerStop:

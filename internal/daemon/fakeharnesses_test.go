@@ -1127,6 +1127,44 @@ func (a *fsClaudeAdapter) poll(h Host) {
 			Status: status, Delivery: "native-claude", Mode: mode, Model: fakeClaudeTranscriptModel(a.dir, sf.Cwd, sf.SessionID)})
 	}
 	h.SetSessions("claude", infos)
+	for _, in := range infos {
+		if t, ok := fakeClaudeTranscriptTurn(a.dir, in.Cwd, in.NativeID); ok {
+			h.NoteTurn("claude", in.NativeID, t)
+		}
+	}
+}
+
+// fakeClaudeTranscriptTurn is the newest answer in the fake transcript. The
+// real reader is in package claude, which imports this package.
+func fakeClaudeTranscriptTurn(sessionsDir, cwd, session string) (t TurnEnd, ok bool) {
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(sessionsDir), "projects", ClaudeTranscriptDir(cwd), session+".jsonl"))
+	if err != nil {
+		return t, false
+	}
+	answered := false
+	for _, line := range strings.Split(string(raw), "\n") {
+		var e struct {
+			Type       string    `json:"type"`
+			Error      string    `json:"error"`
+			IsAPIError bool      `json:"isApiErrorMessage"`
+			Timestamp  time.Time `json:"timestamp"`
+			Message    struct {
+				Model   string `json:"model"`
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "assistant" {
+			continue
+		}
+		t, ok = TurnEnd{}, true
+		if e.IsAPIError && len(e.Message.Content) > 0 {
+			t = TurnEnd{Error: e.Message.Content[0].Text, At: e.Timestamp, ModelRefused: e.Error == "model_not_found", First: !answered}
+		}
+		answered = answered || e.Message.Model != "" && e.Message.Model != "<synthetic>"
+	}
+	return t, ok
 }
 
 func (a *fsClaudeAdapter) Deliver(ctx context.Context, target protocol.SessionInfo, m protocol.Message) Result {
@@ -1239,6 +1277,9 @@ func useFakeClaude(t *testing.T) (sessions, stopLog string) {
 	}
 	stopLog = filepath.Join(base, "stops.log")
 	t.Setenv(envFakeClaudeSockets, shortDir(t))
+	// A test run started by an agent-net worker has the worker's own start ID
+	// in its environment. The fake would announce that one, not its own.
+	t.Setenv(protocol.StartIDEnv, "")
 	// No fake session outlives its test, even when the test fails half way.
 	t.Cleanup(func() {
 		entries, _ := os.ReadDir(sessions)

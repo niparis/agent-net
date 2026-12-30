@@ -129,7 +129,7 @@ func TestOpenCodeStopThenResumeStartsFresh(t *testing.T) {
 	sid := r.ids["ses_dot"]
 	r.stop(t, "ses_dot")
 
-	start, err := d.ctoResume(context.Background(), sid, false, nil)
+	start, err := d.ctoResume(context.Background(), sid, false, nil, "")
 	if err != nil {
 		t.Fatalf("resume failed: %v", err)
 	}

@@ -38,6 +38,22 @@ type fakeHost struct {
 	book     *memBook
 	held     []heldCall
 	released []releaseCall
+	turns    map[string]daemon.TurnEnd
+}
+
+func (h *fakeHost) NoteTurn(harness, nativeID string, t daemon.TurnEnd) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.turns == nil {
+		h.turns = map[string]daemon.TurnEnd{}
+	}
+	h.turns[nativeID] = t
+}
+func (h *fakeHost) turn(nativeID string) (daemon.TurnEnd, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	t, ok := h.turns[nativeID]
+	return t, ok
 }
 
 func (h *fakeHost) SetSessions(harness string, infos []protocol.SessionInfo) {

@@ -258,6 +258,11 @@ func (a *Adapter) poll() {
 	a.models.forget(seenModels)
 	// The daemon compares with what it already has and only tells the gateway about changes.
 	a.host.SetSessions("claude", infos)
+	for _, info := range infos {
+		if t, ok := a.models.Turn(info.NativeID, info.Cwd); ok {
+			a.host.NoteTurn("claude", info.NativeID, t)
+		}
+	}
 }
 
 // ---- delivery ----
