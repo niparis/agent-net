@@ -1632,7 +1632,7 @@ export const TOOL_CATALOG = [
         },
         "harness": {
           "type": "string",
-          "description": "Installed worker harness: opencode, pi, codex or claude."
+          "description": "Installed worker harness: opencode, pi, codex, claude, agy or cursor."
         },
         "model": {
           "type": "string",

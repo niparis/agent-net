@@ -8,7 +8,7 @@ import (
 
 type profileAddIn struct {
 	Name     string   `json:"name,omitempty" jsonschema:"Optional profile name. Reuse an existing name to replace its model or effort; the harness and resolved model form the default name."`
-	Harness  string   `json:"harness" jsonschema:"Installed worker harness: opencode, pi, codex or claude."`
+	Harness  string   `json:"harness" jsonschema:"Installed worker harness: opencode, pi, codex, claude, agy or cursor."`
 	Model    string   `json:"model" jsonschema:"Model ID or loose model name to resolve against the live harness model list."`
 	Effort   string   `json:"effort,omitempty" jsonschema:"Optional model reasoning or thinking effort."`
 	Machines []string `json:"machines,omitempty" jsonschema:"Optional machines the profile is for. Empty checks every online machine with the harness."`
