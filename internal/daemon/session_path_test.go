@@ -309,3 +309,192 @@ func TestSessionStartRelayCarriesAPathAndTheCreateFlag(t *testing.T) {
 		t.Fatalf("the other machine accepted a bad path: %v", err)
 	}
 }
+
+// newLinkedWorktree adds a linked git worktree of repo under <repo>.worktrees/<branch>.
+func newLinkedWorktree(t *testing.T, repo, branch string) string {
+	t.Helper()
+	wt := ownerWorktreePath(repo, branch)
+	if err := os.MkdirAll(filepath.Dir(wt), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "worktree", "add", "-q", "-b", branch, wt, "HEAD")
+	return wt
+}
+
+func TestSessionStartPathLinkedWorktreeStartsInWorktree(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	home := pathTestHome(t)
+	c := startClaudeNode(t, g, shortSet)
+	repo := newHomeRepo(t, home, "code/shop")
+	wt := newLinkedWorktree(t, repo, "campaign/main")
+	// Trust only the main checkout; the linked worktree must still ask.
+	trustClaudeFolder(t, repo)
+
+	need := sessionStartPathCall(t, c.workerNode, protocol.SessionStartRequest{
+		Path: wt, Harness: "claude",
+	})
+	if need.Status != "needs_trust" || need.Path != wt || need.Branch != "campaign/main" || need.Project != "shop" {
+		t.Fatalf("untrusted worktree answered %+v, want needs_trust at %q branch campaign/main project shop", need, wt)
+	}
+	if trusted, err := claudetrust.Trusted(wt); err != nil || trusted {
+		t.Fatalf("the worktree was trusted without the owner: trusted=%v err=%v", trusted, err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "fake-claude.json")); !os.IsNotExist(err) {
+		t.Fatalf("the session started in the main checkout before trust: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(wt, "fake-claude.json")); !os.IsNotExist(err) {
+		t.Fatalf("the session started in the worktree before trust: %v", err)
+	}
+
+	r := sessionStartPathCall(t, c.workerNode, protocol.SessionStartRequest{
+		Path: wt, Harness: "claude", TrustClaude: true,
+	})
+	r = waitSessionStartPath(t, c.workerNode, r)
+	t.Cleanup(func() { killFakeClaude(t, wt) })
+	if r.Path != wt || r.Branch != "campaign/main" || r.Project != "shop" {
+		t.Fatalf("started %+v, want path %q branch campaign/main project shop", r, wt)
+	}
+	if rec := readClaude(t, wt); rec.Cwd != wt {
+		t.Fatalf("the session started in %q, want worktree %q", rec.Cwd, wt)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "fake-claude.json")); !os.IsNotExist(err) {
+		t.Fatalf("the session started in the main checkout: %v", err)
+	}
+	if trusted, err := claudetrust.Trusted(wt); err != nil || !trusted {
+		t.Fatalf("the worktree was not trusted: trusted=%v err=%v", trusted, err)
+	}
+	var projects protocol.ProjectsResult
+	if err := json.Unmarshal(c.cli.mustCall("projects", protocol.QueryProjects{Name: "shop"}), &projects); err != nil {
+		t.Fatal(err)
+	}
+	if len(projects.Projects) != 1 || projects.Projects[0].Path != repo || projects.Projects[0].Name != "shop" {
+		t.Fatalf("registered projects %+v, want main checkout %q named shop", projects.Projects, repo)
+	}
+}
+
+func TestSessionStartPathSubfolderStartsInSubfolder(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	home := pathTestHome(t)
+	c := startClaudeNode(t, g, shortSet)
+	repo := newHomeRepo(t, home, "code/shop")
+	sub := filepath.Join(repo, "packages", "web")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Trust only the main checkout; the subfolder must still ask.
+	trustClaudeFolder(t, repo)
+
+	need := sessionStartPathCall(t, c.workerNode, protocol.SessionStartRequest{
+		Path: sub, Harness: "claude",
+	})
+	if need.Status != "needs_trust" || need.Path != sub || need.Branch != "main" || need.Project != "shop" {
+		t.Fatalf("untrusted subfolder answered %+v, want needs_trust at %q branch main project shop", need, sub)
+	}
+	if trusted, err := claudetrust.Trusted(sub); err != nil || trusted {
+		t.Fatalf("the subfolder was trusted without the owner: trusted=%v err=%v", trusted, err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "fake-claude.json")); !os.IsNotExist(err) {
+		t.Fatalf("the session started in the main checkout before trust: %v", err)
+	}
+
+	r := sessionStartPathCall(t, c.workerNode, protocol.SessionStartRequest{
+		Path: sub, Harness: "claude", TrustClaude: true,
+	})
+	r = waitSessionStartPath(t, c.workerNode, r)
+	t.Cleanup(func() { killFakeClaude(t, sub) })
+	if r.Path != sub || r.Branch != "main" || r.Project != "shop" {
+		t.Fatalf("started %+v, want path %q branch main project shop", r, sub)
+	}
+	if rec := readClaude(t, sub); rec.Cwd != sub {
+		t.Fatalf("the session started in %q, want subfolder %q", rec.Cwd, sub)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "fake-claude.json")); !os.IsNotExist(err) {
+		t.Fatalf("the session started in the main checkout: %v", err)
+	}
+	var projects protocol.ProjectsResult
+	if err := json.Unmarshal(c.cli.mustCall("projects", protocol.QueryProjects{Name: "shop"}), &projects); err != nil {
+		t.Fatal(err)
+	}
+	if len(projects.Projects) != 1 || projects.Projects[0].Path != repo || projects.Projects[0].Name != "shop" {
+		t.Fatalf("registered projects %+v, want main checkout %q named shop", projects.Projects, repo)
+	}
+}
+
+func TestSessionStartPathFolderWorktreeCreatesNextToMainCheckout(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	home := pathTestHome(t)
+	c := startClaudeNode(t, g, shortSet)
+	repo := newHomeRepo(t, home, "code/shop")
+	wt := newLinkedWorktree(t, repo, "campaign/main")
+
+	r := startOwnerWorktree(t, c.workerNode, protocol.SessionStartRequest{
+		Path: repo, Harness: "claude", Folder: protocol.FolderWorktree,
+	})
+	want := ownerWorktreePath(repo, "agent-net/shop-1")
+	t.Cleanup(func() { killFakeClaude(t, want) })
+	if r.Path != want || r.Branch != "agent-net/shop-1" || r.Project != "shop" {
+		t.Fatalf("started %+v, want %q branch agent-net/shop-1 project shop", r, want)
+	}
+	if rec := readClaude(t, want); rec.Cwd != want {
+		t.Fatalf("the session started in %q, want %q", rec.Cwd, want)
+	}
+
+	r2 := startOwnerWorktree(t, c.workerNode, protocol.SessionStartRequest{
+		Path: wt, Harness: "claude", Folder: protocol.FolderWorktree,
+	})
+	want2 := ownerWorktreePath(repo, "agent-net/shop-2")
+	t.Cleanup(func() { killFakeClaude(t, want2) })
+	if r2.Path != want2 || r2.Branch != "agent-net/shop-2" || r2.Project != "shop" {
+		t.Fatalf("started %+v, want %q branch agent-net/shop-2 project shop", r2, want2)
+	}
+	if rec := readClaude(t, want2); rec.Cwd != want2 {
+		t.Fatalf("the session started in %q, want %q", rec.Cwd, want2)
+	}
+}
+
+func TestCTOSessionStartPathLinkedWorktreeTrustAndOwnerWords(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	home := pathTestHome(t)
+	c := startClaudeNode(t, g, shortSet)
+	repo := newHomeRepo(t, home, "code/shop")
+	wt := newLinkedWorktree(t, repo, "campaign/main")
+	// Trust only the main checkout; the CTO must not bypass trust on the worktree.
+	trustClaudeFolder(t, repo)
+
+	args, _ := json.Marshal(map[string]any{"action": "session_start", "path": wt, "harness": "claude", "first_message": "hello"})
+	got, err := c.d.runCTOToolRaw(t.Context(), "session_change", args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(got)
+	if !strings.Contains(string(raw), "needs_trust") || !strings.Contains(string(raw), wt) {
+		t.Fatalf("CTO start without owner_words answered %s, want needs_trust for %q", raw, wt)
+	}
+	if trusted, err := claudetrust.Trusted(wt); err != nil || trusted {
+		t.Fatalf("worktree was trusted without owner_words: trusted=%v err=%v", trusted, err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "fake-claude.json")); !os.IsNotExist(err) {
+		t.Fatalf("session started in main checkout without owner_words: %v", err)
+	}
+
+	words := "start a session in the campaign worktree and trust it"
+	ctoOwnerSays(t, c.d, words)
+	args, _ = json.Marshal(map[string]any{"action": "session_start", "path": wt, "harness": "claude", "first_message": "hello", "owner_words": words})
+	if _, err := c.d.runCTOToolRaw(t.Context(), "session_change", args); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { killFakeClaude(t, wt) })
+	eventually(t, "the session starts in the linked worktree", func() bool {
+		_, err := os.Stat(filepath.Join(wt, "fake-claude.json"))
+		return err == nil
+	})
+	if rec := readClaude(t, wt); rec.Cwd != wt {
+		t.Fatalf("the session started in %q, want worktree %q", rec.Cwd, wt)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "fake-claude.json")); !os.IsNotExist(err) {
+		t.Fatalf("the session started in the main checkout: %v", err)
+	}
+	if trusted, err := claudetrust.Trusted(wt); err != nil || !trusted {
+		t.Fatalf("the worktree was not trusted: trusted=%v err=%v", trusted, err)
+	}
+}

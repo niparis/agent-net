@@ -203,6 +203,10 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 		return protocol.StartedSession{}, errUnsupportedStartHarness
 	}
 	var found *protocol.ProjectView
+	// startPath is the folder the session starts in when p.Path is set.
+	// found.Path stays the project's main checkout for registration, merger
+	// folders and new owner worktrees.
+	startPath := ""
 	// created says agent-net made the typed folder on this request.
 	created := false
 	if p.Path != "" {
@@ -240,6 +244,7 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 			return protocol.StartedSession{}, err
 		}
 		found = &protocol.ProjectView{Name: projectName, Path: projectPath}
+		startPath = path
 	} else {
 		raw, err := d.call(ctx, "query.projects", protocol.QueryProjects{})
 		if err != nil {
@@ -305,7 +310,10 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 		}
 		sessionPath, branch = dir, name
 	} else {
-		branch, _ = gitOut(ctx, found.Path, "branch", "--show-current")
+		if startPath != "" {
+			sessionPath = startPath
+		}
+		branch, _ = gitOut(ctx, sessionPath, "branch", "--show-current")
 	}
 	var prep sessionStartPrepResult
 	if preparer, ok := h.(sessionStartPreparer); ok {

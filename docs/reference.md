@@ -2627,9 +2627,10 @@ A missing folder makes the start answer `status: "needs_create"` with the
 checked `path`; nothing is created. The same request with `"create": true`
 makes the folder with `os.MkdirAll` and runs `git init` in it, then registers
 it and starts there. It never runs a shell: `git` gets plain arguments. An
-existing folder that is a git working tree is registered before the start, and
-the session runs in its main tree. A folder that is not a git repository starts
-where it is and is not registered; the form says `not a git repository: no
+existing folder that is a git working tree registers the repository's main
+tree before the start, and the session starts in `path` (for example a linked
+worktree or a subfolder). A folder that is not a git repository starts where
+it is and is not registered; the form says `not a git repository: no
 worktrees, no branch shown`. A start on another machine carries `path` and
 `create` through the gateway, and the receiving machine applies the same path,
 home, create and trust checks.
