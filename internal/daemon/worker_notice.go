@@ -467,6 +467,7 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 	req, to, replyTo, sandboxNote, end, files := t.req, t.to, t.replyTo, t.sandboxNote, t.end, t.files
 	sessionID, committed, wipDetail := t.sessionID, t.committed, t.wipDetail
 	changeID, deliveryProblem := "", ""
+	incompleteBranch, incompletePushed, incompletePushProblem := "", false, ""
 	var pick handbackHead
 	if t.complete {
 		beforeCommit := t.committedFrom
@@ -487,6 +488,8 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 			}
 			return nil, errors.New("agent-net is not connected to the gateway, so the change was not recorded; hand back again when the link is back")
 		}
+	} else {
+		incompleteBranch, incompletePushed, incompletePushProblem = d.pushIncompleteHandback(ctx, w)
 	}
 	// Friction is best effort and never fails a hand-back.
 	d.reportFriction(ctx, w, req.Friction, changeID)
@@ -545,6 +548,11 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 	for _, m := range retired {
 		retiredIDs = append(retiredIDs, m.ID)
 	}
+	if incompletePushed {
+		note += "; pushed to origin branch " + incompleteBranch
+	} else if incompletePushProblem != "" {
+		note += "; " + incompletePushProblem + " (" + incompleteBranch + ")"
+	}
 	if line := retiredNoticeLine(retiredIDs); line != "" {
 		note += "\n" + line
 	}
@@ -586,7 +594,7 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 			n.ReviewDiff = "the attached diff.patch"
 		} else {
 			n.Note += "; diff.patch was not attached because " + reason
-			if branch := first(n.DeliveryBranch, n.Branch); branch != "" {
+			if branch := first(n.DeliveryBranch, first(incompleteBranch, n.Branch)); branch != "" {
 				n.ReviewDiff = "the diff on origin branch " + branch
 				n.Note += "; see origin branch " + branch
 			} else {

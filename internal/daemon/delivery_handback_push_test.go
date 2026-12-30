@@ -382,3 +382,85 @@ func TestHandbackPushRetryWhenNeedsPushCheckErrors(t *testing.T) {
 		t.Errorf("push attempts = %d, want the refused first push and one retry", got)
 	}
 }
+
+func TestBlockedHandbackSavesAndPushesBranchWithoutForce(t *testing.T) {
+	// Reproduce a blocked hand-back whose worktree has uncommitted edits and
+	// whose branch does not exist on origin yet.
+	repo, wt := deliveryWorktree(t)
+	base := gitHead(t, repo, "main")
+	gitIn(t, wt, "reset", "-q", "--hard", base)
+	gitIn(t, wt, "branch", "-m", "agent-net/w_blocked")
+	withOrigin(t, repo)
+	w := &worker{
+		id: "w_blocked", worktree: wt, branch: "agent-net/w_blocked", base: base,
+		owner: "s_owner", sessionID: "s_worker", project: "demo", title: "Blocked work",
+		difficultyUsed: "normal",
+	}
+	if err := os.WriteFile(filepath.Join(wt, "wip.txt"), []byte("saved work\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d, f := handbackRecordDaemon(t)
+	f.answer(protocol.FrameDeliveryNeedsPush, func(json.RawMessage) (any, error) {
+		return protocol.DeliveryNeedsPushResult{NeedsPush: true}, nil
+	})
+
+	notice := handBack(t, d, w, protocol.WorkerHandbackRequest{Status: protocol.StatusBlocked, Report: "blocked on upstream"})
+	head := gitHead(t, wt, w.branch)
+	if head == base {
+		t.Fatal("blocked hand-back did not save uncommitted edits as a commit")
+	}
+	if got := gitRemoteHead(t, repo, w.branch); got != head {
+		t.Errorf("origin has %s for %s, want saved head %s", got, w.branch, head)
+	}
+	if !strings.Contains(notice, "pushed to origin branch "+w.branch) {
+		t.Errorf("notice does not say the branch was pushed to origin:\n%s", notice)
+	}
+	if len(f.frames(protocol.FrameChangeSubmit)) != 0 {
+		t.Errorf("blocked hand-back recorded a delivery change: %s", f.frames(protocol.FrameChangeSubmit))
+	}
+}
+
+func TestBlockedHandbackDoesNotForceMovedOriginBranch(t *testing.T) {
+	d, f, w, repo, wt := workerPushRig(t, "agent-net/w_x")
+	oldRemote := gitOutT(t, wt, "rev-parse", "refs/remotes/origin/agent-net/w_x")
+	head := rebaseWorkerBranch(t, repo, wt, w.branch)
+	if head == oldRemote {
+		t.Fatal("the rebase did not diverge from origin")
+	}
+
+	notice := handBack(t, d, w, protocol.WorkerHandbackRequest{Status: protocol.StatusBlocked, Report: "blocked after rebase"})
+	if got := gitRemoteHead(t, repo, w.branch); got != oldRemote {
+		t.Errorf("blocked hand-back force-pushed origin to %s, want unchanged %s", got, oldRemote)
+	}
+	if !strings.Contains(notice, "could not push the branch to origin") || !strings.Contains(notice, w.branch) {
+		t.Errorf("notice does not report the refused push and branch:\n%s", notice)
+	}
+	if len(f.frames(protocol.FrameChangeSubmit)) != 0 {
+		t.Errorf("blocked hand-back recorded a delivery change: %s", f.frames(protocol.FrameChangeSubmit))
+	}
+}
+
+func TestBlockedHandbackSkipsPushWithoutCommitsBeyondBase(t *testing.T) {
+	repo, wt := deliveryWorktree(t)
+	base := gitHead(t, repo, "main")
+	gitIn(t, wt, "reset", "-q", "--hard", base)
+	gitIn(t, wt, "branch", "-m", "agent-net/w_clean")
+	withOrigin(t, repo)
+	w := &worker{
+		id: "w_clean", worktree: wt, branch: "agent-net/w_clean", base: base,
+		owner: "s_owner", sessionID: "s_worker", project: "demo", title: "No edits",
+		difficultyUsed: "normal",
+	}
+	d, f := handbackRecordDaemon(t)
+	f.answer(protocol.FrameDeliveryNeedsPush, func(json.RawMessage) (any, error) {
+		return protocol.DeliveryNeedsPushResult{NeedsPush: true}, nil
+	})
+
+	notice := handBack(t, d, w, protocol.WorkerHandbackRequest{Status: protocol.StatusBlocked, Report: "nothing changed"})
+	if out := gitOutT(t, wt, "ls-remote", "--heads", "origin", "refs/heads/"+w.branch); out != "" {
+		t.Errorf("clean blocked hand-back pushed branch to origin: %q", out)
+	}
+	if strings.Contains(notice, "pushed to origin branch") {
+		t.Errorf("notice claims a push happened:\n%s", notice)
+	}
+}

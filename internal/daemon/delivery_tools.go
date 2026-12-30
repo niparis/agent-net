@@ -949,34 +949,11 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	}
 	var pushProblem string
 	var failedPush *handbackPushJob
-	var plan protocol.DeliveryNeedsPushResult
-	needsPush := false
-	if err := d.deliveryCall(ctx, protocol.FrameDeliveryNeedsPush, protocol.DeliveryNeedsPushRequest{Project: project, CallerSessionID: owner}, &plan); err != nil {
-		// Without an answer, a remote step owner may still need the branch.
-		// Push it rather than leave it off origin.
-		d.Logf("worker.delivery_record worker=%s session=%s branch=%s needs_push_error=%q", w.id, sid, branch, err.Error())
-		needsPush = true
-	} else {
-		needsPush = plan.NeedsPush
-	}
-	if needsPush {
+	if d.needsHandbackPush(ctx, w, project, owner, sid, branch) {
 		if uncommitted {
 			pushProblem = handbackUncommittedPushProblem
 		} else {
-			tracked, _ := gitOut(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch)
-			pushJob := handbackPushJob{dir: dir, branch: branch, head: head, tracked: tracked,
-				lease:        tracked != "" && strings.HasPrefix(branch, "agent-net/") && branch != cleanupDefaultBranch(ctx, dir, ""),
-				workerPushed: tracked == head}
-			pushCtx, stopPush := context.WithTimeout(ctx, timeout/2)
-			pushErr := d.pushHandbackBranch(pushCtx, pushJob)
-			stopPush()
-			if pushErr != nil {
-				pushProblem = "could not push the branch to origin for the remote step owner"
-				failedPush = &pushJob
-			} else if tracked != head {
-				// This push is the daemon's, not one the worker made.
-				markDaemonPush(ctx, dir, branch, head)
-			}
+			pushProblem, failedPush = d.pushHandbackCommit(ctx, dir, branch, head, true, timeout)
 		}
 	}
 	var out protocol.ChangeSubmitResult
@@ -1005,6 +982,87 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 		d.scheduleHandbackPushRetry(w, *failedPush)
 	}
 	return rec
+}
+
+// needsHandbackPush asks the gateway whether a remote caller, step owner or
+// merger needs the worker's branch on origin. On error it returns true so a
+// branch is not left stranded off origin.
+func (d *Daemon) needsHandbackPush(ctx context.Context, w *worker, project, owner, sid, branch string) bool {
+	var plan protocol.DeliveryNeedsPushResult
+	if err := d.deliveryCall(ctx, protocol.FrameDeliveryNeedsPush, protocol.DeliveryNeedsPushRequest{Project: project, CallerSessionID: owner}, &plan); err != nil {
+		// Without an answer, a remote step owner may still need the branch.
+		// Push it rather than leave it off origin.
+		d.Logf("worker.delivery_record worker=%s session=%s branch=%s needs_push_error=%q", w.id, sid, branch, err.Error())
+		return true
+	}
+	return plan.NeedsPush
+}
+
+// pushHandbackCommit pushes head to origin/branch using the shared push path.
+// When allowLease is true (complete hand-backs), a rebased agent-net/ worker
+// branch uses --force-with-lease; incomplete hand-backs push without force.
+func (d *Daemon) pushHandbackCommit(ctx context.Context, dir, branch, head string, allowLease bool, timeout time.Duration) (string, *handbackPushJob) {
+	tracked, _ := gitOut(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch)
+	pushJob := handbackPushJob{dir: dir, branch: branch, head: head, tracked: tracked,
+		lease:        allowLease && tracked != "" && strings.HasPrefix(branch, "agent-net/") && branch != cleanupDefaultBranch(ctx, dir, ""),
+		workerPushed: tracked == head}
+	pushCtx, stopPush := context.WithTimeout(ctx, timeout/2)
+	pushErr := d.pushHandbackBranch(pushCtx, pushJob)
+	stopPush()
+	if pushErr != nil {
+		return "could not push the branch to origin for the remote step owner", &pushJob
+	}
+	if tracked != head {
+		// This push is the daemon's, not one the worker made.
+		markDaemonPush(ctx, dir, branch, head)
+	}
+	return "", nil
+}
+
+// pushIncompleteHandback pushes a blocked, failed or partial hand-back's branch
+// when it has commits beyond its base, without force and without recording a
+// delivery change. It returns the branch it considered, whether it pushed, and
+// any push failure text.
+func (d *Daemon) pushIncompleteHandback(ctx context.Context, w *worker) (branch string, pushed bool, problem string) {
+	d.wmu.Lock()
+	dir, startBranch, base, owner, sid, project := w.worktree, w.branch, w.base, w.owner, w.sessionID, w.project
+	d.wmu.Unlock()
+	if dir == "" || startBranch == "" || owner == "" || project == "" {
+		return "", false, ""
+	}
+	timeout := deliveryRecordTimeout
+	if d.cfg.testDeliveryRecordTimeout > 0 {
+		timeout = d.cfg.testDeliveryRecordTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	defer cancel()
+	branch = handbackBranch(ctx, dir, startBranch, base)
+	head, err := gitBranchHead(ctx, dir, branch)
+	if err != nil {
+		return "", false, ""
+	}
+	if !protocol.ValidCommit(base) {
+		base = ""
+	}
+	diffBase := base
+	if branch != cleanupDefaultBranch(ctx, dir, "") {
+		diffBase = handbackDiffBase(ctx, dir, base, head)
+	}
+	if diffBase != "" && head == diffBase {
+		return "", false, ""
+	}
+	if !d.needsHandbackPush(ctx, w, project, owner, sid, branch) {
+		return "", false, ""
+	}
+	var failedPush *handbackPushJob
+	problem, failedPush = d.pushHandbackCommit(ctx, dir, branch, head, false, timeout)
+	if failedPush != nil {
+		d.Logf("worker.handback_push worker=%s session=%s branch=%s head=%s result=failed", w.id, sid, branch, shortHash(head))
+		d.scheduleHandbackPushRetry(w, *failedPush)
+		return branch, false, problem
+	}
+	d.Logf("worker.handback_push worker=%s session=%s branch=%s head=%s result=pushed", w.id, sid, branch, shortHash(head))
+	return branch, true, ""
 }
 
 // A step owner may work in its own project. Use the target project's local
