@@ -203,11 +203,14 @@ func (d *Daemon) scanProjectsLayout(ctx context.Context, homeDir string) (protoc
 	}, nil
 }
 
+// setProcessGroup puts cmd in its own process group and sends SIGTERM to the
+// group on context cancellation, so git can remove its lock files before
+// WaitDelay forces an exit.
 func setProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		if cmd.Process != nil && cmd.Process.Pid > 0 {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 		}
 		return nil
 	}
