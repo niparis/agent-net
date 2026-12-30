@@ -182,8 +182,11 @@ func continueWhere(r *workerRow) string {
 }
 
 // continueRecord finds this machine's record of the worker a continue names,
-// and checks that the requester started it.
-func (d *Daemon) continueRecord(session, requester string) (*workerRow, error) {
+// and checks that the requester may continue it: the session that started it,
+// or the session that replaced that one, or a live session of its Agent while
+// the caller is gone (decision 0250). The gateway judges the last two, since
+// this record can predate a replace on another machine.
+func (d *Daemon) continueRecord(ctx context.Context, session, requester string) (*workerRow, error) {
 	rows, err := d.st.workers()
 	if err != nil {
 		return nil, err
@@ -197,8 +200,8 @@ func (d *Daemon) continueRecord(session, requester string) (*workerRow, error) {
 	if r == nil {
 		return nil, fmt.Errorf("this machine has no record of worker %s any more", session)
 	}
-	if r.Owner != requester {
-		return nil, fmt.Errorf("worker %s ended, and only the session that started it can continue it", session)
+	if r.Owner != requester && !d.workerCallerStands(ctx, session, requester) {
+		return nil, fmt.Errorf("worker %s ended, and only the session that started it, or a live session of its agent, can continue it", session)
 	}
 	return r, nil
 }
@@ -212,7 +215,7 @@ func (d *Daemon) judgeContinueBrief(ctx context.Context, p protocol.WorkerContin
 	if p.Session == "" || p.Task == "" {
 		return none, fmt.Errorf("a continue judge needs the old worker and the work the caller adds")
 	}
-	r, err := d.continueRecord(p.Session, p.Requester)
+	r, err := d.continueRecord(ctx, p.Session, p.Requester)
 	if err != nil {
 		return none, err
 	}
@@ -236,7 +239,7 @@ func (d *Daemon) judgeContinueBrief(ctx context.Context, p protocol.WorkerContin
 // first task. Only the owner named in the old worker's record may ask.
 func (d *Daemon) continueWorker(ctx context.Context, p protocol.WorkerContinue) (protocol.WorkerContinued, error) {
 	var none protocol.WorkerContinued
-	r, err := d.continueRecord(p.Session, p.Requester)
+	r, err := d.continueRecord(ctx, p.Session, p.Requester)
 	if err != nil {
 		return none, err
 	}
@@ -280,7 +283,16 @@ func (d *Daemon) continueWorker(ctx context.Context, p protocol.WorkerContinue) 
 	if p.Model != "" {
 		model = p.Model
 	}
-	l := protocol.WorkerLaunch{StartRef: p.StartRef, Project: r.Project, Path: path, Harness: harness, Model: model, Owner: r.Owner, OwnerName: r.OwnerName,
+	// The new worker belongs to the session that continues it: the old caller,
+	// or the session that stood for it (decision 0250).
+	owner, ownerName := r.Owner, r.OwnerName
+	if p.Requester != r.Owner {
+		owner, ownerName = p.Requester, ""
+		if view, err := d.agentView(ctx, p.Requester); err == nil {
+			ownerName = view.Profile.Name
+		}
+	}
+	l := protocol.WorkerLaunch{StartRef: p.StartRef, Project: r.Project, Path: path, Harness: harness, Model: model, Owner: owner, OwnerName: ownerName,
 		Title:       first(p.Title, r.Title),
 		Permissions: r.Permissions, FromCTO: p.FromCTO, // the old worker's level, not the project's current one
 		DifficultyAsked: r.DifficultyAsked, DifficultyUsed: r.DifficultyUsed, Touches: splitTouches(r.Touches),

@@ -80,8 +80,15 @@ type CoordDeps struct {
 	RelayWait        func() time.Duration
 	ResumeAnswerWait func() time.Duration
 
-	Agent                    func(sessionID string) (protocol.AgentView, bool, error)
-	WorkerForContinue        func(ref, owner string) (protocol.AgentView, bool, error)
+	Agent             func(sessionID string) (protocol.AgentView, bool, error)
+	WorkerForContinue func(ref, owner string) (protocol.AgentView, bool, error)
+	// WorkerCallerStands says whether session stands for the caller of the
+	// worker whose record names owner (decision 0250). A continue and a restart
+	// with a message ask it.
+	WorkerCallerStands func(owner, session string) (bool, error)
+	// MoveWorkerCaller records session as the owner of the worker, once a
+	// session that stands for its caller started it again.
+	MoveWorkerCaller         func(session, owner string) error
 	DisplayName              func(sessionID string) string
 	NodesInfo                func() (protocol.NodesInfo, error)
 	Projects                 func(name string) ([]protocol.ProjectView, error)

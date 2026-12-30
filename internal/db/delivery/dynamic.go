@@ -34,6 +34,20 @@ func HolderActs(q Querier, change, holder, session string) (bool, error) {
 	return ok, err
 }
 
+// AgentLiveSession says whether a live session of agent can stand for a caller
+// that is gone: session "" asks about any live session of the agent. It is the
+// check CallerAgentSession makes for a caller step, without the step's owner
+// exclusion, which needs a change. The worker caller rule uses it
+// (sessions.WorkerCallerStands), so both rules read liveness the same way.
+func AgentLiveSession(q interface {
+	QueryRow(query string, args ...any) *sql.Row
+}, agent, session string) (bool, error) {
+	var ok bool
+	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions x WHERE x.agent_id=? AND (?='' OR x.id=?) AND `+LiveSessionSQL+`)`,
+		agent, session, session).Scan(&ok)
+	return ok, err
+}
+
 // HolderGone is true when the holder of a caller step of change is no longer live.
 func HolderGone(q Querier, change, holder string) (bool, error) {
 	var gone bool

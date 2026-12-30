@@ -139,8 +139,9 @@ const (
 )
 
 // Where a failed step sends the change. Empty means OnFailCaller. Only the
-// session that started a worker may start it again, so author means: the
-// findings go to the caller, or the step owner starts its own fix worker.
+// worker's caller may start it again, or a live session of its agent while the
+// caller is gone (decision 0250), so author means: the findings go to the
+// caller, or the step owner starts its own fix worker.
 const (
 	OnFailCaller = "caller"
 	OnFailAuthor = "author"

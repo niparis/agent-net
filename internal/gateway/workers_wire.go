@@ -600,6 +600,13 @@ func (g *Gateway) workers() *workers.Coordinator {
 				a, ok, err := g.store.workerForContinue(ref, owner)
 				return a, ok, toWorkersErr(err)
 			},
+			WorkerCallerStands: func(owner, session string) (bool, error) {
+				ok, err := g.store.WorkerCallerStands(owner, session)
+				return ok, toWorkersErr(err)
+			},
+			MoveWorkerCaller: func(session, owner string) error {
+				return toWorkersErr(g.store.MoveWorkerCaller(session, owner))
+			},
 			DisplayName: g.store.displayName,
 			NodesInfo: func() (protocol.NodesInfo, error) {
 				info, err := g.NodesInfo()

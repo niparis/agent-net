@@ -1516,6 +1516,10 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 			d.reportRoom()
 		}
 	}()
+	// The gateway says whether requester stands for the worker's caller: the
+	// caller itself, or a live session of its Agent while the caller is gone
+	// (decision 0250). The answer is a call, so it is asked before the lock.
+	standIn := d.heldWorkerOwner(sessionID) != requester && d.workerCallerStands(ctx, sessionID, requester)
 	// Waiting for the lock counts against the same wait. A resume that queued
 	// behind another one without a bound ran past the gateway's launch wait.
 	for !d.resumeMu.TryLock() {
@@ -1537,13 +1541,16 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 		d.wmu.Lock()
 		owner, stopping, handedBack, sandbox := w.owner, w.stopping, w.handingBack || w.doneStatus != "", w.osSandbox
 		d.wmu.Unlock()
-		if owner != requester {
-			return nil, fmt.Errorf("only the session that started worker %s can start it again", sessionID)
+		if owner != requester && !standIn {
+			return nil, fmt.Errorf("only the session that started worker %s, or a live session of its agent, can start it again", sessionID)
 		}
 		// A running worker with no hand-back just gets the message. A worker
 		// that is handing back, or has handed back, is ending now, even if its
 		// end has not started yet: wait for it, then start the session again.
 		if !stopping && !handedBack {
+			if owner != requester {
+				d.adoptWorkerCaller(sessionID, requester)
+			}
 			return &protocol.WorkerResumeResult{OSSandbox: sandbox}, nil
 		}
 		select {
@@ -1567,8 +1574,8 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 	if why := d.resumeRefusal(row); why != "" {
 		return nil, errors.New(why)
 	}
-	if requester != row.Owner {
-		return nil, fmt.Errorf("only the session that started worker %s can start it again", sessionID)
+	if requester != row.Owner && !standIn {
+		return nil, fmt.Errorf("only the session that started worker %s, or a live session of its agent, can start it again", sessionID)
 	}
 	if err := checkWorkerWorktree(&row); err != nil {
 		return nil, err
@@ -1603,6 +1610,9 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 			freed = true
 		}
 		return nil, err
+	}
+	if requester != row.Owner {
+		d.adoptWorkerCaller(sessionID, requester)
 	}
 	d.wmu.Lock()
 	defer d.wmu.Unlock()
@@ -1835,6 +1845,7 @@ func (d *Daemon) checkWorkers(ctx context.Context) {
 		}
 		d.wmu.Lock()
 		age, idle, owner := now.Sub(w.startedAt), now.Sub(w.lastActive), w.owner
+		session := w.sessionID
 		harness, native := w.harness, w.nativeID
 		sending := w.sendsInFlight > 0
 		// A saved hand-back may wait for the gateway. Its own end follows the
@@ -1886,7 +1897,7 @@ func (d *Daemon) checkWorkers(ctx context.Context) {
 				return w.sendsInFlight == 0 && now.Sub(w.lastActive) >= idleLimit
 			})
 		case due && d.Connected():
-			offline := d.ownerOffline(ctx, owner)
+			offline := d.ownerOffline(ctx, session, owner)
 			d.wmu.Lock()
 			w.ownerChecked = now
 			if !offline {
@@ -1986,25 +1997,6 @@ func (d *Daemon) modelFailure(ctx context.Context, w *worker) (string, bool) {
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	return f.failure(cctx, d, w)
-}
-
-// ownerOffline asks the gateway whether the owner session is offline or gone.
-// A gateway that cannot be reached does not count: nobody can tell.
-func (d *Daemon) ownerOffline(ctx context.Context, owner string) bool {
-	cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	data, err := d.call(cctx, "query.agent", protocol.QueryAgent{SessionID: owner})
-	if err != nil {
-		var re RemoteError
-		return errors.As(err, &re) // "unknown agent": the session is gone
-	}
-	var r struct {
-		Agent protocol.AgentView `json:"agent"`
-	}
-	if json.Unmarshal(data, &r) != nil {
-		return false
-	}
-	return !r.Agent.Online
 }
 
 // recentWindow is how long an ended worker stays visible to `workers -recent`.

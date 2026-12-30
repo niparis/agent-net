@@ -261,10 +261,12 @@ func AgentByID(q RowQuerier, one, id string) (protocol.AgentView, error) {
 	return scanAgent(q.QueryRow(one+` WHERE s.archived_at=0 AND s.id = ? AND (n.id IS NOT NULL OR s.harness='bot')`, id))
 }
 
-// WorkerByRef reads a worker by its session ID, or by its worker ID and owner,
-// archived or not.
+// WorkerByRef reads a worker by its session ID or its worker ID, archived or
+// not. When worker IDs are shared, the one owned by owner comes first. Who may
+// act on the worker is the caller rule's business, so this read does not filter
+// by owner.
 func WorkerByRef(q RowQuerier, one, ref, owner string) (protocol.AgentView, error) {
-	return scanAgent(q.QueryRow(one+` WHERE s.worker<>'' AND (s.id=? OR (json_extract(s.worker, '$.id')=? AND json_extract(s.worker, '$.owner')=?)) AND n.id IS NOT NULL ORDER BY (s.id=?) DESC LIMIT 1`, ref, ref, owner, ref))
+	return scanAgent(q.QueryRow(one+` WHERE s.worker<>'' AND (s.id=? OR json_extract(s.worker, '$.id')=?) AND n.id IS NOT NULL ORDER BY (s.id=?) DESC, (json_extract(s.worker, '$.owner')=?) DESC LIMIT 1`, ref, ref, ref, owner))
 }
 
 // AgentFilter is the part of a list request that the select applies itself.

@@ -2092,12 +2092,20 @@ retryWorker:
 		w := d.workerBySession(m.To)
 		if w == nil {
 			row, ok, _ := d.st.workerBySession(m.To)
-			if ok && row.EndedReason == protocol.StopHandback && (m.From == row.Owner || m.FromHarness == protocol.OwnerHarness) {
-				if _, err := d.resumeWorkerSession(ctx, m.To, row.Owner, false); err != nil {
-					d.finishDelivery(ctx, m, Result{Detail: err.Error()})
-					return
+			if ok && row.EndedReason == protocol.StopHandback {
+				// The sender starts the worker again when it is the caller, or a
+				// session that stands for the caller (decision 0250).
+				requester := m.From
+				if m.FromHarness == protocol.OwnerHarness {
+					requester = row.Owner
 				}
-				continue
+				if requester == row.Owner || d.workerCallerStands(ctx, m.To, requester) {
+					if _, err := d.resumeWorkerSession(ctx, m.To, requester, false); err != nil {
+						d.finishDelivery(ctx, m, Result{Detail: err.Error()})
+						return
+					}
+					continue
+				}
 			}
 			break
 		}
@@ -2118,11 +2126,15 @@ retryWorker:
 			return
 		}
 		if ending {
-			if m.From != owner && m.FromHarness != protocol.OwnerHarness {
+			requester := m.From
+			if m.FromHarness == protocol.OwnerHarness {
+				requester = owner
+			}
+			if requester != owner && !d.workerCallerStands(ctx, m.To, requester) {
 				d.finishDelivery(ctx, m, Result{Detail: "only the worker's owner can start it again"})
 				return
 			}
-			if _, err := d.resumeWorkerSession(ctx, m.To, owner, false); err != nil {
+			if _, err := d.resumeWorkerSession(ctx, m.To, requester, false); err != nil {
 				d.finishDelivery(ctx, m, Result{Detail: err.Error()})
 				return
 			}

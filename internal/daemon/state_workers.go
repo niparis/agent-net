@@ -240,6 +240,12 @@ func (s *state) moveWorkerOwner(sessionID, newSessionID string) error {
 	return err
 }
 
+// setWorkerOwner records owner as the caller of one worker, by its session.
+func (s *state) setWorkerOwner(sessionID, owner string) error {
+	_, err := s.db.Exec(`UPDATE workers SET owner=? WHERE session_id=?`, owner, sessionID)
+	return err
+}
+
 func (s *state) deleteWorker(id string) error {
 	if err := s.deleteWorkerIdleNotice(id); err != nil {
 		return err

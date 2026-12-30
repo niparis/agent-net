@@ -82,8 +82,29 @@ const (
 	StopHandback = "handback"
 )
 
+// FrameQueryWorkerCaller asks the gateway who stands for the caller of a worker.
+const FrameQueryWorkerCaller = "query.worker_caller"
+
+// QueryWorkerCaller is FrameQueryWorkerCaller, machine to gateway. Session is
+// the worker's session. Requester "" asks whether any session stands for the
+// worker's caller; otherwise the answer says whether Requester does.
+type QueryWorkerCaller struct {
+	Session   string `json:"session"`
+	Requester string `json:"requester,omitempty"`
+}
+
+// WorkerCallerAnswer answers QueryWorkerCaller. Owner is the caller the gateway
+// records for the worker, and Stands is the answer to the question asked. A
+// caller stands for its worker while it is live, and a live session of the
+// caller's Agent stands while it is not (decision 0250).
+type WorkerCallerAnswer struct {
+	Owner  string `json:"owner"`
+	Stands bool   `json:"stands"`
+}
+
 // WorkerResume is "worker.resume", gateway to the machine: start an ended
-// worker again on its own harness session. Only its owner may ask.
+// worker again on its own harness session. Only its caller may ask, and a live
+// session of the caller's Agent may too while the caller is gone.
 type WorkerResume struct {
 	Session   string `json:"session"`
 	Requester string `json:"requester_session"`

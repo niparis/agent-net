@@ -11,7 +11,7 @@ import (
 )
 
 func testResolveDeps() CoordDeps {
-	return CoordDeps{
+	return withCallerRule(CoordDeps{
 		ModelUsage: func(nodeID, harness string, window time.Duration) (map[string]int, error) {
 			return nil, nil
 		},
@@ -24,7 +24,7 @@ func testResolveDeps() CoordDeps {
 		ModelAuthBlocked: func(nodeID, harness, model string) (bool, error) {
 			return false, nil
 		},
-	}
+	})
 }
 
 func researchNode() *protocol.NodeView {

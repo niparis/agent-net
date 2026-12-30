@@ -1188,6 +1188,20 @@ func (q *Queries) MoveWorkerCaller(ctx context.Context, arg MoveWorkerCallerPara
 	return err
 }
 
+const moveWorkerCallerOf = `-- name: MoveWorkerCallerOf :exec
+UPDATE sessions SET worker=json_set(worker,'$.owner',CAST(?1 AS TEXT)) WHERE id=?2 AND worker<>'' AND json_valid(worker)
+`
+
+type MoveWorkerCallerOfParams struct {
+	NewOwner string
+	Session  string
+}
+
+func (q *Queries) MoveWorkerCallerOf(ctx context.Context, arg MoveWorkerCallerOfParams) error {
+	_, err := q.db.ExecContext(ctx, moveWorkerCallerOf, arg.NewOwner, arg.Session)
+	return err
+}
+
 const moveWorkerStarts = `-- name: MoveWorkerStarts :exec
 UPDATE worker_starts SET owner=?1, caller_agent_id=(SELECT agent_id FROM sessions WHERE sessions.id=?1) WHERE owner=?2 AND state IN ('open','starting','not_started')
 `

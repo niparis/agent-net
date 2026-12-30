@@ -64,6 +64,7 @@ var requestParams = []any{
 	WorkerLaunch{},
 	WorkerContinue{},
 	WorkerResume{},
+	QueryWorkerCaller{},
 	WorkerKill{},
 	WorkerStopped{},
 	WorkerRunState{},

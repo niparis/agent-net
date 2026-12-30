@@ -208,6 +208,26 @@ func (s *Store) ReplaceSessionForOwner(oldSessionID, newSessionID, actor string)
 	return res, s.bindingWrote(true, wrapSessionsErr(err))
 }
 
+// WorkerCallerStands says whether session stands for the caller of a worker
+// the gateway records with owner (see sessions.WorkerCallerStands).
+func (s *Store) WorkerCallerStands(owner, session string) (bool, error) {
+	ok, err := s.sessions().WorkerCallerStands(owner, session)
+	return ok, wrapSessionsErr(err)
+}
+
+// WorkerCallerLive says whether any session stands for the caller of a worker
+// the gateway records with owner (see sessions.WorkerCallerLive).
+func (s *Store) WorkerCallerLive(owner string) (bool, error) {
+	ok, err := s.sessions().WorkerCallerLive(owner)
+	return ok, wrapSessionsErr(err)
+}
+
+// MoveWorkerCaller records session as the owner of one worker, once a session
+// that stands for its caller started it again.
+func (s *Store) MoveWorkerCaller(session, owner string) error {
+	return s.bindingWrote(true, wrapSessionsErr(s.sessions().MoveWorkerCaller(session, owner)))
+}
+
 func (s *Store) ReserveSessionAgent(node string, p protocol.SessionAgentReservation) error {
 	return s.bindingWrote(true, wrapSessionsErr(s.sessions().ReserveSessionAgent(node, p)))
 }
