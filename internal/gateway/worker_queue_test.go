@@ -747,3 +747,132 @@ func TestWorkerQueueSkipsRoomGateAndWakesOnRoomOK(t *testing.T) {
 		t.Fatalf("queued rows after RoomOK = %d, want 0", queuedRows(t, f))
 	}
 }
+
+func TestGatewayQueueReasonNamesWhyEachMachineWasSkipped(t *testing.T) {
+	f := newGatewayQueueFixture(t)
+	launch := true
+	harnesses := []protocol.HarnessInfo{{Name: "claude", Models: []string{"claude-opus-5-5"}}}
+	nodeC, _, err := f.s.CreateNode("laptop", "darwin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetNodeHello(f.nodeA, "gpu-box", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetNodeHello(f.nodeB, "linux-box", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetNodeHello(nodeC, "laptop", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetNodeLaunch(nodeC, &launch); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SetNodeHarnesses(nodeC, harnesses); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.db.Exec(`INSERT INTO projects(node_id,path,name,added_at,checked_at) VALUES(?,?,?,0,0)`, nodeC, "/repo/shop", "shop"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.WriteSettings([]SettingsChange{
+		{Key: "workers.max_per_machine", Level: "machine", Scope: f.nodeA, Value: json.RawMessage(`3`)},
+		{Key: "workers.max_per_machine", Level: "machine", Scope: f.nodeB, Value: json.RawMessage(`6`)},
+		{Key: "workers.max_per_machine", Level: "machine", Scope: nodeC, Value: json.RawMessage(`1`)},
+		{Key: "machines.reserved", Level: "machine", Scope: nodeC, Value: json.RawMessage(`true`)},
+		{Key: "machines.tags", Level: "machine", Scope: f.nodeA, Value: json.RawMessage(`["godot","gpu"]`)},
+		{Key: "machines.tags", Level: "machine", Scope: f.nodeB, Value: json.RawMessage(`["godot","linux"]`)},
+		{Key: "machines.tags", Level: "machine", Scope: nodeC, Value: json.RawMessage(`["earshot","mlx"]`)},
+	}, "owner", "test"); err != nil {
+		t.Fatal(err)
+	}
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Running: 0, Room: protocol.RoomGate})
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Running: 2, Room: protocol.RoomCPU})
+	reportRoom(t, f, nodeC, protocol.WorkerLoad{Running: 0, Room: protocol.RoomMem})
+
+	ans := queueStart(t, f, queueRequest(f))
+	want := "gpu-box: 0/3, gate slot; laptop: reserved; linux-box: 2/6, cpu full"
+	if ans.Reason != "queued #1: "+want {
+		t.Fatalf("enqueue reason = %q, want %q", ans.Reason, "queued #1: "+want)
+	}
+	queued, err := f.g.queuedStarts()
+	if err != nil || len(queued) != 1 || queued[0].Reason != want {
+		t.Fatalf("QueuedStarts = %+v err=%v, want reason %q", queued, err, want)
+	}
+	pending, err := f.g.workers().PendingStarts()
+	if err != nil || len(pending) != 1 || pending[0].Reason != want {
+		t.Fatalf("PendingStarts = %+v err=%v, want reason %q", pending, err, want)
+	}
+	if events, _ := f.s.Events("worker.queued"); len(events) != 1 || !strings.Contains(events[0], "gate slot") {
+		t.Fatalf("worker.queued events = %v, want gate slot reason", events)
+	}
+
+	// Live updates show project removal immediately on the queued start.
+	if _, err := f.s.db.Exec(`DELETE FROM projects WHERE node_id=?`, f.nodeA); err != nil {
+		t.Fatal(err)
+	}
+	want = "gpu-box: no project; laptop: reserved; linux-box: 2/6, cpu full"
+	pending, err = f.g.workers().PendingStarts()
+	if err != nil || len(pending) != 1 || pending[0].Reason != want {
+		t.Fatalf("PendingStarts after project removed = %+v err=%v, want reason %q", pending, err, want)
+	}
+}
+
+func TestGatewayQueueReasonCoversMissingTagFullAndEarlierStart(t *testing.T) {
+	f := newGatewayQueueFixture(t)
+	if _, err := f.s.WriteSettings([]SettingsChange{
+		{Key: "workers.max_per_machine", Level: "machine", Scope: f.nodeA, Value: json.RawMessage(`3`)},
+		{Key: "workers.max_per_machine", Level: "machine", Scope: f.nodeB, Value: json.RawMessage(`6`)},
+		{Key: "machines.tags", Level: "machine", Scope: f.nodeA, Value: json.RawMessage(`["gpu"]`)},
+		{Key: "machines.tags", Level: "machine", Scope: f.nodeB, Value: json.RawMessage(`["linux"]`)},
+	}, "owner", "test"); err != nil {
+		t.Fatal(err)
+	}
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Running: 3, Room: protocol.RoomCap})
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Running: 2, Room: protocol.RoomCPU})
+
+	req := queueRequest(f)
+	req.Requires = []string{"gpu"}
+	a := queueStart(t, f, req)
+	want1 := "h1: 3/3, full; h2: missing tag gpu"
+	if a.Reason != "queued #1: "+want1 {
+		t.Fatalf("first reason = %q, want %q", a.Reason, "queued #1: "+want1)
+	}
+
+	// A second start with the same harness sees "earlier start" when h1 later reports ok.
+	req2 := queueRequest(f)
+	req2.Requires = []string{"gpu"}
+	b, err := f.g.enqueueWorker(t.Context(), &nodeConn{id: f.nodeA}, req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.g.bgWG.Wait()
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Running: 2, Room: protocol.RoomOK, Headroom: 0.5})
+	pending, err := f.g.workers().PendingStarts()
+	if err != nil || len(pending) != 2 {
+		t.Fatalf("PendingStarts after h1 ok = %+v err=%v", pending, err)
+	}
+	want2 := "h1: 2/3, earlier start; h2: missing tag gpu"
+	if pending[1].Reason != want2 || b.Position != 2 {
+		t.Fatalf("second reason = %q (pos=%d), want %q (pos=2)", pending[1].Reason, b.Position, want2)
+	}
+
+	// Disconnecting the caller keeps the start queued; h1 shows offline while h2 shows the missing harness.
+	req3 := queueRequest(f)
+	req3.Harness = "pi"
+	f.g.mu.Lock()
+	delete(f.g.conns, f.nodeA)
+	f.g.mu.Unlock()
+	c, err := f.g.enqueueWorker(t.Context(), &nodeConn{id: f.nodeA}, req3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.g.bgWG.Wait()
+	want3 := "h1: offline; h2: no pi"
+	if c.Reason != "queued #3: "+want3 {
+		t.Fatalf("third enqueue reason = %q, want %q", c.Reason, "queued #3: "+want3)
+	}
+	pending, err = f.g.workers().PendingStarts()
+	if err != nil || len(pending) != 3 || pending[2].Reason != want3 {
+		t.Fatalf("PendingStarts third = %+v err=%v, want %q", pending, err, want3)
+	}
+}

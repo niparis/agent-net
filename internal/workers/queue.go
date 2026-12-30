@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -87,9 +89,15 @@ func (c *Coordinator) EnqueueWorker(ctx context.Context, nodeID string, p protoc
 	if position == 0 {
 		return protocol.WorkerStartAnswer{}, errQueuedStartCancelled
 	}
-	reason := fmt.Sprintf("queued #%d: %s", position, queueReason)
+	waitReason := c.enqueueWaitReason(a.id, p)
+	reason := fmt.Sprintf("queued #%d: %s", position, waitReason)
 	if !replay {
-		c.event("worker.queued", "", p.Owner, "", "queue="+a.id+" project="+p.Project)
+		detail := "queue=" + a.id + " project=" + p.Project + " reason=" + waitReason
+		if c.deps.Pairs != nil {
+			detail = strings.TrimPrefix(c.deps.Pairs("queue", a.id, "project", p.Project, "reason", waitReason), " ")
+		}
+		c.event("worker.queued", "", p.Owner, "", detail)
+		c.logf("worker.queued", "queue", a.id, "project", p.Project, "reason", waitReason)
 		c.WakeQueue()
 	}
 	return protocol.WorkerStartAnswer{Queued: true, QueueID: a.id, Position: position, Reason: reason, Project: p.Project, Harness: p.Harness, Model: p.Model}, nil
@@ -341,14 +349,22 @@ func (c *Coordinator) QueuedStarts() ([]protocol.QueuedWorker, error) {
 	if err != nil {
 		return nil, err
 	}
+	rs := c.newQueueReasonState()
+	var earlier []protocol.WorkerStartFrame
 	var out []protocol.QueuedWorker
 	for _, row := range stored {
 		var q protocol.QueuedWorker
 		// A row that cannot be read is listed, so it can still be cancelled.
 		var p protocol.WorkerStartFrame
-		_ = json.Unmarshal([]byte(row.Request), &p)
+		decoded := json.Unmarshal([]byte(row.Request), &p) == nil
 		q.QueueID, q.Owner = row.ID, row.Owner
-		q.Position, q.QueuedAt, q.Reason = len(out)+1, row.CreatedAt/int64(time.Second), queueReason
+		q.Position, q.QueuedAt = len(out)+1, row.CreatedAt/int64(time.Second)
+		if decoded {
+			q.Reason = rs.reasonFor(p, earlier)
+			earlier = append(earlier, p)
+		} else {
+			q.Reason = queueReason
+		}
 		q.Project, q.Harness, q.Model = p.Project, p.Harness, p.Model
 		out = append(out, q)
 	}
@@ -534,13 +550,23 @@ func (c *Coordinator) PendingStarts() ([]protocol.PendingStart, error) {
 	if err != nil {
 		return nil, err
 	}
+	var rs *queueReasonState
+	if len(queued) > 0 {
+		rs = c.newQueueReasonState()
+	}
+	var earlier []protocol.WorkerStartFrame
 	out := []protocol.PendingStart{}
 	for _, row := range queued {
 		var p protocol.WorkerStartFrame
-		_ = json.Unmarshal([]byte(row.Request), &p) // an unreadable row can still be cancelled
+		decoded := json.Unmarshal([]byte(row.Request), &p) == nil // an unreadable row can still be cancelled
+		reason := queueReason
+		if decoded {
+			reason = rs.reasonFor(p, earlier)
+			earlier = append(earlier, p)
+		}
 		out = append(out, protocol.PendingStart{ID: row.ID, StartID: p.NoticeID, State: protocol.StartQueued, Owner: row.Owner,
 			Project: p.Project, Harness: p.Harness, Model: p.Model, Title: startTitle(p),
-			Position: len(out) + 1, Reason: queueReason, At: row.CreatedAt / int64(time.Second)})
+			Position: len(out) + 1, Reason: reason, At: row.CreatedAt / int64(time.Second)})
 	}
 	starting, err := dbworkers.StartingStarts(c.store.db)
 	if err != nil {
@@ -576,5 +602,277 @@ func (c *Coordinator) recordFailedStart(nodeID, ref, owner, project, harness, ti
 func (c *Coordinator) setStartTitle(ref, title string) {
 	if err := c.store.SetStartTitle(ref, title); err != nil {
 		c.logf("error", "where", "set start title", "err", err)
+	}
+}
+
+// queueReasonState snapshots machines, loads and settings once so queued start
+// lists can explain in one short line why each machine was skipped.
+type queueReasonState struct {
+	c           *Coordinator
+	nodes       []protocol.NodeView
+	loads       map[string]NodeLoad
+	snap        settings.Snapshot
+	hasSettings bool
+}
+
+func (c *Coordinator) newQueueReasonState() *queueReasonState {
+	if c.deps.NodesInfo == nil {
+		return nil
+	}
+	info, err := c.deps.NodesInfo()
+	if err != nil || len(info.Nodes) == 0 {
+		return nil
+	}
+	nodes := append([]protocol.NodeView(nil), info.Nodes...)
+	sort.Slice(nodes, func(i, j int) bool {
+		hi, hj := strings.ToLower(nodes[i].Hostname), strings.ToLower(nodes[j].Hostname)
+		if hi != hj {
+			return hi < hj
+		}
+		return nodes[i].NodeID < nodes[j].NodeID
+	})
+	rs := &queueReasonState{
+		c:     c,
+		nodes: nodes,
+		loads: c.nodeLoads(),
+	}
+	if c.store != nil && c.store.deps.Settings != nil {
+		if snap, err := c.store.deps.Settings(); err == nil {
+			rs.snap = snap
+			rs.hasSettings = true
+		}
+	}
+	return rs
+}
+
+func (c *Coordinator) enqueueWaitReason(id string, p protocol.WorkerStartFrame) string {
+	rs := c.newQueueReasonState()
+	if rs == nil {
+		return queueReason
+	}
+	var earlier []protocol.WorkerStartFrame
+	if stored, err := dbworkers.QueuedStarts(c.store.db); err == nil {
+		for _, row := range stored {
+			if row.ID == id {
+				break
+			}
+			var ep protocol.WorkerStartFrame
+			if json.Unmarshal([]byte(row.Request), &ep) == nil {
+				earlier = append(earlier, ep)
+			}
+		}
+	}
+	return rs.reasonFor(p, earlier)
+}
+
+func (rs *queueReasonState) reasonFor(p protocol.WorkerStartFrame, earlier []protocol.WorkerStartFrame) string {
+	if rs == nil || len(rs.nodes) == 0 {
+		return queueReason
+	}
+	onlyNode := ""
+	harness := p.Harness
+	projectNodes := map[string]bool{}
+	hasProjectKnown := false
+	if p.Continue != "" {
+		if rs.c.deps.WorkerForContinue == nil {
+			return queueReason
+		}
+		old, ok, err := rs.c.deps.WorkerForContinue(p.Continue, p.Owner)
+		if err != nil || !ok || old.Worker == nil {
+			return queueReason
+		}
+		onlyNode = old.NodeID
+		if harness == "" {
+			harness = old.Harness
+		}
+	} else if rs.c.deps.Projects != nil {
+		if cands, err := rs.c.workerCandidates(p); err == nil {
+			hasProjectKnown = true
+			for _, v := range cands {
+				projectNodes[v.NodeID] = true
+			}
+		}
+	}
+	earlierBlocked := rs.blockedByEarlier(earlier)
+	var parts []string
+	for _, n := range rs.nodes {
+		if onlyNode != "" && n.NodeID != onlyNode {
+			continue
+		}
+		if p.Continue == "" && p.Machine != "" && !strings.EqualFold(n.Hostname, p.Machine) && n.NodeID != p.Machine {
+			continue
+		}
+		label := n.Hostname
+		if label == "" {
+			label = n.NodeID
+		}
+		parts = append(parts, label+": "+rs.nodeSkipReason(n, p, harness, projectNodes, hasProjectKnown, earlierBlocked))
+	}
+	if len(parts) == 0 {
+		if p.Machine != "" {
+			return p.Machine + ": offline"
+		}
+		return queueReason
+	}
+	return strings.Join(parts, "; ")
+}
+
+func (rs *queueReasonState) blockedByEarlier(earlier []protocol.WorkerStartFrame) map[string]bool {
+	blocked := map[string]bool{}
+	for _, ep := range earlier {
+		for id := range rs.eligibleNodeIDs(ep) {
+			blocked[id] = true
+		}
+	}
+	return blocked
+}
+
+func (rs *queueReasonState) eligibleNodeIDs(p protocol.WorkerStartFrame) map[string]bool {
+	out := map[string]bool{}
+	harness := p.Harness
+	allowed := map[string]bool{}
+	if p.Continue != "" {
+		if rs.c.deps.WorkerForContinue == nil {
+			return out
+		}
+		old, ok, err := rs.c.deps.WorkerForContinue(p.Continue, p.Owner)
+		if err != nil || !ok || old.Worker == nil {
+			return out
+		}
+		allowed[old.NodeID] = true
+		if harness == "" {
+			harness = old.Harness
+		}
+	} else if rs.c.deps.Projects != nil {
+		cands, err := rs.c.workerCandidates(p)
+		if err != nil || len(cands) == 0 {
+			return out
+		}
+		filtered, err := rs.c.filterMachineCapabilities(cands[0].Name, cands, p)
+		if err != nil || len(filtered) == 0 {
+			return out
+		}
+		for _, v := range filtered {
+			allowed[v.NodeID] = true
+		}
+	}
+	for _, n := range rs.nodes {
+		if !allowed[n.NodeID] || !n.Online || n.Launch == nil || !*n.Launch {
+			continue
+		}
+		if harness == "" || nodeHasHarness(n, harness) {
+			out[n.NodeID] = true
+		}
+	}
+	return out
+}
+
+func (rs *queueReasonState) nodeSkipReason(n protocol.NodeView, p protocol.WorkerStartFrame, harness string, projectNodes map[string]bool, hasProjectKnown bool, earlierBlocked map[string]bool) string {
+	if p.Continue == "" && hasProjectKnown && !projectNodes[n.NodeID] {
+		return "no project"
+	}
+	if rs.hasSettings && p.Continue == "" {
+		where := settings.Where{Machine: n.NodeID}
+		requires := requiredTags(p.Requires)
+		tags := rs.snap.Strings("machines.tags", where)
+		reserved := rs.snap.Bool("machines.reserved", where)
+		if len(requires) > 0 && !hasEveryTag(tags, requires) {
+			return "missing tag " + strings.Join(missingTags(tags, requires), ", ")
+		}
+		if reserved && p.Machine == "" && len(requires) == 0 {
+			return "reserved"
+		}
+	}
+	switch {
+	case !n.Online:
+		return "offline"
+	case n.Launch == nil:
+		return "old version"
+	case !*n.Launch:
+		return "no-launch"
+	case n.Harnesses == nil:
+		return "no harnesses"
+	case harness != "" && !nodeHasHarness(n, harness):
+		return "no " + harness
+	case harness == "" && len(n.Harnesses) == 0:
+		return "no harnesses"
+	}
+	e, ok := rs.loads[n.NodeID]
+	if !ok || !e.RoomKnown {
+		return "no load report"
+	}
+	var maxCap int
+	if rs.hasSettings {
+		maxCap = rs.snap.Int("workers.max_per_machine", settings.Where{Machine: n.NodeID})
+	}
+	count := ""
+	if maxCap > 0 {
+		count = fmt.Sprintf("%d/%d", e.Load.Running, maxCap)
+	} else if e.Load.Running > 0 {
+		count = fmt.Sprintf("%d running", e.Load.Running)
+	}
+	if e.Load.Room != protocol.RoomOK {
+		return joinCountReason(count, shortRoomReason(e.Load.Room, maxCap > 0))
+	}
+	if rs.c.nodeInFlight(n.NodeID) > 0 || e.Handed > 0 {
+		return joinCountReason(count, "starting")
+	}
+	if earlierBlocked[n.NodeID] {
+		return joinCountReason(count, "earlier start")
+	}
+	return joinCountReason(count, "ready")
+}
+
+func missingTags(tags, required []string) []string {
+	have := map[string]bool{}
+	for _, tag := range tags {
+		have[strings.ToLower(strings.TrimSpace(tag))] = true
+	}
+	var missing []string
+	for _, tag := range required {
+		if !have[tag] {
+			missing = append(missing, tag)
+		}
+	}
+	return missing
+}
+
+func nodeHasHarness(n protocol.NodeView, harness string) bool {
+	for _, h := range n.Harnesses {
+		if h.Name == harness {
+			return true
+		}
+	}
+	return false
+}
+
+func joinCountReason(count, reason string) string {
+	if count == "" {
+		return reason
+	}
+	return count + ", " + reason
+}
+
+func shortRoomReason(room string, hasCap bool) string {
+	switch room {
+	case protocol.RoomGate:
+		return "gate slot"
+	case protocol.RoomCPU:
+		return "cpu full"
+	case protocol.RoomMem:
+		return "mem full"
+	case protocol.RoomCap:
+		if hasCap {
+			return "full"
+		}
+		return "at cap"
+	case protocol.RoomGap:
+		return "start gap"
+	case protocol.RoomMeasuring:
+		return "measuring"
+	case "":
+		return "no room"
+	default:
+		return room
 	}
 }
