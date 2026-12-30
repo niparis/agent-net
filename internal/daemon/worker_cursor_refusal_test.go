@@ -25,23 +25,51 @@ done
 echo "$model" >> ` + shellQuote(filepath.Join(dir, "models.log")) + "\n" + body
 }
 
-// cursorRefuseOnce refuses the first run only, whichever model it is for. The
-// refusal is the plain line the real cursor-agent prints, and the process then
-// stays alive, as the real one did for minutes. Later runs answer with a
-// result.
-func cursorRefuseOnce(dir string) string {
+// cursorRefusalLine is the refusal the real cursor-agent 2026.12.23 printed on
+// stderr, on the line before its exit.
+const cursorRefusalLine = "ActionRequiredError: Muse Ember 1.1 is not included in your weekly usage Buy credits or switch to a Grok model to continue."
+
+// cursorRefuseFirstRun refuses the first run only, whichever model it is for.
+// refusal is the shell that prints the refusal and then ends the run. Later
+// runs answer with a result.
+func cursorRefuseFirstRun(dir, refusal string) string {
 	marker := shellQuote(filepath.Join(dir, "refused"))
 	pid := shellQuote(filepath.Join(dir, "refused.pid"))
 	return `if [ ! -e ` + marker + ` ]; then
   : > ` + marker + `
   echo $$ > ` + pid + `
-  echo "ActionRequiredError: Muse Ember 1.1 is not included in your weekly usage Buy credits or switch to a Grok model to continue."
-  exec sleep 30
-fi
-echo '{"type":"system","subtype":"init","session_id":"conv-cursor-ok"}'
-echo '{"type":"result","subtype":"success","is_error":false,"session_id":"conv-cursor-ok","result":"Allowed task complete.\ncomplete: yes","usage":{"inputTokens":500,"outputTokens":120,"cacheReadTokens":100,"cacheWriteTokens":20}}'
+` + refusal + `fi
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"conv-cursor-ok"}'
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"session_id":"conv-cursor-ok","result":"Allowed task complete.\ncomplete: yes","usage":{"inputTokens":500,"outputTokens":120,"cacheReadTokens":100,"cacheWriteTokens":20}}'
 `
 }
+
+// cursorRefuseOnce is the refusal as the real cursor-agent gave it: the line on
+// stderr, then exit 1. A helper it had started kept stdout and stderr open, so
+// the process ended but its output did not.
+func cursorRefuseOnce(dir string) string {
+	return cursorRefuseFirstRun(dir, `  printf '%s\n' "`+cursorRefusalLine+`" >&2
+  sleep 120 &
+  exit 1
+`)
+}
+
+// cursorRefuseAndStayAlive prints the refusal on stderr and keeps the process
+// alive, which the real one did for minutes in an earlier run.
+func cursorRefuseAndStayAlive(dir string) string {
+	return cursorRefuseFirstRun(dir, `  printf '%s\n' "`+cursorRefusalLine+`" >&2
+  exec sleep 120
+`)
+}
+
+// cursorLeavesChildAfterResult answers with a result, then exits 0. It first
+// prints a warning on stderr, which is no refusal. A helper it had started keeps
+// stdout and stderr open after the process ends.
+const cursorLeavesChildAfterResult = `printf '%s\n' 'warning: a newer cursor-agent is available' >&2
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"conv-cursor-child"}'
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"session_id":"conv-cursor-child","result":"Allowed task complete.\ncomplete: yes","usage":{"inputTokens":500,"outputTokens":120,"cacheReadTokens":100,"cacheWriteTokens":20}}'
+sleep 120 &
+`
 
 // cursorFailsOnTheWay ends every run with an error result. The error is not a
 // refusal.
@@ -157,7 +185,7 @@ func TestCursorRefusedAutomaticStartMovesToTheNextModelAtOnce(t *testing.T) {
 // An explicit model cannot move, so its refused run ends at once with the
 // refusal as its failure. It does not wait for the process to end.
 func TestCursorRefusedExplicitStartEndsAtOnce(t *testing.T) {
-	g, w, dir := startCursorFakeNode(t, cursorRefuseOnce, "fake-cursor-a", "fake-cursor-b")
+	g, w, dir := startCursorFakeNode(t, cursorRefuseAndStayAlive, "fake-cursor-a", "fake-cursor-b")
 	res := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "cursor", Model: "fake-cursor-a", Task: "Do cursor work", Isolation: protocol.IsolationWorktree})
 	w.workerStopped(t, g, protocol.StopModelFails)
 	cursorProcessGone(t, cursorRefusedProcess(t, dir))
@@ -177,6 +205,30 @@ func TestCursorRefusedExplicitStartEndsAtOnce(t *testing.T) {
 	if !strings.Contains(notice, "status: failed") || strings.Contains(notice, movedToNextModelNote) {
 		t.Errorf("an explicit refused start must end as failed without a move:\n%s", notice)
 	}
+}
+
+// A successful run that leaves a child holding its output open hands back at
+// once, with its full result. The child must not hold the run open.
+func TestCursorSuccessfulRunWithLingeringChildHandsBackAtOnce(t *testing.T) {
+	g, w, _ := startCursorFakeNode(t, func(string) string { return cursorLeavesChildAfterResult }, "fake-cursor-a", "fake-cursor-b")
+	res := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "cursor", Model: "auto", Task: "Do cursor work", Isolation: protocol.IsolationWorktree})
+
+	var notice string
+	eventuallyDetail(t, "the successful run's hand-back notice", func() string {
+		return "\nnotice:\n" + notice
+	}, func() bool {
+		for _, n := range w.messagesOf(t, w.ownerID()) {
+			if n.From == res.SessionID && strings.Contains(n.Body, "Allowed task complete.") {
+				notice = n.Body
+				return true
+			}
+		}
+		return false
+	})
+	if !strings.Contains(notice, "status: done") {
+		t.Errorf("a successful run must hand back as done:\n%s", notice)
+	}
+	w.workerStopped(t, g, protocol.StopHandback)
 }
 
 // A run that fails for another reason, an error result that is no refusal,
@@ -199,5 +251,82 @@ func TestCursorRunThatFailsForAnotherReasonDoesNotMove(t *testing.T) {
 	})
 	if !strings.Contains(notice, "status: failed") || strings.Contains(notice, movedToNextModelNote) {
 		t.Errorf("a run that fails for another reason must hand back as failed without a move:\n%s", notice)
+	}
+}
+
+// stdout and stderr have a buffer each. A stderr line that lands in the middle
+// of a stdout line must not split it, so the refusal on stdout is still read.
+func TestCursorStderrDoesNotSplitAStdoutLine(t *testing.T) {
+	c := &cursorConn{}
+	errw := &cursorStderr{c: c}
+	mustWrite := func(write func([]byte) (int, error), s string) {
+		t.Helper()
+		if _, err := write([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustWrite(c.Write, "ActionRequiredError: Muse Ember 1.1 is not included in your weekly ")
+	mustWrite(errw.Write, "warning: a newer cursor-agent is available\n")
+	mustWrite(c.Write, "usage Buy credits or switch to a Grok model to continue.\n")
+	errw.flush()
+	c.flush()
+	if !c.refused {
+		t.Fatalf("the stdout refusal was split by a stderr line; failure = %q", c.failure)
+	}
+	if strings.Contains(c.failure, "newer cursor-agent") {
+		t.Errorf("a stderr line leaked into the stdout failure: %q", c.failure)
+	}
+}
+
+// A refusal on stderr counts when its line ends, and flush reads a last line
+// that has no newline. A stderr line that is no refusal is no failure.
+func TestCursorStderrRefusalIsReadAtItsEnd(t *testing.T) {
+	c := &cursorConn{}
+	errw := &cursorStderr{c: c}
+	if _, err := errw.Write([]byte("warning: a newer cursor-agent is available\n")); err != nil {
+		t.Fatal(err)
+	}
+	if c.refused || c.failure != "" {
+		t.Fatalf("a warning on stderr marked the run: refused=%v failure=%q", c.refused, c.failure)
+	}
+	if _, err := errw.Write([]byte(cursorRefusalLine)); err != nil {
+		t.Fatal(err)
+	}
+	if c.refused {
+		t.Fatal("a refusal line without its newline must wait for the newline or the flush")
+	}
+	errw.flush()
+	if !c.refused || !strings.Contains(c.failure, "not included in your weekly usage") {
+		t.Errorf("the flushed refusal: refused=%v failure=%q", c.refused, c.failure)
+	}
+}
+
+// A turn that has its result is not refused. A helper that outlives the result
+// can still print to stderr, and a line there is no refusal of the model.
+func TestCursorLineAfterTheResultIsNoRefusal(t *testing.T) {
+	c := &cursorConn{completed: true}
+	errw := &cursorStderr{c: c}
+	if _, err := errw.Write([]byte(cursorRefusalLine + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if c.refused || c.failure != "" {
+		t.Errorf("a line after the result marked the completed turn: refused=%v failure=%q", c.refused, c.failure)
+	}
+}
+
+// stderr keeps no line longer than cursorStderrLineMax, so a stream of text
+// without newlines cannot grow the buffer. Such a line is no refusal.
+func TestCursorStderrDropsAnOverlongLine(t *testing.T) {
+	c := &cursorConn{}
+	errw := &cursorStderr{c: c}
+	long := strings.Repeat("x", cursorStderrLineMax+1)
+	if _, err := errw.Write([]byte(long + " " + cursorRefusalLine + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if c.refused {
+		t.Fatal("an overlong stderr line was read as a refusal")
+	}
+	if len(errw.buf) != 0 {
+		t.Errorf("the stderr buffer keeps %d bytes after its line ended", len(errw.buf))
 	}
 }

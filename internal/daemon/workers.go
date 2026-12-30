@@ -1018,6 +1018,23 @@ func (d *Daemon) spawnWorkerStdin(w *worker, bin string, args []string, env []st
 // spawnWorkerIO also streams stdout to the harness event reader. Wait drains
 // the reader before closing exited, so the last result and usage are retained.
 func (d *Daemon) spawnWorkerIO(w *worker, bin string, args []string, env []string, stdin *os.File, stdout io.Writer) error {
+	return d.spawnWorkerStreams(w, bin, args, env, stdin, workerStreams{stdout: stdout})
+}
+
+// workerStreams are the harness readers of a worker's output. A nil reader
+// leaves that stream to the worker log alone.
+type workerStreams struct {
+	stdout io.Writer
+	stderr io.Writer
+	// lingerDelay bounds the wait, after the process exits, for a child that
+	// still holds stdout or stderr open (exec.Cmd.WaitDelay). Zero waits for
+	// those streams to close, however long that takes.
+	lingerDelay time.Duration
+}
+
+// spawnWorkerStreams is spawnWorkerIO with a reader for stderr, and with the
+// bound on the wait for output a child holds open.
+func (d *Daemon) spawnWorkerStreams(w *worker, bin string, args []string, env []string, stdin *os.File, streams workerStreams) error {
 	dir := filepath.Join(d.cfg.StateDir, "workers", w.id)
 	logPath := filepath.Join(dir, "worker.log")
 	d.wmu.Lock() // endWorker and workerLogTail read these from other goroutines
@@ -1058,16 +1075,20 @@ func (d *Daemon) spawnWorkerIO(w *worker, bin string, args []string, env []strin
 		cmd.Stdin = stdin
 	}
 	cmd.Stdout, cmd.Stderr = logf, logf
-	if stdout != nil {
+	if stdout := streams.stdout; stdout != nil {
 		if f, ok := stdout.(*os.File); ok {
 			cmd.Stdout = f // inherited file, with no daemon-owned copier pipe
 		} else {
 			cmd.Stdout = io.MultiWriter(logf, stdout)
 		}
 	}
+	if streams.stderr != nil {
+		cmd.Stderr = io.MultiWriter(logf, streams.stderr)
+	}
 	if w.discardStdout {
 		cmd.Stdout = nil // /dev/null
 	}
+	cmd.WaitDelay = streams.lingerDelay
 	// A session of its own (which is also a group of its own, with the process
 	// ID as the group ID). The worker outlives the daemon, so nothing that
 	// signals the daemon's group or session may reach it: launchd, a terminal
