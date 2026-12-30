@@ -1453,7 +1453,7 @@ func ModelAuthFailure(detail string) bool {
 // has no login. Another model can run the same task at once.
 func ModelUnavailable(detail string) bool {
 	detail = strings.ToLower(detail)
-	for _, marker := range []string{"model unavailable", "model not available", "model not found", "model_not_found", "unknown model", "not logged in"} {
+	for _, marker := range []string{"model unavailable", "model not available", "model not found", "model_not_found", "unknown model", "not logged in", "not included in your weekly usage"} {
 		if strings.Contains(detail, marker) {
 			return true
 		}

@@ -12,7 +12,7 @@ import (
 
 var local = []string{"sqlerror", "sqlite", "database", "tool.error", "tool error"}
 
-var modelMarkers = []string{"not exist", "no access", "not have access", "model not found", "model_not_found", "model unavailable", "model not available", "unknown model", "invalid model", "issue with the selected model"}
+var modelMarkers = []string{"not exist", "no access", "not have access", "model not found", "model_not_found", "model unavailable", "model not available", "unknown model", "invalid model", "issue with the selected model", "not included in your weekly usage"}
 var authMarkers = []string{"401", "403", "unauthorized", "forbidden", "not logged in", "authentication", "invalid api key", "invalid_api_key"}
 var upstreamMarkers = []string{"402", "payment required", "insufficient", "billing", "funds", "no route", "no-route", "provider.auth", "provider.quota", "provider.rate"}
 
