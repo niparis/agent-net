@@ -181,8 +181,172 @@ func TestOwnerReplaceSessionMovesTheWork(t *testing.T) {
 	}
 }
 
-// The owner may only move a session's work to a session on the same machine.
-func TestOwnerReplaceSessionRefusesAnotherMachine(t *testing.T) {
+// The owner or the CTO may move a session's work to a session on another
+// machine. Here the old caller runs on machine a, the session that replaces it
+// on machine b, and its running worker, with two open changes, on machine c.
+// The move follows the work to b. The worker's hand-back to the old ID then
+// reaches the new session.
+func TestOwnerReplaceMovesTheWorkAcrossMachines(t *testing.T) {
+	t.Parallel()
+	r := newDeliveryRig(t)
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "reviews"}, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	demo := protocol.RepoInfo{Root: "/code/demo", Project: "demo"}
+	machineC, _, err := r.s.CreateNode("hc", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, err := r.s.UpsertSession(machineC, protocol.SessionInfo{Harness: "claude", NativeID: "worker-c", Model: "claude-opus-5-5",
+		Repo: demo, Worker: &protocol.WorkerInfo{ID: "w_3", Owner: r.caller}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	submit := func(branch, head string) string {
+		t.Helper()
+		q := protocol.ChangeSubmitRequest{SessionID: r.caller, Project: "demo", Branch: branch, TargetBranch: "main", BaseCommit: commitBase, HeadCommit: head,
+			Origin: protocol.ChangeOrigin{Kind: protocol.OriginWorker, WorkerID: "w_3", SessionID: worker}, Title: "Fix the login"}
+		return r.submit(machineC, q).Change.Change.ID
+	}
+	first := submit("feature/one", commitA)
+	second := submit("feature/two", commitB)
+	if _, err := r.report(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: first, StepRef: stepAccept,
+		Result: protocol.StepResultPass, Commit: commitA}); err != nil {
+		t.Fatal(err)
+	}
+	testStep := protocol.StepRef{Step: protocol.StepTest}
+	if _, err := r.s.ClaimStep(r.a, protocol.StepClaimRequest{SessionID: r.caller, ChangeID: first, StepRef: testStep, Commit: commitA}); err != nil {
+		t.Fatal(err)
+	}
+	// The old caller stops on machine a. Its replacement starts on machine b,
+	// and takes the Agent and the lead place.
+	if _, err := r.s.db.Exec(`UPDATE sessions SET agent_id='demo' WHERE id=?`, r.caller); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=? WHERE id='demo'`, r.caller); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.SetSessionOffline(r.a, r.caller); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := r.s.UpsertSession(r.b, protocol.SessionInfo{Harness: "claude", NativeID: "caller-copy", Model: "claude-opus-5-5", Repo: demo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, _, err := r.s.StoreMessage(protocol.MsgSend{Sender: worker, Recipient: r.caller, Type: protocol.TypeRequest, Body: "the hand-back"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.TrackWorkerStart("ref-queued", r.a, r.caller, "demo", "claude", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := deliveryCall[protocol.SessionReplaceResult](r, r.b, protocol.FrameSessionOwnerReplace,
+		protocol.SessionOwnerReplace{OldSession: r.caller, NewSession: fresh, Actor: "owner"})
+	if err != nil || !res.Moved {
+		t.Fatalf("owner replace across machines: %+v %v", res, err)
+	}
+
+	w, ok, err := r.s.Agent(worker)
+	if err != nil || !ok || w.Worker == nil || w.Worker.Owner != fresh {
+		t.Fatalf("the worker on machine c still names the old caller: %+v %v", w, err)
+	}
+	var queued string
+	if err := r.s.db.QueryRow(`SELECT owner FROM worker_starts WHERE ref='ref-queued'`).Scan(&queued); err != nil || queued != fresh {
+		t.Fatalf("the queued worker start still names the old caller: %q %v", queued, err)
+	}
+	for _, id := range []string{first, second} {
+		ch, err := r.s.GetChange(id)
+		if err != nil || ch.Change.Caller != fresh {
+			t.Fatalf("change %s still names the old caller: %+v %v", id, ch.Change, err)
+		}
+	}
+	var claimed string
+	if err := r.s.db.QueryRow(`SELECT claimed_by FROM delivery_step_tasks WHERE change_id=? AND step='test'`, first).Scan(&claimed); err != nil || claimed != fresh {
+		t.Fatalf("the claimed step still names the old caller: %q %v", claimed, err)
+	}
+	// The new session reports its claimed step from machine b.
+	if _, err := r.report(r.b, protocol.StepReportRequest{SessionID: fresh, ChangeID: first, StepRef: testStep,
+		Result: protocol.StepResultPass, Commit: commitA, Fields: map[string]string{protocol.FieldSuite: protocol.SuiteChanged}}); err != nil {
+		t.Fatalf("the new session could not report the claimed step from its machine: %v", err)
+	}
+	msg, ok, err := r.s.Message(pending.ID)
+	if err != nil || !ok || msg.To != fresh {
+		t.Fatalf("the undelivered hand-back still names the old session: %+v %v", msg, err)
+	}
+
+	before, ok, err := r.s.Agent(r.caller)
+	if err != nil || !ok || before.ReplacedBy != fresh || before.Profile.Name != "" || before.Online {
+		t.Fatalf("the old record is not replaced, offline and unnamed: %+v %v", before, err)
+	}
+	after, ok, err := r.s.Agent(fresh)
+	if err != nil || !ok || after.Profile.Name != "demo" || after.AgentID != "demo" {
+		t.Fatalf("the new session did not take the name and the Agent: %+v %v", after, err)
+	}
+	if got := agentLeadSession(t, r.s, "demo"); got != fresh {
+		t.Fatalf("the Agent's lead session = %q, want %q", got, fresh)
+	}
+
+	// A later hand-back from the worker, with the old caller ID its daemon
+	// still holds, reaches the new session and makes it the caller of the change.
+	late, _, err := r.s.StoreMessage(protocol.MsgSend{Sender: worker, Recipient: r.caller, Type: protocol.TypeRequest, Body: "a later hand-back"})
+	if err != nil || late.To != fresh {
+		t.Fatalf("a message to the old ID went to %q (%v), want %q", late.To, err, fresh)
+	}
+	q := protocol.ChangeSubmitRequest{SessionID: r.caller, Project: "demo", Branch: "feature/one", TargetBranch: "main", BaseCommit: commitBase, HeadCommit: commitC,
+		Origin: protocol.ChangeOrigin{Kind: protocol.OriginWorker, WorkerID: "w_3", SessionID: worker}, Title: "Fix the login"}
+	again := r.submit(machineC, q)
+	if again.Change.Change.ID != first || again.Change.Change.Caller != fresh {
+		t.Fatalf("the worker's submit with the old caller did not reach the new session: %+v", again.Change.Change)
+	}
+}
+
+// A daemon reports a worker with the caller it started with. A replace moved
+// that caller to another machine, so the report must not move the caller of
+// the worker back to the replaced session.
+func TestWorkerReportKeepsItsMovedCaller(t *testing.T) {
+	t.Parallel()
+	r := newDeliveryRig(t)
+	demo := protocol.RepoInfo{Root: "/code/demo", Project: "demo"}
+	machineC, _, err := r.s.CreateNode("hc", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, err := r.s.UpsertSession(machineC, protocol.SessionInfo{Harness: "claude", NativeID: "worker-c", Repo: demo,
+		Worker: &protocol.WorkerInfo{ID: "w_3", Owner: r.caller}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.SetSessionOffline(r.a, r.caller); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := r.s.UpsertSession(r.b, protocol.SessionInfo{Harness: "claude", NativeID: "caller-copy", Repo: demo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := deliveryCall[protocol.SessionReplaceResult](r, r.b, protocol.FrameSessionOwnerReplace,
+		protocol.SessionOwnerReplace{OldSession: r.caller, NewSession: fresh, Actor: "owner"})
+	if err != nil || !res.Moved {
+		t.Fatalf("owner replace: %+v %v", res, err)
+	}
+
+	// The worker's daemon reports the worker again with the old caller.
+	if _, err := r.s.UpsertSession(machineC, protocol.SessionInfo{Harness: "claude", NativeID: "worker-c", Repo: demo,
+		Worker: &protocol.WorkerInfo{ID: "w_3", Owner: r.caller, Title: "still running"}}); err != nil {
+		t.Fatal(err)
+	}
+	w, ok, err := r.s.Agent(worker)
+	if err != nil || !ok || w.Worker == nil || w.Worker.Owner != fresh {
+		t.Fatalf("a report from the worker's daemon moved its caller back: %+v %v", w.Worker, err)
+	}
+}
+
+// A daemon's own session.replace reports a restart on its machine only, so a
+// new session on another machine is still refused.
+func TestDaemonReplaceRefusesANewSessionOnAnotherMachine(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
 	fresh, err := r.s.UpsertSession(r.b, protocol.SessionInfo{Harness: "claude", NativeID: "elsewhere",
@@ -190,10 +354,9 @@ func TestOwnerReplaceSessionRefusesAnotherMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = deliveryCall[protocol.SessionReplaceResult](r, r.a, protocol.FrameSessionOwnerReplace,
-		protocol.SessionOwnerReplace{OldSession: r.caller, NewSession: fresh, Actor: "owner"})
-	if err == nil || !strings.Contains(err.Error(), "another machine") {
-		t.Fatalf("a move across machines was not refused: %v", err)
+	moved, err := r.s.ReplaceSession(r.a, r.caller, fresh)
+	if err == nil || moved || !strings.Contains(err.Error(), "another machine") {
+		t.Fatalf("a daemon moved work to another machine: moved=%v err=%v", moved, err)
 	}
 	before, ok, err := r.s.Agent(r.caller)
 	if err != nil || !ok || before.ReplacedBy != "" {

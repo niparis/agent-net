@@ -453,8 +453,9 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		}
 	case protocol.OpSessionReplace:
 		// The owner, or the CTO through its checked operator path, repairs a
-		// restart that already orphaned a session. Both sessions must be on
-		// the same machine; the gateway passes the old session's node.
+		// restart that already orphaned a session. The new session may be on
+		// another machine: the gateway moves the work, and the old session is
+		// stopped below wherever it still runs.
 		var q protocol.SessionReplaceRequest
 		if err := decodeCTOArgs(method, raw, &q); err != nil {
 			return nil, true, err

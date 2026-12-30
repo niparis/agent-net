@@ -2068,6 +2068,9 @@ func (d *Daemon) onDeliver(ctx context.Context, m protocol.Message) {
 retryWorker:
 	var targetWorker *worker
 	for {
+		// A replace may have moved the worker's caller to another machine. The
+		// owner checks below must see the caller the gateway names now.
+		d.adoptMovedOwner(ctx, m.To, m.From)
 		w := d.workerBySession(m.To)
 		if w == nil {
 			row, ok, _ := d.st.workerBySession(m.To)

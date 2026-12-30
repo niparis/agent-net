@@ -90,20 +90,32 @@ func (s *Store) RebindResumedSession(nodeID, sessionID, nativeID string) (bool, 
 // record is marked replaced with its name cleared, so only the new session
 // carries the name and the lead role.
 // The new record takes the old name only when no other live session holds it.
+// Both sessions are on nodeID: a daemon reports the restarts of its own machine.
 func (s *Store) ReplaceSession(nodeID, sessionID, newSessionID string) (bool, error) {
-	moved, _, err := s.replaceSession(nodeID, sessionID, newSessionID, false)
+	moved, _, err := s.replaceSession(nodeID, sessionID, newSessionID, replaceMove{})
 	return moved, err
 }
 
 // ReplaceSessionForRestart is replaceSession with allowBusy, for the owner's
 // repair path.
 func (s *Store) ReplaceSessionForRestart(nodeID, sessionID, newSessionID string, allowBusy bool) (moved bool, why string, err error) {
-	return s.replaceSession(nodeID, sessionID, newSessionID, allowBusy)
+	return s.replaceSession(nodeID, sessionID, newSessionID, replaceMove{allowBusy: allowBusy})
+}
+
+// replaceMove says how far one replace reaches.
+type replaceMove struct {
+	// allowBusy moves the work of a session that still works, for the owner's
+	// repair.
+	allowBusy bool
+	// anyMachine lets the replacing session run on another machine than the old
+	// one. Only the owner and the CTO ask for it. A daemon reports the restarts
+	// of its own machine and leaves it false.
+	anyMachine bool
 }
 
 // replaceSession moves the work, or says in why what kept it from moving
 // (I3: a replace never answers moved:false without a reason).
-func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy bool) (moved bool, why string, err error) {
+func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, move replaceMove) (moved bool, why string, err error) {
 	if !ValidSessionID(sessionID) || !ValidSessionID(newSessionID) || sessionID == newSessionID {
 		return false, "", reject("a replaced session needs its ID and a different new session")
 	}
@@ -179,7 +191,7 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 	if replaced != "" {
 		return false, fmt.Sprintf("session %s was already replaced by %s", sessionID, replaced), nil
 	}
-	if !allowBusy && online != 0 && status == "busy" {
+	if !move.allowBusy && online != 0 && status == "busy" {
 		return false, fmt.Sprintf("session %s is still working", sessionID), nil
 	}
 	replacer, err := q.ReplacerState(stmtCtx, newSessionID)
@@ -190,7 +202,7 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 		return false, "", err
 	}
 	newName, newAgentBefore := replacer.Name, replacer.AgentID
-	if replacer.NodeID != nodeID {
+	if !move.anyMachine && replacer.NodeID != nodeID {
 		return false, "", reject("the replacing session is on another machine")
 	}
 	if replacer.Worker != "" {
@@ -338,9 +350,10 @@ func rowsChanged(res sql.Result, err error) (int64, error) {
 }
 
 // ReplaceSessionForOwner is the owner's repair for a restart that already
-// orphaned a session. It uses the same move as the automatic restart path, and
-// the old session's own node, so the owner or the CTO may ask from any
-// machine. It logs who moved the work and where.
+// orphaned a session. It uses the same move as the automatic restart path. The
+// owner or the CTO may ask from any machine, and the new session may run on
+// another machine than the old one, because the work follows the conversation.
+// It logs who moved the work and where.
 func (s *Store) ReplaceSessionForOwner(oldSessionID, newSessionID, actor string) (protocol.SessionReplaceResult, error) {
 	res := protocol.SessionReplaceResult{OldSession: oldSessionID, NewSession: newSessionID}
 	old, ok, err := s.agent(oldSessionID)
@@ -350,7 +363,7 @@ func (s *Store) ReplaceSessionForOwner(oldSessionID, newSessionID, actor string)
 	if !ok {
 		return res, reject("unknown session %s", oldSessionID)
 	}
-	moved, why, err := s.replaceSession(old.NodeID, oldSessionID, newSessionID, true)
+	moved, why, err := s.replaceSession(old.NodeID, oldSessionID, newSessionID, replaceMove{allowBusy: true, anyMachine: true})
 	if err != nil {
 		return res, err
 	}

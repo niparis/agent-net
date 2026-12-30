@@ -352,9 +352,9 @@ type SessionReplace struct {
 }
 
 // SessionOwnerReplace asks the gateway to repair a restart that already
-// orphaned a session. The gateway uses the old session's own node, so the
-// owner's command line may be on any machine. Actor is "cto" when the CTO
-// asked, so the log line says who moved the work.
+// orphaned a session. The owner's command line may be on any machine, and so
+// may the new session: the work follows the conversation. Actor is "cto" when
+// the CTO asked, so the log line says who moved the work.
 type SessionOwnerReplace struct {
 	OldSession string `json:"old_session"`
 	NewSession string `json:"new_session"`

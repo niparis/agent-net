@@ -66,10 +66,54 @@ func (d *Daemon) reassignWorkerOwner(sessionID, newSessionID string) {
 	for _, w := range d.workers {
 		if w.owner == sessionID {
 			w.owner = newSessionID
+			// Replace the value, never change it in place: a reader on another
+			// goroutine may still hold the old one.
+			if w.info != nil && w.info.Owner == sessionID {
+				info := *w.info
+				info.Owner = newSessionID
+				w.info = &info
+			}
 		}
 	}
 	d.wmu.Unlock()
 	if err := d.st.moveWorkerOwner(sessionID, newSessionID); err != nil {
 		d.Logf("session resume: could not move the caller of the workers of %s: %v", sessionID, err)
 	}
+}
+
+// adoptMovedOwner takes the caller the gateway names for a worker, when a
+// message from another session shows the caller may have moved. A replace moves
+// a worker's caller at the gateway, but the worker's machine need not be the one
+// that ran the replace, so this daemon can still hold the replaced ID. The
+// gateway's record is the truth, and it is asked only for a message from a
+// session other than the caller this daemon holds.
+func (d *Daemon) adoptMovedOwner(ctx context.Context, sessionID, from string) {
+	owner := d.heldWorkerOwner(sessionID)
+	if owner == "" || from == "" || from == owner || from == "agent-net" {
+		return
+	}
+	view, err := d.agentView(ctx, sessionID)
+	if err != nil || view.Worker == nil {
+		return
+	}
+	if moved := view.Worker.Owner; moved != "" && moved != owner {
+		d.reassignWorkerOwner(owner, moved)
+	}
+}
+
+// heldWorkerOwner is the caller this daemon holds for a worker, whether it is
+// running or stopped. It is "" for a session that is not a worker here.
+func (d *Daemon) heldWorkerOwner(sessionID string) string {
+	if sessionID == "" {
+		return ""
+	}
+	if w := d.workerBySession(sessionID); w != nil {
+		d.wmu.Lock()
+		defer d.wmu.Unlock()
+		return w.owner
+	}
+	if row, ok, err := d.st.workerBySession(sessionID); err == nil && ok {
+		return row.Owner
+	}
+	return ""
 }

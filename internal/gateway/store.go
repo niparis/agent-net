@@ -489,6 +489,20 @@ func (s *Store) upsertSession(q interface {
 		}
 		in.Worker = nil
 	}
+	// The caller of a worker is the gateway's record. A worker's daemon reports
+	// the caller it started the worker with, and a replace may have moved that
+	// caller to another machine. The report must not move the caller back.
+	if in.Worker != nil && in.Worker.Owner != "" {
+		live, _, err := liveSession(q, in.Worker.Owner)
+		if err != nil {
+			return "", false, err
+		}
+		if live != in.Worker.Owner {
+			kept := *in.Worker
+			kept.Owner = live
+			in.Worker = &kept
+		}
+	}
 	worker := ""
 	var workerStarted int64
 	if in.Worker != nil {
