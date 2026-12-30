@@ -317,6 +317,52 @@ func TestStartHeadroomRetryAndContinueJudge(t *testing.T) {
 	}
 }
 
+func TestStartPickNoteNamesExcludedCursorProviderOnce(t *testing.T) {
+	t.Parallel()
+	o := openOrchestration(t)
+	o.profiles(t, "gpt-6.1-terra")
+	for _, profile := range []protocol.WorkerProfile{
+		{Name: "muse cursor", Harness: "cursor", Model: "muse-ember-1.1-xhigh", Effort: "xhigh"},
+		{Name: "composer cursor", Harness: "cursor", Model: "composer-2.5"},
+		{Name: "opus cursor", Harness: "cursor", Model: "claude-4.5-opus"},
+	} {
+		if err := o.s.AddWorkerProfile(profile, "owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := o.s.SetWorkerProviders(protocol.WorkerProviders{Providers: []string{"codex"}}, "owner"); err != nil {
+		t.Fatal(err)
+	}
+
+	node := *listedBox()
+	launch := true
+	node.Online, node.Launch = true, &launch
+	node.Harnesses = append(node.Harnesses, protocol.HarnessInfo{
+		Name: "cursor", SignedIn: "yes", Models: []string{"muse-ember-1.1-xhigh", "composer-2.5", "claude-4.5-opus"},
+	})
+	o.c.deps.NodesInfo = func() (protocol.NodesInfo, error) {
+		return protocol.NodesInfo{Nodes: []protocol.NodeView{node}}, nil
+	}
+	o.answer = func(method string, payload any) (any, error) {
+		if method == "worker.launch" {
+			return protocol.WorkerLaunched{SessionID: "s_new", WorkerID: "w1"}, nil
+		}
+		return nil, nil
+	}
+
+	frame := protocol.WorkerStartFrame{Owner: "s_owner", Level: "normal",
+		Assessment: &protocol.WorkerAssessment{Label: "normal", Confidence: "high"}}
+	frame.Project, frame.Task = "demo", "do it"
+	answer, err := o.c.StartFrame(t.Context(), "n1", frame)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	want := "cursor skipped on box: provider cursor is not in your worker providers"
+	if count := strings.Count(answer.ModelNote, want); count != 1 {
+		t.Fatalf("model note has %d copies of %q: %s", count, want, answer.ModelNote)
+	}
+}
+
 // With nothing waiting, no queue path reads the database or the settings. A
 // waiting start is then numbered, listed and removed once.
 func TestQueueZeroSQLFastPathsAndLifecycle(t *testing.T) {

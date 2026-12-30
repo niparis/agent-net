@@ -197,6 +197,7 @@ func (c *Coordinator) WorkerModelCandidatesWith(facts *CandidateFacts, roster *N
 	}
 	var candidates []protocol.WorkerModelCandidate
 	var skippedProfiles []string
+	skippedProviders := map[string]bool{}
 	// notListed are the profiles whose model the machine cannot run.
 	var notListed []string
 	resolutionNotes := map[string]string{}
@@ -268,8 +269,13 @@ func (c *Coordinator) WorkerModelCandidatesWith(facts *CandidateFacts, roster *N
 				continue
 			}
 			if !protocol.WorkerProviderAllowed(h.Name, resolved, providers.Providers, quotas) {
+				provider := protocol.ProfileProvider(h.Name, resolved)
 				if roster != nil {
-					roster.add(profileRosterName(profile), "provider "+protocol.ProfileProvider(h.Name, resolved)+" is not in your worker providers", rosterUnavailable)
+					roster.add(profileRosterName(profile), "provider "+provider+" is not in your worker providers", rosterUnavailable)
+				}
+				if !skippedProviders[provider] {
+					skippedProfiles = append(skippedProfiles, fmt.Sprintf("%s skipped on %s: provider %s is not in your worker providers", provider, node.Hostname, provider))
+					skippedProviders[provider] = true
 				}
 				continue
 			}
