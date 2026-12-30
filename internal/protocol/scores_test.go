@@ -98,7 +98,7 @@ func TestScoreEffort(t *testing.T) {
 			}
 		})
 	}
-	if n := len(EmbeddedModelScores()); n != 75 {
+	if n := len(EmbeddedModelScores()); n != 123 {
 		t.Fatalf("got %d scores", n)
 	}
 }
@@ -202,8 +202,8 @@ func TestRegisteredProfileScores(t *testing.T) {
 		{"gemini-4-neon", "xhigh", 59},
 		{"gemini-helium", "minimal", 21},
 		{"deepseek-v4.1-flash-1214", "high", 37},
-		{"gpt-6.1-sol", "", 0},
-		{"glm-5.3", "", 0},
+		{"gpt-6.1-sol", "", 46.1},
+		{"glm-5.3", "", 23.1},
 		{"composer-2.5", "", 0},
 	} {
 		got, ok := LookupModelScoreWithDefaultEffort(tt.model, tt.effort, nil)
@@ -371,5 +371,44 @@ func TestModelScoresForVersionMismatch(t *testing.T) {
 	}
 	if got := ModelScoresFor("claude-sonnet-5-5", nil); len(got) != 5 {
 		t.Fatalf("claude-sonnet-5-5 got %+v, want 5 entries", got)
+	}
+}
+
+// GPT-6.2 Sol has its own Artificial Analysis scores, one per effort.
+func TestGPT62SolCurrentScores(t *testing.T) {
+	for _, tt := range []struct {
+		effort string
+		score  float64
+	}{{"low", 36}, {"medium", 48}, {"high", 51}, {"xhigh", 52}, {"max", 54}} {
+		got, ok := LookupModelScoreWithDefaultEffort("gpt-6.2-sol", tt.effort, nil)
+		if !ok || got.Score != tt.score || got.FallbackEffort != "" {
+			t.Errorf("gpt-6.2-sol:%s: got %+v, %v; want %v", tt.effort, got, ok, tt.score)
+		}
+	}
+}
+
+// Artificial Analysis stopped showing a score for these models, so a refresh
+// removed them. A model keeps its last known score when AA stops showing one,
+// so every name the v0.6.217 table had still has rows.
+func TestDroppedModelsKeepLastKnownScores(t *testing.T) {
+	got, ok := LookupModelScoreWithDefaultEffort("gpt-6.1-sol", "medium", nil)
+	if !ok || got.Score != 46.1 || got.FallbackEffort != "" {
+		t.Fatalf("gpt-6.1-sol:medium got %+v, %v; want 46.1", got, ok)
+	}
+	have := map[string]bool{}
+	for _, s := range EmbeddedModelScores() {
+		have[s.Match] = true
+	}
+	for _, name := range []string{
+		"claude-fable-5-1", "deepseek-v4-pro", "gemini-3-5-flash-lite", "gemini-3-8-flash",
+		"gemini-4-argon", "glm-5-3", "gpt-6-1-sol", "gpt-6-astra", "granite-4-2-3b",
+		"inkling", "inkling-small", "k2-horizon-375b-a23b", "kimi-k3", "ling-3-1-flash-1019",
+		"mimo-v2-6-flash", "minimax-m3", "minimax-m3-1-flash", "mistral-large-4-preview",
+		"mistral-small-4", "muse-spark-1-3", "muse-spark-open", "nemotron-3-5-lightning",
+		"nvidia-nemotron-3-nano-4b", "nvidia-nemotron-3-ultra-550b-a55b", "qwen3-8-27b", "qwen3-8-max",
+	} {
+		if !have[name] {
+			t.Errorf("%s has no score row", name)
+		}
 	}
 }
