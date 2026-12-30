@@ -23,9 +23,25 @@ func openTestCoordinator(t *testing.T, deps CoordDeps) (*Store, *Coordinator) {
 	if deps.Now == nil {
 		deps.Now = s.now
 	}
-	c := NewCoordinator(s, deps)
+	c := NewCoordinator(s, withCallerRule(deps))
 	t.Cleanup(c.Close)
 	return s, c
+}
+
+// withCallerRule fills the two caller hooks that the gateway always sets, when a
+// test leaves them out. The gateway decides the rule (decision 0250), so the
+// machine has no fallback for it, and a test that builds CoordDeps must say
+// what the gateway would say. The fill is the rule as it was before 0250: only
+// the recorded caller stands, and a move records nothing. A test that exercises
+// a stand-in sets WorkerCallerStands itself.
+func withCallerRule(deps CoordDeps) CoordDeps {
+	if deps.WorkerCallerStands == nil {
+		deps.WorkerCallerStands = func(owner, session string) (bool, error) { return session == owner, nil }
+	}
+	if deps.MoveWorkerCaller == nil {
+		deps.MoveWorkerCaller = func(string, string) error { return nil }
+	}
+	return deps
 }
 
 func boolPtr(v bool) *bool { return &v }
@@ -317,7 +333,7 @@ func TestRefreshPricesAndModelUnavailable(t *testing.T) {
 	s := openTestStore(t, nil)
 	stopped := false
 	queued := 0
-	c := NewCoordinator(s, CoordDeps{
+	c := NewCoordinator(s, withCallerRule(CoordDeps{
 		WorkerStopped: func(string) (bool, error) { return stopped, nil },
 		SessionNode:   func(string) (string, error) { return "n_owner", nil },
 		EnqueueWorker: func(_ context.Context, nodeID string, f protocol.WorkerStartFrame) (protocol.WorkerStartAnswer, error) {
@@ -327,7 +343,7 @@ func TestRefreshPricesAndModelUnavailable(t *testing.T) {
 			}
 			return protocol.WorkerStartAnswer{QueueID: "q1"}, nil
 		},
-	})
+	}))
 	t.Cleanup(c.Close)
 	status = http.StatusOK
 	if err := c.RefreshPrices(context.Background(), srv.URL); err != nil {

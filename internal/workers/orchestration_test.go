@@ -103,7 +103,7 @@ func openOrchestration(t *testing.T) *orchestration {
 	launch := true
 	node := *listedBox()
 	node.Online, node.Launch = true, &launch
-	o.c = NewCoordinator(o.s, CoordDeps{
+	o.c = NewCoordinator(o.s, withCallerRule(CoordDeps{
 		Now: o.s.now,
 		Event: func(kind, _, _, _, _ string) {
 			o.mu.Lock()
@@ -149,7 +149,7 @@ func openOrchestration(t *testing.T) *orchestration {
 		WithdrawForStoppedWorker: func(string) ([]protocol.Message, error) { return nil, nil },
 		SkipBriefChecks:          func() bool { return true },
 		Pairs:                    func(...any) string { return "" },
-	})
+	}))
 	t.Cleanup(o.c.Close)
 	return o
 }

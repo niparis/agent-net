@@ -13,7 +13,7 @@ import (
 )
 
 func profileListDeps(s *Store, nodes []protocol.NodeView, lists map[string][]string) CoordDeps {
-	return CoordDeps{
+	return withCallerRule(CoordDeps{
 		Now: s.now,
 		AgentStored: func(string) (protocol.AgentView, bool, error) {
 			return protocol.AgentView{NodeID: "n_mbp"}, true, nil
@@ -29,7 +29,7 @@ func profileListDeps(s *Store, nodes []protocol.NodeView, lists map[string][]str
 		ModelUsage:      func(string, string, time.Duration) (map[string]int, error) { return nil, nil },
 		FailedModels:    func(string, string) (map[string]time.Time, error) { return nil, nil },
 		SucceededModels: func(string, string) (map[string]time.Time, error) { return nil, nil },
-	}
+	})
 }
 
 func availableOn(profile protocol.WorkerProfile) []string {
