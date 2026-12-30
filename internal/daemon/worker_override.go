@@ -24,9 +24,9 @@ const ownerPromptWindow = protocol.OwnerWordsWindow
 // are: the Claude Code prompt hook (policyCall); the Claude transcripts, for
 // lines queued during a turn (read at the Stop hook, at a tool call of the turn
 // and at a quote check), for his answers in the question box, and after a
-// restart (sweepQueuedOwnerPrompts); and a typed prompt in Codex
-// (onUserMessage) and agy (note). Pi and OpenCode give none: neither tells his
-// typing from a program's prompt (decision 0215).
+// and after a restart (sweepQueuedOwnerPrompts); Codex (onUserMessage and
+// rollout reads via sweepCodexOwnerPrompts); and agy (note). Pi and OpenCode
+// give none: neither tells his typing from a program's prompt (decision 0215).
 // A worker's session is never recorded. His messages from the TUI and the
 // command line are not here: the gateway finds them in its store.
 type ownerPrompts struct {
@@ -239,9 +239,10 @@ func (d *Daemon) localOwnerWords(quote, session string) (ownerWordsSource, bool)
 		// A prompt whose transcript entry was missing when the wait ended
 		// may have one now. Read it again before matching.
 		d.resolvePendingOwnerWords(session)
-		// Text typed while a Claude turn runs fires no prompt hook: read it
-		// from the transcript now, when it is needed.
-		d.sweepQueuedOwnerPrompts(session)
+		// Text typed while a Claude turn runs fires no prompt hook, and an
+		// unsubscribed Codex terminal emits no item/started to the adapter:
+		// read the transcript or rollout now, when it is needed.
+		d.sweepOwnerPrompts(session)
 	} else {
 		d.sweepAllOwnerPrompts()
 	}

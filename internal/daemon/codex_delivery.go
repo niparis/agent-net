@@ -233,8 +233,8 @@ func codexTurnTook(ctx context.Context, rpc *codexRPC, native, msgID string, sin
 }
 
 // noteQueuedTaken records the user message item that carries a queued message's
-// ID, so the check of that message sees it. Typed prompts carry no ID and are
-// not for the check.
+// ID, so the check of that message sees it. Typed prompts carry a UUID client
+// ID (or none) and are not in a.queued, so the check ignores them.
 func (a *codexAdapter) noteQueuedTaken(raw json.RawMessage) {
 	var p struct {
 		Item struct {

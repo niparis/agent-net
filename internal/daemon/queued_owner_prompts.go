@@ -204,13 +204,24 @@ func (d *Daemon) sweepQueuedOwnerPrompts(session string) (fresh []queuedLine, pr
 	return fresh, primed
 }
 
-// sweepAllOwnerPrompts sweeps the transcript of every Claude session of this
-// machine, the CTO's too. A quote looked up in any session needs them all.
+// sweepOwnerPrompts sweeps the transcript or rollout of a Claude or Codex
+// session of this machine.
+func (d *Daemon) sweepOwnerPrompts(session string) {
+	if d.codexNativeOf(session) != "" {
+		d.sweepCodexOwnerPrompts(session)
+		return
+	}
+	d.sweepQueuedOwnerPrompts(session)
+}
+
+// sweepAllOwnerPrompts sweeps the transcript of every Claude and Codex session
+// of this machine, the CTO's too. A quote looked up in any session needs them
+// all.
 func (d *Daemon) sweepAllOwnerPrompts() {
 	var ids []string
 	d.mu.Lock()
 	for _, ls := range d.sessions {
-		if ls.info.Harness == "claude" && ls.sessionID != "" {
+		if (ls.info.Harness == "claude" || ls.info.Harness == "codex") && ls.sessionID != "" {
 			ids = append(ids, ls.sessionID)
 		}
 	}
@@ -219,23 +230,21 @@ func (d *Daemon) sweepAllOwnerPrompts() {
 		ids = append(ids, cto)
 	}
 	for _, id := range ids {
-		d.sweepQueuedOwnerPrompts(id)
+		d.sweepOwnerPrompts(id)
 	}
 }
 
-// sweepOnTurnEvent reads a Claude session's transcript for the owner's queued
-// prompts after a hook that a running turn fires: tool-decide, which Claude Code
-// runs before each Bash and agent-net call. Words queued earlier in the turn
-// then reach the gateway, not only at the Stop hook or at a quote check, so the
-// other machines can find them while the turn runs. A session without a Claude
-// transcript is left alone.
+// sweepOnTurnEvent reads a Claude transcript for queued prompts or a Codex
+// rollout for typed prompts after a turn event. Words typed during a turn or
+// in an unsubscribed Codex terminal then reach the gateway without waiting for
+// a quote check.
 //
-// The read runs in the background, so the hook is answered at once and the
+// The read runs in the background, so the caller is answered at once and the
 // first read of a long transcript does not hold it. One pass runs per session at
 // a time. An event that comes meanwhile asks for one more pass, so a line
 // written during a pass is read by the next one.
 func (d *Daemon) sweepOnTurnEvent(session string) {
-	if d.claudeNativeOf(session) == "" {
+	if d.claudeNativeOf(session) == "" && d.codexNativeOf(session) == "" {
 		return
 	}
 	d.ownerPrompts.sweepMu.Lock()
@@ -264,7 +273,7 @@ func (d *Daemon) turnSweepPasses(session string) {
 		d.ownerPrompts.sweepMu.Lock()
 		d.ownerPrompts.turnSweeps[session] = false
 		d.ownerPrompts.sweepMu.Unlock()
-		d.sweepQueuedOwnerPrompts(session)
+		d.sweepOwnerPrompts(session)
 		d.ownerPrompts.sweepMu.Lock()
 		again := d.ownerPrompts.turnSweeps[session]
 		if !again {

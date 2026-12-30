@@ -2,7 +2,10 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +44,115 @@ func TestOwnerWordsTypedInCodexCountElsewhere(t *testing.T) {
 	f.notifyWith("item/started", map[string]any{"threadId": "t1", "item": map[string]any{"type": "userMessage", "clientId": nil,
 		"content": []map[string]any{{"type": "text", "text": "merge the replay change tonight"}}}})
 	wantOwnerWords(t, n, other, "merge the replay change", n.d.SessionID("codex", "t1"))
+}
+
+// A prompt typed in the real Codex terminal carries a UUID clientId, while
+// messages agent-net queues or steers carry an agent-net message ID (m_...).
+func TestOwnerWordsTypedInCodexWithUUIDClientID(t *testing.T) {
+	t.Parallel()
+	logs := &syncBuffer{}
+	g := startGateway(t, t.TempDir(), "")
+	f := startFakeShared(t)
+	f.set(fakeThread{ID: "t1", Cwd: "/work/a", Name: "alpha", Status: "idle", Source: "cli"})
+	n := startNode(t, g, nodeOpts{cmdline: "pi", cfg: func(c *Config) {
+		c.CodexHome = f.home
+		c.CodexInterval = time.Second
+		c.Logger = log.New(logs, "", 0)
+	}})
+	_, other := helloPi(t, n, "other", "/work/pi", true)
+	eventually(t, "the thread is a session", func() bool { return n.d.SessionID("codex", "t1") != "" })
+	codexID := n.d.SessionID("codex", "t1")
+
+	const (
+		typedText   = "approve the asset export tonight"
+		agentMsgID  = "m_0123456789abcdef"
+		agentText   = "from agent-net without marker must not log 9e2a"
+		markerText  = "peer body [agent-net] footer must not log 9e2a"
+		uuidClient1 = "920e187f-ef11-45e6-be7a-a10ba841577e"
+		uuidClient2 = "b76693fb-d582-45b2-b96f-98c4c8cd8a91"
+	)
+
+	// UUID clientId from the Codex terminal is kept as the owner's words.
+	f.notifyWith("item/started", map[string]any{"threadId": "t1", "item": map[string]any{
+		"type":     "userMessage",
+		"clientId": uuidClient1,
+		"content":  []map[string]any{{"type": "text", "text": typedText}},
+	}})
+	wantOwnerWords(t, n, other, "approve the asset export", codexID)
+
+	// An agent-net message ID is refused even without the [agent-net] marker.
+	f.notifyWith("item/started", map[string]any{"threadId": "t1", "item": map[string]any{
+		"type":     "userMessage",
+		"clientId": agentMsgID,
+		"content":  []map[string]any{{"type": "text", "text": agentText}},
+	}})
+	// Text containing [agent-net] is refused even with a UUID clientId.
+	f.notifyWith("item/started", map[string]any{"threadId": "t1", "item": map[string]any{
+		"type":     "userMessage",
+		"clientId": uuidClient2,
+		"content":  []map[string]any{{"type": "text", "text": markerText}},
+	}})
+	refuseOwnerWords(t, n.d, other, "from agent-net without marker")
+	refuseOwnerWords(t, n.d, other, "peer body")
+
+	eventually(t, "dropped reasons are logged", func() bool {
+		s := logs.String()
+		return strings.Contains(s, "agent-net sent it") && strings.Contains(s, "agent-net marker")
+	})
+	for _, secret := range []string{agentText, markerText} {
+		if strings.Contains(logs.String(), secret) {
+			t.Fatalf("log holds prompt text %q:\n%s", secret, logs.String())
+		}
+	}
+}
+
+// A dropped Codex prompt logs its reason once per prompt without its text.
+func TestCodexDroppedOwnerPromptLogsOnce(t *testing.T) {
+	t.Parallel()
+	logs := &syncBuffer{}
+	d := stateDaemon(t, t.TempDir(), t.TempDir())
+	d.log = log.New(logs, "", 0)
+	a := newCodexAdapter(d)
+	const (
+		unknownText  = "unknown thread prompt must not log 4b1c"
+		injectedText = "<task-notification>run checks must not log 4b1c</task-notification>"
+		msgID        = "m_fedcba9876543210"
+		queuedText   = "queued by agent-net must not log 4b1c"
+	)
+	send := func(thread string, clientID *string, text string) {
+		raw, err := json.Marshal(map[string]any{
+			"threadId": thread,
+			"item": map[string]any{
+				"type":     "userMessage",
+				"clientId": clientID,
+				"content":  []map[string]any{{"type": "text", "text": text}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.onUserMessage(raw)
+	}
+	uuid := "1ba400e8-c269-46fd-8fbc-b9affa3397a2"
+	id := msgID
+	send("t-unknown", &uuid, unknownText)
+	send("t-unknown", &uuid, unknownText)
+	send("t-inj", &uuid, injectedText)
+	send("t-inj", &uuid, injectedText)
+	send("t-msg", &id, queuedText)
+	send("t-msg", &id, queuedText)
+
+	got := logs.String()
+	for _, reason := range []string{"the session is not known yet", "not a human prompt", "agent-net sent it"} {
+		if n := strings.Count(got, reason); n != 1 {
+			t.Fatalf("reason %q logged %d times, want 1:\n%s", reason, n, got)
+		}
+	}
+	for _, secret := range []string{unknownText, injectedText, queuedText} {
+		if strings.Contains(got, secret) {
+			t.Fatalf("log holds prompt text %q:\n%s", secret, got)
+		}
+	}
 }
 
 // Pi gives a prompt argument of a program the same event as a typed line, so

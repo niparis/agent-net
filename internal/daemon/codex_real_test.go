@@ -277,17 +277,18 @@ env = { AGENT_NET_SOCKET = %q, AGENT_NET_NO_AUTO_UPGRADE = "1" }
 	waitFor(t, "the tool call completed", 15*time.Second, func() bool {
 		return sawNote("item/completed", `"mcpToolCall"`, `"status":"completed"`)
 	})
-	// A prompt the owner types has no clientId; a message agent-net queued
-	// carries its ID (the daemon tells them apart by it).
+	// A bare turn/start call omits clientId; a message agent-net queued carries
+	// its own message ID (m_...). Prompts entered in the real terminal carry
+	// a UUID clientId, checked below.
 	if !sawNote("item/started", `"userMessage"`, `"clientId":null`, "CALLTOOL agent_message_send") {
-		t.Fatal("a typed turn did not show as a userMessage with a null clientId")
+		t.Fatal("a bare turn/start did not show as a userMessage with a null clientId")
 	}
 
 	// Run the actual terminal with the role's overrides. Without --remote,
 	// -c selects an embedded server and reproduces the refused MCP hello.
 	// With --remote, even the first tool call must discover and register the
 	// thread, then announce as that session.
-	terminal := func(dir string, args ...string) {
+	terminal := func(dir string, args ...string) *os.File {
 		t.Helper()
 		cmd := exec.Command(codexBin, args...)
 		cmd.Dir = dir
@@ -302,6 +303,7 @@ env = { AGENT_NET_SOCKET = %q, AGENT_NET_NO_AUTO_UPGRADE = "1" }
 			cmd.Wait()
 			pt.Close()
 		})
+		return pt
 	}
 	model.setArgs(`{"task":"interactive codex test"}`)
 	flags := []string{"-m", "mock-model", "-c", "model_reasoning_effort=medium", "-s", "workspace-write", "-c", "sandbox_workspace_write.network_access=true", "CALLTOOL agent_announce"}
@@ -319,9 +321,62 @@ env = { AGENT_NET_SOCKET = %q, AGENT_NET_NO_AUTO_UPGRADE = "1" }
 	if got := codexAgents(t, pi)[embeddedWork]; got.SessionID != "" {
 		t.Fatalf("embedded thread incorrectly discovered: %+v", got)
 	}
-	terminal(interactiveWork, append([]string{"--remote", "unix://"}, flags...)...)
+	interactivePTY := terminal(interactiveWork, append([]string{"--remote", "unix://"}, flags...)...)
+	var interactiveID string
 	waitFor(t, "interactive Codex discovered and announced", 30*time.Second, func() bool {
 		a := codexAgents(t, pi)[interactiveWork]
-		return a.SessionID != "" && a.Harness == "codex" && a.Profile.Task == "interactive codex test"
+		if a.SessionID != "" && a.Harness == "codex" && a.Profile.Task == "interactive codex test" {
+			interactiveID = a.SessionID
+			return true
+		}
+		return false
+	})
+
+	// Subscribe window to the interactive terminal's thread so we can observe
+	// the item/started notification and clientId sent for a typed prompt.
+	interactiveThread := n.d.codexNativeOf(interactiveID)
+	if interactiveThread == "" {
+		t.Fatalf("no native thread ID for interactive session %s", interactiveID)
+	}
+	if _, err := window.call(context.Background(), "thread/resume", codexResumeParams(interactiveThread)); err != nil {
+		t.Fatalf("thread/resume interactive thread: %v", err)
+	}
+	const typedPrompt = "approve real terminal prompt"
+	if _, err := interactivePTY.Write([]byte(typedPrompt)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if _, err := interactivePTY.Write([]byte("\r")); err != nil {
+		t.Fatal(err)
+	}
+	var typedClientID string
+	waitFor(t, "typed prompt item/started in real terminal", 30*time.Second, func() bool {
+		nmu.Lock()
+		defer nmu.Unlock()
+		for _, s := range notes {
+			method, body, ok := strings.Cut(s, " ")
+			if !ok || method != "item/started" || !strings.Contains(body, typedPrompt) {
+				continue
+			}
+			var p struct {
+				Item struct {
+					Type     string  `json:"type"`
+					ClientID *string `json:"clientId"`
+				} `json:"item"`
+			}
+			if json.Unmarshal([]byte(body), &p) == nil && p.Item.Type == "userMessage" && p.Item.ClientID != nil {
+				typedClientID = *p.Item.ClientID
+				return true
+			}
+		}
+		return false
+	})
+	t.Logf("real Codex terminal --remote sent clientId=%q for typed prompt", typedClientID)
+	if typedClientID == "" || isAgentNetCodexMessageID(typedClientID) {
+		t.Fatalf("unexpected clientId for typed prompt: %q", typedClientID)
+	}
+	waitFor(t, "typed prompt found as owner words", 15*time.Second, func() bool {
+		src, ok, err := n.d.checkOwnerWords(context.Background(), piID, typedPrompt)
+		return err == nil && ok && src.session == interactiveID
 	})
 }

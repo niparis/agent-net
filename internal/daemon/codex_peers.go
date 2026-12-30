@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -43,6 +44,9 @@ type codexAdapter struct {
 	// The value is true once Codex reports the message taken into a turn
 	// (codex_delivery.go).
 	queued map[string]bool
+	// dropped is a hash of the last dropped owner input per thread, so repeats
+	// log once and no prompt text is kept or logged.
+	dropped map[string][sha256.Size]byte
 	// turns is the active turn of each thread, from turn/started to
 	// turn/completed. turn/steer needs it (decision 0180).
 	turns map[string]string
@@ -166,6 +170,24 @@ func (a *codexAdapter) onNote(method string, raw json.RawMessage) {
 	if method == "item/started" {
 		a.onUserMessage(raw)
 		a.noteQueuedTaken(raw)
+	}
+	if method == "thread/status/changed" || method == "thread/readState/changed" {
+		var p struct {
+			ThreadID string `json:"threadId"`
+			Status   struct {
+				Type string `json:"type"`
+			} `json:"status"`
+		}
+		if json.Unmarshal(raw, &p) == nil && p.ThreadID != "" && (method == "thread/readState/changed" || p.Status.Type == "idle") {
+			a.d.mu.Lock()
+			ls := a.d.sessions[key("codex", p.ThreadID)]
+			a.d.mu.Unlock()
+			if ls != nil {
+				if sid := a.d.currentSessionID(ls); sid != "" {
+					a.d.sweepOnTurnEvent(sid)
+				}
+			}
+		}
 	}
 	if method == "turn/started" {
 		var p struct {
@@ -719,10 +741,38 @@ func codexFrame(m protocol.Message) string {
 	return strings.TrimRight(protocol.NeutralizeMarkers(m.Body), "\n") + "\n\n" + foot
 }
 
-// onUserMessage sees a user message item start in a thread. A prompt the owner
-// types in Codex has a null clientId; a message agent-net queued carries its
-// own ID there (checked against a real app server in codex_real_test.go).
-// A typed prompt answers or overtakes whatever the thread waited for.
+func (a *codexAdapter) isQueued(id string) bool {
+	if id == "" {
+		return false
+	}
+	a.mu.Lock()
+	_, ok := a.queued[id]
+	a.mu.Unlock()
+	return ok
+}
+
+// noteDroppedPrompt logs why a Codex user message is not kept as the owner's
+// words. It logs the same prompt once per thread and never logs its text.
+func (a *codexAdapter) noteDroppedPrompt(thread, text, reason string) {
+	sum := sha256.Sum256([]byte(text))
+	a.mu.Lock()
+	if a.dropped[thread] == sum {
+		a.mu.Unlock()
+		return
+	}
+	if a.dropped == nil {
+		a.dropped = map[string][sha256.Size]byte{}
+	}
+	a.dropped[thread] = sum
+	a.mu.Unlock()
+	a.d.Logf("codex: dropped owner input in thread %s: %s", thread, reason)
+}
+
+// onUserMessage sees a user message item start in a thread. A prompt entered
+// in the real Codex terminal carries a UUID clientId (or none when a client
+// omits it); a message agent-net queued or steered carries agent-net's own
+// message ID (m_..., or an in-flight ID in a.queued). A typed prompt answers
+// or overtakes whatever the thread waited for.
 func (a *codexAdapter) onUserMessage(raw json.RawMessage) {
 	var p struct {
 		ThreadID string `json:"threadId"`
@@ -734,33 +784,63 @@ func (a *codexAdapter) onUserMessage(raw json.RawMessage) {
 			} `json:"content"`
 		} `json:"item"`
 	}
-	if json.Unmarshal(raw, &p) != nil || p.ThreadID == "" || p.Item.Type != "userMessage" || (p.Item.ClientID != nil && *p.Item.ClientID != "") {
+	if json.Unmarshal(raw, &p) != nil || p.ThreadID == "" || p.Item.Type != "userMessage" {
 		return
 	}
-	var text strings.Builder
+	var b strings.Builder
 	for _, c := range p.Item.Content {
-		text.WriteString(c.Text)
+		b.WriteString(c.Text)
 	}
+	text := b.String()
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	fromAgentNet := p.Item.ClientID != nil && (isAgentNetCodexMessageID(*p.Item.ClientID) || a.isQueued(*p.Item.ClientID))
 	if p.ThreadID == a.d.activeCTOCodexThread() {
-		// The CTO's thread has no session of its own. A restarted delivery
-		// carries no client ID either, so whatever agent-net wrote is skipped.
-		if words := protocol.StripStartBlock(text.String()); isHumanClaudePrompt(words) && !strings.Contains(words, "[agent-net") {
+		if fromAgentNet {
+			a.noteDroppedPrompt(p.ThreadID, text, "agent-net sent it")
+			return
+		}
+		// The CTO's thread has no session of its own. A restarted delivery may
+		// carry no agent-net client ID either, so whatever agent-net wrote is
+		// skipped.
+		words := protocol.StripStartBlock(text)
+		switch {
+		case strings.Contains(words, "[agent-net"):
+			a.noteDroppedPrompt(p.ThreadID, text, "agent-net marker")
+		case !isHumanClaudePrompt(words):
+			a.noteDroppedPrompt(p.ThreadID, text, "not a human prompt")
+		default:
 			a.d.goBackground(func() { a.d.rememberCTOOwnerPrompt(words) })
 		}
 		return
 	}
-	if !isHumanClaudePrompt(text.String()) || strings.Contains(text.String(), "[agent-net]") {
+	switch {
+	case fromAgentNet:
+		a.noteDroppedPrompt(p.ThreadID, text, "agent-net sent it")
+		return
+	case strings.Contains(text, "[agent-net]"):
+		a.noteDroppedPrompt(p.ThreadID, text, "agent-net marker")
+		return
+	case !isHumanClaudePrompt(text):
+		a.noteDroppedPrompt(p.ThreadID, text, "not a human prompt")
 		return
 	}
 	a.d.mu.Lock()
 	ls := a.d.sessions[key("codex", p.ThreadID)]
 	a.d.mu.Unlock()
 	if ls == nil {
+		a.noteDroppedPrompt(p.ThreadID, text, "the session is not known yet")
 		return
 	}
 	sid := a.d.currentSessionID(ls)
-	if sid == "" || a.d.workerBySession(sid) != nil {
+	if sid == "" {
+		a.noteDroppedPrompt(p.ThreadID, text, "the session has no ID yet")
 		return
 	}
-	go a.d.ownerTyped(context.Background(), ls, sid, text.String())
+	if a.d.workerBySession(sid) != nil {
+		a.noteDroppedPrompt(p.ThreadID, text, "a worker session")
+		return
+	}
+	go a.d.ownerTyped(context.Background(), ls, sid, text)
 }
