@@ -453,6 +453,9 @@ UPDATE sessions SET replaced_by='', status=CASE WHEN status='replaced' THEN 'unk
 -- name: MoveWorkerCaller :exec
 UPDATE sessions SET worker=json_set(worker,'$.owner',CAST(sqlc.arg(new_owner) AS TEXT)) WHERE worker<>'' AND json_valid(worker) AND json_extract(worker,'$.owner')=sqlc.arg(old_owner);
 
+-- name: MoveWorkerCallerOf :exec
+UPDATE sessions SET worker=json_set(worker,'$.owner',CAST(sqlc.arg(new_owner) AS TEXT)) WHERE id=sqlc.arg(session) AND worker<>'' AND json_valid(worker);
+
 -- name: MoveQueuedWorkerCaller :exec
 UPDATE gateway_worker_queue SET owner=sqlc.arg(new_owner), caller=COALESCE((SELECT node_id FROM sessions WHERE sessions.id=sqlc.arg(new_owner)),caller), request=json_set(request,'$.owner_session',sqlc.arg(new_owner)) WHERE owner=sqlc.arg(old_owner) AND json_valid(request);
 

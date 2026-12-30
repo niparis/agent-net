@@ -1997,6 +1997,29 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return map[string]any{"agent": a}, nil
 
+	case protocol.FrameQueryWorkerCaller:
+		p, err := decode[protocol.QueryWorkerCaller](raw)
+		if err != nil {
+			return nil, reject("bad %s", protocol.FrameQueryWorkerCaller)
+		}
+		w, ok, err := st.workerForContinue(p.Session, "")
+		if err != nil {
+			return nil, err
+		}
+		if !ok || w.Worker == nil {
+			return nil, reject("no worker with session %q", p.Session)
+		}
+		ans := protocol.WorkerCallerAnswer{Owner: w.Worker.Owner}
+		if p.Requester == "" {
+			ans.Stands, err = st.WorkerCallerLive(w.Worker.Owner)
+		} else {
+			ans.Stands, err = st.WorkerCallerStands(w.Worker.Owner, p.Requester)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return ans, nil
+
 	case "query.worker_log":
 		p, err := decode[protocol.WorkerLogQuery](raw)
 		if err != nil {

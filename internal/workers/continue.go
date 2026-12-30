@@ -83,8 +83,12 @@ func (c *Coordinator) workerContinue(ctx context.Context, nodeID string, p proto
 	if !ok || old.Worker == nil {
 		return none, reject("no worker with the session or worker ID %q is known", p.Continue)
 	}
-	if old.Worker.Owner != p.Owner {
-		return none, reject("worker %s ended, and only the session that started it can continue it", old.SessionID)
+	stands, err := c.deps.WorkerCallerStands(old.Worker.Owner, p.Owner)
+	if err != nil {
+		return none, err
+	}
+	if !stands {
+		return none, reject("worker %s ended, and only the session that started it, or a live session of its agent, can continue it", old.SessionID)
 	}
 	// Whether the worker still runs is the machine's answer, not this store's:
 	// a hand-back notice tells the owner that a message starts the worker

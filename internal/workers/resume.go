@@ -40,11 +40,17 @@ func (c *Coordinator) ResumeEndedWorker(ctx context.Context, nodeID string, p pr
 	} else if stopped {
 		return "", nil, stoppedWorkerReason(p.Recipient)
 	}
-	if a.Online && a.Worker.Owner != p.Sender {
+	// The caller of the worker, or a live session of its Agent while the caller
+	// is gone, may start it again (decision 0250).
+	stands, err := c.deps.WorkerCallerStands(a.Worker.Owner, p.Sender)
+	if err != nil {
+		return "", nil, err
+	}
+	if a.Online && !stands {
 		return "", nil, nil
 	}
-	if a.Worker.Owner != p.Sender {
-		return "", nil, reject("worker %s has ended, and only the session that started it can start it again", p.Recipient)
+	if !stands {
+		return "", nil, reject("worker %s has ended, and only the session that started it, or a live session of its agent, can start it again", p.Recipient)
 	}
 	// A resumed worker keeps its model, so the same-model row of the one gate
 	// decides whether it can run now (decision 0162).
@@ -168,6 +174,13 @@ func (c *Coordinator) callWorkerResume(ctx context.Context, nodeID string, targe
 			"reason", res.Reason)
 		return protocol.WorkerStartAnswer{Queued: true, Reason: res.Reason}, nil
 	}
+	// A session that stood for the caller now owns the worker, so its hand-back
+	// and its messages go to it.
+	if p.Owner != a.Worker.Owner {
+		if err := c.deps.MoveWorkerCaller(p.Continue, p.Owner); err != nil {
+			c.logf("worker.resume_caller_failed", "session", p.Continue, "owner", p.Owner, "reason", err)
+		}
+	}
 	c.logf("worker.resumed", "node", a.NodeID, "host", a.Hostname, "session", p.Continue, "owner", p.Owner)
 	return protocol.WorkerStartAnswer{SessionID: p.Continue, NodeID: a.NodeID, Hostname: a.Hostname, Project: a.Worker.Project, Harness: a.Harness, Model: a.Model, OSSandbox: res.OSSandbox}, nil
 }
@@ -233,7 +246,10 @@ func (c *Coordinator) NotifyResumeRefusal(ctx context.Context, p protocol.MsgSen
 		return
 	}
 	a, ok, err := c.deps.Agent(p.Recipient)
-	if err != nil || !ok || a.Worker == nil || a.Worker.Owner != p.Sender {
+	if err != nil || !ok || a.Worker == nil {
+		return
+	}
+	if stands, err := c.deps.WorkerCallerStands(a.Worker.Owner, p.Sender); err != nil || !stands {
 		return
 	}
 	c.noteUndelivered(ctx, p.Recipient, p.Sender, p.IdempotencyKey, p.Body, reason)

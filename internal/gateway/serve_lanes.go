@@ -32,7 +32,7 @@ const laneDepth = 1024
 // writes or when a later frame may depend on it.
 var parallelFrames = map[string]bool{
 	"policy.get": true, "context.get": true,
-	"query.agents": true, "query.agent": true, "query.projects": true, "query.nodes": true,
+	"query.agents": true, "query.agent": true, protocol.FrameQueryWorkerCaller: true, "query.projects": true, "query.nodes": true,
 	"graph.read": true, "graph.get": true,
 	"query.events": true, "query.worker_log": true, "query.pick_quota": true,
 	"query.conversations": true, "query.conversation_messages": true,
