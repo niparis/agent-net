@@ -8,30 +8,13 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// workerReadAgentViews keeps only fields used by the concise worker read.
-// Project before sending over the link, where large assessments and charters
-// would otherwise arrive before the daemon can filter and page the rows.
-func workerReadAgentViews(agents []protocol.AgentView) {
-	for i, a := range agents {
-		v := protocol.AgentView{SessionID: a.SessionID, NodeID: a.NodeID, Hostname: a.Hostname,
-			Harness: a.Harness, Model: a.Model, Online: a.Online}
-		v.Profile.Name = a.Profile.Name
-		if w := a.Worker; w != nil {
-			v.Worker = &protocol.WorkerInfo{Owner: w.Owner, Project: w.Project, StartedAt: w.StartedAt,
-				Task: w.Task, Title: w.Title, DifficultyAsked: w.DifficultyAsked, DifficultyUsed: w.DifficultyUsed}
-		}
-		agents[i] = v
-	}
-}
-
-// workerReadFullResult filters, sorts, pages and projects worker rows for
-// detail=full of agent_workers_find before sending them over the link. It caps
-// long task, title and assessment text and includes minimal name stubs for the
-// callers referenced by the returned page.
-func workerReadFullResult(agents []protocol.AgentView, p protocol.QueryAgents) protocol.AgentsResult {
+// workerReadResult filters, sorts, pages and projects worker rows for
+// agent_workers_find before sending them over the link. WorkerFull adds the
+// detail=full fields with long assessment text capped, and minimal name stubs
+// are appended for the callers referenced by the returned rows.
+func workerReadResult(agents []protocol.AgentView, p protocol.QueryAgents) protocol.AgentsResult {
 	names := make(map[string]string, len(agents))
-	startingWant := stringSet(p.WorkerStartingIDs)
-	failedWant := stringSet(p.WorkerFailedIDs)
+	startingWant, failedWant := stringSet(p.WorkerStartingIDs), stringSet(p.WorkerFailedIDs)
 	var startingMatched, failedMatched []string
 	matched := make([]protocol.AgentView, 0)
 	for _, a := range agents {
@@ -45,13 +28,9 @@ func workerReadFullResult(agents []protocol.AgentView, p protocol.QueryAgents) p
 		if startingWant[a.SessionID] {
 			startingMatched = append(startingMatched, a.SessionID)
 		}
-		if p.WorkerOwner != "" && w.Owner != p.WorkerOwner {
-			continue
-		}
-		if p.WorkerState == "running" && !a.Online || p.WorkerState == "ended" && a.Online {
-			continue
-		}
-		if p.WorkerProject != "" && !strings.EqualFold(w.Project, p.WorkerProject) {
+		if p.WorkerOwner != "" && w.Owner != p.WorkerOwner ||
+			p.WorkerState == "running" && !a.Online || p.WorkerState == "ended" && a.Online ||
+			p.WorkerProject != "" && !strings.EqualFold(w.Project, p.WorkerProject) {
 			continue
 		}
 		machine := a.Hostname
@@ -73,11 +52,7 @@ func workerReadFullResult(agents []protocol.AgentView, p protocol.QueryAgents) p
 	})
 	if p.WorkerAfter != "" {
 		start := 0
-		for start < len(matched) {
-			k := protocol.WorkerSortKey(matched[start].Worker.StartedAt, matched[start].SessionID)
-			if k < p.WorkerAfter {
-				break
-			}
+		for start < len(matched) && protocol.WorkerSortKey(matched[start].Worker.StartedAt, matched[start].SessionID) >= p.WorkerAfter {
 			start++
 		}
 		matched = matched[start:]
@@ -91,23 +66,21 @@ func workerReadFullResult(agents []protocol.AgentView, p protocol.QueryAgents) p
 		w := a.Worker
 		task, _ := protocol.CapWorkerText(w.Task, protocol.WorkerReadTaskMax)
 		title, _ := protocol.CapWorkerText(w.Title, protocol.WorkerReadTitleMax)
-		assessment, _ := protocol.CapWorkerAssessment(w.Assessment)
-		if assessment != nil && assessment == w.Assessment {
-			cp := *assessment
-			assessment = &cp
-		}
 		v := protocol.AgentView{
 			SessionID: a.SessionID, NodeID: a.NodeID, Hostname: a.Hostname,
 			Harness: a.Harness, Model: a.Model, Online: a.Online,
-			Worker: &protocol.WorkerInfo{
-				Owner: w.Owner, Project: w.Project, StartedAt: w.StartedAt,
-				Task: task, Title: title,
-				DifficultyAsked: w.DifficultyAsked, DifficultyUsed: w.DifficultyUsed,
-				Cause: w.Cause, NotFamily: slices.Clone(w.NotFamily),
-				Assessment: assessment,
-			},
+			Worker: &protocol.WorkerInfo{Owner: w.Owner, Project: w.Project, StartedAt: w.StartedAt,
+				Task: task, Title: title, DifficultyAsked: w.DifficultyAsked, DifficultyUsed: w.DifficultyUsed},
 		}
 		v.Profile.Name = a.Profile.Name
+		if p.WorkerFull {
+			assessment, _ := protocol.CapWorkerAssessment(w.Assessment)
+			if assessment != nil && assessment == w.Assessment {
+				cp := *assessment
+				assessment = &cp
+			}
+			v.Worker.Cause, v.Worker.NotFamily, v.Worker.Assessment = w.Cause, slices.Clone(w.NotFamily), assessment
+		}
 		out = append(out, v)
 		present[a.SessionID] = true
 	}
@@ -124,11 +97,8 @@ func workerReadFullResult(agents []protocol.AgentView, p protocol.QueryAgents) p
 		present[owner] = true
 	}
 	return protocol.AgentsResult{
-		Agents:                out,
-		WorkerPaged:           p.WorkerLimit > 0,
-		WorkerTotal:           total,
-		WorkerStartingMatched: startingMatched,
-		WorkerFailedMatched:   failedMatched,
+		Agents: out, WorkerPaged: p.WorkerLimit > 0, WorkerTotal: total,
+		WorkerStartingMatched: startingMatched, WorkerFailedMatched: failedMatched,
 	}
 }
 

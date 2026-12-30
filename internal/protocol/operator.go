@@ -228,10 +228,8 @@ type AgentsResult struct {
 	// the rows, set when the caller asked for it.
 	NotModified bool   `json:"not_modified,omitempty"`
 	ETag        string `json:"etag,omitempty"`
-	// WorkerPaged is true when the gateway applied WorkerLimit paging for
-	// WorkerReadFull. WorkerTotal counts all matching workers before paging.
-	// WorkerStartingMatched and WorkerFailedMatched report which IDs from
-	// WorkerStartingIDs and WorkerFailedIDs matched workers on the gateway.
+	// WorkerPaged is true when the gateway applied WorkerLimit for WorkerRead.
+	// WorkerTotal counts all matching workers before paging.
 	WorkerPaged           bool     `json:"worker_paged,omitempty"`
 	WorkerTotal           int      `json:"worker_total,omitempty"`
 	WorkerStartingMatched []string `json:"worker_starting_matched,omitempty"`

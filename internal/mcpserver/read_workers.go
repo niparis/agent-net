@@ -126,25 +126,16 @@ func roFindWorkers(ctx context.Context, call Caller, in roWorkersFindIn) (roWork
 		}
 	}
 
-	query := protocol.QueryAgents{WorkerRead: true}
-	if full {
-		owner := ""
-		if startedBy == "me" {
-			owner = caller.SessionID
-		}
-		query = protocol.QueryAgents{
-			WorkerReadFull:    true,
-			WorkerOwner:       owner,
-			WorkerState:       state,
-			WorkerProject:     in.Project,
-			WorkerMachine:     in.Machine,
-			WorkerAfter:       after,
-			WorkerLimit:       limit,
-			WorkerStartingIDs: startingIDs,
-			WorkerFailedIDs:   failedIDs,
-		}
+	owner := ""
+	if startedBy == "me" {
+		owner = caller.SessionID
 	}
-	agentRes, err := roWorkerAgentList(ctx, call, query)
+	agentRes, err := roWorkerAgentList(ctx, call, protocol.QueryAgents{
+		WorkerRead: true, WorkerFull: full,
+		WorkerOwner: owner, WorkerState: state, WorkerProject: in.Project, WorkerMachine: in.Machine,
+		WorkerAfter: after, WorkerLimit: limit,
+		WorkerStartingIDs: startingIDs, WorkerFailedIDs: failedIDs,
+	})
 	if err != nil {
 		return roWorkersFindOut{}, err
 	}

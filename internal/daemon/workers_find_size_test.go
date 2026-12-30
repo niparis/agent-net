@@ -205,3 +205,56 @@ func TestWorkersFindFullSingleHugeAssessment(t *testing.T) {
 		t.Fatalf("worker full answer = %d bytes, want < 64 KB", len(b))
 	}
 }
+
+func TestWorkersFindConciseProjectFilter(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	w := startWorkerNode(t, g, shortSet, nil)
+	st := g.gw.Store()
+	alpha, err := st.UpsertSession(w.d.NodeID(), protocol.SessionInfo{
+		Harness: "codex", NativeID: "alpha-w",
+		Worker: &protocol.WorkerInfo{ID: "w_alpha", Owner: w.ownerID(), Project: "alpha", StartedAt: 10, Task: "alpha task"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpsertSession(w.d.NodeID(), protocol.SessionInfo{
+		Harness: "codex", NativeID: "beta-w",
+		Worker: &protocol.WorkerInfo{ID: "w_beta", Owner: w.ownerID(), Project: "beta", StartedAt: 20, Task: "beta task"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := w.d.call(context.Background(), "query.agents", protocol.QueryAgents{WorkerRead: true, WorkerProject: "alpha"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res protocol.AgentsResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		t.Fatal(err)
+	}
+	var workerIDs []string
+	for _, a := range res.Agents {
+		if a.Worker != nil {
+			workerIDs = append(workerIDs, a.SessionID)
+		}
+	}
+	if len(workerIDs) != 1 || workerIDs[0] != alpha {
+		t.Fatalf("query.agents worker IDs = %v, want [%s]", workerIDs, alpha)
+	}
+	out, err := w.d.runCTOToolRaw(context.Background(), "agent_workers_find", json.RawMessage(`{"project":"alpha","started_by":"anyone","state":"any"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(out)
+	var page struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal(b, &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].ID != alpha || page.Total != 1 {
+		t.Fatalf("agent_workers_find = %s, want only %s with total 1", b, alpha)
+	}
+}

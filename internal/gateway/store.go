@@ -1231,7 +1231,7 @@ func (s *Store) agentsCtx(ctx context.Context, f protocol.QueryAgents) ([]protoc
 	cacheFilter := f
 	cacheFilter.Lite = false
 	cacheFilter.WorkerRead = false
-	cacheFilter.WorkerReadFull = false
+	cacheFilter.WorkerFull = false
 	cacheFilter.WorkerOwner = ""
 	cacheFilter.WorkerState = ""
 	cacheFilter.WorkerProject = ""

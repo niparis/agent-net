@@ -743,11 +743,11 @@ type (
 		WantETag bool   `json:"want_etag,omitempty"`
 		// Lite leaves out fields no list screen shows. The TUI sets it.
 		Lite bool `json:"lite,omitempty"`
-		// WorkerRead requests the fields needed by the concise worker list.
-		WorkerRead bool `json:"worker_read,omitempty"`
-		// WorkerReadFull requests the fields needed by detail=full of
-		// agent_workers_find, filtered, paged and capped at the gateway.
-		WorkerReadFull    bool     `json:"worker_read_full,omitempty"`
+		// WorkerRead filters, sorts, pages and projects worker rows for
+		// agent_workers_find before sending them over the link. WorkerFull adds
+		// detail=full fields with long text capped.
+		WorkerRead        bool     `json:"worker_read,omitempty"`
+		WorkerFull        bool     `json:"worker_full,omitempty"`
 		WorkerOwner       string   `json:"worker_owner,omitempty"`
 		WorkerState       string   `json:"worker_state,omitempty"`
 		WorkerProject     string   `json:"worker_project,omitempty"`
