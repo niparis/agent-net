@@ -859,9 +859,7 @@ func TestGatewayQueueReasonCoversMissingTagFullAndEarlierStart(t *testing.T) {
 	// Disconnecting the caller keeps the start queued; h1 shows offline while h2 shows the missing harness.
 	req3 := queueRequest(f)
 	req3.Harness = "pi"
-	f.g.mu.Lock()
-	delete(f.g.conns, f.nodeA)
-	f.g.mu.Unlock()
+	removeTestConn(f.g, f.nodeA)
 	c, err := f.g.enqueueWorker(t.Context(), &nodeConn{id: f.nodeA}, req3)
 	if err != nil {
 		t.Fatal(err)
