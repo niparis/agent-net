@@ -12,10 +12,10 @@
 │ gpt-6.1-zed              pi       ·      ·      ·      ·      ·              │
 │   model gone - ask the CTO to fix                                            │
 │ claude-opus-5-5:high     claude   ·      ·      ·      ·      ▸              │
+│ gpt-6.1-sol:medium       codex    ▸      ▸      ·      ·      ·              │
 │ gpt-6.1-terra:high       codex    ·      ·      ▸      ▸      ·              │
 │ gpt-6.1-terra            pi       ·      ·      ·      ·      ·              │
 │   not on research                                                            │
-│ gpt-6.1-sol:medium       codex    ▸      ▸      ·      ·      ·              │
 │ T sol · S sol · N terra · H terra · V opus                                   │
 │ T:trivial S:simple N:normal H:hard V:very complex · ▸ = chosen               │
 │ the gateway's picker preview at the middle of each level, not simulated      │
