@@ -62,7 +62,10 @@ type cursorConn struct {
 	finishing      bool
 	completed      bool
 	failure        string
-	result         cursorEvent
+	// refused is set when cursor-agent refused the model: its plain line, not a
+	// stream event, says so. The failure is then a model failure (provider).
+	refused bool
+	result  cursorEvent
 }
 
 // cursorWorkerArgs builds the command line for one headless cursor-agent turn.
@@ -220,6 +223,7 @@ func (c *cursorConn) flush() {
 func (c *cursorConn) event(line []byte) {
 	ev, ok := parseCursorStreamEvent(line)
 	if !ok {
+		c.plainLine(line)
 		return
 	}
 	d, w := c.d, c.w
@@ -262,6 +266,23 @@ func (c *cursorConn) event(line []byte) {
 		}
 		d.noteWorkerUsage(w, cursorStats(usage, model))
 	}
+}
+
+// plainLine reads a line that is not a stream event. cursor-agent prints a
+// refused model as one such line and then gives no result event. The line is
+// the run's failure, so the daemon acts on it now. It does not wait for the
+// process to end, which may take minutes after the refusal.
+func (c *cursorConn) plainLine(line []byte) {
+	text := strings.TrimSpace(string(line))
+	if !protocol.ModelUnavailable(text) {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.failure == "" {
+		c.failure = cleanFailure(text)
+	}
+	c.refused = true
 }
 
 func (c *cursorConn) recordConversationID(sid string) {
@@ -315,6 +336,9 @@ func cursorTurnFinished(d *Daemon, w *worker) bool {
 	return c.finishing || (c.completed && c.failure == "")
 }
 
+// failure returns the run's failure. The second value is true when cursor-agent
+// refused the model: a provider failure, which the daemon can move to the next
+// model.
 func (cursorLauncher) failure(_ context.Context, d *Daemon, w *worker) (string, bool) {
 	d.wmu.Lock()
 	c := w.cursor
@@ -323,9 +347,9 @@ func (cursorLauncher) failure(_ context.Context, d *Daemon, w *worker) (string, 
 		return "", false
 	}
 	c.mu.Lock()
-	failure := c.failure
+	failure, refused := c.failure, c.refused
 	c.mu.Unlock()
-	return failure, false
+	return failure, refused
 }
 
 func (cursorLauncher) stop(d *Daemon, w *worker) {
@@ -386,6 +410,7 @@ func (d *Daemon) deliverCursor(ctx context.Context, w *worker, m protocol.Messag
 	c.finishing = true
 	c.completed = false
 	c.failure = ""
+	c.refused = false
 	c.result = cursorEvent{}
 	c.mu.Unlock()
 
@@ -444,10 +469,17 @@ func (d *Daemon) finishCursorTurn(w *worker, c *cursorConn, exited <-chan struct
 	stopping := w.stopping || w.doneStatus != ""
 	d.wmu.Unlock()
 	c.mu.Lock()
-	completed, failure, res := c.completed, c.failure, c.result
+	completed, failure, res, refused := c.completed, c.failure, c.result, c.refused
 	c.running = false
 	c.mu.Unlock()
 	if stopping {
+		return
+	}
+	// A refused model is a model failure, not a hand-back. The failure path
+	// moves the start to the next model, or ends the worker with the refusal.
+	// The tick may have reached the same decision first; the failure path
+	// returns at once when it has.
+	if refused && d.endFailedWorker(context.Background(), w) {
 		return
 	}
 	d.setWorkerStatus(w, "idle")
