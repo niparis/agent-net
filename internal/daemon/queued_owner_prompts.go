@@ -204,24 +204,28 @@ func (d *Daemon) sweepQueuedOwnerPrompts(session string) (fresh []queuedLine, pr
 	return fresh, primed
 }
 
-// sweepOwnerPrompts sweeps the transcript or rollout of a Claude or Codex
+// sweepOwnerPrompts sweeps the transcript or rollout of a Claude, Codex or agy
 // session of this machine.
 func (d *Daemon) sweepOwnerPrompts(session string) {
 	if d.codexNativeOf(session) != "" {
 		d.sweepCodexOwnerPrompts(session)
 		return
 	}
+	if d.agyNativeOf(session) != "" {
+		d.sweepAgyOwnerPrompts(session)
+		return
+	}
 	d.sweepQueuedOwnerPrompts(session)
 }
 
-// sweepAllOwnerPrompts sweeps the transcript of every Claude and Codex session
-// of this machine, the CTO's too. A quote looked up in any session needs them
-// all.
+// sweepAllOwnerPrompts sweeps the transcript or rollout of every Claude, Codex
+// and agy session of this machine, the CTO's too. A quote looked up in any
+// session needs them all.
 func (d *Daemon) sweepAllOwnerPrompts() {
 	var ids []string
 	d.mu.Lock()
 	for _, ls := range d.sessions {
-		if (ls.info.Harness == "claude" || ls.info.Harness == "codex") && ls.sessionID != "" {
+		if (ls.info.Harness == "claude" || ls.info.Harness == "codex" || ls.info.Harness == "agy") && ls.sessionID != "" {
 			ids = append(ids, ls.sessionID)
 		}
 	}
@@ -234,17 +238,17 @@ func (d *Daemon) sweepAllOwnerPrompts() {
 	}
 }
 
-// sweepOnTurnEvent reads a Claude transcript for queued prompts or a Codex
-// rollout for typed prompts after a turn event. Words typed during a turn or
-// in an unsubscribed Codex terminal then reach the gateway without waiting for
-// a quote check.
+// sweepOnTurnEvent reads a Claude transcript for queued prompts, a Codex
+// rollout or an agy transcript for typed prompts after a turn event. Words
+// typed during a turn or in an unsubscribed Codex terminal then reach the
+// gateway without waiting for a quote check.
 //
 // The read runs in the background, so the caller is answered at once and the
 // first read of a long transcript does not hold it. One pass runs per session at
 // a time. An event that comes meanwhile asks for one more pass, so a line
 // written during a pass is read by the next one.
 func (d *Daemon) sweepOnTurnEvent(session string) {
-	if d.claudeNativeOf(session) == "" && d.codexNativeOf(session) == "" {
+	if d.claudeNativeOf(session) == "" && d.codexNativeOf(session) == "" && d.agyNativeOf(session) == "" {
 		return
 	}
 	d.ownerPrompts.sweepMu.Lock()
@@ -414,11 +418,19 @@ func transcriptTimeAt(f *os.File, off int64) (time.Time, bool) {
 	for i := 1; i < len(lines)-1; i++ {
 		var e struct {
 			Timestamp string `json:"timestamp"`
+			CreatedAt string `json:"created_at"`
 		}
-		if json.Unmarshal(lines[i], &e) != nil || e.Timestamp == "" {
+		if json.Unmarshal(lines[i], &e) != nil {
 			continue
 		}
-		if at, err := time.Parse(time.RFC3339Nano, e.Timestamp); err == nil {
+		raw := e.Timestamp
+		if raw == "" {
+			raw = e.CreatedAt
+		}
+		if raw == "" {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339Nano, raw); err == nil {
 			return at, true
 		}
 	}

@@ -177,33 +177,36 @@ func TestAgyOwnerInputIsOwnerWords(t *testing.T) {
 
 // Text agent-net puts into the session is not the owner's, whichever way it
 // gets there: typed into the pane, injected by PreInvocation, or returned by a
-// Stop continuation. The bodies carry no [agent-net] marker, so only the record
-// of what agent-net sent can tell them from the owner.
+// Stop continuation. codexFrame adds the [agent-net] marker to unmarked
+// agent-net notices, and o.sent also records what was sent.
 func TestAgyAgentNetTextIsNeverOwnerWords(t *testing.T) {
 	r := startAgyOwnerRig(t)
 
 	// Typed into the idle pane.
 	typed := "Build finished on the Mac and the tests passed"
-	if res := r.adapter().Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: r.cmd.Process.Pid}, agyNotification("m_typed", typed)); !typedOK(res) {
+	typedMsg := agyNotification("m_typed", typed)
+	if res := r.adapter().Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: r.cmd.Process.Pid}, typedMsg); !typedOK(res) {
 		t.Fatalf("typing: %+v", res)
 	}
-	r.typedHook(t, "PreInvocation", typed)
+	r.typedHook(t, "PreInvocation", codexFrame(typedMsg))
 
 	// Injected by PreInvocation while the session is busy.
 	injected := "Release v9 is out and the nodes are checked"
-	r.adapter().Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: r.cmd.Process.Pid}, agyNotification("m_inject", injected))
+	injectedMsg := agyNotification("m_inject", injected)
+	r.adapter().Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: r.cmd.Process.Pid}, injectedMsg)
 	if out, _ := json.Marshal(r.typedHook(t, "PreInvocation", "")); !strings.Contains(string(out), injected) {
 		t.Fatalf("no injection: %s", out)
 	}
-	r.typedHook(t, "PreInvocation", injected)
+	r.typedHook(t, "PreInvocation", codexFrame(injectedMsg))
 
 	// Returned by Stop as a continuation.
 	continued := "CI is green on the train tip"
-	r.adapter().Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: r.cmd.Process.Pid}, agyNotification("m_stop", continued))
+	continuedMsg := agyNotification("m_stop", continued)
+	r.adapter().Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: r.cmd.Process.Pid}, continuedMsg)
 	if out, _ := json.Marshal(r.typedHook(t, "Stop", "")); !strings.Contains(string(out), continued) {
 		t.Fatalf("no continuation: %s", out)
 	}
-	r.typedHook(t, "PreInvocation", continued)
+	r.typedHook(t, "PreInvocation", codexFrame(continuedMsg))
 
 	// A frame with its marker is refused too.
 	r.typedHook(t, "PreInvocation", "[agent-net] a peer wrote this")
