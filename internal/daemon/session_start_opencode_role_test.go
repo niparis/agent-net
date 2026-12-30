@@ -87,6 +87,15 @@ func TestOpenCodeRoleCreationRequiresConfirmedPermissions(t *testing.T) {
 	}
 }
 
+// loadsSessionFolder tells a resume's or wake's load of the session's folder
+// from the reconcile loop's load, which names no folder and runs on any tick
+// while no OpenCode session is registered. A fake plugin that said hello to
+// the latter too could race the test's own hello, or register the session
+// before the resume it tests.
+func loadsSessionFolder(r *http.Request) bool {
+	return r.Header.Get("x-opencode-directory") != ""
+}
+
 func openCodeRoleResumeFixture(t *testing.T, n *workerNode, state, dir string) (string, func()) {
 	t.Helper()
 	var mu sync.Mutex
@@ -114,7 +123,9 @@ func openCodeRoleResumeFixture(t *testing.T, n *workerNode, state, dir string) (
 			mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 		case "GET /api/location":
-			helloOpenCode(t, n.node, "ses_wake", dir)
+			if loadsSessionFolder(r) {
+				helloOpenCode(t, n.node, "ses_wake", dir)
+			}
 			fmt.Fprint(w, `{"data":{}}`)
 		default:
 			http.NotFound(w, r)
@@ -125,10 +136,6 @@ func openCodeRoleResumeFixture(t *testing.T, n *workerNode, state, dir string) (
 	_, sid := helloOpenCode(t, n.node, "ses_wake", dir)
 	return sid, func() {
 		t.Helper()
-		// The daemon's reconcile loop may load the location too, and that
-		// fake plugin hello can outlive the wake. Close waits for it; test
-		// cleanup would otherwise close its socket before the reply.
-		server.Close()
 		mu.Lock()
 		defer mu.Unlock()
 		if gets != 2 || patches != 1 || len(permissions) != 1 || permissions[0] != (ctoPermission{Action: "*", Resource: "*", Effect: "allow"}) {
@@ -170,7 +177,9 @@ func TestOpenCodeResumeAndWakeKeepModel(t *testing.T) {
 		case "GET /api/session/ses_model":
 			fmt.Fprint(w, `{"data":{"id":"ses_model"}}`)
 		case "GET /api/location":
-			helloOpenCode(t, n.node, "ses_model", dir)
+			if loadsSessionFolder(r) {
+				helloOpenCode(t, n.node, "ses_model", dir)
+			}
 			fmt.Fprint(w, `{"data":{}}`)
 		default:
 			http.NotFound(w, r)
