@@ -199,6 +199,24 @@ func TestWorkerStartResolvesModelToCursorWithoutHarness(t *testing.T) {
 	}
 }
 
+func TestWorkerHarnessOrderResolvesClaudeModelNames(t *testing.T) {
+	t.Parallel()
+	_, c := openTestCoordinator(t, testResolveDeps())
+	node := researchNode()
+
+	for _, model := range []string{"claude-sonnet-5-6", "opus", "sonnet", "haiku", "fable", "opus[1m]", "sonnet[1m]", "haiku[1m]", "fable[1m]", "opus:high"} {
+		t.Run(model, func(t *testing.T) {
+			order, _, err := c.WorkerHarnessOrder(node, model, nil)
+			if err != nil {
+				t.Fatalf("WorkerHarnessOrder(%q) returned error: %v", model, err)
+			}
+			if len(order) != 1 || order[0].Harness != "claude" || order[0].Model != model {
+				t.Fatalf("WorkerHarnessOrder(%q) = %+v, want only claude %s", model, order, model)
+			}
+		})
+	}
+}
+
 func TestResolveWorkerModelExplicitHarnessStillTriesMissingModel(t *testing.T) {
 	t.Parallel()
 	_, c := openTestCoordinator(t, testResolveDeps())

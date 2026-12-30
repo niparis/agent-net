@@ -80,7 +80,7 @@ func (c *Coordinator) resolveWorkerModel(node *protocol.NodeView, hi *protocol.H
 	}
 	// Claude Code takes and checks its own model names, so the name goes to it as given.
 	if model == "" || harness == "claude" {
-		return model, modelNote, model == "" || profileMatched, nil
+		return model, modelNote, model == "" || profileMatched || isClaudeModelName(model), nil
 	}
 	if len(hi.Models) == 0 {
 		return model, appendModelNote(modelNote, fmt.Sprintf("no %s model list is stored on %s; the start will test %s", harness, node.Hostname, model)), profileMatched, nil
@@ -289,6 +289,25 @@ func (c *Coordinator) WorkerHarnessOrder(node *protocol.NodeView, model string, 
 		out[i] = protocol.WorkerModelCandidate{Name: c.harness, Harness: c.harness, Model: c.model}
 	}
 	return out, notes, nil
+}
+
+// isClaudeModelName reports whether model is a Claude Code model ID
+// ("claude-...") or one of the aliases Claude Code accepts (opus, sonnet,
+// haiku, fable, and their [1m] forms).
+func isClaudeModelName(model string) bool {
+	base, _ := protocol.SplitModelLevel(strings.TrimSpace(model))
+	name := strings.ToLower(base)
+	if strings.Contains(name, "/") {
+		return false
+	}
+	if strings.HasPrefix(name, "claude-") && len(name) > len("claude-") {
+		return true
+	}
+	switch strings.TrimSuffix(name, "[1m]") {
+	case "opus", "sonnet", "haiku", "fable":
+		return true
+	}
+	return false
 }
 
 // failedSet is the model IDs of a FailedModels result, as the ranked
