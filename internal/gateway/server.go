@@ -1966,6 +1966,9 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			return nil, err
 		}
 		if p.Lite {
+			if !p.WorkerRead {
+				agents = dropEndedWorkers(agents)
+			}
 			liteAgentViews(agents)
 		}
 		res := protocol.AgentsResult{Agents: agents}

@@ -113,11 +113,42 @@ func stringSet(ids []string) map[string]bool {
 	return s
 }
 
+// isEndedWorker reports whether a row is a worker that the TUI list screens
+// drop. It matches sessionGroups (sessionEnded): offline, or an online row
+// whose status already says ended, exited or offline. Offline non-worker
+// sessions stay because the all-sessions view and wake use them.
+func isEndedWorker(a protocol.AgentView) bool {
+	if a.Worker == nil {
+		return false
+	}
+	if !a.Online {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(a.Status)) {
+	case "ended", "exited", "offline":
+		return true
+	}
+	return false
+}
+
+// dropEndedWorkers returns a copy of agents without ended worker rows.
+func dropEndedWorkers(agents []protocol.AgentView) []protocol.AgentView {
+	out := make([]protocol.AgentView, 0, len(agents))
+	for _, a := range agents {
+		if isEndedWorker(a) {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
 // liteAgentViews removes what no TUI list screen shows. The owner's TUI asks
-// for it on every refresh; the full rows stay for every other reader. The
-// fields left out are read again by opening the session or its card, which
-// goes through a different call. It also puts the rows in an order that a
-// report from a session does not change (see the end of the function).
+// for it on every refresh; the full rows stay for every other reader. Call
+// dropEndedWorkers first when the query is not a WorkerRead. The fields left
+// out are read again by opening the session or its card, which goes through a
+// different call. It also puts the rows in an order that a report from a
+// session does not change (see the end of the function).
 func liteAgentViews(agents []protocol.AgentView) {
 	for i := range agents {
 		a := &agents[i]

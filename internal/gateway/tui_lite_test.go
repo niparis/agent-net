@@ -144,3 +144,161 @@ func TestTUIChangeListLiteCutsBytes(t *testing.T) {
 		t.Fatal("change.get no longer returns the full evidence")
 	}
 }
+
+// TestTUIAgentsLiteDropsEndedWorkers seeds 2000 realistic ended workers, 30
+// offline non-worker sessions, and 30 online non-worker sessions (plus one
+// live worker and one online worker whose status is already ended). The TUI's
+// Lite list must fit well under 256 KB with every non-worker session and live
+// worker present, while full and WorkerRead queries still see ended workers.
+func TestTUIAgentsLiteDropsEndedWorkers(t *testing.T) {
+	r := newDeliveryRig(t)
+	now := r.s.now().Unix()
+	nowNs := r.s.now().UnixNano()
+	const (
+		endedWorkers   = 2000
+		offlineAgents  = 30
+		onlineAgents   = 30
+		liteBudgetByte = 256 * 1024
+	)
+
+	tx, err := r.s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+
+	insertSession := func(id, node, harness, name, status string, online int, workerJSON, workerTitle string, started int64) {
+		t.Helper()
+		cwd := "/work/agent-net/worktrees/" + id
+		_, err := tx.Exec(`INSERT INTO sessions (
+			id, node_id, harness, native_id, name, cwd, status, online,
+			last_seen, last_active, repo_root, repo_project, repo_worktree,
+			repo_branch, model, worker, worker_title, worker_started, created_at
+		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			id, node, harness, "native-"+id, name, cwd, status, online,
+			nowNs, nowNs, "/work/agent-net", "agent-net", cwd,
+			"agent-net/"+id, "claude-sonnet-4-6", workerJSON, workerTitle, started, nowNs)
+		if err != nil {
+			t.Fatalf("insert %s: %v", id, err)
+		}
+	}
+
+	// Realistic ~2.3 KB Lite worker row: long task brief, title, owner, project,
+	// assessment scores, repo metadata, and branch/worktree paths.
+	task := strings.Repeat("Investigate and fix the Lite query.agents payload size regression. ", 22)
+	assessment := &protocol.WorkerAssessment{
+		Reasoning: 3, Scope: 2, Coupling: 2, Uncertainty: 2, Verification: 2, Risk: 2,
+		D: 2.3, Label: "normal", PickerLabel: "normal",
+		Reasons:      map[string]string{"scope": strings.Repeat("reason ", 20)},
+		PickerNote:   strings.Repeat("picker note ", 10),
+		JudgeHarness: "claude", JudgeModel: "claude-opus-4-6", RulesVersion: "v1",
+	}
+	workerBytes, err := json.Marshal(protocol.WorkerInfo{
+		ID: "w_hist", Owner: r.caller, Project: "agent-net",
+		StartedAt: now - 3600, Task: task, Title: "Fix Lite agent list payload size",
+		DifficultyAsked: "normal", DifficultyUsed: "normal", Assessment: assessment,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < endedWorkers; i++ {
+		id := fmt.Sprintf("s_endw_%04d", i)
+		online, status := 0, "ended"
+		if i == 0 {
+			online, status = 1, "ended"
+		} else if i == 1 {
+			online, status = 1, "exited"
+		}
+		insertSession(id, r.a, "claude", fmt.Sprintf("agent-net worker %d", i), status, online, string(workerBytes), "Fix Lite agent list payload size", now-3600)
+	}
+	liveWorkerID := "s_livew_0000"
+	liveWorkerBytes, err := json.Marshal(protocol.WorkerInfo{
+		ID: "w_live", Owner: r.caller, Project: "agent-net",
+		StartedAt: now - 60, Task: "Live worker task", Title: "Live worker",
+		DifficultyAsked: "normal", DifficultyUsed: "normal",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertSession(liveWorkerID, r.a, "claude", "agent-net worker live", "busy", 1, string(liveWorkerBytes), "Live worker", now-60)
+
+	wantIDs := map[string]bool{liveWorkerID: true}
+	for i := 0; i < offlineAgents; i++ {
+		id := fmt.Sprintf("s_off_%02d", i)
+		insertSession(id, r.a, "claude", fmt.Sprintf("offline-%02d", i), "offline", 0, "", "", 0)
+		wantIDs[id] = true
+	}
+	for i := 0; i < onlineAgents; i++ {
+		id := fmt.Sprintf("s_on_%02d", i)
+		insertSession(id, r.a, "claude", fmt.Sprintf("online-%02d", i), "idle", 1, "", "", 0)
+		wantIDs[id] = true
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := json.Marshal(protocol.QueryAgents{IncludeOwners: true, Lite: true, WantETag: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := r.g.handle(context.Background(), &nodeConn{id: r.a}, "query.agents", raw)
+	if err != nil {
+		t.Fatalf("query.agents lite: %v", err)
+	}
+	reply, err := answerFrame("1", data, nil)
+	if err != nil {
+		t.Fatalf("answerFrame: %v", err)
+	}
+	var env struct {
+		OK    bool            `json:"ok"`
+		Error string          `json:"error"`
+		Data  json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(reply, &env); err != nil {
+		t.Fatalf("unmarshal frame: %v", err)
+	}
+	if env.Error != "" {
+		rawReply, _ := protocol.EncodeResult("1", data, nil)
+		t.Fatalf("lite query.agents frame error (unclipped=%d bytes): %s", len(rawReply), env.Error)
+	}
+	t.Logf("query.agents lite frame=%d bytes", len(reply))
+	if len(reply) >= liteBudgetByte {
+		t.Fatalf("lite query.agents frame is %d bytes, want under %d", len(reply), liteBudgetByte)
+	}
+	var got protocol.AgentsResult
+	if err := json.Unmarshal(env.Data, &got); err != nil {
+		t.Fatalf("unmarshal agents result: %v", err)
+	}
+	seen := make(map[string]bool, len(got.Agents))
+	for _, a := range got.Agents {
+		seen[a.SessionID] = true
+		if strings.HasPrefix(a.SessionID, "s_endw_") {
+			t.Fatalf("ended worker %s leaked into lite result (online=%v status=%q)", a.SessionID, a.Online, a.Status)
+		}
+	}
+	for id := range wantIDs {
+		if !seen[id] {
+			t.Errorf("missing expected session %s in lite result", id)
+		}
+	}
+	// WorkerRead must still see ended workers.
+	wraw, err := json.Marshal(protocol.QueryAgents{WorkerRead: true, WorkerState: "ended", WorkerLimit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wdata, err := r.g.handle(context.Background(), &nodeConn{id: r.a}, "query.agents", wraw)
+	if err != nil {
+		t.Fatalf("query.agents worker_read: %v", err)
+	}
+	wb, err := json.Marshal(wdata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wgot protocol.AgentsResult
+	if err := json.Unmarshal(wb, &wgot); err != nil {
+		t.Fatal(err)
+	}
+	if wgot.WorkerTotal == 0 {
+		t.Fatal("worker_read ended workers returned 0, want ended workers preserved")
+	}
+}
