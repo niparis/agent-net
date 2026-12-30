@@ -101,12 +101,6 @@ func roFindWorkers(ctx context.Context, call Caller, in roWorkersFindIn) (roWork
 	if err != nil {
 		return roWorkersFindOut{}, err
 	}
-	agents, err := roWorkerAgentList(ctx, call, full)
-	if err != nil {
-		return roWorkersFindOut{}, err
-	}
-	names := roNames(agents, caller.Sessions)
-
 	filters := roFilterKey(struct {
 		StartedBy, State, Project, Machine, Detail string
 	}{startedBy, state, in.Project, in.Machine, in.Detail})
@@ -121,12 +115,44 @@ func roFindWorkers(ctx context.Context, call Caller, in roWorkersFindIn) (roWork
 	}
 	// A worker whose start failed is one row: the worker, marked failed.
 	failed := map[string]protocol.PendingStart{}
+	var startingIDs, failedIDs []string
 	for _, s := range pending.Starts {
+		if s.State == protocol.StartStarting && s.SessionID != "" {
+			startingIDs = append(startingIDs, s.SessionID)
+		}
 		if s.State == protocol.StartFailed && s.SessionID != "" {
 			failed[s.SessionID] = s
+			failedIDs = append(failedIDs, s.SessionID)
 		}
 	}
 
+	query := protocol.QueryAgents{WorkerRead: true}
+	if full {
+		owner := ""
+		if startedBy == "me" {
+			owner = caller.SessionID
+		}
+		query = protocol.QueryAgents{
+			WorkerReadFull:    true,
+			WorkerOwner:       owner,
+			WorkerState:       state,
+			WorkerProject:     in.Project,
+			WorkerMachine:     in.Machine,
+			WorkerAfter:       after,
+			WorkerLimit:       limit,
+			WorkerStartingIDs: startingIDs,
+			WorkerFailedIDs:   failedIDs,
+		}
+	}
+	agentRes, err := roWorkerAgentList(ctx, call, query)
+	if err != nil {
+		return roWorkersFindOut{}, err
+	}
+	agents := agentRes.Agents
+	names := roNames(agents, caller.Sessions)
+
+	startingMatched := roStringSet(agentRes.WorkerStartingMatched)
+	failedMatched := roStringSet(agentRes.WorkerFailedMatched)
 	rows := make([]roWorkerRow, 0, len(agents))
 	workers := map[string]bool{}
 	for _, agent := range agents {
@@ -151,16 +177,25 @@ func roFindWorkers(ctx context.Context, call Caller, in roWorkersFindIn) (roWork
 			continue
 		}
 		row, _ := roWorkerRowOf(agent, names, full)
+		if full && !agentRes.WorkerPaged {
+			row.Task, _ = protocol.CapWorkerText(row.Task, protocol.WorkerReadTaskMax)
+			row.Title, _ = protocol.CapWorkerText(row.Title, protocol.WorkerReadTitleMax)
+			row.Assessment, _ = protocol.CapWorkerAssessment(row.Assessment)
+			if row.Assessment != nil {
+				row.PickerNote = row.Assessment.PickerNote
+			}
+		}
 		if s, ok := failed[agent.SessionID]; ok && !agent.Online {
 			row.State, row.Reason = protocol.StartFailed, s.Reason
 			delete(failed, agent.SessionID)
 		}
 		rows = append(rows, row)
 	}
+	extraPending := 0
 	for _, s := range pending.Starts {
 		// A start with a worker record is that worker's row above.
-		if s.State == protocol.StartStarting && workers[s.SessionID] ||
-			s.State == protocol.StartFailed && s.SessionID != "" && failed[s.SessionID].ID != s.ID {
+		if s.State == protocol.StartStarting && (workers[s.SessionID] || startingMatched[s.SessionID]) ||
+			s.State == protocol.StartFailed && s.SessionID != "" && (failedMatched[s.SessionID] || failed[s.SessionID].ID != s.ID) {
 			continue
 		}
 		// A start row names no machine, so a machine filter drops it.
@@ -170,13 +205,18 @@ func roFindWorkers(ctx context.Context, call Caller, in roWorkersFindIn) (roWork
 			continue
 		}
 		rows = append(rows, roPendingRow(s, names, full))
+		extraPending++
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].key > rows[j].key })
 	page, next := roWindow(rows, limit, after, true, func(row roWorkerRow) string { return row.key })
 	if full {
 		roAddQuotaRead(ctx, call, page)
 	}
-	out := roWorkersFindOut{Items: page, Total: len(rows)}
+	total := len(rows)
+	if agentRes.WorkerPaged {
+		total = agentRes.WorkerTotal + extraPending
+	}
+	out := roWorkersFindOut{Items: page, Total: total}
 	if next != "" {
 		out.NextCursor = roEncodeCursor(roCursor{Tool: "agent_workers_find", Caller: caller.SessionID, Filters: filters, After: next})
 		out.Note = roPageNote("workers")
@@ -188,19 +228,27 @@ func roFindWorkers(ctx context.Context, call Caller, in roWorkersFindIn) (roWork
 	return out, nil
 }
 
-func roWorkerAgentList(ctx context.Context, call Caller, full bool) ([]protocol.AgentView, error) {
-	if full {
-		return roAgentList(ctx, call)
-	}
-	raw, err := call(ctx, "list", protocol.QueryAgents{WorkerRead: true})
+func roWorkerAgentList(ctx context.Context, call Caller, query protocol.QueryAgents) (protocol.AgentsResult, error) {
+	raw, err := call(ctx, "list", query)
 	if err != nil {
-		return nil, err
+		return protocol.AgentsResult{}, err
 	}
 	var result protocol.AgentsResult
 	if err := json.Unmarshal(raw, &result); err != nil {
-		return nil, err
+		return protocol.AgentsResult{}, err
 	}
-	return result.Agents, nil
+	return result, nil
+}
+
+func roStringSet(ids []string) map[string]bool {
+	if len(ids) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out
 }
 
 // roPendingStarts reads the starts that have no worker yet.
@@ -257,7 +305,7 @@ func roWorkerRowOf(agent protocol.AgentView, names map[string]string, full bool)
 		Caller:     roSessionRef(agent.Worker.Owner, roName(names, agent.Worker.Owner, agent.Worker.Owner)),
 		State:      "ended",
 		RunTime:    roRunTime(agent.Worker.StartedAt, agent.Online),
-		key:        fmt.Sprintf("%020d|%s", agent.Worker.StartedAt, agent.SessionID),
+		key:        protocol.WorkerSortKey(agent.Worker.StartedAt, agent.SessionID),
 	}
 	if agent.Online {
 		row.State = "running"

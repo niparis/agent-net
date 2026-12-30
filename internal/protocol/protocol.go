@@ -745,6 +745,17 @@ type (
 		Lite bool `json:"lite,omitempty"`
 		// WorkerRead requests the fields needed by the concise worker list.
 		WorkerRead bool `json:"worker_read,omitempty"`
+		// WorkerReadFull requests the fields needed by detail=full of
+		// agent_workers_find, filtered, paged and capped at the gateway.
+		WorkerReadFull    bool     `json:"worker_read_full,omitempty"`
+		WorkerOwner       string   `json:"worker_owner,omitempty"`
+		WorkerState       string   `json:"worker_state,omitempty"`
+		WorkerProject     string   `json:"worker_project,omitempty"`
+		WorkerMachine     string   `json:"worker_machine,omitempty"`
+		WorkerAfter       string   `json:"worker_after,omitempty"`
+		WorkerLimit       int      `json:"worker_limit,omitempty"`
+		WorkerStartingIDs []string `json:"worker_starting_ids,omitempty"`
+		WorkerFailedIDs   []string `json:"worker_failed_ids,omitempty"`
 	}
 	// QueryNodes asks for NodesInfo. IfVersion is the nodes topic version the
 	// caller already holds; an unchanged topic answers NotModified. IfETag and

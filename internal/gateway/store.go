@@ -1226,9 +1226,20 @@ func (s *Store) Agents(f protocol.QueryAgents) ([]protocol.AgentView, error) {
 
 // agentsCtx is Agents inside a read that ctx records.
 func (s *Store) agentsCtx(ctx context.Context, f protocol.QueryAgents) ([]protocol.AgentView, error) {
-	// Lite trims the reply, not the read, so both share one kept read.
+	// Lite and worker-read options trim, filter or page the reply, not the
+	// read, so they share one kept read.
 	cacheFilter := f
 	cacheFilter.Lite = false
+	cacheFilter.WorkerRead = false
+	cacheFilter.WorkerReadFull = false
+	cacheFilter.WorkerOwner = ""
+	cacheFilter.WorkerState = ""
+	cacheFilter.WorkerProject = ""
+	cacheFilter.WorkerMachine = ""
+	cacheFilter.WorkerAfter = ""
+	cacheFilter.WorkerLimit = 0
+	cacheFilter.WorkerStartingIDs = nil
+	cacheFilter.WorkerFailedIDs = nil
 	key, err := json.Marshal(cacheFilter)
 	if err != nil {
 		return s.agentsRead(f)
