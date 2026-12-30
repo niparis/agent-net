@@ -1,19 +1,32 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
+	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
+
+	"github.com/niparis/agent-net/internal/markers"
 )
 
-// Owner words in agy. Every agy hook carries lastUserInput, the conversation's
-// last user turn (decision 0049). A prompt the owner types is read from there.
+// Owner words in agy come from two places:
+//   - lastUserInput on each agy hook (decision 0049), read by noteOwnerInput;
+//   - the conversation's transcript_full.jsonl file, read back by
+//     sweepAgyOwnerPrompts after a daemon restart (since the in-memory store
+//     and sent list are lost on restart).
+//
 // agent-net also puts text into agy as user turns: it types peer messages into
-// the idle pane, injects them at PreInvocation and returns them as a Stop
-// continuation. That text is not the owner's, so what agent-net sent is
-// recorded and refused when it comes back as the last user input.
+// the idle pane, injects them at PreInvocation, returns them as a Stop
+// continuation, and passes a start prompt or non-owner first message on launch.
+// While running, what agent-net sent is recorded in o.sent and refused when it
+// comes back. After a restart, o.sent is empty, so sweepAgyOwnerPrompts drops
+// any turn carrying an agent-net marker, any worker conversation, and any turn
+// failing the human-prompt check.
 
 const (
 	// agyAgentTextKeep is how many recent agent-net texts are kept per
@@ -63,10 +76,16 @@ func (o *agyOwnerInputs) noteAgentText(conv, text string) {
 	o.sent[conv] = list
 }
 
+// hasAgentNetMarker reports whether text carries an agent-net framing marker
+// such as "[agent-net]", "[agent-net worker notice]" or "[agent-net step task]".
+func hasAgentNetMarker(text string) bool {
+	return markers.Pattern.MatchString(text)
+}
+
 // fromAgentNet is true for an input that agent-net sent, or that carries its
 // marker. input is trimmed. The caller holds o.mu.
 func (o *agyOwnerInputs) fromAgentNet(conv, input string) bool {
-	if strings.Contains(input, "[agent-net]") {
+	if hasAgentNetMarker(input) {
 		return true
 	}
 	for _, t := range o.sent[conv] {
@@ -151,4 +170,131 @@ func (a *agyAdapter) noteOwnerInput(conv, input string) {
 	d.rememberOwnerPrompt(sid, input)
 	// ownerTyped calls the gateway, and the caller holds the adapter's lock.
 	d.goBackground(func() { d.ownerTyped(context.Background(), ls, sid, input) })
+}
+
+var (
+	agyUserInputMark   = []byte(`"USER_INPUT"`)
+	agyUserExplicit    = []byte(`"USER_EXPLICIT"`)
+	agyUserRequestOpen = "<USER_REQUEST>"
+	agyUserRequestEnd  = "</USER_REQUEST>"
+)
+
+// agyNativeOf names the agy conversation behind a network session, or "" when
+// it is not an agy session of this daemon.
+func (d *Daemon) agyNativeOf(session string) string {
+	if session == "" {
+		return ""
+	}
+	if ls := d.sessionByID(session); ls != nil {
+		if info := d.infoOf(ls); info.Harness == "agy" {
+			return info.NativeID
+		}
+	}
+	return ""
+}
+
+// agyTranscriptPath returns the full transcript JSONL file for an agy
+// conversation. It reads transcript_full.jsonl because transcript.jsonl
+// truncates long content fields.
+func (d *Daemon) agyTranscriptPath(native string) string {
+	if native == "" || native == "." || native == ".." || strings.ContainsAny(native, `/\`) {
+		return ""
+	}
+	return filepath.Join(home(), ".gemini", "antigravity-cli", "brain", native, ".system_generated", "logs", "transcript_full.jsonl")
+}
+
+// unwrapAgyUserRequest returns the text inside agy's leading
+// <USER_REQUEST>...</USER_REQUEST> wrapper. The inner text may itself mention
+// <USER_REQUEST>, so it closes at the last </USER_REQUEST>.
+func unwrapAgyUserRequest(content string) (string, bool) {
+	if !strings.HasPrefix(content, agyUserRequestOpen) {
+		return "", false
+	}
+	rest := content[len(agyUserRequestOpen):]
+	end := strings.LastIndex(rest, agyUserRequestEnd)
+	if end < 0 {
+		return "", false
+	}
+	return rest[:end], true
+}
+
+// agyTranscriptUserMessage parses one transcript_full.jsonl line and returns
+// the owner's typed text and time when the line is a USER_EXPLICIT USER_INPUT
+// turn wrapped in <USER_REQUEST>...</USER_REQUEST> that carries no agent-net
+// marker and passes the human-prompt check.
+func agyTranscriptUserMessage(line []byte) (string, time.Time, bool) {
+	if !bytes.Contains(line, agyUserInputMark) || !bytes.Contains(line, agyUserExplicit) {
+		return "", time.Time{}, false
+	}
+	var e struct {
+		Source    string `json:"source"`
+		Type      string `json:"type"`
+		CreatedAt string `json:"created_at"`
+		Content   string `json:"content"`
+	}
+	if json.Unmarshal(line, &e) != nil || e.Source != "USER_EXPLICIT" || e.Type != "USER_INPUT" {
+		return "", time.Time{}, false
+	}
+	text, ok := unwrapAgyUserRequest(e.Content)
+	if !ok {
+		return "", time.Time{}, false
+	}
+	text = strings.TrimSpace(text)
+	if text == "" || !utf8.ValidString(text) || hasAgentNetMarker(text) || !isHumanClaudePrompt(text) {
+		return "", time.Time{}, false
+	}
+	at, err := time.Parse(time.RFC3339Nano, e.CreatedAt)
+	if err != nil {
+		return "", time.Time{}, false
+	}
+	return text, at, true
+}
+
+// sweepAgyOwnerPrompts reads new USER_EXPLICIT USER_INPUT turns from an agy
+// session's transcript_full.jsonl into memory and sends them to the gateway. It
+// uses the same rules as noteOwnerInput (except that after a restart o.sent is
+// empty) and never writes owner words to disk.
+func (d *Daemon) sweepAgyOwnerPrompts(session string) {
+	native := d.agyNativeOf(session)
+	if native == "" || d.agyWorkerConversation(native) || d.workerBySession(session) != nil {
+		return
+	}
+	path := d.agyTranscriptPath(native)
+	if path == "" {
+		return
+	}
+	now := d.ownerPromptNow()
+	type foundPrompt struct {
+		text string
+		at   time.Time
+	}
+	var found []foundPrompt
+	d.ownerPrompts.sweepMu.Lock()
+	off, primed := d.ownerPrompts.scanned[path]
+	end, err := readTranscriptFrom(path, off, primed, now.Add(-ownerPromptWindow), func(line []byte) {
+		if text, at, ok := agyTranscriptUserMessage(line); ok && now.Sub(at) <= ownerPromptWindow {
+			found = append(found, foundPrompt{text: text, at: at})
+		}
+	})
+	if err != nil {
+		d.ownerPrompts.sweepMu.Unlock()
+		return
+	}
+	if d.ownerPrompts.scanned == nil {
+		d.ownerPrompts.scanned = map[string]int64{}
+	}
+	d.ownerPrompts.scanned[path] = end
+	d.ownerPrompts.sweepMu.Unlock()
+	a, _ := d.adapters["agy"].(*agyAdapter)
+	for _, p := range found {
+		if a != nil {
+			a.owner.mu.Lock()
+			sent := a.owner.fromAgentNet(native, p.text)
+			a.owner.mu.Unlock()
+			if sent {
+				continue
+			}
+		}
+		d.rememberOwnerPromptAt(session, p.text, p.at)
+	}
 }

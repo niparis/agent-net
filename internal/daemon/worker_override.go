@@ -24,11 +24,12 @@ const ownerPromptWindow = protocol.OwnerWordsWindow
 // are: the Claude Code prompt hook (policyCall); the Claude transcripts, for
 // lines queued during a turn (read at the Stop hook, at a tool call of the turn
 // and at a quote check), for his answers in the question box, and after a
-// and after a restart (sweepQueuedOwnerPrompts); Codex (onUserMessage and
-// rollout reads via sweepCodexOwnerPrompts); and agy (note). Pi and OpenCode
-// give none: neither tells his typing from a program's prompt (decision 0215).
-// A worker's session is never recorded. His messages from the TUI and the
-// command line are not here: the gateway finds them in its store.
+// restart (sweepQueuedOwnerPrompts); Codex (onUserMessage and rollout reads via
+// sweepCodexOwnerPrompts); and agy (noteOwnerInput and transcript reads via
+// sweepAgyOwnerPrompts). Pi and OpenCode give none: neither tells his typing
+// from a program's prompt (decision 0215). A worker's session is never
+// recorded. His messages from the TUI and the command line are not here: the
+// gateway finds them in its store.
 type ownerPrompts struct {
 	mu sync.Mutex
 	by map[string][]ownerPrompt

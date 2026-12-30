@@ -237,3 +237,197 @@ func TestCodexOwnerWordsAreRebuiltFromRolloutAfterARestart(t *testing.T) {
 		t.Fatal("rebuilt Codex words were not sent to the gateway")
 	}
 }
+
+func agyTranscriptEntry(at time.Time, source, typ, content string) map[string]any {
+	return map[string]any{
+		"step_index": 0,
+		"source":     source,
+		"type":       typ,
+		"status":     "DONE",
+		"created_at": at.UTC().Format(time.RFC3339Nano),
+		"content":    content,
+	}
+}
+
+func agyUserEntry(at time.Time, text string) map[string]any {
+	return agyTranscriptEntry(at, "USER_EXPLICIT", "USER_INPUT",
+		"<USER_REQUEST>\n"+text+"\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: "+at.UTC().Format(time.RFC3339)+".\n</ADDITIONAL_METADATA>\n<USER_SETTINGS_CHANGE>\nnote\n</USER_SETTINGS_CHANGE>")
+}
+
+func writeAgyTranscript(t *testing.T, homeDir, native string, entries ...map[string]any) string {
+	t.Helper()
+	dir := filepath.Join(homeDir, ".gemini", "antigravity-cli", "brain", native, ".system_generated", "logs")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var data []byte
+	for _, e := range entries {
+		b, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = append(data, b...)
+		data = append(data, '\n')
+	}
+	path := filepath.Join(dir, "transcript_full.jsonl")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// After a daemon restart, agy owner words are rebuilt from transcript_full.jsonl
+// with their original created_at time. Every kind of agent-net text, worker
+// conversations, pasted blocks and injected turns are rejected.
+func TestAgyOwnerWordsAreRebuiltFromTranscriptAfterARestart(t *testing.T) {
+	m := newRebuildMachine(t)
+	agyHome := t.TempDir()
+	t.Setenv("HOME", agyHome)
+
+	const (
+		agyNative    = "aaaaaaaa-1111-4111-8111-111111111111"
+		agySID       = "s_agy_lead"
+		workerNative = "bbbbbbbb-2222-4222-8222-222222222222"
+		workerSID    = "s_agy_worker"
+	)
+	now := time.Now().UTC().Truncate(time.Second)
+	originalAt := now.Add(-16 * time.Hour)
+
+	firstMsg, err := m.d.agyFirstPrompt(t.Context(), startFirstMessage{Text: "use the first message machine", From: "s_peer", ID: "m_first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	peerFrame := codexFrame(protocol.Message{ID: "m_peer", From: "s_peer", FromName: "peer", FromHarness: "claude", Type: protocol.TypeRequest, Body: "use the peer framed machine"})
+	ctoFrame := codexFrame(protocol.Message{ID: "m_cto", From: "s_cto", FromName: "CTO", FromHarness: "cto", Type: protocol.TypeRequest, Body: "use the cto framed machine"})
+	replyFrame := codexFrame(protocol.Message{ID: "m_reply", From: "s_peer", FromName: "peer", FromHarness: "claude", Type: protocol.TypeReply, Body: "use the reply framed machine"})
+	batchFrame := codexFrame(protocol.Message{ID: "m_batch", From: "s_peer", FromName: "peer", FromHarness: "claude", Type: protocol.TypeRequest, Body: "use the batch framed machine", Batch: []protocol.Message{{ID: "m_1"}, {ID: "m_2"}}})
+	noticeFrame := protocol.FormatWorkerNotice(protocol.WorkerNotice{Status: "done", Session: "s_w", Harness: "agy", Project: "uadd3", Host: "mac"}, "use the worker notice machine")
+	stepTaskFrame := "[agent-net step task]\nchange: ch_1\nuse the step task machine"
+	charterFrame := protocol.CharterChangedNotice + "\nuse the charter frame machine"
+	workerBrief := "[agent-net worker brief] use the worker brief machine"
+	ownerPlain := "approve the agy asset export for agent-net"
+	ownerWithTag := "mention <USER_REQUEST> tag and approve the mac deploy"
+
+	entries := []map[string]any{
+		agyUserEntry(now.Add(-ownerPromptWindow-time.Minute), "use the old agy machine"),
+		agyTranscriptEntry(now.Add(-time.Hour), "MODEL", "PLANNER_RESPONSE", "<USER_REQUEST>\nuse the model source machine\n</USER_REQUEST>"),
+		agyTranscriptEntry(now.Add(-time.Hour), "USER_EXPLICIT", "GENERIC", "<USER_REQUEST>\nuse the generic type machine\n</USER_REQUEST>"),
+		agyTranscriptEntry(now.Add(-time.Hour), "USER_EXPLICIT", "USER_INPUT", "use the unwrapped machine"),
+		agyTranscriptEntry(now.Add(-time.Hour), "USER_EXPLICIT", "USER_INPUT", "<USER_REQUEST>\nuse the unclosed machine"),
+		agyUserEntry(now.Add(-time.Hour), agyStartPrompt),
+		agyUserEntry(now.Add(-time.Hour), firstMsg),
+		agyUserEntry(now.Add(-time.Hour), peerFrame),
+		agyUserEntry(now.Add(-time.Hour), ctoFrame),
+		agyUserEntry(now.Add(-time.Hour), replyFrame),
+		agyUserEntry(now.Add(-time.Hour), batchFrame),
+		agyUserEntry(now.Add(-time.Hour), noticeFrame),
+		agyUserEntry(now.Add(-time.Hour), stepTaskFrame),
+		agyUserEntry(now.Add(-time.Hour), charterFrame),
+		agyUserEntry(now.Add(-time.Hour), workerBrief),
+		agyUserEntry(now.Add(-time.Hour), "look <pasted_content>use the pasted agy machine</pasted_content>"),
+		agyUserEntry(now.Add(-time.Hour), `<cross-session-message from="x">use the injected agy machine</cross-session-message>`),
+		agyUserEntry(now.Add(-time.Hour), `<task-notification>use the task notify agy machine</task-notification>`),
+		agyUserEntry(originalAt, ownerPlain),
+		agyUserEntry(now.Add(-10*time.Minute), ownerWithTag),
+	}
+	writeAgyTranscript(t, agyHome, agyNative, entries...)
+	// Also write a truncated compact transcript to prove transcript_full.jsonl is read.
+	compactPath := filepath.Join(agyHome, ".gemini", "antigravity-cli", "brain", agyNative, ".system_generated", "logs", "transcript.jsonl")
+	if err := os.WriteFile(compactPath, []byte(`{"source":"USER_EXPLICIT","type":"USER_INPUT","content":"<USER_REQUEST>\nwrong compact file\n</USER_REQUEST>"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeAgyTranscript(t, agyHome, workerNative, agyUserEntry(now.Add(-time.Hour), "use the worker conversation machine"))
+
+	m.restart()
+	m.d.wmu.Lock()
+	m.d.workers["w_agy"] = &worker{id: "w_agy", harness: "agy", nativeID: workerNative, sessionID: workerSID}
+	m.d.wmu.Unlock()
+	m.session("agy", agyNative, agySID)
+	m.session("agy", workerNative, workerSID)
+	m.session("pi", "caller", otherSID)
+
+	src, ok := m.d.findOwnerWords(t.Context(), otherSID, "approve the agy asset export")
+	if !ok || src.session != agySID {
+		t.Fatalf("agy prompt typed before restart not found: %+v %v", src, ok)
+	}
+	if !src.at.Equal(originalAt) {
+		t.Fatalf("agy prompt time = %v, want original created_at %v", src.at, originalAt)
+	}
+	if src, ok := m.d.findOwnerWords(t.Context(), otherSID, "approve the mac deploy"); !ok || src.session != agySID {
+		t.Fatalf("agy prompt containing literal <USER_REQUEST> tag not found: %+v %v", src, ok)
+	}
+	for _, quote := range []string{
+		"use the old agy machine",
+		"use the model source machine",
+		"use the generic type machine",
+		"use the unwrapped machine",
+		"use the unclosed machine",
+		"No task is set yet",
+		"use the first message machine",
+		"use the peer framed machine",
+		"use the cto framed machine",
+		"use the reply framed machine",
+		"use the batch framed machine",
+		"use the worker notice machine",
+		"use the step task machine",
+		"use the charter frame machine",
+		"use the worker brief machine",
+		"use the pasted agy machine",
+		"use the injected agy machine",
+		"use the task notify agy machine",
+		"use the worker conversation machine",
+		"wrong compact file",
+	} {
+		if _, ok := m.d.findOwnerWords(t.Context(), otherSID, quote); ok {
+			t.Errorf("%q counted as the owner's words", quote)
+		}
+	}
+	if !m.sentToGateway(agySID, ownerPlain) {
+		t.Fatal("rebuilt agy words were not sent to the gateway")
+	}
+}
+
+// A prompt seen by both the agy hook and the transcript sweep is kept once.
+func TestAgyOwnerWordsKeptOnceFromHookAndTranscript(t *testing.T) {
+	m := newRebuildMachine(t)
+	agyHome := t.TempDir()
+	t.Setenv("HOME", agyHome)
+
+	const (
+		agyNative = "cccccccc-3333-4333-8333-333333333333"
+		agySID    = "s_agy_dedup"
+		quote     = "ship the agy release once"
+	)
+	now := time.Now().UTC().Truncate(time.Second)
+	path := writeAgyTranscript(t, agyHome, agyNative, agyUserEntry(now.Add(-time.Minute), quote))
+	m.session("agy", agyNative, agySID)
+
+	// Hook records the prompt first.
+	m.d.rememberOwnerPrompt(agySID, quote)
+	// Transcript sweep reads the same prompt back.
+	m.d.sweepOwnerPrompts(agySID)
+	if n := len(m.d.ownerPrompts.by[agySID]); n != 1 {
+		t.Fatalf("prompt kept %d times, want 1", n)
+	}
+
+	// Text recorded by noteAgentText in this process is skipped even without a marker.
+	const agentText = "unmarked text sent by agent-net during this run"
+	a := &agyAdapter{d: m.d}
+	m.d.adapters["agy"] = a
+	a.owner.noteAgentText(agyNative, agentText)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(agyUserEntry(now, agentText))
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+
+	m.d.sweepOwnerPrompts(agySID)
+	if m.d.ownerWordsMatch(agySID, agentText) {
+		t.Fatal("unmarked text recorded by noteAgentText counted as owner words on sweep")
+	}
+}
