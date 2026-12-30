@@ -13,10 +13,19 @@ import (
 // ResolveWorkerModel applies the machine's model inventory and ranking to an
 // explicit name. quotas is the start's owner-wide reading.
 func (c *Coordinator) ResolveWorkerModel(node *protocol.NodeView, hi *protocol.HarnessInfo, harness, model, modelNote string, quotas *protocol.Quotas, effortOverride ...string) (string, string, error) {
+	resolved, note, _, err := c.resolveWorkerModel(node, hi, harness, model, modelNote, quotas, effortOverride...)
+	return resolved, note, err
+}
+
+// resolveWorkerModel resolves model against hi. matched is false when the
+// model was not found in the harness's inventory (or the harness has no list)
+// and no worker profile named that harness.
+func (c *Coordinator) resolveWorkerModel(node *protocol.NodeView, hi *protocol.HarnessInfo, harness, model, modelNote string, quotas *protocol.Quotas, effortOverride ...string) (string, string, bool, error) {
 	profiles, err := c.store.WorkerProfiles()
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
+	profileMatched := false
 	for _, profile := range profiles {
 		override := ""
 		if len(effortOverride) > 0 {
@@ -27,7 +36,7 @@ func (c *Coordinator) ResolveWorkerModel(node *protocol.NodeView, hi *protocol.H
 			continue
 		}
 		if profile.Harness != harness {
-			return "", "", reject("worker profile %q requires %s, not %s", profile.Name, profile.Harness, harness)
+			return "", "", false, reject("worker profile %q requires %s, not %s", profile.Name, profile.Harness, harness)
 		}
 		effort := askedSelection.Effort
 		if effort == "" {
@@ -35,6 +44,7 @@ func (c *Coordinator) ResolveWorkerModel(node *protocol.NodeView, hi *protocol.H
 		}
 		model = protocol.ParseModelSelection(profile.Harness, "", profile.Model, effort).LegacyModel()
 		modelNote = appendModelNote(modelNote, fmt.Sprintf("worker profile %q: %s %s", profile.Name, harness, model))
+		profileMatched = true
 		break
 	}
 	if harness == "agy" {
@@ -55,30 +65,30 @@ func (c *Coordinator) ResolveWorkerModel(node *protocol.NodeView, hi *protocol.H
 			}
 			resolved, resolveErr := protocol.ResolveModel(selected.Model, bases, nil, nil)
 			if resolveErr != nil {
-				return "", "", reject("agy model: %v", resolveErr)
+				return "", "", false, reject("agy model: %v", resolveErr)
 			}
 			selected.Model = resolved
 			if _, buildErr := selected.Arguments(hi.Models); buildErr != nil {
-				return "", "", reject("%v", buildErr)
+				return "", "", false, reject("%v", buildErr)
 			}
 			result := selected.LegacyModel()
 			if result != model {
 				modelNote = appendModelNote(modelNote, model+" -> "+result)
 			}
-			return result, modelNote, nil
+			return result, modelNote, true, nil
 		}
 	}
 	// Claude Code takes and checks its own model names, so the name goes to it as given.
 	if model == "" || harness == "claude" {
-		return model, modelNote, nil
+		return model, modelNote, model == "" || profileMatched, nil
 	}
 	if len(hi.Models) == 0 {
-		return model, appendModelNote(modelNote, fmt.Sprintf("no %s model list is stored on %s; the start will test %s", harness, node.Hostname, model)), nil
+		return model, appendModelNote(modelNote, fmt.Sprintf("no %s model list is stored on %s; the start will test %s", harness, node.Hostname, model)), profileMatched, nil
 	}
 	{
 		usage, err := c.deps.ModelUsage(node.NodeID, harness, time.Duration(protocol.ModelUsageDays)*24*time.Hour)
 		if err != nil {
-			return "", "", err
+			return "", "", false, err
 		}
 		asked := model
 		profileModel, profileEffort := protocol.SplitModelLevel(asked)
@@ -103,11 +113,11 @@ func (c *Coordinator) ResolveWorkerModel(node *protocol.NodeView, hi *protocol.H
 		}
 		failedAt, err := c.deps.FailedModels(node.NodeID, harness)
 		if err != nil {
-			return "", "", err
+			return "", "", false, err
 		}
 		succeededAt, err := c.deps.SucceededModels(node.NodeID, harness)
 		if err != nil {
-			return "", "", err
+			return "", "", false, err
 		}
 		res, err := protocol.ResolveWorkerModelRankedQuota(harness, asked, hi.Models, usage, hi.ModelProviders, failedSet(failedAt), failedSet(succeededAt), quotas)
 		if err != nil {
@@ -115,14 +125,15 @@ func (c *Coordinator) ResolveWorkerModel(node *protocol.NodeView, hi *protocol.H
 			var pu *protocol.PayPerUseModelError
 			switch {
 			case errors.As(err, &pu):
-				return "", "", reject("%s model %v on %s", harness, err, node.Hostname)
+				return "", "", false, reject("%s model %v on %s", harness, err, node.Hostname)
 			case errors.As(err, &nm):
 				// The stored list is only a hint. A model the list does not
-				// have may still be new: the start itself tests it.
+				// have may still be new: the start itself tests it when the
+				// harness was named explicitly or by a profile.
 				modelNote = appendModelNote(modelNote, fmt.Sprintf("%s is not in the last model list from %s; the start will test it", asked, node.Hostname))
-				return model, modelNote, nil
+				return model, modelNote, profileMatched, nil
 			}
-			return "", "", reject("model on %s: %v", node.Hostname, err)
+			return "", "", false, reject("model on %s: %v", node.Hostname, err)
 		}
 		resolved := res.Model
 		if resolved != asked || len(res.Demoted) > 0 {
@@ -142,7 +153,7 @@ func (c *Coordinator) ResolveWorkerModel(node *protocol.NodeView, hi *protocol.H
 		}
 		model = resolved
 	}
-	return model, modelNote, nil
+	return model, modelNote, true, nil
 }
 
 // WorkerHarnessOrder orders the harnesses for an explicit model when the
@@ -176,13 +187,15 @@ func (c *Coordinator) WorkerHarnessOrder(node *protocol.NodeView, model string, 
 		}
 	}
 	var cands []candidate
+	var checked []string
 	var payErr, opencodeErr, firstErr error
 	for i := range node.Harnesses {
 		h := &node.Harnesses[i]
 		if !protocol.WorkerHarnessSupported(h.Name) || h.SignedIn == "no" || profileHarness != "" && profileHarness != h.Name {
 			continue
 		}
-		resolved, note, err := c.ResolveWorkerModel(node, h, h.Name, model, "", quotas)
+		checked = append(checked, h.Name)
+		resolved, note, matched, err := c.resolveWorkerModel(node, h, h.Name, model, "", quotas)
 		if err != nil {
 			var pe *protocol.PayPerUseModelError
 			if errors.As(err, &pe) && payErr == nil {
@@ -194,6 +207,9 @@ func (c *Coordinator) WorkerHarnessOrder(node *protocol.NodeView, model string, 
 			if firstErr == nil {
 				firstErr = err
 			}
+			continue
+		}
+		if !matched {
 			continue
 		}
 		if note != "" {
@@ -224,6 +240,10 @@ func (c *Coordinator) WorkerHarnessOrder(node *protocol.NodeView, model string, 
 			return nil, nil, opencodeErr
 		case firstErr != nil:
 			return nil, nil, firstErr
+		}
+		if len(checked) > 0 {
+			sort.Strings(checked)
+			return nil, nil, reject("no harness on %s lists %q (checked: %s)", node.Hostname, model, strings.Join(checked, ", "))
 		}
 		return nil, nil, reject("no harness on %s lists %q", node.Hostname, model)
 	}
