@@ -743,8 +743,19 @@ type (
 		WantETag bool   `json:"want_etag,omitempty"`
 		// Lite leaves out fields no list screen shows. The TUI sets it.
 		Lite bool `json:"lite,omitempty"`
-		// WorkerRead requests the fields needed by the concise worker list.
-		WorkerRead bool `json:"worker_read,omitempty"`
+		// WorkerRead filters, sorts, pages and projects worker rows for
+		// agent_workers_find before sending them over the link. WorkerFull adds
+		// detail=full fields with long text capped.
+		WorkerRead        bool     `json:"worker_read,omitempty"`
+		WorkerFull        bool     `json:"worker_full,omitempty"`
+		WorkerOwner       string   `json:"worker_owner,omitempty"`
+		WorkerState       string   `json:"worker_state,omitempty"`
+		WorkerProject     string   `json:"worker_project,omitempty"`
+		WorkerMachine     string   `json:"worker_machine,omitempty"`
+		WorkerAfter       string   `json:"worker_after,omitempty"`
+		WorkerLimit       int      `json:"worker_limit,omitempty"`
+		WorkerStartingIDs []string `json:"worker_starting_ids,omitempty"`
+		WorkerFailedIDs   []string `json:"worker_failed_ids,omitempty"`
 	}
 	// QueryNodes asks for NodesInfo. IfVersion is the nodes topic version the
 	// caller already holds; an unchanged topic answers NotModified. IfETag and

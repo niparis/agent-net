@@ -1968,12 +1968,12 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if p.Lite {
 			liteAgentViews(agents)
 		}
-		if p.WorkerRead {
-			workerReadAgentViews(agents)
-		}
 		res := protocol.AgentsResult{Agents: agents}
+		if p.WorkerRead {
+			res = workerReadResult(agents, p)
+		}
 		if wantETag {
-			res.ETag = etagOf(agents)
+			res.ETag = etagOf(res.Agents)
 			if res.ETag != "" && res.ETag == ifETag {
 				return protocol.AgentsResult{NotModified: true, ETag: res.ETag}, nil
 			}

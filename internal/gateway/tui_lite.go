@@ -1,25 +1,116 @@
 package gateway
 
 import (
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// workerReadAgentViews keeps only fields used by the concise worker read.
-// Project before sending over the link, where large assessments and charters
-// would otherwise arrive before the daemon can filter and page the rows.
-func workerReadAgentViews(agents []protocol.AgentView) {
-	for i, a := range agents {
-		v := protocol.AgentView{SessionID: a.SessionID, NodeID: a.NodeID, Hostname: a.Hostname,
-			Harness: a.Harness, Model: a.Model, Online: a.Online}
-		v.Profile.Name = a.Profile.Name
-		if w := a.Worker; w != nil {
-			v.Worker = &protocol.WorkerInfo{Owner: w.Owner, Project: w.Project, StartedAt: w.StartedAt,
-				Task: w.Task, Title: w.Title, DifficultyAsked: w.DifficultyAsked, DifficultyUsed: w.DifficultyUsed}
+// workerReadResult filters, sorts, pages and projects worker rows for
+// agent_workers_find before sending them over the link. WorkerFull adds the
+// detail=full fields with long assessment text capped, and minimal name stubs
+// are appended for the callers referenced by the returned rows.
+func workerReadResult(agents []protocol.AgentView, p protocol.QueryAgents) protocol.AgentsResult {
+	names := make(map[string]string, len(agents))
+	startingWant, failedWant := stringSet(p.WorkerStartingIDs), stringSet(p.WorkerFailedIDs)
+	var startingMatched, failedMatched []string
+	matched := make([]protocol.AgentView, 0)
+	for _, a := range agents {
+		if a.Profile.Name != "" {
+			names[a.SessionID] = a.Profile.Name
 		}
-		agents[i] = v
+		w := a.Worker
+		if w == nil {
+			continue
+		}
+		if startingWant[a.SessionID] {
+			startingMatched = append(startingMatched, a.SessionID)
+		}
+		if p.WorkerOwner != "" && w.Owner != p.WorkerOwner ||
+			p.WorkerState == "running" && !a.Online || p.WorkerState == "ended" && a.Online ||
+			p.WorkerProject != "" && !strings.EqualFold(w.Project, p.WorkerProject) {
+			continue
+		}
+		machine := a.Hostname
+		if machine == "" {
+			machine = a.NodeID
+		}
+		if p.WorkerMachine != "" && !strings.EqualFold(machine, p.WorkerMachine) && a.NodeID != p.WorkerMachine {
+			continue
+		}
+		if !a.Online && failedWant[a.SessionID] {
+			failedMatched = append(failedMatched, a.SessionID)
+		}
+		matched = append(matched, a)
 	}
+	total := len(matched)
+	sort.SliceStable(matched, func(i, j int) bool {
+		return protocol.WorkerSortKey(matched[i].Worker.StartedAt, matched[i].SessionID) >
+			protocol.WorkerSortKey(matched[j].Worker.StartedAt, matched[j].SessionID)
+	})
+	if p.WorkerAfter != "" {
+		start := 0
+		for start < len(matched) && protocol.WorkerSortKey(matched[start].Worker.StartedAt, matched[start].SessionID) >= p.WorkerAfter {
+			start++
+		}
+		matched = matched[start:]
+	}
+	if p.WorkerLimit > 0 && len(matched) > p.WorkerLimit+1 {
+		matched = matched[:p.WorkerLimit+1]
+	}
+	out := make([]protocol.AgentView, 0, len(matched))
+	present := make(map[string]bool, len(matched))
+	for _, a := range matched {
+		w := a.Worker
+		task, _ := protocol.CapWorkerText(w.Task, protocol.WorkerReadTaskMax)
+		title, _ := protocol.CapWorkerText(w.Title, protocol.WorkerReadTitleMax)
+		v := protocol.AgentView{
+			SessionID: a.SessionID, NodeID: a.NodeID, Hostname: a.Hostname,
+			Harness: a.Harness, Model: a.Model, Online: a.Online,
+			Worker: &protocol.WorkerInfo{Owner: w.Owner, Project: w.Project, StartedAt: w.StartedAt,
+				Task: task, Title: title, DifficultyAsked: w.DifficultyAsked, DifficultyUsed: w.DifficultyUsed},
+		}
+		v.Profile.Name = a.Profile.Name
+		if p.WorkerFull {
+			assessment, _ := protocol.CapWorkerAssessment(w.Assessment)
+			if assessment != nil && assessment == w.Assessment {
+				cp := *assessment
+				assessment = &cp
+			}
+			v.Worker.Cause, v.Worker.NotFamily, v.Worker.Assessment = w.Cause, slices.Clone(w.NotFamily), assessment
+		}
+		out = append(out, v)
+		present[a.SessionID] = true
+	}
+	for _, a := range out {
+		owner := a.Worker.Owner
+		if owner == "" || present[owner] {
+			continue
+		}
+		if name := names[owner]; name != "" {
+			stub := protocol.AgentView{SessionID: owner}
+			stub.Profile.Name = name
+			out = append(out, stub)
+		}
+		present[owner] = true
+	}
+	return protocol.AgentsResult{
+		Agents: out, WorkerPaged: p.WorkerLimit > 0, WorkerTotal: total,
+		WorkerStartingMatched: startingMatched, WorkerFailedMatched: failedMatched,
+	}
+}
+
+func stringSet(ids []string) map[string]bool {
+	if len(ids) == 0 {
+		return nil
+	}
+	s := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		s[id] = true
+	}
+	return s
 }
 
 // liteAgentViews removes what no TUI list screen shows. The owner's TUI asks

@@ -1,6 +1,89 @@
 package protocol
 
-import "fmt"
+import (
+	"fmt"
+	"sort"
+	"unicode/utf8"
+)
+
+// Caps for text fields returned by detail=full of agent_workers_find.
+const (
+	WorkerReadTaskMax       = 512
+	WorkerReadTitleMax      = 256
+	WorkerReadPickerNoteMax = 2048
+	WorkerReadReasonMax     = 512
+	WorkerReadReasonLimit   = 16
+	WorkerReadErrorMax      = 512
+)
+
+// WorkerSortKey is the descending order key used by agent_workers_find and
+// gateway-side worker paging.
+func WorkerSortKey(startedAt int64, sessionID string) string {
+	return fmt.Sprintf("%020d|%s", startedAt, sessionID)
+}
+
+// CapWorkerText keeps a UTF-8-safe prefix of s up to max bytes and appends a
+// truncation marker with the original byte length when s is longer.
+func CapWorkerText(s string, max int) (string, bool) {
+	if len(s) <= max {
+		return s, false
+	}
+	end := max
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return fmt.Sprintf("%s... (truncated, %d bytes)", s[:end], len(s)), true
+}
+
+// CapWorkerAssessment returns a copy of a with PickRows and PickQuota dropped
+// and long text fields capped. When nothing needs changing, it returns a and
+// false.
+func CapWorkerAssessment(a *WorkerAssessment) (*WorkerAssessment, bool) {
+	if a == nil {
+		return nil, false
+	}
+	changed := len(a.PickRows) > 0 || a.PickQuota != nil
+	note, cut := CapWorkerText(a.PickerNote, WorkerReadPickerNoteMax)
+	changed = changed || cut
+	errText, cut := CapWorkerText(a.Error, WorkerReadErrorMax)
+	changed = changed || cut
+	var reasons map[string]string
+	if len(a.Reasons) > WorkerReadReasonLimit {
+		changed = true
+	} else {
+		for _, v := range a.Reasons {
+			if len(v) > WorkerReadReasonMax {
+				changed = true
+				break
+			}
+		}
+	}
+	if !changed {
+		return a, false
+	}
+	cp := *a
+	cp.PickerNote = note
+	cp.Error = errText
+	cp.PickRows = nil
+	cp.PickQuota = nil
+	if len(a.Reasons) > 0 {
+		keys := make([]string, 0, len(a.Reasons))
+		for k := range a.Reasons {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		if len(keys) > WorkerReadReasonLimit {
+			keys = keys[:WorkerReadReasonLimit]
+		}
+		reasons = make(map[string]string, len(keys))
+		for _, k := range keys {
+			v, _ := CapWorkerText(a.Reasons[k], WorkerReadReasonMax)
+			reasons[k] = v
+		}
+		cp.Reasons = reasons
+	}
+	return &cp, true
+}
 
 // WorkerAssessment is one judge result for a worker run. RunID identifies the
 // start so a retried gateway write cannot create a second row.
