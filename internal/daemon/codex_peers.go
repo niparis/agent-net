@@ -670,7 +670,10 @@ func (a *codexAdapter) Deliver(ctx context.Context, target protocol.SessionInfo,
 // the footer must say plainly that it is not.
 func codexFrame(m protocol.Message) string {
 	if m.From == "agent-net" && m.FromHarness == "agent-net" && m.Type == protocol.TypeNotification {
-		return m.Body
+		if hasAgentNetMarker(m.Body) {
+			return m.Body
+		}
+		return "[agent-net] " + m.Body
 	}
 
 	who := m.FromName

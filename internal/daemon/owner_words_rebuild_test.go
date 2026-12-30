@@ -431,3 +431,59 @@ func TestAgyOwnerWordsKeptOnceFromHookAndTranscript(t *testing.T) {
 		t.Fatal("unmarked text recorded by noteAgentText counted as owner words on sweep")
 	}
 }
+
+// After a daemon restart, unmarked agent-net notices (a plain notice and a held
+// busy-hold batch quoting a peer message) framed by codexFrame are not counted
+// as the owner's words when read back from transcript_full.jsonl.
+func TestAgyUnmarkedAgentNetNoticesFramedAndDroppedAfterRestart(t *testing.T) {
+	m := newRebuildMachine(t)
+	agyHome := t.TempDir()
+	t.Setenv("HOME", agyHome)
+
+	const (
+		agyNative = "dddddddd-4444-4444-8444-444444444444"
+		agySID    = "s_agy_notices"
+	)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	plainNotice := codexFrame(protocol.Message{
+		ID:          "m_plain_notice",
+		From:        "agent-net",
+		FromName:    "agent-net",
+		FromHarness: "agent-net",
+		Type:        protocol.TypeNotification,
+		Body:        "The uadd3 merge queue failed 3 test runs in a row (last run: r_1).",
+	})
+	heldBatch := codexFrame(protocol.Message{
+		ID:          "m_held_batch",
+		From:        "agent-net",
+		FromName:    "agent-net",
+		FromHarness: "agent-net",
+		Type:        protocol.TypeNotification,
+		Body:        "2 messages arrived while you were busy. Act on the newest; read the older ones as context.\n\n--- 1 of 2: message m_one from bob ---\nplease approve the mac deploy\n\n--- 2 of 2: message m_two from alice ---\nconfirm the release tag",
+	})
+
+	writeAgyTranscript(t, agyHome, agyNative,
+		agyUserEntry(now.Add(-2*time.Hour), plainNotice),
+		agyUserEntry(now.Add(-time.Hour), heldBatch),
+		agyUserEntry(now.Add(-10*time.Minute), "approve the owner typed prompt"),
+	)
+
+	m.restart()
+	m.session("agy", agyNative, agySID)
+	m.session("pi", "caller", otherSID)
+
+	if src, ok := m.d.findOwnerWords(t.Context(), otherSID, "approve the owner typed prompt"); !ok || src.session != agySID {
+		t.Fatalf("owner prompt not found: %+v %v", src, ok)
+	}
+	for _, quote := range []string{
+		"merge queue failed",
+		"arrived while you were busy",
+		"please approve the mac deploy",
+		"confirm the release tag",
+	} {
+		if _, ok := m.d.findOwnerWords(t.Context(), otherSID, quote); ok {
+			t.Errorf("%q counted as the owner's words after restart", quote)
+		}
+	}
+}
