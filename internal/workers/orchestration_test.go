@@ -239,12 +239,18 @@ func TestRepickContinueRules(t *testing.T) {
 	t.Parallel()
 	o := openOrchestration(t)
 	o.profiles(t, "gpt-6.1-terra", "gpt-6.1-sol")
+	for _, model := range []string{"gpt-6.1-terra", "gpt-6.1-sol"} {
+		score := 55.0
+		if _, err := o.s.SetModelScore(model, "high", &score, "owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	kept, err := o.c.repickContinue(listedBox(), nil, "codex", "gpt-6.1-terra:high", "", false)
 	if err != nil || kept.moved || kept.note != "" {
 		t.Fatalf("a qualifying model: %+v, %v", kept, err)
 	}
 	zero := 0.0
-	if _, err := o.s.SetModelScore("gpt-6.1-terra", "", &zero, "owner"); err != nil {
+	if _, err := o.s.SetModelScore("gpt-6.1-terra", "high", &zero, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	moved, err := o.c.repickContinue(listedBox(), nil, "codex", "gpt-6.1-terra:high", "", false)
@@ -259,6 +265,12 @@ func TestStartHeadroomRetryAndContinueJudge(t *testing.T) {
 	t.Parallel()
 	o := openOrchestration(t)
 	o.profiles(t, "gpt-6.1-terra", "gpt-6.1-sol")
+	for _, model := range []string{"gpt-6.1-terra", "gpt-6.1-sol"} {
+		score := 55.0
+		if _, err := o.s.SetModelScore(model, "high", &score, "owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	yes := true
 	byID := func(id string) *protocol.NodeView {

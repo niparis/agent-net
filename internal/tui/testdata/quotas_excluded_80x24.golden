@@ -14,10 +14,10 @@
 │ claude-opus-5-5:high     claude   ·      ·      ·      ·      ▸              │
 │ claude-opus-5.5:high     opencode ·      ·      ·      ·      ▸              │
 │   (not a worker provider)                                                    │
-│ gpt-6.1-sol:medium       codex    ▸      ▸      ·      ·      ·              │
 │ gpt-6.1-terra:high       codex    ·      ·      ▸      ▸      ·              │
 │ gpt-6.1-terra            pi       ·      ·      ·      ·      ·              │
 │   not on research                                                            │
+│ gpt-6.1-sol:medium       codex    ▸      ▸      ·      ·      ·              │
 │ T sol · S sol · N terra · H terra · V opus                                   │
 │ more below · up/down to scroll                                               │
 ╰──────────────────────────────────────────────────────────────────────────────╯

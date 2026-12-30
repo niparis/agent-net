@@ -391,10 +391,12 @@ func TestLayoutGoldens(t *testing.T) {
 func TestQuotaModelsSection(t *testing.T) {
 	m := newModel(120, 34)
 	m.tab = quotasTab
-	m.snap.Nodes[0].Harnesses = []protocol.HarnessInfo{{Name: "codex", Models: []string{"gpt-6.1-terra", "unknown-model"}}}
-	m.snap.WorkerProfiles = []protocol.WorkerProfile{{Name: "terra", Harness: "codex", Model: "gpt-6.1-terra", Effort: "high"}, {Name: "unscored", Harness: "codex", Model: "unknown-model"}}
+	model := "test-score-model"
+	m.snap.Nodes[0].Harnesses = []protocol.HarnessInfo{{Name: "codex", Models: []string{model, "unknown-model"}}}
+	m.snap.WorkerProfiles = []protocol.WorkerProfile{{Name: "scored", Harness: "codex", Model: model, Effort: "high"}, {Name: "unscored", Harness: "codex", Model: "unknown-model"}}
+	m.snap.Scores = []protocol.ModelScore{{Match: model, Effort: "high", Score: 42.3, Source: "artificialanalysis"}}
 	v := ansi.Strip(m.testView())
-	for _, want := range []string{"Workers · 2 registered", "gpt-6.1-terra:high", "42.3/high", "USED", "scores: Artificial Analysis", "unknown-model"} {
+	for _, want := range []string{"Workers · 2 registered", "test-score-model:high", "42.3/high", "USED", "scores: Artificial Analysis", "unknown-model"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q in:\n%s", want, v)
 		}
