@@ -254,22 +254,48 @@ func TestCursorRunThatFailsForAnotherReasonDoesNotMove(t *testing.T) {
 	}
 }
 
-// stdout and stderr have a buffer each. A stderr line that lands in the middle
-// of a stdout line must not split it, so the refusal on stdout is still read.
-func TestCursorStderrDoesNotSplitAStdoutLine(t *testing.T) {
-	c := &cursorConn{}
-	errw := &cursorStderr{c: c}
-	mustWrite := func(write func([]byte) (int, error), s string) {
-		t.Helper()
-		if _, err := write([]byte(s)); err != nil {
-			t.Fatal(err)
-		}
+// appendCursorTestFile appends text to path (creating it if needed).
+func appendCursorTestFile(t *testing.T, path, text string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
 	}
-	mustWrite(c.Write, "ActionRequiredError: Muse Ember 1.1 is not included in your weekly ")
-	mustWrite(errw.Write, "warning: a newer cursor-agent is available\n")
-	mustWrite(c.Write, "usage Buy credits or switch to a Grok model to continue.\n")
-	errw.flush()
-	c.flush()
+	if _, err := f.WriteString(text); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// stdout and stderr have a file tail each. A stderr line that arrives in the
+// middle of a stdout line must not split it, so the refusal on stdout is still
+// read.
+func TestCursorStderrDoesNotSplitAStdoutLine(t *testing.T) {
+	dir := t.TempDir()
+	outPath := filepath.Join(dir, "cursor-events.jsonl")
+	errPath := filepath.Join(dir, "cursor-stderr.log")
+	c := &cursorConn{}
+	outTail := openCursorFileTail(outPath, 0, cursorStdoutLineMax, func(line []byte, offset int64) {
+		c.eventAt(line, offset)
+	})
+	defer outTail.close()
+	errTail := openCursorFileTail(errPath, 0, cursorStderrLineMax, func(line []byte, offset int64) {
+		c.plainLineAt(line, true, offset)
+	})
+	defer errTail.close()
+
+	appendCursorTestFile(t, outPath, "ActionRequiredError: Muse Ember 1.1 is not included in your weekly ")
+	outTail.drain()
+	appendCursorTestFile(t, errPath, "warning: a newer cursor-agent is available\n")
+	errTail.drain()
+	appendCursorTestFile(t, outPath, "usage Buy credits or switch to a Grok model to continue.\n")
+	outTail.drain()
+	errTail.drain()
+	errTail.flush()
+	outTail.flush()
 	if !c.refused {
 		t.Fatalf("the stdout refusal was split by a stderr line; failure = %q", c.failure)
 	}
@@ -281,21 +307,24 @@ func TestCursorStderrDoesNotSplitAStdoutLine(t *testing.T) {
 // A refusal on stderr counts when its line ends, and flush reads a last line
 // that has no newline. A stderr line that is no refusal is no failure.
 func TestCursorStderrRefusalIsReadAtItsEnd(t *testing.T) {
+	errPath := filepath.Join(t.TempDir(), "cursor-stderr.log")
 	c := &cursorConn{}
-	errw := &cursorStderr{c: c}
-	if _, err := errw.Write([]byte("warning: a newer cursor-agent is available\n")); err != nil {
-		t.Fatal(err)
-	}
+	errTail := openCursorFileTail(errPath, 0, cursorStderrLineMax, func(line []byte, offset int64) {
+		c.plainLineAt(line, true, offset)
+	})
+	defer errTail.close()
+
+	appendCursorTestFile(t, errPath, "warning: a newer cursor-agent is available\n")
+	errTail.drain()
 	if c.refused || c.failure != "" {
 		t.Fatalf("a warning on stderr marked the run: refused=%v failure=%q", c.refused, c.failure)
 	}
-	if _, err := errw.Write([]byte(cursorRefusalLine)); err != nil {
-		t.Fatal(err)
-	}
+	appendCursorTestFile(t, errPath, cursorRefusalLine)
+	errTail.drain()
 	if c.refused {
 		t.Fatal("a refusal line without its newline must wait for the newline or the flush")
 	}
-	errw.flush()
+	errTail.flush()
 	if !c.refused || !strings.Contains(c.failure, "not included in your weekly usage") {
 		t.Errorf("the flushed refusal: refused=%v failure=%q", c.refused, c.failure)
 	}
@@ -304,11 +333,16 @@ func TestCursorStderrRefusalIsReadAtItsEnd(t *testing.T) {
 // A turn that has its result is not refused. A helper that outlives the result
 // can still print to stderr, and a line there is no refusal of the model.
 func TestCursorLineAfterTheResultIsNoRefusal(t *testing.T) {
+	errPath := filepath.Join(t.TempDir(), "cursor-stderr.log")
 	c := &cursorConn{completed: true}
-	errw := &cursorStderr{c: c}
-	if _, err := errw.Write([]byte(cursorRefusalLine + "\n")); err != nil {
-		t.Fatal(err)
-	}
+	errTail := openCursorFileTail(errPath, 0, cursorStderrLineMax, func(line []byte, offset int64) {
+		c.plainLineAt(line, true, offset)
+	})
+	defer errTail.close()
+
+	appendCursorTestFile(t, errPath, cursorRefusalLine+"\n")
+	errTail.drain()
+	errTail.flush()
 	if c.refused || c.failure != "" {
 		t.Errorf("a line after the result marked the completed turn: refused=%v failure=%q", c.refused, c.failure)
 	}
@@ -317,16 +351,51 @@ func TestCursorLineAfterTheResultIsNoRefusal(t *testing.T) {
 // stderr keeps no line longer than cursorStderrLineMax, so a stream of text
 // without newlines cannot grow the buffer. Such a line is no refusal.
 func TestCursorStderrDropsAnOverlongLine(t *testing.T) {
+	errPath := filepath.Join(t.TempDir(), "cursor-stderr.log")
 	c := &cursorConn{}
-	errw := &cursorStderr{c: c}
+	errTail := openCursorFileTail(errPath, 0, cursorStderrLineMax, func(line []byte, offset int64) {
+		c.plainLineAt(line, true, offset)
+	})
+	defer errTail.close()
+
 	long := strings.Repeat("x", cursorStderrLineMax+1)
-	if _, err := errw.Write([]byte(long + " " + cursorRefusalLine + "\n")); err != nil {
-		t.Fatal(err)
-	}
+	appendCursorTestFile(t, errPath, long+" "+cursorRefusalLine+"\n")
+	errTail.drain()
 	if c.refused {
 		t.Fatal("an overlong stderr line was read as a refusal")
 	}
-	if len(errw.buf) != 0 {
-		t.Errorf("the stderr buffer keeps %d bytes after its line ended", len(errw.buf))
+	if len(errTail.partial) != 0 {
+		t.Errorf("the stderr tail keeps %d bytes after its line ended", len(errTail.partial))
+	}
+	if errTail.drop {
+		t.Error("the stderr tail stayed in drop mode after its line ended")
+	}
+}
+
+// A tail opened at a saved offset reads only the lines written after it.
+func TestCursorFileTailReadsFromSavedOffset(t *testing.T) {
+	errPath := filepath.Join(t.TempDir(), "cursor-stderr.log")
+	first := cursorRefusalLine + "\n"
+	second := "warning: after restart\n"
+	appendCursorTestFile(t, errPath, first+second)
+
+	c := &cursorConn{}
+	var seen []string
+	errTail := openCursorFileTail(errPath, int64(len(first)), cursorStderrLineMax, func(line []byte, offset int64) {
+		seen = append(seen, string(line))
+		c.plainLineAt(line, true, offset)
+	})
+	defer errTail.close()
+
+	errTail.drain()
+	errTail.flush()
+	if len(seen) != 1 || seen[0] != "warning: after restart" {
+		t.Fatalf("seen = %q, want only [\"warning: after restart\"]", seen)
+	}
+	if c.refused || c.failure != "" {
+		t.Errorf("line before saved offset was read: refused=%v failure=%q", c.refused, c.failure)
+	}
+	if c.stderrOffset != int64(len(first)+len(second)) {
+		t.Errorf("stderrOffset = %d, want %d", c.stderrOffset, len(first)+len(second))
 	}
 }
