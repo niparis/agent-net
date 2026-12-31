@@ -3,6 +3,8 @@ package daemon
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -56,6 +58,13 @@ func TestClaudeWorkerLaunchRestrictsWritesToItsWorktree(t *testing.T) {
 	}
 	if perms["blockWritesOutsideWorkingDirectories"] != true {
 		t.Errorf("file-tool writes outside the working directory are not refused: %v", perms)
+	}
+	// Only the worker's temp folder is added to working directories so file
+	// tools can write there without opening the cache, git folder or repo.
+	addDirs := stringList(t, perms["additionalDirectories"], "permissions.additionalDirectories")
+	wantTmp := c.d.namedWorkerTmp()
+	if len(addDirs) != 1 || addDirs[0] != wantTmp {
+		t.Errorf("permissions.additionalDirectories = %v, want [%s]", addDirs, wantTmp)
 	}
 	if allow := stringList(t, perms["allow"], "permissions.allow"); !hasString(allow, "WebFetch(domain:*)") {
 		t.Errorf("a sandboxed worker's Bash has no host allowed, so its network calls would wait for an answer: %v", allow)
@@ -125,10 +134,11 @@ func TestClaudeWorkerSandboxFollowsTheWriteFence(t *testing.T) {
 }
 
 // A Claude worker may run the git commands it needs in its own worktree
-// (commit, stage, look at history, switch to a new branch, stash). Pushing,
-// merging and any force form stay out: the daemon pushes a hand-back branch,
-// and a merge or a forced move would change a branch the worker does not own.
-func TestClaudeWorkerGitCommandsAreAllowedExceptPushMergeAndForce(t *testing.T) {
+// (commit, stage, look at history, switch to a new branch, stash, merge).
+// Generic force patterns are gone so harmless -f/--force flags run. Pushing
+// stays denied, with or without force and with options before push: the daemon
+// pushes a hand-back branch.
+func TestClaudeWorkerGitCommandsAllowMergeAndDenyPush(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	c := startClaudeNode(t, g, shortSet)
 	repo := newRepo(t, "shop")
@@ -146,23 +156,107 @@ func TestClaudeWorkerGitCommandsAreAllowedExceptPushMergeAndForce(t *testing.T) 
 	for _, want := range []string{
 		"Bash(git add:*)", "Bash(git commit:*)", "Bash(git status:*)", "Bash(git diff:*)",
 		"Bash(git log:*)", "Bash(git switch:*)", "Bash(git checkout -b:*)", "Bash(git rev-parse:*)",
-		"Bash(git show:*)", "Bash(git stash:*)",
+		"Bash(git show:*)", "Bash(git stash:*)", "Bash(git merge:*)",
 	} {
 		if !hasString(allow, want) {
 			t.Errorf("a Claude worker cannot run %q without a prompt nobody answers: %v", want, allow)
 		}
 	}
 	deny := stringList(t, perms["deny"], "permissions.deny")
-	for _, want := range []string{
-		"Bash(git push:*)", "Bash(git merge:*)", "Bash(git * --force*)", "Bash(git * -f *)", "Bash(git * -f)",
-	} {
+	for _, removed := range []string{"Bash(git merge:*)", "Bash(git * --force*)", "Bash(git * -f *)", "Bash(git * -f)"} {
+		if hasString(deny, removed) {
+			t.Errorf("a Claude worker is still denied %q: %v", removed, deny)
+		}
+	}
+	for _, want := range []string{"Bash(git push:*)", "Bash(git -* push *)", "Bash(git -* push)"} {
 		if !hasString(deny, want) {
 			t.Errorf("a Claude worker may run %q: %v", want, deny)
 		}
 	}
-	for _, bad := range []string{"Bash(git push:*)", "Bash(git merge:*)"} {
-		if hasString(allow, bad) {
-			t.Errorf("a Claude worker is allowed %q: %v", bad, allow)
+	if hasString(allow, "Bash(git push:*)") {
+		t.Errorf("a Claude worker is allowed %q: %v", "Bash(git push:*)", allow)
+	}
+
+	// Check concrete commands against Claude Code's documented Bash wildcard
+	// matching rules.
+	mustDeny := []string{
+		"git push",
+		"git push origin main",
+		"git push --force",
+		"git push -f origin main",
+		"git push --force-with-lease origin feat",
+		"git -C /tmp/repo push",
+		"git -C /tmp/repo push --force",
+		"git -C /tmp/repo push -f origin main",
+		"git -c k=v push",
+		"git -c k=v push -f",
+		"git -c push.default=current push origin main",
+		"git --git-dir=/x/.git --work-tree=/x push",
+		"git --git-dir=/x/.git push --force origin main",
+		"git --no-pager push origin main",
+		"git -C /tmp/repo -c k=v push --force",
+	}
+	for _, cmd := range mustDeny {
+		if !anyBashRuleMatches(deny, cmd) {
+			t.Errorf("deny rules %v do not block %q", deny, cmd)
 		}
 	}
+	mustNotDeny := []string{
+		"git merge --no-edit origin/main",
+		"git -C /tmp/repo merge --no-edit origin/main",
+		"git rm -q -f file.txt",
+		"git checkout -- a && rm -f b",
+		`git commit -m "fix push retry bug"`,
+		"git grep push",
+	}
+	for _, cmd := range mustNotDeny {
+		if anyBashRuleMatches(deny, cmd) {
+			t.Errorf("deny rules %v wrongly block %q", deny, cmd)
+		}
+	}
+	if !anyBashRuleMatches(allow, "git merge --no-edit origin/main") {
+		t.Errorf("allow rules %v do not allow git merge", allow)
+	}
+}
+
+// claudeBashRuleMatches implements Claude Code's documented Bash(...) wildcard
+// semantics: `:*` at the end equals ` *`; a trailing ` *` also matches the bare
+// command only when it is the rule's only wildcard.
+func claudeBashRuleMatches(rule, cmd string) bool {
+	if !strings.HasPrefix(rule, "Bash(") || !strings.HasSuffix(rule, ")") {
+		return false
+	}
+	pat := rule[len("Bash(") : len(rule)-1]
+	if strings.HasSuffix(pat, ":*") {
+		pat = pat[:len(pat)-2] + " *"
+	}
+	var b strings.Builder
+	b.WriteByte('^')
+	if strings.Count(pat, "*") == 1 && strings.HasSuffix(pat, " *") {
+		b.WriteString(regexp.QuoteMeta(pat[:len(pat)-2]))
+		b.WriteString("(?: .*)?")
+	} else {
+		parts := strings.Split(pat, "*")
+		for i, p := range parts {
+			if i > 0 {
+				b.WriteString(".*")
+			}
+			b.WriteString(regexp.QuoteMeta(p))
+		}
+	}
+	b.WriteByte('$')
+	re := regexp.MustCompile(b.String())
+	return re.MatchString(cmd)
+}
+
+func anyBashRuleMatches(rules []string, cmd string) bool {
+	for _, part := range strings.Split(cmd, "&&") {
+		sub := strings.TrimSpace(part)
+		for _, rule := range rules {
+			if claudeBashRuleMatches(rule, sub) {
+				return true
+			}
+		}
+	}
+	return false
 }

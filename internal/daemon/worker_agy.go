@@ -18,7 +18,8 @@ import (
 
 // Antigravity workers use one stream-json process per conversation (0049 D2).
 // -p= must be empty and LAST: otherwise agy consumes the next flag as a prompt.
-// accept-edits permits workspace edits and command(*) permits shell tools.
+// accept-edits permits workspace edits, command(*) permits shell tools and
+// read_file(*) permits reading any file (matching Codex, OpenCode and Pi).
 // Nothing is saved to the user's settings. Auto mode is not available on every
 // account.
 //
@@ -34,10 +35,11 @@ import (
 type agyLauncher struct{}
 
 // agyAgentNetMCPAllow is the allow rule for agent-net's own MCP tools. Workers
-// also allow shell commands; owner sessions only get this rule.
+// also allow shell commands and reads of any file; owner sessions only get this
+// rule.
 const agyAgentNetMCPAllow = "mcp(agent-net_agent-net/*)"
 
-const agyWorkerPermissions = `"permissions":{"allow":["command(*)","` + agyAgentNetMCPAllow + `"]}`
+const agyWorkerPermissions = `"permissions":{"allow":["command(*)","read_file(*)","` + agyAgentNetMCPAllow + `"]}`
 
 const agyWorkerSettings = `{` + agyWorkerPermissions + `}`
 

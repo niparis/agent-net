@@ -653,7 +653,7 @@ func TestAgyWorkerArgs(t *testing.T) {
 	dirs := []string{"/repo/.git/objects", "/gocache"}
 	wrapped := agyWorkerArgs(model, true, dirs, "conv-1")
 	want := []string{"--input-format", "stream-json", "--output-format", "stream-json", "--model", "gemini-3.8-flash-low",
-		"--mode", "accept-edits", "--settings", `{"enableTerminalSandbox":false,"toolPermission":"request-review","permissions":{"allow":["command(*)","mcp(agent-net_agent-net/*)"]}}`,
+		"--mode", "accept-edits", "--settings", `{"enableTerminalSandbox":false,"toolPermission":"request-review","permissions":{"allow":["command(*)","read_file(*)","mcp(agent-net_agent-net/*)"]}}`,
 		"--add-dir", "/repo/.git/objects", "--add-dir", "/gocache", "--conversation", "conv-1", "-p="}
 	if !slices.Equal(wrapped, want) {
 		t.Fatalf("wrapped:\n got %q\nwant %q", wrapped, want)
@@ -663,6 +663,38 @@ func TestAgyWorkerArgs(t *testing.T) {
 		t.Fatalf("without the wrapper: %q", own)
 	}
 	noFlagThatSkipsPermissions(t, wrapped)
+}
+
+// Antigravity workers may read any file (matching Codex, OpenCode and Pi),
+// both inside the OS wrapper and with the wrapper turned off, without lifting
+// their write limits.
+func TestAgyWorkerSettingsAllowReadAllWithoutWideningWrites(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, raw string
+	}{
+		{"wrapped", agyWrappedSettings},
+		{"unwrapped", agyWorkerSettings},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var parsed struct {
+				Permissions struct {
+					Allow []string `json:"allow"`
+				} `json:"permissions"`
+			}
+			if err := json.Unmarshal([]byte(tc.raw), &parsed); err != nil {
+				t.Fatalf("invalid settings JSON %s: %v", tc.raw, err)
+			}
+			if !slices.Contains(parsed.Permissions.Allow, "read_file(*)") {
+				t.Errorf("%s permissions.allow lacks read_file(*): %v", tc.name, parsed.Permissions.Allow)
+			}
+			for _, rule := range parsed.Permissions.Allow {
+				if strings.HasPrefix(rule, "write_file(") {
+					t.Errorf("%s permissions.allow widens writes with %q: %v", tc.name, rule, parsed.Permissions.Allow)
+				}
+			}
+		})
+	}
 }
 
 // agy applies --settings key by key over the user's settings.json (measured
