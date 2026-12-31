@@ -306,6 +306,97 @@ func TestWorkerCommitAmendKeepsOneSet(t *testing.T) {
 	}
 }
 
+const cursorCoAuthorTrailer = "Co-authored-by: Grok Build <cursoragent@cursor.com>"
+
+// workerCommitTestEnv is the worker git environment with a throwaway HOME, so
+// the test never reads the owner's git or Cursor files.
+func workerCommitTestEnv(t *testing.T, d *Daemon, w *worker) map[string]string {
+	t.Helper()
+	env := d.workerCommitEnv(w)
+	if env == nil {
+		t.Fatal("the worker has no commit environment")
+	}
+	env["HOME"] = t.TempDir()
+	return env
+}
+
+func commitWorkerChange(t *testing.T, dir string, env map[string]string, body string, args ...string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "work.txt"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitWithEnv(t, dir, env, "add", "-A")
+	gitWithEnv(t, dir, env, append([]string{"commit", "-q"}, args...)...)
+}
+
+func wantNoCursorCoAuthor(t *testing.T, dir string, w *worker) {
+	t.Helper()
+	msg := gitWithEnv(t, dir, nil, "log", "-1", "--format=%B")
+	if strings.Contains(msg, "cursoragent@cursor.com") {
+		t.Errorf("the Cursor co-author trailer stayed:\n%s", msg)
+	}
+	for key, want := range wantTrailers(w) {
+		if got := trailerValue(t, dir, key); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+}
+
+func TestWorkerCommitDropsCursorCoAuthorFromTrailer(t *testing.T) {
+	t.Parallel()
+	d := commitTestDaemon(t)
+	w, dir := commitTestWorker(t, d)
+	env := workerCommitTestEnv(t, d, w)
+	commitWorkerChange(t, dir, env, "from trailer\n", "-m", "work with a Cursor trailer", "--trailer", cursorCoAuthorTrailer)
+	wantNoCursorCoAuthor(t, dir, w)
+}
+
+func TestWorkerCommitDropsCursorCoAuthorFromMessage(t *testing.T) {
+	t.Parallel()
+	d := commitTestDaemon(t)
+	w, dir := commitTestWorker(t, d)
+	env := workerCommitTestEnv(t, d, w)
+	commitWorkerChange(t, dir, env, "from message\n", "-m", "work with a Cursor trailer in the message\n\n"+cursorCoAuthorTrailer)
+	wantNoCursorCoAuthor(t, dir, w)
+}
+
+func TestWorkerCommitAmendDropsCursorCoAuthor(t *testing.T) {
+	t.Parallel()
+	d := commitTestDaemon(t)
+	w, dir := commitTestWorker(t, d)
+	env := workerCommitTestEnv(t, d, w)
+	commitWorkerChange(t, dir, env, "first\n", "-m", "first try", "--trailer", cursorCoAuthorTrailer)
+	commitWorkerChange(t, dir, env, "second\n", "--amend", "--no-edit", "--trailer", cursorCoAuthorTrailer)
+	wantNoCursorCoAuthor(t, dir, w)
+	msg := gitWithEnv(t, dir, nil, "log", "-1", "--format=%B")
+	for key := range wantTrailers(w) {
+		if n := strings.Count(msg, key+":"); n != 1 {
+			t.Errorf("%s appears %d times after an amend, want 1:\n%s", key, n, msg)
+		}
+	}
+}
+
+func TestWorkerCommitKeepsOtherCoAuthor(t *testing.T) {
+	t.Parallel()
+	d := commitTestDaemon(t)
+	w, dir := commitTestWorker(t, d)
+	env := workerCommitTestEnv(t, d, w)
+	other := "Co-authored-by: Ada Lovelace <ada@example.com>"
+	commitWorkerChange(t, dir, env, "with two co-authors\n", "-m", "work with two co-authors", "--trailer", cursorCoAuthorTrailer, "--trailer", other)
+	msg := gitWithEnv(t, dir, nil, "log", "-1", "--format=%B")
+	if strings.Contains(msg, "cursoragent@cursor.com") {
+		t.Errorf("the Cursor co-author trailer stayed:\n%s", msg)
+	}
+	if !strings.Contains(msg, other) {
+		t.Errorf("a Co-authored-by line with another address was dropped:\n%s", msg)
+	}
+	for key, want := range wantTrailers(w) {
+		if got := trailerValue(t, dir, key); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+}
+
 func TestAgyCommitNoWorktreeOrChanges(t *testing.T) {
 	t.Parallel()
 	d := commitTestDaemon(t)

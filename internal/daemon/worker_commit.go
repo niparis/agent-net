@@ -29,14 +29,30 @@ const (
 	envTrailerSession    = "AGENT_NET_TRAILER_SESSION_FILE"
 )
 
-// workerCommitHook adds the worker identity trailers to a commit message, then
-// runs the project's own prepare-commit-msg hook if it has one. The values are
-// in the environment of the worker's processes, never in the script.
+// workerCommitHook drops Cursor's co-author trailer, adds the worker identity
+// trailers to a commit message, then runs the project's own prepare-commit-msg
+// hook if it has one. The values are in the environment of the worker's
+// processes, never in the script.
 const workerCommitHook = `#!/bin/sh
 # Installed by agent-net for a worker's worktree. Do not edit.
-# It adds the worker identity trailers, then runs the repository's own hook.
+# It drops Cursor's co-author trailer, adds the worker identity trailers,
+# then runs the repository's own hook.
 msg="$1"
 [ -n "$msg" ] || exit 0
+
+# Cursor's attribution setting adds this trailer. Drop only that address.
+# A Co-authored-by line with any other address stays. awk writes a new file
+# because GNU and BSD sed -i take different arguments.
+drop="$msg.agent-net"
+awk '
+{
+	key = $0
+	sub(/:.*/, "", key)
+	if (tolower(key) == "co-authored-by" && index(tolower($0), "cursoragent@cursor.com") > 0)
+		next
+	print
+}
+' "$msg" > "$drop" && mv "$drop" "$msg"
 
 add() {
 	[ -n "$2" ] || return 0
