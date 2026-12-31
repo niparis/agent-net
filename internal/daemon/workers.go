@@ -1082,8 +1082,12 @@ func (d *Daemon) spawnWorkerStreams(w *worker, bin string, args []string, env []
 			cmd.Stdout = io.MultiWriter(logf, stdout)
 		}
 	}
-	if streams.stderr != nil {
-		cmd.Stderr = io.MultiWriter(logf, streams.stderr)
+	if stderr := streams.stderr; stderr != nil {
+		if f, ok := stderr.(*os.File); ok {
+			cmd.Stderr = f // inherited file, with no daemon-owned copier pipe
+		} else {
+			cmd.Stderr = io.MultiWriter(logf, stderr)
+		}
 	}
 	if w.discardStdout {
 		cmd.Stdout = nil // /dev/null
@@ -1846,7 +1850,7 @@ func (d *Daemon) checkWorkers(ctx context.Context) {
 		d.wmu.Lock()
 		age, idle, owner := now.Sub(w.startedAt), now.Sub(w.lastActive), w.owner
 		session := w.sessionID
-		harness, native := w.harness, w.nativeID
+		harness, native, id := w.harness, w.nativeID, w.id
 		sending := w.sendsInFlight > 0
 		// A saved hand-back may wait for the gateway. Its own end follows the
 		// notice, so age and idleness must not race it.
@@ -1874,7 +1878,7 @@ func (d *Daemon) checkWorkers(ctx context.Context) {
 		// message has come for a while. This keeps a worker busy on a long
 		// task past the idle limit, and keeps a slow message from ending the
 		// worker it is meant to keep alive.
-		if grew || sending || d.sessionBusy(harness, native) {
+		if grew || sending || d.sessionBusy(harness, native) || (harness == "cursor" && d.sessionBusy(harness, id)) {
 			d.keepWorkerActive(w, now)
 			idle = 0
 		}
@@ -2150,10 +2154,11 @@ func (d *Daemon) adoptWorkers() {
 // call to a harness, git or the database.
 func (d *Daemon) adoptWorkerRow(r workerRow) {
 	tok, alive := procToken(r.PID)
-	// agy may have written its last result while the daemon was down.
+	// agy or cursor may have written its last result while the daemon was down.
 	_, agyStreamErr := os.Stat(filepath.Join(d.cfg.StateDir, "workers", r.ID, "agy-stream.json"))
 	agyRecoverable := r.Harness == "agy" && r.NativeID != "" && agyStreamErr == nil && (!alive || tok == r.StartToken)
-	if (!alive || tok != r.StartToken) && !agyRecoverable {
+	cursorRecoverable := r.Harness == "cursor" && r.DoneStatus == "" && cursorTurnRecoverable(filepath.Join(d.cfg.StateDir, "workers", r.ID)) && (!alive || tok == r.StartToken)
+	if (!alive || tok != r.StartToken) && !agyRecoverable && !cursorRecoverable {
 		if err := d.st.deleteWorkerIdleNotice(r.ID); err != nil {
 			d.Logf("worker %s: remove idle notice: %v", r.ID, err)
 		}

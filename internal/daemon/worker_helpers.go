@@ -110,11 +110,15 @@ func (d *Daemon) setWorkerStatus(w *worker, status string) {
 // session when it changed, for the caller to persist and push itself.
 func (d *Daemon) changeWorkerStatus(w *worker, status string) *localSession {
 	d.wmu.Lock()
-	harness, native := w.harness, w.nativeID
+	harness, native, id := w.harness, w.nativeID, w.id
 	d.wmu.Unlock()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	ls := d.sessions[key(harness, native)]
+	if ls == nil && harness == "cursor" && id != "" {
+		// Cursor keeps its gateway session keyed by the stable worker ID.
+		ls = d.sessions[key(harness, id)]
+	}
 	if ls == nil || ls.info.Status == status {
 		return nil
 	}
