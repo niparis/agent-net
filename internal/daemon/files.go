@@ -582,13 +582,25 @@ func scanForSecrets(path, name string) error {
 }
 
 // cleanFileFolders is the housekeeping of files between machines: received
-// files go after FileRetention, send snapshots left by a crash after a day,
-// and same-machine or staged Taildrop files nobody collected after
-// FileRetention. logf may be nil.
+// files go after FileRetention (or workers.keep_days via cleanFileFoldersWith),
+// send snapshots left by a crash after a day, and same-machine or staged
+// Taildrop files nobody collected after the same retention. logf may be nil.
 func cleanFileFolders(state string, now time.Time, logf func(string, ...any), retention ...time.Duration) {
-	ageLimit := 30 * 24 * time.Hour
+	proofRetention := 30 * 24 * time.Hour
 	if len(retention) > 0 && retention[0] > 0 {
-		ageLimit = retention[0]
+		proofRetention = retention[0]
+	}
+	cleanFileFoldersWith(state, now, logf, proofRetention, protocol.FileRetention)
+}
+
+// cleanFileFoldersWith cleans received inbox folders, handoff folders and
+// stale send snapshots. When fileRetention <= 0 (workers.keep_days is 0),
+// inbox, local handoff and Taildrop staging folders are kept for ever; crash
+// snapshots in files/outgoing still expire after a day. Visual proofs keep
+// proofRetention while fileRetention > 0.
+func cleanFileFoldersWith(state string, now time.Time, logf func(string, ...any), proofRetention, fileRetention time.Duration) {
+	if proofRetention <= 0 {
+		proofRetention = 30 * 24 * time.Hour
 	}
 	removeOld := func(path string, age time.Duration) bool {
 		info, err := os.Lstat(path)
@@ -603,40 +615,44 @@ func cleanFileFolders(state string, now time.Time, logf func(string, ...any), re
 		}
 		return true
 	}
-	inbox := filepath.Join(state, fileInboxFolder)
-	sessions, _ := os.ReadDir(inbox)
 	removed := 0
-	for _, s := range sessions {
-		sdir := filepath.Join(inbox, s.Name())
-		messages, err := os.ReadDir(sdir)
-		if err != nil {
-			continue
-		}
-		for _, m := range messages {
-			msgdir := filepath.Join(sdir, m.Name())
-			retention := protocol.FileRetention
-			if _, err := os.Stat(filepath.Join(msgdir, ".visual-proof")); err == nil {
-				retention = ageLimit
+	if fileRetention > 0 {
+		inbox := filepath.Join(state, fileInboxFolder)
+		sessions, _ := os.ReadDir(inbox)
+		for _, s := range sessions {
+			sdir := filepath.Join(inbox, s.Name())
+			messages, err := os.ReadDir(sdir)
+			if err != nil {
+				continue
 			}
-			if removeOld(msgdir, retention) {
-				removed++
+			for _, m := range messages {
+				msgdir := filepath.Join(sdir, m.Name())
+				retention := fileRetention
+				if _, err := os.Stat(filepath.Join(msgdir, ".visual-proof")); err == nil {
+					retention = proofRetention
+				}
+				if removeOld(msgdir, retention) {
+					removed++
+				}
 			}
-		}
-		if left, err := os.ReadDir(sdir); err == nil && len(left) == 0 {
-			os.Remove(sdir)
+			if left, err := os.ReadDir(sdir); err == nil && len(left) == 0 {
+				os.Remove(sdir)
+			}
 		}
 	}
-	for folder, age := range map[string]time.Duration{
-		fileOutgoingFolder: fileSnapshotMaxAge,
-		fileLocalFolder:    protocol.FileRetention,
-		fileTaildropFolder: protocol.FileRetention,
-	} {
-		entries, _ := os.ReadDir(filepath.Join(state, folder))
-		for _, e := range entries {
-			removeOld(filepath.Join(state, folder, e.Name()), age)
+	outgoingEntries, _ := os.ReadDir(filepath.Join(state, fileOutgoingFolder))
+	for _, e := range outgoingEntries {
+		removeOld(filepath.Join(state, fileOutgoingFolder, e.Name()), fileSnapshotMaxAge)
+	}
+	if fileRetention > 0 {
+		for _, folder := range []string{fileLocalFolder, fileTaildropFolder} {
+			entries, _ := os.ReadDir(filepath.Join(state, folder))
+			for _, e := range entries {
+				removeOld(filepath.Join(state, folder, e.Name()), fileRetention)
+			}
 		}
 	}
 	if removed > 0 && logf != nil {
-		logf("housekeeping files: removed %d received message folders older than %s", removed, protocol.FileRetention)
+		logf("housekeeping files: removed %d received message folders older than %s", removed, fileRetention)
 	}
 }

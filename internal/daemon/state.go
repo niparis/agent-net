@@ -113,6 +113,9 @@ var stateColumns = []columnMigration{
 	// Before per-harness model settings, opencode_model remembered the model
 	// last applied to the live OpenCode conversation.
 	{"cto", "opencode_last_model", "opencode_last_model TEXT NOT NULL DEFAULT ''", `UPDATE cto SET opencode_last_model=opencode_model`},
+	// ended_at records when an ended worker last finished, so workers.keep_days
+	// measures from the last end instead of the original start.
+	{"workers", "ended_at", "ended_at INTEGER NOT NULL DEFAULT 0", ""},
 }
 
 func openState(dir string) (*state, error) {

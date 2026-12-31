@@ -262,6 +262,11 @@ func (d *Daemon) workerSessionCleanupLoop(ctx context.Context) {
 	}
 }
 
+// workerSessionCleanupBudget bounds how many rows one cleanup pass attempts.
+// At the default 10-minute interval, 100 rows drains a 1200-row backlog in
+// about 2 hours while each pass stays bounded by its 2-minute timeout.
+var workerSessionCleanupBudget = 100
+
 // A bounded pass, also guarded against overlap. Move past the last attempted
 // row so a backlog of failed deletions cannot starve later workers.
 func (d *Daemon) cleanupWorkerSessions(ctx context.Context) {
@@ -271,6 +276,10 @@ func (d *Daemon) cleanupWorkerSessions(ctx context.Context) {
 	defer d.workerSessionCleanupRunning.Store(false)
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	keep, keepLimited := d.workerKeepDuration()
+	if !keepLimited {
+		return
+	}
 	rows, err := d.st.workers()
 	if err != nil {
 		return
@@ -283,17 +292,37 @@ func (d *Daemon) cleanupWorkerSessions(ctx context.Context) {
 		}
 	}
 	set := d.workerSettings("")
+	now := d.cleanupNow()
+	// Check branch retention only for non-resumable rows that are past MaxAge
+	// but not yet past workers.keep_days, using at most one git call per project.
+	var checkRetained []workerRow
+	for _, r := range rows {
+		if r.EndedReason == "" || !r.Reported || r.StartedAt.Add(set.MaxAge).After(now) || d.workerFolderIsStuck(r.ID) {
+			continue
+		}
+		if !r.Resumable && workerEndTime(r).Add(keep).After(now) {
+			checkRetained = append(checkRetained, r)
+		}
+	}
+	var retained map[string]bool
+	if len(checkRetained) > 0 {
+		retained = d.workerRetainedMap(ctx, checkRetained)
+	}
 	attempted := 0
-	for i := 0; i < len(rows) && attempted < 10 && ctx.Err() == nil; i++ {
+	for i := 0; i < len(rows) && attempted < workerSessionCleanupBudget && ctx.Err() == nil; i++ {
 		r := rows[(start+i)%len(rows)]
 		// A folder given up by dropWorkerRow stays skipped until a restart.
-		if workerWorktreeRetained(&r) || r.EndedReason == "" || !r.Reported || r.StartedAt.Add(set.MaxAge).After(time.Now()) || d.workerFolderIsStuck(r.ID) {
+		if r.EndedReason == "" || !r.Reported || r.StartedAt.Add(set.MaxAge).After(now) || d.workerFolderIsStuck(r.ID) {
+			continue
+		}
+		keepByRetention := (r.Resumable || retained[r.ID]) && workerEndTime(r).Add(keep).After(now)
+		if keepByRetention {
 			continue
 		}
 		attempted++
 		d.workerSessionCleanupCursor = r.ID
 		if d.cleanupWorkerSessionRow(ctx, r) && r.Resumable {
-			d.Logf("worker.cleaned worker=%s session=%s (ended more than %s ago)", r.ID, r.SessionID, set.MaxAge)
+			d.Logf("worker.cleaned worker=%s session=%s (ended more than %s ago)", r.ID, r.SessionID, keep)
 		}
 	}
 }

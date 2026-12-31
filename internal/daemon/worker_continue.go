@@ -42,6 +42,63 @@ func workerBranchExists(r *workerRow) bool {
 	return err == nil
 }
 
+// workerRetainedMap returns the set of worker IDs whose local worktree folder
+// or local branch still exists, running at most one `git for-each-ref` per
+// project directory. When reading a project's refs fails, its rows are kept as
+// retained so cleanup fails safe.
+func (d *Daemon) workerRetainedMap(ctx context.Context, rows []workerRow) map[string]bool {
+	retained := make(map[string]bool)
+	needBranch := make(map[string][]workerRow)
+	for _, r := range rows {
+		if r.Worktree == "" {
+			continue
+		}
+		if info, err := os.Stat(r.Worktree); err == nil && info.IsDir() {
+			retained[r.ID] = true
+			continue
+		}
+		if r.Branch == "" {
+			continue
+		}
+		project := first(r.MainPath, r.Path)
+		if project == "" {
+			continue
+		}
+		needBranch[project] = append(needBranch[project], r)
+	}
+	for project, projRows := range needBranch {
+		if fi, err := os.Stat(project); err != nil || !fi.IsDir() {
+			if err != nil && !os.IsNotExist(err) {
+				for _, r := range projRows {
+					retained[r.ID] = true
+				}
+			}
+			continue
+		}
+		rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		out, err := gitOutWithContext(rctx, project, "for-each-ref", "--format=%(refname)", "refs/heads/")
+		cancel()
+		if err != nil {
+			for _, r := range projRows {
+				retained[r.ID] = true
+			}
+			continue
+		}
+		branches := make(map[string]bool)
+		for _, line := range strings.Split(out, "\n") {
+			if line != "" {
+				branches[line] = true
+			}
+		}
+		for _, r := range projRows {
+			if branches["refs/heads/"+r.Branch] {
+				retained[r.ID] = true
+			}
+		}
+	}
+	return retained
+}
+
 // workerWorktreeRetained keeps a continuation while either local resource exists.
 func workerWorktreeRetained(r *workerRow) bool {
 	if r.Worktree == "" {
@@ -198,6 +255,9 @@ func (d *Daemon) continueRecord(ctx context.Context, session, requester string) 
 		}
 	}
 	if r == nil {
+		if d.st.noRestart(session) == noRestartExpired {
+			return nil, fmt.Errorf("%s", noRestartReason(session, noRestartExpired))
+		}
 		return nil, fmt.Errorf("this machine has no record of worker %s any more", session)
 	}
 	if r.Owner != requester && !d.workerCallerStands(ctx, session, requester) {

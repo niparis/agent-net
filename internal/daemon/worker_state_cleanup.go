@@ -73,6 +73,7 @@ func (d *Daemon) cleanEndedWorkerState(now time.Time) uint64 {
 		return 0
 	}
 	set := d.workerSettings("")
+	_, keepLimited := d.workerKeepDuration()
 	live := map[string]bool{}
 	ended := map[string]workerRow{}
 	rows, err := d.st.workers()
@@ -122,6 +123,8 @@ func (d *Daemon) cleanEndedWorkerState(now time.Time) uint64 {
 		}
 		keepFolder := true
 		switch {
+		case !keepLimited:
+			// workers.keep_days is 0: keep worker folders for ever.
 		case hasRow && row.StartedAt.Add(set.MaxAge).After(now):
 			// The record cleanup owns a recent ended worker, including the
 			// harness session deletion that reads its data folder.

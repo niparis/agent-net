@@ -21,7 +21,17 @@ import (
 const (
 	noRestartStopped   = "stopped"
 	noRestartContinued = "continued"
+	noRestartExpired   = "expired"
 )
+
+func (s *state) markExpired(sessionID string) error {
+	if sessionID == "" {
+		return nil
+	}
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO worker_no_restart(session_id, why, at) VALUES(?,?,?)`,
+		sessionID, noRestartExpired, time.Now().UnixNano())
+	return err
+}
 
 func (s *state) markNoRestart(sessionID, why string) error {
 	if sessionID == "" {
@@ -47,6 +57,8 @@ func noRestartReason(sessionID, why string) string {
 		return fmt.Sprintf("worker %s was stopped, so it does not start again; continue it with agent_worker_continue to run its task again", sessionID)
 	case noRestartContinued:
 		return fmt.Sprintf("worker %s was continued as a new worker, so it does not start again; send your message to the new worker", sessionID)
+	case noRestartExpired:
+		return fmt.Sprintf("worker %s conversation expired and its local folder was removed; its git branch is still kept", sessionID)
 	}
 	return ""
 }

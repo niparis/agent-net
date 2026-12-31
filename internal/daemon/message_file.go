@@ -68,17 +68,24 @@ func (d *Daemon) localMessageFile(ctx context.Context, lc *localConn, raw json.R
 	if !safePathElement(sid) || !safePathElement(m.ID) || protocol.CheckFileName(entry.Name) != nil {
 		return nil, errors.New("this message cannot name a safe inbox path")
 	}
-	return readInboxFile(d.fileInboxDir(sid, m.ID), entry.Name, req.Offset, req.MaxBytes)
+	return readInboxFile(d.fileInboxDir(sid, m.ID), entry.Name, req.Offset, req.MaxBytes, d.workerKeepDays())
 }
 
 // readInboxFile reads one page of dir/name. The file must be a regular file
 // that the resolved path still keeps inside dir: a link the sender could not
 // plant, but a local process might, never leads out of the inbox.
-func readInboxFile(dir, name string, offset int64, maxBytes int) (protocol.MessageFileResult, error) {
+func readInboxFile(dir, name string, offset int64, maxBytes int, keepDays ...int) (protocol.MessageFileResult, error) {
 	path := filepath.Join(dir, name)
 	info, err := os.Lstat(path)
 	if err != nil {
-		return protocol.MessageFileResult{}, fmt.Errorf("the file %q is not in the inbox: it may not have arrived, or it was deleted after %d days", name, int(protocol.FileRetention.Hours()/24))
+		days := int(protocol.FileRetention.Hours() / 24)
+		if len(keepDays) > 0 {
+			days = keepDays[0]
+		}
+		if days <= 0 {
+			return protocol.MessageFileResult{}, fmt.Errorf("the file %q is not in the inbox: it may not have arrived, or it was deleted", name)
+		}
+		return protocol.MessageFileResult{}, fmt.Errorf("the file %q is not in the inbox: it may not have arrived, or it was deleted after %d days", name, days)
 	}
 	if !info.Mode().IsRegular() {
 		return protocol.MessageFileResult{}, fmt.Errorf("%q is not a regular file inside the message's inbox folder", name)

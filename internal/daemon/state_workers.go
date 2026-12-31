@@ -18,13 +18,13 @@ type workerRow struct {
 	Evidence                                 *protocol.WorkerEvidence
 	ID, Harness, Project, Path, Model, Owner string
 	// OwnerName is the caller's display name, for the commit trailers.
-	OwnerName             string
-	NativeID, SessionID   string
-	PID, PGID             int
-	StartToken            string
-	StartedAt, LastActive time.Time
-	EndedReason           string
-	Failure               string
+	OwnerName                      string
+	NativeID, SessionID            string
+	PID, PGID                      int
+	StartToken                     string
+	StartedAt, LastActive, EndedAt time.Time
+	EndedReason                    string
+	Failure                        string
 	// Resumable is true for a worker that ended after a hand-back: a message
 	// from its owner starts its harness session again.
 	Resumable bool
@@ -79,7 +79,7 @@ type workerRow struct {
 // workerColumns is the columns of a full worker row, in the order saveWorker
 // writes and scanWorkerRow reads them.
 const workerColumns = `id, harness, project, path, model, owner, owner_name, native_id, session_id, pid, pgid,
-	start_token, started_at, last_active, ended_reason, resumable, reported, main_path, worktree, branch, base,
+	start_token, started_at, last_active, ended_at, ended_reason, resumable, reported, main_path, worktree, branch, base,
 	task_msg, task_text, title, done_status, done_partial, harness_ref, task_full, permissions,
 	continue_count, fix_count, continue_run, fix_run, pending_handback, pending_partial, difficulty_asked, difficulty_used, touches,
 	auto_continue, auto_continue_count, auto_continue_run, task_id, midrun_count, midrun_run, notice_since_request, midrun_seen, failure, change_id, fixes, run_generation, run_evidence`
@@ -90,11 +90,11 @@ func (s *state) saveWorker(w workerRow) error {
 		return err
 	}
 	_, err = s.db.Exec(`INSERT INTO workers (`+workerColumns+`)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT (id) DO UPDATE SET run_generation=excluded.run_generation, native_id=excluded.native_id, session_id=excluded.session_id,
 		owner_name=excluded.owner_name,
 		path=excluded.path, pid=excluded.pid, pgid=excluded.pgid, start_token=excluded.start_token, started_at=excluded.started_at,
-		last_active=excluded.last_active, ended_reason=excluded.ended_reason, resumable=excluded.resumable,
+		last_active=excluded.last_active, ended_at=excluded.ended_at, ended_reason=excluded.ended_reason, resumable=excluded.resumable,
 		reported=excluded.reported, task_msg=excluded.task_msg, task_text=excluded.task_text, title=excluded.title,
 		done_status=excluded.done_status, done_partial=excluded.done_partial, harness_ref=excluded.harness_ref,
 		task_full=excluded.task_full, permissions=excluded.permissions,
@@ -106,7 +106,7 @@ func (s *state) saveWorker(w workerRow) error {
 		auto_continue_run=excluded.auto_continue_run, task_id=excluded.task_id, midrun_count=excluded.midrun_count,
 		midrun_run=excluded.midrun_run, notice_since_request=excluded.notice_since_request, midrun_seen=excluded.midrun_seen, failure=excluded.failure, change_id=excluded.change_id, fixes=excluded.fixes, run_evidence=excluded.run_evidence`,
 		w.ID, w.Harness, w.Project, w.Path, w.Model, w.Owner, w.OwnerName, w.NativeID, w.SessionID, w.PID, w.PGID,
-		w.StartToken, w.StartedAt.UnixNano(), w.LastActive.UnixNano(), w.EndedReason, boolInt(w.Resumable),
+		w.StartToken, w.StartedAt.UnixNano(), w.LastActive.UnixNano(), unixNanoOrZero(w.EndedAt), w.EndedReason, boolInt(w.Resumable),
 		boolInt(w.Reported), w.MainPath, w.Worktree, w.Branch, w.Base, w.TaskMsg, w.TaskText, w.Title, w.DoneStatus,
 		boolInt(w.DonePartial), w.Ref, w.TaskFull, w.Permissions,
 		w.Continue, w.Fix, w.ContinueRun, w.FixRun, boolInt(w.PendingHandback), boolInt(w.PendingPartial),
@@ -118,7 +118,11 @@ func (s *state) saveWorker(w workerRow) error {
 	if w.EndedReason == "" {
 		_, err = s.db.Exec(`DELETE FROM cleanup_worktrees WHERE worker_id=?`, w.ID)
 	} else if w.MainPath != "" && w.Worktree != "" && w.Branch != "" {
-		_, err = s.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at,harness) VALUES(?,?,?,?,?,?) ON CONFLICT(worker_id) DO NOTHING`, w.ID, w.MainPath, w.Worktree, w.Branch, time.Now().UnixNano(), w.Harness)
+		endedAt := w.EndedAt
+		if endedAt.IsZero() {
+			endedAt = time.Now()
+		}
+		_, err = s.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at,harness) VALUES(?,?,?,?,?,?) ON CONFLICT(worker_id) DO NOTHING`, w.ID, w.MainPath, w.Worktree, w.Branch, endedAt.UnixNano(), w.Harness)
 	}
 	return err
 }
@@ -168,6 +172,26 @@ func boolInt(b bool) int {
 	return 0
 }
 
+func unixNanoOrZero(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixNano()
+}
+
+// workerEndTime returns the best known time when an ended worker last finished.
+// Older rows saved before ended_at existed fall back to last_active or started_at.
+func workerEndTime(r workerRow) time.Time {
+	t := r.EndedAt
+	if t.IsZero() {
+		t = r.LastActive
+	}
+	if t.IsZero() || r.StartedAt.After(t) {
+		t = r.StartedAt
+	}
+	return t
+}
+
 func (s *state) workers() ([]workerRow, error) {
 	return querySlice(s.db, `SELECT `+workerColumns+` FROM workers ORDER BY started_at`, scanWorkerRow)
 }
@@ -176,10 +200,10 @@ func (s *state) workers() ([]workerRow, error) {
 func scanWorkerRow(scan func(...any) error) (workerRow, error) {
 	var w workerRow
 	var evidence string
-	var started, active int64
+	var started, active, ended int64
 	var resumable, reported, partial, pending, pendingPartial, autoContinue, notice, seen int
 	if err := scan(&w.ID, &w.Harness, &w.Project, &w.Path, &w.Model, &w.Owner, &w.OwnerName, &w.NativeID, &w.SessionID,
-		&w.PID, &w.PGID, &w.StartToken, &started, &active, &w.EndedReason, &resumable, &reported,
+		&w.PID, &w.PGID, &w.StartToken, &started, &active, &ended, &w.EndedReason, &resumable, &reported,
 		&w.MainPath, &w.Worktree, &w.Branch, &w.Base, &w.TaskMsg, &w.TaskText, &w.Title, &w.DoneStatus, &partial, &w.Ref, &w.TaskFull, &w.Permissions,
 		&w.Continue, &w.Fix, &w.ContinueRun, &w.FixRun, &pending, &pendingPartial, &w.DifficultyAsked, &w.DifficultyUsed, &w.Touches,
 		&autoContinue, &w.AutoContinueCount, &w.AutoContinueRun, &w.TaskID, &w.MidrunCount, &w.MidrunRun, &notice, &seen, &w.Failure, &w.ChangeID, &w.Fixes, &w.RunGeneration, &evidence); err != nil {
@@ -190,6 +214,9 @@ func scanWorkerRow(scan func(...any) error) (workerRow, error) {
 	}
 	w.StartToken = startToken(w.StartToken) // rows saved before startToken may hold padded text
 	w.StartedAt, w.LastActive = time.Unix(0, started), time.Unix(0, active)
+	if ended > 0 {
+		w.EndedAt = time.Unix(0, ended)
+	}
 	w.Resumable, w.Reported, w.DonePartial = resumable == 1, reported == 1, partial == 1
 	w.PendingHandback, w.PendingPartial = pending == 1, pendingPartial == 1
 	w.AutoContinue = autoContinue == 1

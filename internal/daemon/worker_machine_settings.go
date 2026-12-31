@@ -102,6 +102,27 @@ func (d *Daemon) workerSettings(repo string) WorkerSettings {
 	return d.workerSettingsWith(d.SettingsSnapshot(), repo)
 }
 
+// workerKeepDays returns how many days to keep ended worker folders, dirty
+// worktrees and received inbox files on this machine. 0 means keep for ever.
+func (d *Daemon) workerKeepDays() int {
+	days := d.SettingsSnapshot().Int("workers.keep_days", settings.Where{Machine: d.cfg.NodeID})
+	if days < 0 {
+		return 0
+	}
+	return days
+}
+
+// workerKeepDuration returns the retention window for ended worker folders,
+// dirty worktrees and received inbox files. ok is false when workers.keep_days
+// is 0 (keep for ever).
+func (d *Daemon) workerKeepDuration() (time.Duration, bool) {
+	days := d.workerKeepDays()
+	if days == 0 {
+		return 0, false
+	}
+	return time.Duration(days) * 24 * time.Hour, true
+}
+
 func (d *Daemon) workerSettingsViews(snap settings.Snapshot, q protocol.SettingsReadRequest, owner bool) ([]protocol.SettingView, error) {
 	return d.workerSettingsViewsAt(snap, q, owner, nil)
 }

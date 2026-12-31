@@ -616,7 +616,64 @@ func (d *Daemon) cleanupRelease(id string) {
 	d.wmu.Unlock()
 }
 
-// cleanupWorktree removes only clean, ended worktrees and keeps their branches.
+// leftoverRefPrefix holds side refs where expired dirty worktrees are saved
+// before removal, without moving the worker's branch.
+const leftoverRefPrefix = "refs/agent-net/leftover/"
+
+// saveDirtyWorktreeRef snapshots every uncommitted change in wtPath (tracked
+// modifications, staged changes, deletions, and untracked non-ignored files)
+// into a commit parented on HEAD and stores it at refs/agent-net/leftover/<id>
+// without moving the worker's branch or touching its real index.
+func saveDirtyWorktreeRef(ctx context.Context, project, wtPath, workerID, branch string) (string, string, error) {
+	saveCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	idxFile, err := os.CreateTemp("", "agent-net-leftover-index-*")
+	if err != nil {
+		return "", "", err
+	}
+	idxPath := idxFile.Name()
+	_ = idxFile.Close()
+	_ = os.Remove(idxPath)
+	defer os.Remove(idxPath)
+
+	env := []string{"GIT_INDEX_FILE=" + idxPath}
+	head, err := gitOutWithContext(saveCtx, wtPath, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return "", "", err
+	}
+	if _, err := gitOutWithEnv(saveCtx, wtPath, env, "read-tree", head); err != nil {
+		return "", "", err
+	}
+	if _, err := gitOutWithEnv(saveCtx, wtPath, env, "add", "-A"); err != nil {
+		return "", "", err
+	}
+	tree, err := gitOutWithEnv(saveCtx, wtPath, env, "write-tree")
+	if err != nil {
+		return "", "", err
+	}
+	commitArgs := []string{"-c", "commit.gpgsign=false"}
+	if v, _ := gitOutWithContext(saveCtx, wtPath, "config", "user.name"); v == "" {
+		commitArgs = append(commitArgs, "-c", "user.name=agent-net")
+	}
+	if v, _ := gitOutWithContext(saveCtx, wtPath, "config", "user.email"); v == "" {
+		commitArgs = append(commitArgs, "-c", "user.email=agent-net@localhost")
+	}
+	msg := fmt.Sprintf("agent-net: leftover changes from worker %s (%s)", workerID, branch)
+	commitArgs = append(commitArgs, "commit-tree", tree, "-p", head, "-m", msg)
+	sha, err := gitOutWithEnv(saveCtx, wtPath, env, commitArgs...)
+	if err != nil {
+		return "", "", err
+	}
+	ref := leftoverRefPrefix + workerID
+	if _, err := gitOutWithContext(saveCtx, project, "update-ref", ref, sha); err != nil {
+		return "", "", err
+	}
+	return ref, sha, nil
+}
+
+// cleanupWorktree removes clean ended worktrees at once, and after
+// workers.keep_days saves dirty worktrees to refs/agent-net/leftover/<id>
+// before removing them. Worker branches are always kept.
 func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now time.Time) error {
 	if w.EndedAt.IsZero() {
 		return nil
@@ -679,22 +736,27 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		}
 		return nil
 	}
+	dirty := false
 	if !missing {
-		dirty, err := cleanupHoldsWork(ctx, w.Path)
+		var err error
+		dirty, err = cleanupHoldsWork(ctx, w.Path)
 		if err != nil {
 			return err
 		}
 		if dirty {
-			if d.log != nil && (w.DirtyLoggedAt.IsZero() || now.Sub(w.DirtyLoggedAt) >= 24*time.Hour) {
-				d.Logf("worker.worktree_cleanup path=%q dirty=true", w.Path)
-				if d.st != nil {
-					_, err = d.st.db.Exec(`UPDATE cleanup_worktrees SET dirty_logged_at=? WHERE worker_id=? AND ended_at=?`, now.UnixNano(), w.ID, w.EndedAt.UnixNano())
-					if err != nil {
-						return err
+			keep, keepLimited := d.workerKeepDuration()
+			if !keepLimited || w.EndedAt.Add(keep).After(now) {
+				if d.log != nil && (w.DirtyLoggedAt.IsZero() || now.Sub(w.DirtyLoggedAt) >= 24*time.Hour) {
+					d.Logf("worker.worktree_cleanup path=%q dirty=true", w.Path)
+					if d.st != nil {
+						_, err = d.st.db.Exec(`UPDATE cleanup_worktrees SET dirty_logged_at=? WHERE worker_id=? AND ended_at=?`, now.UnixNano(), w.ID, w.EndedAt.UnixNano())
+						if err != nil {
+							return err
+						}
 					}
 				}
+				return nil
 			}
-			return nil
 		}
 	}
 	var size int64
@@ -706,8 +768,8 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		}
 		return nil
 	})
-	// The git reads above ran with no lock. Read the state again before the
-	// first removal: a worker may have been registered or a start queued.
+	// The git reads above ran with no lock. Read the state again before any
+	// save or removal: a worker may have been registered or a start queued.
 	if ok, err := d.cleanupClaim(w, false); err != nil || !ok {
 		return err
 	}
@@ -725,7 +787,40 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 			}
 		}
 	}
-	if !missing {
+	reason := "ended"
+	leftoverRef, leftoverSHA := "", ""
+	if !missing && dirty {
+		if _, locked := worktreeLockReason(ctx, w.Project, w.Path); locked {
+			return nil
+		}
+		var err error
+		leftoverRef, leftoverSHA, err = saveDirtyWorktreeRef(ctx, w.Project, w.Path, w.ID, w.Branch)
+		if err != nil {
+			return err
+		}
+		// Re-check liveness and cwd after the save, which may take seconds on
+		// a large dirty tree.
+		if ok, err := d.cleanupClaim(w, false); err != nil || !ok {
+			return err
+		}
+		if d.liveWorktree(orphanRecord{id: w.ID, path: w.Path}) {
+			return nil
+		}
+		cwds, err := d.cleanupProcessCWDs()
+		if err != nil {
+			return err
+		}
+		for _, cwd := range cwds {
+			if processCWDWithin(cwd, w.Path) {
+				return nil
+			}
+		}
+		makeWritable(w.Path)
+		if _, err := gitOut(ctx, w.Project, "worktree", "remove", "--force", w.Path); err != nil {
+			return err
+		}
+		reason = "expired_dirty"
+	} else if !missing {
 		// A directory that nobody may read or write (a tool's data folder) makes
 		// git give up half way, and the next try then fails for another reason.
 		// Open every directory first.
@@ -757,7 +852,11 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		}
 	}
 	if !missing && d.log != nil {
-		d.Logf("worker.worktree_cleanup path=%q branch=%q reason=%s freed=%d", w.Path, w.Branch, "ended", size)
+		if leftoverRef != "" {
+			d.Logf("worker.worktree_cleanup path=%q branch=%q reason=%s ref=%s commit=%s freed=%d", w.Path, w.Branch, reason, leftoverRef, shortCommit(leftoverSHA), size)
+		} else {
+			d.Logf("worker.worktree_cleanup path=%q branch=%q reason=%s freed=%d", w.Path, w.Branch, reason, size)
+		}
 	}
 	if d.st != nil {
 		if _, err := d.st.db.Exec(`DELETE FROM cleanup_worktrees WHERE worker_id=? AND ended_at=?`, w.ID, w.EndedAt.UnixNano()); err != nil {

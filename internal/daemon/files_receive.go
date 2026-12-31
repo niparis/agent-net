@@ -127,7 +127,7 @@ func (d *Daemon) collectThenDeliver(ctx context.Context, m protocol.Message) {
 		d.Logf("files: message=%s all %d files in %s (%s)", m.ID, len(m.Files), dir, fileRouteDetail(got))
 	}
 	if len(arrived) > 0 {
-		m.Body += fileNote(dir, arrived, d.SettingsSnapshot().Duration("files.proof_retention", settings.Where{}))
+		m.Body += fileNote(dir, arrived, d.SettingsSnapshot().Duration("files.proof_retention", settings.Where{}), time.Duration(d.workerKeepDays())*24*time.Hour)
 	}
 	if len(arrived) > 0 {
 		d.files.mu.Lock()
@@ -178,8 +178,15 @@ func fileRouteDetail(got map[string]string) string {
 // fileNote is what the receiving agent reads after the message body.
 func fileNote(dir string, files []protocol.FileEntry, proofRetention ...time.Duration) string {
 	retention := protocol.FileRetention
+	if len(proofRetention) > 1 {
+		retention = proofRetention[1]
+	}
 	for _, f := range files {
 		if f.VisualProof {
+			if len(proofRetention) > 1 && proofRetention[1] == 0 {
+				retention = 0
+				break
+			}
 			retention = 30 * 24 * time.Hour
 			if len(proofRetention) > 0 && proofRetention[0] > 0 {
 				retention = proofRetention[0]
@@ -196,7 +203,9 @@ func fileNote(dir string, files []protocol.FileEntry, proofRetention ...time.Dur
 	for _, f := range files {
 		fmt.Fprintf(&b, "- %s (%s)\n", f.Name, humanBytes(f.Size))
 	}
-	fmt.Fprintf(&b, "agent-net deletes them after %d days.", int(retention/(24*time.Hour)))
+	if retention > 0 {
+		fmt.Fprintf(&b, "agent-net deletes them after %d days.", int(retention/(24*time.Hour)))
+	}
 	return b.String()
 }
 
@@ -801,6 +810,11 @@ var (
 
 func (d *Daemon) filesHousekeepingLoop(ctx context.Context) {
 	runEvery(ctx, filesCleanFirstDelay, filesCleanEvery, func() {
-		cleanFileFolders(d.cfg.StateDir, time.Now(), d.Logf, d.SettingsSnapshot().Duration("files.proof_retention", settings.Where{}))
+		proof := d.SettingsSnapshot().Duration("files.proof_retention", settings.Where{})
+		inbox, keepLimited := d.workerKeepDuration()
+		if !keepLimited {
+			inbox = 0
+		}
+		cleanFileFoldersWith(d.cfg.StateDir, time.Now(), d.Logf, proof, inbox)
 	})
 }

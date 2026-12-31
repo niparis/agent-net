@@ -89,6 +89,14 @@ settings:
     levels: [network, machine]
     default: 12
     live: true
+  - key: workers.keep_days
+    description: Days to keep ended worker folders, dirty worker worktrees (saved to refs/agent-net/leftover/<worker id> before removal) and received inbox files; 0 keeps them for ever.
+    kind: rule
+    type: int
+    min: 0
+    levels: [network, machine]
+    default: 7
+    live: true
   - key: workers.cpu_target
     description: CPU target for worker admission, as a percent. A worker waits while the CPU in use, averaged over the last 5 minutes, is at or above it.
     kind: rule

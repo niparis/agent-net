@@ -284,8 +284,8 @@ func TestWorkerSessionCleanupPassBudget(t *testing.T) {
 	}
 	defer st.close()
 	d := &Daemon{st: st, log: log.New(io.Discard, "", 0), cfg: Config{StateDir: root, Workers: WorkerSettings{MaxAge: time.Hour}}}
-	for i := 0; i < 12; i++ {
-		r := workerRow{ID: fmt.Sprintf("w_%02d", i), Harness: "claude", EndedReason: "done", Reported: true, StartedAt: time.Now().Add(-2 * time.Hour)}
+	for i := 0; i < workerSessionCleanupBudget+2; i++ {
+		r := workerRow{ID: fmt.Sprintf("w_%03d", i), Harness: "claude", EndedReason: "done", Reported: true, StartedAt: time.Now().Add(-2 * time.Hour)}
 		if err := st.saveWorker(r); err != nil {
 			t.Fatal(err)
 		}
@@ -345,9 +345,9 @@ func TestWorkerSessionCleanupPassMovesPastFailures(t *testing.T) {
 	}
 	defer st.close()
 	d := &Daemon{st: st, log: log.New(io.Discard, "", 0), cfg: Config{StateDir: root, Workers: WorkerSettings{MaxAge: time.Hour}}}
-	for i := 0; i < 12; i++ {
-		r := workerRow{ID: fmt.Sprintf("w_%02d", i), Harness: "claude", EndedReason: "done", Reported: true, StartedAt: time.Now().Add(-2 * time.Hour).Add(time.Duration(i) * time.Second)}
-		if i < 10 {
+	for i := 0; i < workerSessionCleanupBudget+2; i++ {
+		r := workerRow{ID: fmt.Sprintf("w_%03d", i), Harness: "claude", EndedReason: "done", Reported: true, StartedAt: time.Now().Add(-2 * time.Hour).Add(time.Duration(i) * time.Second)}
+		if i < workerSessionCleanupBudget {
 			r.Harness = "codex"
 			r.NativeID = "invalid"
 		}
@@ -357,12 +357,12 @@ func TestWorkerSessionCleanupPassMovesPastFailures(t *testing.T) {
 	}
 	d.cleanupWorkerSessions(context.Background())
 	rows, err := st.workers()
-	if err != nil || len(rows) != 12 {
+	if err != nil || len(rows) != workerSessionCleanupBudget+2 {
 		t.Fatalf("first pass left %d rows: %v", len(rows), err)
 	}
 	d.cleanupWorkerSessions(context.Background())
 	rows, err = st.workers()
-	if err != nil || len(rows) != 10 {
+	if err != nil || len(rows) != workerSessionCleanupBudget {
 		t.Fatalf("later workers starved: %d rows: %v", len(rows), err)
 	}
 }

@@ -1337,6 +1337,7 @@ func (d *Daemon) beginWorkerEnd(w *worker, reason string, when func() bool) <-ch
 	d.wmu.Lock()
 	row := d.rowLocked(w, reason)
 	row.Resumable = resumable
+	row.EndedAt = time.Now()
 	// Kept until the gateway has been told (and, for a hand-back, until it is
 	// too old to resume).
 	keep := w.pid != 0 || (reason == protocol.StopStartFails && w.backgroundStart)
@@ -1562,6 +1563,9 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 		return nil, err
 	}
 	if !ok {
+		if d.st.noRestart(sessionID) == noRestartExpired {
+			return nil, errors.New(noRestartReason(sessionID, noRestartExpired))
+		}
 		return nil, fmt.Errorf("no worker with session %s is waiting to be started again on this machine", sessionID)
 	}
 	release, err := d.claimRelaunch(row.ID, sessionID, "resume")
@@ -1660,7 +1664,7 @@ func (d *Daemon) runWorkerResume(ctx context.Context, row workerRow, set WorkerS
 		return nil, fmt.Errorf("worker %s is being cleaned up now; send the message again in a minute", w.id)
 	}
 	d.workers[w.id] = w
-	row.EndedReason, row.Reported, row.Resumable = "", false, false
+	row.EndedReason, row.EndedAt, row.Reported, row.Resumable = "", time.Time{}, false, false
 	save := d.prepareWorkerSaveLocked(w)
 	d.wmu.Unlock()
 	save()
@@ -1674,7 +1678,7 @@ func (d *Daemon) runWorkerResume(ctx context.Context, row workerRow, set WorkerS
 		}
 		r := row
 		r.RunGeneration = w.runGeneration
-		r.EndedReason, r.Reported, r.Resumable = protocol.StopHandback, true, true
+		r.EndedReason, r.EndedAt, r.Reported, r.Resumable = protocol.StopHandback, time.Now(), true, true
 		d.wmu.Lock()
 		delete(d.workers, w.id)
 		write := d.workerWrites.next(func() {
@@ -1739,6 +1743,9 @@ func (d *Daemon) dropWorkerRow(r workerRow) bool {
 	set := d.workerSettings("")
 	if set.DeleteSessions != nil && !*set.DeleteSessions && r.Harness == "opencode" {
 		// Preserve the only copy of the conversation when deletion is disabled.
+		if r.Resumable && r.SessionID != "" {
+			_ = d.st.markExpired(r.SessionID)
+		}
 		d.st.deleteWorker(r.ID)
 		d.releaseWorkerReport(r.ID)
 		return true
@@ -1756,6 +1763,9 @@ func (d *Daemon) dropWorkerRow(r workerRow) bool {
 		d.Logf("worker.cleanup retry worker=%s: %v", r.ID, err)
 		return false
 	}
+	if r.Resumable && r.SessionID != "" {
+		_ = d.st.markExpired(r.SessionID)
+	}
 	d.st.deleteWorker(r.ID)
 	d.Logf("worker.session.cleaned worker=%s harness=%s session=%s bytes_freed=%d", r.ID, r.Harness, r.NativeID, size)
 	d.releaseWorkerReport(r.ID) // its row is gone; nothing is left to report
@@ -1772,20 +1782,23 @@ func (d *Daemon) cleanupWorkers(ctx context.Context) {
 	if !d.Connected() {
 		return
 	}
-	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
 	// Wait for the workers of the last run to be taken back: the gateway keeps
-	// the records of the workers listed here.
+	// the records of the workers listed here. Do this and the batched branch
+	// scan outside the 10 s gateway call deadline.
 	select {
 	case <-d.adopted:
 	case <-ctx.Done():
 		return
 	}
-	retained, err := d.retainedWorkerSessionIDs()
+	rctx, rcancel := context.WithTimeout(ctx, 30*time.Second)
+	retained, err := d.retainedWorkerSessionIDs(rctx)
+	rcancel()
 	if err != nil {
 		d.Logf("worker.cleanup: cannot read retained workers: %v", err)
 		return
 	}
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	if _, err := d.call(cctx, "worker.cleanup", protocol.WorkerCleanup{MaxAgeSeconds: int64(set.MaxAge / time.Second), Running: retained, WorktreesDir: d.worktreesDir()}); err != nil {
 		d.Logf("worker.cleanup: %v", err)
 	}
@@ -2157,6 +2170,7 @@ func (d *Daemon) adoptWorkerRow(r workerRow) {
 			d.Logf("worker %s: remove idle notice: %v", r.ID, err)
 		}
 		r.EndedReason = protocol.StopLost
+		r.EndedAt = time.Now()
 		if r.DoneStatus == "" {
 			lost := &worker{runGeneration: r.RunGeneration, id: r.ID, worktree: r.Worktree, base: r.Base, project: r.Project, startedAt: r.StartedAt, harness: r.Harness, model: r.Model, sessionID: r.SessionID,
 				owner: r.Owner, ownerName: r.OwnerName, difficultyAsked: r.DifficultyAsked, difficultyUsed: r.DifficultyUsed, title: r.Title, branch: r.Branch}
@@ -2214,14 +2228,19 @@ func (d *Daemon) adoptWorkerRow(r workerRow) {
 }
 
 // Retain gateway records while a local checkout or branch can be continued.
-func (d *Daemon) retainedWorkerSessionIDs() ([]string, error) {
+func (d *Daemon) retainedWorkerSessionIDs(ctxs ...context.Context) ([]string, error) {
+	ctx := context.Background()
+	if len(ctxs) > 0 && ctxs[0] != nil {
+		ctx = ctxs[0]
+	}
 	ids := d.runningSessionIDs()
 	rows, err := d.st.workers()
 	if err != nil {
 		return nil, err
 	}
+	retained := d.workerRetainedMap(ctx, rows)
 	for _, r := range rows {
-		if r.SessionID != "" && workerWorktreeRetained(&r) {
+		if r.SessionID != "" && retained[r.ID] {
 			ids = append(ids, r.SessionID)
 		}
 	}
