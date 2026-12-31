@@ -254,12 +254,16 @@ func (d *Daemon) claudeWorkerSettings(w *worker, env map[string]string) map[stri
 	level, dir := protocol.WorkerPermissionsOrDefault(w.permissions), w.path
 	d.wmu.Unlock()
 	writes, readOnly := d.claudeWorkerWrites(w)
+	var addDirs []string
+	if tmp := d.workerTmpFor(w); tmp != "" && tmp != dir && slices.Contains(writes, tmp) {
+		addDirs = []string{tmp}
+	}
 	return map[string]any{
 		"crossSessionInbound": "accept",
 		"attribution":         map[string]any{"commit": "", "pr": ""},
 		"includeCoAuthoredBy": false,
 		"env":                 env,
-		"permissions":         claudeWorkerPermissions(level, dir),
+		"permissions":         claudeWorkerPermissions(level, dir, addDirs...),
 		"sandbox":             claudeWorkerSandbox(level, dir, writes, readOnly, codexControlPaths(codexHome(d.cfg))),
 	}
 }
@@ -267,22 +271,27 @@ func (d *Daemon) claudeWorkerSettings(w *worker, env map[string]string) map[stri
 // claudeWorkerPermissions is the file-tool part of a worker's level.
 //
 // blockWritesOutsideWorkingDirectories refuses Write, Edit and NotebookEdit
-// outside the session's working directory in every permission mode, and no
-// allow rule lifts it (Claude Code 2.1.314). The worker's working directory is
-// its own worktree.
+// outside the session's working directories in every permission mode, and no
+// allow rule lifts it (Claude Code 2.1.314). The working directories are the
+// worker's own worktree and, when present, its temp folder (addDirs, via
+// permissions.additionalDirectories). Using additionalDirectories in --settings
+// instead of --add-dir keeps Claude Code from loading skills, commands or
+// subagents from the shared temp folder.
 //
 // A sandboxed Bash command starts with no allowed host and nobody can answer
 // its prompt in a background session, so the allow rule pre-allows every host
 // for the sandbox (Claude Code 2.1.186).
 //
-// The git commands a worker needs to commit its work are allowed here too, so
-// a hand-back does not wait on a prompt. Push, merge and every force form are
-// denied: the daemon pushes the branch on hand-back, and a worker that merges
-// or force-moves a branch changes one it does not own. Deny rules win over
-// allow rules in Claude Code. Rule patterns match the command text, so a git
-// call that names its folder first (git -C) gets a prompt, which nobody answers.
-func claudeWorkerPermissions(level, dir string) map[string]any {
-	return map[string]any{
+// The git commands a worker needs to commit and merge in its own worktree are
+// allowed here too, so a hand-back does not wait on a prompt. Generic -f and
+// --force patterns are not denied because they matched harmless commands.
+// Pushing stays denied, including with options before push (such as git -C or
+// git -c): the daemon pushes the branch on hand-back. Deny rules win over
+// allow rules in Claude Code. Rule patterns match the command text, so a
+// non-push git call that names its folder first (git -C) gets a prompt, which
+// nobody answers.
+func claudeWorkerPermissions(level, dir string, addDirs ...string) map[string]any {
+	perms := map[string]any{
 		"blockWritesOutsideWorkingDirectories": true,
 		"allow": []string{
 			"WebFetch(domain:*)",
@@ -296,15 +305,18 @@ func claudeWorkerPermissions(level, dir string) map[string]any {
 			"Bash(git rev-parse:*)",
 			"Bash(git show:*)",
 			"Bash(git stash:*)",
+			"Bash(git merge:*)",
 		},
 		"deny": []string{
 			"Bash(git push:*)",
-			"Bash(git merge:*)",
-			"Bash(git * --force*)",
-			"Bash(git * -f *)",
-			"Bash(git * -f)",
+			"Bash(git -* push *)",
+			"Bash(git -* push)",
 		},
 	}
+	if len(addDirs) > 0 {
+		perms["additionalDirectories"] = addDirs
+	}
+	return perms
 }
 
 // claudeWorkerWrites is the write fence of a Claude worker (workerFence,

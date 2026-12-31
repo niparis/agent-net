@@ -235,7 +235,7 @@ protected-provider rule does not apply to it.
 An agy worker runs in its worktree with this command (`-p=` is empty and last):
 
 ```sh
-agy --input-format stream-json --output-format stream-json --model <id> --mode accept-edits --settings '{"enableTerminalSandbox":false,"toolPermission":"request-review","permissions":{"allow":["command(*)","mcp(agent-net_agent-net/*)"]}}' -p=
+agy --input-format stream-json --output-format stream-json --model <id> --mode accept-edits --settings '{"enableTerminalSandbox":false,"toolPermission":"request-review","permissions":{"allow":["command(*)","read_file(*)","mcp(agent-net_agent-net/*)"]}}' -p=
 ```
 
 The daemon runs this command inside agent-net's OS wrapper, as for Pi and
@@ -246,7 +246,9 @@ run a command on the owner's machines: on Linux the exec of the shell fails
 (`fork/exec /usr/bin/bash: no such file or directory`), and on macOS a shell
 from a Nix profile is not permitted. The model then reran each command with
 `BypassSandbox`, and nothing held the fence. `command(*)` lets shell commands
-run without a prompt; the wrapper decides where they can write.
+run without a prompt; the wrapper decides where they can write. `read_file(*)`
+lets agy read any file your user can read, including private files (matching
+Codex, OpenCode and Pi), without widening write access.
 
 `--settings` replaces only the keys it names, so the first two keys turn agy's
 terminal sandbox off even when your own `settings.json` turns it on
