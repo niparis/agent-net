@@ -318,4 +318,20 @@ jobs:
           node-version: 22.12.0
       - run: sh plugins/pi/test.sh
       - run: sh plugins/opencode/test.sh
+      # plugins/pi/typecheck.sh reads Pi from npm root -g. Pin the version
+      # the plugin was checked against. Exit 3 means Pi or its type files
+      # are missing; GitHub fails the step on that and on any other non-zero
+      # exit, so a broken install fails the job.
+      - name: install Pi
+        env:
+          npm_config_cache: ${{ runner.temp }}/npm-cache
+        run: npm install -g @earendil-works/pi-coding-agent@1.12.0
+      - name: pi plugin typecheck
+        env:
+          npm_config_cache: ${{ runner.temp }}/npm-cache
+        run: sh plugins/pi/typecheck.sh
+      - name: opencode plugin typecheck
+        env:
+          npm_config_cache: ${{ runner.temp }}/npm-cache
+        run: sh plugins/opencode/typecheck.sh
       - run: sh plugins/claude/test-agent-net-workers.sh
