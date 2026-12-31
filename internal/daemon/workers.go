@@ -1026,14 +1026,9 @@ func (d *Daemon) spawnWorkerIO(w *worker, bin string, args []string, env []strin
 type workerStreams struct {
 	stdout io.Writer
 	stderr io.Writer
-	// lingerDelay bounds the wait, after the process exits, for a child that
-	// still holds stdout or stderr open (exec.Cmd.WaitDelay). Zero waits for
-	// those streams to close, however long that takes.
-	lingerDelay time.Duration
 }
 
-// spawnWorkerStreams is spawnWorkerIO with a reader for stderr, and with the
-// bound on the wait for output a child holds open.
+// spawnWorkerStreams is spawnWorkerIO with a reader for stderr.
 func (d *Daemon) spawnWorkerStreams(w *worker, bin string, args []string, env []string, stdin *os.File, streams workerStreams) error {
 	dir := filepath.Join(d.cfg.StateDir, "workers", w.id)
 	logPath := filepath.Join(dir, "worker.log")
@@ -1092,7 +1087,6 @@ func (d *Daemon) spawnWorkerStreams(w *worker, bin string, args []string, env []
 	if w.discardStdout {
 		cmd.Stdout = nil // /dev/null
 	}
-	cmd.WaitDelay = streams.lingerDelay
 	// A session of its own (which is also a group of its own, with the process
 	// ID as the group ID). The worker outlives the daemon, so nothing that
 	// signals the daemon's group or session may reach it: launchd, a terminal

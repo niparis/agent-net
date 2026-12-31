@@ -73,7 +73,6 @@ type cursorConn struct {
 
 	saveMu         sync.Mutex
 	mu             sync.Mutex
-	buffer         []byte
 	conversationID string
 	usage          cursorUsage
 	turnID         string
@@ -287,10 +286,6 @@ func (cursorLauncher) adopt(ctx context.Context, d *Daemon, w *worker) error {
 	return nil
 }
 
-func (d *Daemon) registerCursorSession(ctx context.Context, w *worker) error {
-	return d.registerCursorSessionState(ctx, w, "idle", true)
-}
-
 func (d *Daemon) registerCursorSessionState(ctx context.Context, w *worker, status string, wait bool) error {
 	d.wmu.Lock()
 	model, path, pid, id := w.model, w.path, w.pid, w.id
@@ -314,99 +309,12 @@ func (d *Daemon) registerCursorSessionState(ctx context.Context, w *worker, stat
 	return d.registerWorkerSession(ctx, w, info, wait)
 }
 
-func (c *cursorConn) Write(p []byte) (int, error) {
-	c.mu.Lock()
-	c.buffer = append(c.buffer, p...)
-	var lines [][]byte
-	for {
-		i := bytes.IndexByte(c.buffer, '\n')
-		if i < 0 {
-			break
-		}
-		line := make([]byte, i)
-		copy(line, c.buffer[:i])
-		lines = append(lines, line)
-		c.buffer = c.buffer[i+1:]
-	}
-	tooLarge := len(c.buffer) > cursorStdoutLineMax
-	if tooLarge {
-		c.failure = "cursor-agent emitted a stream event larger than 16 MiB"
-		c.buffer = nil
-	}
-	c.mu.Unlock()
-	for _, line := range lines {
-		c.event(line)
-	}
-	return len(p), nil
-}
-
-func (c *cursorConn) flush() {
-	c.mu.Lock()
-	if len(c.buffer) == 0 {
-		c.mu.Unlock()
-		return
-	}
-	line := make([]byte, len(c.buffer))
-	copy(line, c.buffer)
-	c.buffer = nil
-	c.mu.Unlock()
-	c.event(line)
-}
-
 // cursorStdoutLineMax bounds a single stdout stream event line.
 const cursorStdoutLineMax = 16 << 20
 
 // cursorStderrLineMax bounds a stderr line the daemon reads. A refused model is
 // one short line, so a longer one is dropped and cannot grow the buffer.
 const cursorStderrLineMax = 64 << 10
-
-// cursorStderr reads cursor-agent's stderr, line by line. cursor-agent prints a
-// refused model there, as one plain line. It has a buffer of its own, so a
-// stderr line never splits a stream event on stdout.
-type cursorStderr struct {
-	c   *cursorConn
-	mu  sync.Mutex
-	buf []byte
-}
-
-func (s *cursorStderr) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	s.buf = append(s.buf, p...)
-	var lines [][]byte
-	for {
-		i := bytes.IndexByte(s.buf, '\n')
-		if i < 0 {
-			break
-		}
-		if i <= cursorStderrLineMax {
-			lines = append(lines, append([]byte(nil), s.buf[:i]...))
-		}
-		s.buf = s.buf[i+1:]
-	}
-	if len(s.buf) > cursorStderrLineMax {
-		s.buf = nil
-	}
-	s.mu.Unlock()
-	for _, line := range lines {
-		s.c.plainLine(line)
-	}
-	return len(p), nil
-}
-
-// flush reads the last stderr line when the process ended without a newline.
-func (s *cursorStderr) flush() {
-	s.mu.Lock()
-	line := s.buf
-	s.buf = nil
-	s.mu.Unlock()
-	if len(line) > 0 {
-		s.c.plainLine(line)
-	}
-}
-
-func (c *cursorConn) event(line []byte) {
-	c.eventAt(line, -1)
-}
 
 func (c *cursorConn) eventAt(line []byte, offset int64) {
 	ev, ok := parseCursorStreamEvent(line)
@@ -468,14 +376,10 @@ func (c *cursorConn) eventAt(line []byte, offset int64) {
 	}
 }
 
-// plainLine reads a line that is not a stream event, on stdout or on stderr.
+// plainLineAt reads a line that is not a stream event, on stdout or on stderr.
 // cursor-agent prints a refused model as one such line and then gives no result
 // event. The line is the run's failure, so the daemon acts on it as soon as it
 // arrives. It does not wait for the process to end.
-func (c *cursorConn) plainLine(line []byte) {
-	c.plainLineAt(line, false, -1)
-}
-
 func (c *cursorConn) plainLineAt(line []byte, isStderr bool, offset int64) {
 	text := strings.TrimSpace(string(line))
 	refusal := protocol.ModelUnavailable(text)
@@ -676,7 +580,6 @@ func (d *Daemon) deliverCursor(ctx context.Context, w *worker, m protocol.Messag
 	c.refused = false
 	c.result = cursorEvent{}
 	c.handedBack = false
-	c.buffer = nil
 	initState := c.stateLocked()
 	c.mu.Unlock()
 
