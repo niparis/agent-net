@@ -20,7 +20,7 @@ trap 'rm -rf "$tmp"' EXIT
 export npm_config_cache="${npm_config_cache:-$tmp/npm-cache}"
 cd "$tmp"
 npm init -y >/dev/null
-npm install --loglevel error typescript @types/node@22.20.8
+npm install --loglevel error typescript@7.1.2 @types/node@22.20.8
 cat > "$tmp/tsconfig.json" <<EOF
 {
   "extends": "$here/tsconfig.json",

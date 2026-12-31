@@ -18,6 +18,6 @@ cp "$here/tools.gen.ts" "$tmp/opencode/agent-net/"
 cp "$here/tsconfig.json" "$tmp/opencode/plugins/"
 cd "$tmp"
 npm init -y >/dev/null
-npm install --loglevel error @opencode/plugin@2.2.0 effect @types/node typescript
+npm install --loglevel error @opencode/plugin@2.2.0 effect@4.0.1 @types/node@26.6.12 typescript@7.1.2
 npx tsc --noEmit -p opencode/plugins/tsconfig.json
 echo "typecheck ok"
