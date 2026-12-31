@@ -503,7 +503,7 @@ machine removal and machine token rotation run only with the owner's words in
 | CTO change tool | Actions or area |
 |---|---|
 | `agent_message_send` | one message, or a group with `to_set`; `as_owner: true` sends on the owner's instructions; `urgent: true` goes ahead of older waiting messages, and reaches a busy session at its next tool call (Codex: in its running turn) instead of at the end of its turn (decision [0180](decisions/0180-urgent-messages-reach-a-busy-session.md)) |
-| `agent_message_reply` | a reply with an outcome, or `ack: true` to close a request that needs no answer; `as_owner: true` replies on the owner's instructions |
+| `agent_message_reply` | a reply with an outcome, or `ack: true` to close a message that needs no answer; `as_owner: true` replies on the owner's instructions |
 | `agent_message_withdraw` | one undelivered message, or with `older_than: true` every undelivered message to that recipient that is this old or older; the owner and the CTO may withdraw another session's message |
 | `cto_ui_show` | `tab` with optional `select`, `filter` and `why`, or `notice` with a short text |
 | `graph_change` | `action: charter_set`, `node_add`, `edge_set`, `edge_remove`, `settings_set`, `repo_create`, `agent_create` or `undo`. Lifecycle removal (`node_remove`, `agent_tombstone`, `repo_archive`) is in `cto_op` and runs only with the owner's words in `owner_words`. |
@@ -2381,7 +2381,7 @@ with the request, reason, recommendation and conversation, read via
 
 `agent_message_reply` accepts optional `outcome`: `accept`, `reject`, `redirect` or `escalate`. Reject, redirect and escalate need `reason`; redirect also needs `redirect_to` (a node name), and escalate needs `recommendation`. Each text field is limited to 2048 bytes, and the node name to the project name limit. Control characters are removed. Outcomes apply to replies to requests. The gateway records the request's source and target project names, request and reply IDs, outcome, reason, redirect, recommendation and time. Projects unknown to the sessions appear as empty names.
 
-A request that needs no answer is closed with `ack: true` instead. The body may be empty, and `ack` cannot be combined with `outcome` or `progress`. The gateway stores an `ack` message from the recipient and marks the request `acknowledged`, so `agent_message_status` and `agent_messages_find` show the acknowledgement. Nothing is delivered to the sender and it is not woken. An acknowledged request counts as answered everywhere: no reminder follows, and it is no longer owed in the Sessions tab or in the idle check.
+A message that needs no answer is closed with `ack: true` instead. That works for a request, a notification or a reply. The body may be empty, and `ack` cannot be combined with `outcome` or `progress`. The gateway stores an `ack` message from the recipient and marks the request `acknowledged`, so `agent_message_status` and `agent_messages_find` show the acknowledgement. Nothing is delivered to the sender and it is not woken. An acknowledged request counts as answered everywhere: no reminder follows, and it is no longer owed in the Sessions tab or in the idle check.
 
 An interim update is sent with `progress: true`. A progress reply is delivered to the sender and counts as activity for the recipient, but leaves the parent request or order open. A reply without the flag is final and closes the request.
 

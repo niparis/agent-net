@@ -107,10 +107,10 @@ func addMessageWriteTools(s *mcp.Server, run func(context.Context, string, any) 
 			return toolError(err)
 		}
 		if in.Ack && in.Progress {
-			return toolError(errors.New("ack cannot be combined with progress; ack closes the request without a reply"))
+			return toolError(errors.New("ack cannot be combined with progress; ack closes the message without a reply"))
 		}
 		if strings.TrimSpace(in.Body) == "" && !in.Ack {
-			return toolError(errors.New(`body is empty; pass a body, or set ack: true to close a request that needs no answer`))
+			return toolError(errors.New(`body is empty; pass a body, or set ack: true to close a message that needs no answer`))
 		}
 		out, err := replyCall(ctx, run, in, true)
 		if err != nil {

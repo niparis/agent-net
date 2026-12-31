@@ -62,21 +62,51 @@ func TestAckClosesRequestWithoutDelivery(t *testing.T) {
 	}
 }
 
-// ack cannot carry an outcome.
-func TestAckNeedsARequest(t *testing.T) {
+// An ack needs the message it closes, but not a request. A notification and a
+// reply close the same way, and the ack is not queued for the sender.
+func TestAckClosesNotificationAndReply(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: b, Recipient: a, Ack: true}); err == nil {
 		t.Fatal("ack without a parent was accepted")
 	}
+
 	note, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeNotification, Body: "fyi"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: b, Recipient: a, ParentID: note.ID, Ack: true}); err == nil {
-		t.Fatal("ack of a notification was accepted")
+	noteAck, created, err := s.StoreMessage(protocol.MsgSend{Sender: b, Recipient: a, ParentID: note.ID, Ack: true})
+	if err != nil || !created {
+		t.Fatalf("ack of notification: created=%v err=%v", created, err)
 	}
+	if noteAck.Type != protocol.TypeAck || noteAck.ParentID != note.ID || noteAck.State != protocol.StateAcknowledged {
+		t.Fatalf("ack of notification = %+v", noteAck)
+	}
+	if got, _, err := s.Message(note.ID); err != nil || got.State != protocol.StateAcknowledged {
+		t.Fatalf("notification state = %q, %v; want %q", got.State, err, protocol.StateAcknowledged)
+	}
+	assertNotQueued(t, s, a, noteAck.ID)
+
+	req, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeRequest, Body: "status report"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, _, err := s.StoreMessage(protocol.MsgSend{Sender: b, Recipient: a, ParentID: req.ID, Body: "done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replyAck, created, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, ParentID: reply.ID, Ack: true})
+	if err != nil || !created {
+		t.Fatalf("ack of reply: created=%v err=%v", created, err)
+	}
+	if replyAck.Type != protocol.TypeAck || replyAck.ParentID != reply.ID || replyAck.State != protocol.StateAcknowledged {
+		t.Fatalf("ack of reply = %+v", replyAck)
+	}
+	if got, _, err := s.Message(reply.ID); err != nil || got.State != protocol.StateAcknowledged {
+		t.Fatalf("reply state = %q, %v; want %q", got.State, err, protocol.StateAcknowledged)
+	}
+	assertNotQueued(t, s, b, replyAck.ID)
 }
 
 // The ack row is never delivered and never wakes the sender.

@@ -2121,7 +2121,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 // connected and the session is online. It reports whether it started a wake of
 // an offline recipient.
 func (g *Gateway) dispatch(ctx context.Context, m protocol.Message) bool {
-	// An ack closes a request without a delivery: nothing is sent and nothing
+	// An ack closes a message without a delivery: nothing is sent and nothing
 	// is woken.
 	if m.Type == protocol.TypeAck || m.State == protocol.StateAcknowledged {
 		return false

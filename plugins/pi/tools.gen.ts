@@ -785,7 +785,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_message_reply",
-    "description": "Reply to a message you received. ack: true closes a request with no answer; progress: true leaves it open. Use owner_words to carry what the owner typed in your session.",
+    "description": "Reply to a message you received. ack: true closes a message with no answer; progress: true leaves it open. Use owner_words to carry what the owner typed in your session.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -799,7 +799,7 @@ export const TOOL_CATALOG = [
         },
         "ack": {
           "type": "boolean",
-          "description": "Close a request that needs no answer: empty body allowed, nothing is sent back. Cannot be combined with outcome."
+          "description": "Close a message that needs no answer: empty body allowed, nothing is sent back. Cannot be combined with outcome."
         },
         "progress": {
           "type": "boolean",

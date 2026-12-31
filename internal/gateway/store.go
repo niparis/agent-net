@@ -1642,10 +1642,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 		if parent.To != p.Sender || (parent.From != p.Recipient && parent.From != requested && !automaticTaskNotice) {
 			return msg, false, reject("a reply must come from the parent's recipient and go to its sender")
 		}
-		// agent-net's notices are notifications, and an ack can close those too.
-		if p.Ack && parent.Type != protocol.TypeRequest && parent.From != agentNetSender {
-			return msg, false, reject("%s is a %s, not a request: ack needs a request.", parent.ID, parent.Type)
-		}
 		m.ParentID = parent.ID
 		m.ConversationID = parent.ConversationID
 		m.Hop = parent.Hop + 1
@@ -1808,7 +1804,7 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 	}
 	if m.ParentID != "" {
 		if m.Type == protocol.TypeAck {
-			// The ack closes the request with nothing delivered.
+			// The ack closes the parent with nothing delivered.
 			if err := dbmessages.UpdateParentState(tx, protocol.StateAcknowledged, m.ParentID); err != nil {
 				return msg, false, err
 			}

@@ -27,7 +27,7 @@ const (
 	StateReplied       = "replied"
 	StateFailed        = "failed"
 	StateExpired       = "expired"
-	// StateAcknowledged is a request closed by an ack: answered, but with
+	// StateAcknowledged is a message closed by an ack: answered, but with
 	// nothing delivered to the sender.
 	StateAcknowledged = "acknowledged"
 	// StateWithdrawn is a message its sender took back from the gateway
