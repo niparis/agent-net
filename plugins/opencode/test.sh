@@ -10,7 +10,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 # the system temp folder.
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/agent-net-plugin.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
+# A sandbox can make ~/.npm read-only. Keep the npm cache in the temporary folder
+# unless the caller set one.
+export npm_config_cache="${npm_config_cache:-$tmp/npm-cache}"
 cd "$tmp"
 npm init -y >/dev/null
-npm install --silent typescript@5
+npm install --loglevel error typescript@5
 node "$here/test/plugin.test.mjs" "$here/agent-net.ts" "$tmp"

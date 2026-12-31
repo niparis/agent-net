@@ -31,7 +31,7 @@ Type-check against the globally installed Pi types:
 plugins/pi/typecheck.sh
 ```
 
-The script finds Pi with `npm root -g`, writes a temporary tsconfig that points at it, and runs `tsc --noEmit`.
+The script finds Pi with `npm root -g`, takes Node's types from a pinned `@types/node` in a temporary directory, writes a temporary tsconfig that points at Pi, and runs `tsc --noEmit`. If Pi or its type files are missing, the script exits with code 3, and `scripts/test-changed.sh` skips it.
 
 A fake daemon for manual tests:
 

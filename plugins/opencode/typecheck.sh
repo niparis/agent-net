@@ -9,12 +9,15 @@ here=$(cd "$(dirname "$0")" && pwd)
 # the system temp folder.
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/agent-net-plugin.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
+# A sandbox can make ~/.npm read-only. Keep the npm cache in the temporary folder
+# unless the caller set one.
+export npm_config_cache="${npm_config_cache:-$tmp/npm-cache}"
 mkdir -p "$tmp/opencode/plugins" "$tmp/opencode/agent-net"
 cp "$here/agent-net.ts" "$tmp/opencode/plugins/"
 cp "$here/tools.gen.ts" "$tmp/opencode/agent-net/"
 cp "$here/tsconfig.json" "$tmp/opencode/plugins/"
 cd "$tmp"
 npm init -y >/dev/null
-npm install --silent @opencode/plugin@2.2.0 effect @types/node typescript
+npm install --loglevel error @opencode/plugin@2.2.0 effect @types/node typescript
 npx tsc --noEmit -p opencode/plugins/tsconfig.json
 echo "typecheck ok"
