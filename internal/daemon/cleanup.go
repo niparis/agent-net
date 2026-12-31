@@ -790,9 +790,11 @@ func saveDirtyWorktreeRef(ctx context.Context, project, wtPath, workerID, branch
 	return ref, sha, nil
 }
 
-// cleanupWorktree removes clean ended worktrees at once, and after
-// workers.keep_days saves dirty worktrees to refs/agent-net/leftover/<id>
-// before removing them. Worker branches are always kept.
+// cleanupWorktree removes clean ended worktrees on the worker's branch at once.
+// A dirty worktree, or one whose HEAD left that branch, stays until
+// workers.keep_days. Then uncommitted changes, and a detached HEAD that no
+// branch or remote ref reaches, are saved to refs/agent-net/leftover/<id>
+// before the removal. Branches are always kept.
 func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now time.Time) error {
 	if w.EndedAt.IsZero() {
 		return nil
@@ -819,22 +821,25 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		return err
 	}
 	checkedOutCount := 0
-	for _, field := range strings.Split(worktrees, "\x00") {
-		if field == "branch "+branchRef {
+	var registered *registeredWorktree
+	for _, wt := range parseWorktreeListPorcelain(worktrees) {
+		if wt.branch == branchRef {
 			checkedOutCount++
 		}
+		if !missing && sameDir(wt.path, w.Path) {
+			registered = &wt
+		}
 	}
-	if (missing && checkedOutCount != 0) || (!missing && checkedOutCount != 1) {
+	if missing && checkedOutCount != 0 {
 		return nil
 	}
-	if !missing {
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return nil
-		}
-		checkedOut, err := gitOut(ctx, w.Path, "symbolic-ref", "-q", "HEAD")
-		if err != nil || checkedOut != branchRef {
-			return nil
-		}
+	if !missing && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0 || registered == nil) {
+		return nil
+	}
+	// The worker switched to another branch or detached HEAD.
+	offBranch := registered != nil && registered.branch != branchRef
+	if !missing && !offBranch && checkedOutCount != 1 {
+		return nil
 	}
 
 	refs, err := gitOut(ctx, w.Project, "for-each-ref", "--format=%(refname)", "refs/heads/", "refs/remotes/")
@@ -848,7 +853,7 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 			break
 		}
 	}
-	if !found {
+	if !found && !offBranch {
 		if missing && d.st != nil {
 			_, err = d.st.db.Exec(`DELETE FROM cleanup_worktrees WHERE worker_id=? AND ended_at=?`, w.ID, w.EndedAt.UnixNano())
 			return err
@@ -862,11 +867,11 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		if err != nil {
 			return err
 		}
-		if dirty {
+		if dirty || offBranch {
 			keep, keepLimited := d.workerKeepDuration()
 			if !keepLimited || w.EndedAt.Add(keep).After(now) {
 				if d.log != nil && (w.DirtyLoggedAt.IsZero() || now.Sub(w.DirtyLoggedAt) >= 24*time.Hour) {
-					d.Logf("worker.worktree_cleanup path=%q dirty=true", w.Path)
+					d.Logf("worker.worktree_cleanup path=%q dirty=%t off_branch=%t", w.Path, dirty, offBranch)
 					if d.st != nil {
 						_, err = d.st.db.Exec(`UPDATE cleanup_worktrees SET dirty_logged_at=? WHERE worker_id=? AND ended_at=?`, now.UnixNano(), w.ID, w.EndedAt.UnixNano())
 						if err != nil {
@@ -907,8 +912,20 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		}
 	}
 	reason := "ended"
+	if offBranch {
+		reason = "expired_off_branch"
+	}
 	leftoverRef, leftoverSHA := "", ""
-	if !missing && dirty {
+	save := dirty
+	if !save && registered != nil && registered.detached {
+		// Removing the worktree would drop commits that only its HEAD reaches.
+		reached, err := gitOut(ctx, w.Path, "for-each-ref", "--count=1", "--contains", "HEAD", "refs/heads/", "refs/remotes/")
+		if err != nil {
+			return err
+		}
+		save = reached == ""
+	}
+	if !missing && save {
 		if _, locked := worktreeLockReason(ctx, w.Project, w.Path); locked {
 			return nil
 		}
@@ -950,7 +967,9 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		if err != nil {
 			return err
 		}
-		reason = "expired_dirty"
+		if dirty {
+			reason = "expired_dirty"
+		}
 	} else if !missing {
 		// A directory that nobody may read or write (a tool's data folder) makes
 		// git give up half way, and the next try then fails for another reason.
@@ -1333,6 +1352,7 @@ func (d *Daemon) observeLegacyWorktrees(ctx context.Context, project string, now
 	}
 	active := make(map[string]bool)
 	harnesses := make(map[string]string)
+	branches := make(map[string]string)
 	d.wmu.Lock()
 	for id := range d.workers {
 		active[id] = true
@@ -1340,6 +1360,7 @@ func (d *Daemon) observeLegacyWorktrees(ctx context.Context, project string, now
 	d.wmu.Unlock()
 	for _, row := range rows {
 		harnesses[row.ID] = row.Harness
+		branches[row.ID] = row.Branch
 		if row.EndedReason == "" {
 			active[row.ID] = true
 		}
@@ -1347,8 +1368,18 @@ func (d *Daemon) observeLegacyWorktrees(ctx context.Context, project string, now
 	var path, branch string
 	record := func() error {
 		id := filepath.Base(path)
-		actual, ok := strings.CutPrefix(branch, "refs/heads/")
-		if !strings.HasPrefix(id, "w_") || !d.isWorktreePath(path, id) || !ok || !cleanupBranch(actual, id) || active[id] || d.startingBases[actual] > 0 {
+		if !strings.HasPrefix(id, "w_") || !d.isWorktreePath(path, id) || active[id] {
+			return nil
+		}
+		// The row names the worker's own branch, also when HEAD left it.
+		actual := strings.TrimPrefix(branch, "refs/heads/")
+		if !cleanupBranch(actual, id) {
+			actual = branches[id]
+		}
+		if !cleanupBranch(actual, id) {
+			actual = protocol.WorktreeBranch(id)
+		}
+		if d.startingBases[actual] > 0 {
 			return nil
 		}
 		_, err := d.st.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at,harness) VALUES(?,?,?,?,?,?) ON CONFLICT(worker_id) DO NOTHING`, id, project, path, actual, now.UnixNano(), harnesses[id])

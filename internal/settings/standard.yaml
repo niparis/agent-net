@@ -90,7 +90,7 @@ settings:
     default: 12
     live: true
   - key: workers.keep_days
-    description: Days to keep ended worker folders, dirty worker worktrees (saved to refs/agent-net/leftover/<worker id> before removal) and received inbox files; 0 keeps them for ever.
+    description: Days to keep ended worker folders, worker worktrees that are dirty or left the worker's branch (unsaved work goes to refs/agent-net/leftover/<worker id> first) and received inbox files; 0 keeps them for ever.
     kind: rule
     type: int
     min: 0

@@ -217,7 +217,7 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | `workers.env` | network, repo | [] | - | 3 | Variables added to every worker, as NAME=value. $NAME in a value is the worker's own variable, so TOOL_HOME=$XDG_CACHE_HOME/tool keeps a tool's folder inside the workers' cache. |
 | `workers.idle_timeout` | network, repo | 60m | min 1ns | 3 | Idle time before a worker is stopped. |
 | `workers.max_per_machine` | network, machine | 12 | min 1 | 3 | Maximum concurrent workers on one machine. |
-| `workers.keep_days` | network, machine | 7 | min 0 | 3 | Days to keep ended worker folders, dirty worker worktrees (saved to refs/agent-net/leftover/<worker id> before removal) and received inbox files; 0 keeps them for ever. |
+| `workers.keep_days` | network, machine | 7 | min 0 | 3 | Days to keep ended worker folders, worker worktrees that are dirty or left the worker's branch (unsaved work goes to refs/agent-net/leftover/<worker id> first) and received inbox files; 0 keeps them for ever. |
 | `workers.cpu_target` | network | 75.0 | min 0.01, max 100 | 3 | CPU target for worker admission, as a percent. A worker waits while the CPU in use, averaged over the last 5 minutes, is at or above it. |
 | `workers.memory_reserve` | network | max(workers.memory_reserve_min, host RAM * workers.memory_reserve_share) | min 1 | 3 | Bytes kept free when admitting a worker. |
 
