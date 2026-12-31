@@ -388,7 +388,7 @@ func TestWorkerCleanupAfterWorktreeAndBranchGone(t *testing.T) {
 	if err := st.saveWorker(r); err != nil {
 		t.Fatal(err)
 	}
-	ids, err := d.retainedWorkerSessionIDs()
+	ids, err := d.retainedWorkerSessionIDs(t.Context())
 	if err != nil || len(ids) != 1 {
 		t.Fatalf("branch retention: %v %v", ids, err)
 	}
@@ -398,7 +398,7 @@ func TestWorkerCleanupAfterWorktreeAndBranchGone(t *testing.T) {
 		t.Fatal("branch worker removed")
 	}
 	gitIn(t, repo, "branch", "-D", r.Branch)
-	ids, err = d.retainedWorkerSessionIDs()
+	ids, err = d.retainedWorkerSessionIDs(t.Context())
 	if err != nil || len(ids) != 0 {
 		t.Fatalf("gone worker retained: %v %v", ids, err)
 	}

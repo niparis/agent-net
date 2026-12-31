@@ -536,7 +536,7 @@ func TestContinueArchivedWorkerAfterCleanup(t *testing.T) {
 	if _, err := w.d.st.db.Exec(`UPDATE workers SET started_at=? WHERE session_id=?`, time.Now().Add(-24*time.Hour).UnixNano(), old.SessionID); err != nil {
 		t.Fatal(err)
 	}
-	retained, err := w.d.retainedWorkerSessionIDs()
+	retained, err := w.d.retainedWorkerSessionIDs(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 func TestVisualProofRetention(t *testing.T) {
@@ -31,7 +33,7 @@ func TestVisualProofRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cleanFileFolders(state, now, nil, 30*24*time.Hour)
+	cleanFileFolders(state, now, nil, 30*24*time.Hour, protocol.FileRetention)
 	for _, name := range []string{"proof-expired", "ordinary-expired"} {
 		if _, err := os.Stat(filepath.Join(state, "inbox", "s_test", name)); !os.IsNotExist(err) {
 			t.Fatalf("kept %s", name)

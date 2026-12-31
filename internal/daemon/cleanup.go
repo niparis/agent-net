@@ -620,13 +620,120 @@ func (d *Daemon) cleanupRelease(id string) {
 // before removal, without moving the worker's branch.
 const leftoverRefPrefix = "refs/agent-net/leftover/"
 
+// worktreeRemoveTimeout bounds `git worktree remove --force` for a large dirty
+// worktree (~1 GB and 10,000 files) on a loaded machine.
+const worktreeRemoveTimeout = 5 * time.Minute
+
+// dirtyWorktreeKeptError marks a dirty worktree that must be kept on purpose
+// (nested repo, dirty/diverged submodule, or unreadable directory).
+type dirtyWorktreeKeptError struct {
+	reason string
+}
+
+func (e *dirtyWorktreeKeptError) Error() string { return e.reason }
+
+// worktreeUnreadableDir returns the first directory inside dir that cannot be
+// read or searched, or ("", nil) when every directory is readable.
+func worktreeUnreadableDir(dir string) (string, error) {
+	var bad string
+	var badErr error
+	_ = filepath.WalkDir(dir, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			bad, badErr = path, walkErr
+			return filepath.SkipAll
+		}
+		if entry.IsDir() {
+			info, err := entry.Info()
+			if err != nil {
+				bad, badErr = path, err
+				return filepath.SkipAll
+			}
+			if info.Mode().Perm()&0o500 != 0o500 {
+				bad, badErr = path, fmt.Errorf("mode %o is not readable", info.Mode().Perm())
+				return filepath.SkipAll
+			}
+		}
+		return nil
+	})
+	return bad, badErr
+}
+
+// gitlinksInTree returns all mode-160000 (gitlink) entries in rev as path -> sha.
+func gitlinksInTree(ctx context.Context, dir, rev string) (map[string]string, error) {
+	out, err := gitOutWithContext(ctx, dir, "ls-tree", "-r", "-z", rev)
+	if err != nil {
+		return nil, err
+	}
+	links := make(map[string]string)
+	for _, entry := range strings.Split(out, "\x00") {
+		if entry == "" {
+			continue
+		}
+		meta, path, ok := strings.Cut(entry, "\t")
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(meta)
+		if len(fields) == 3 && fields[0] == "160000" {
+			links[path] = fields[2]
+		}
+	}
+	return links, nil
+}
+
+// checkDirtyWorktreeGitlinks refuses to remove a worktree if the saved tree
+// contains a gitlink that HEAD lacks (a nested git repo) or if any submodule
+// has uncommitted changes or commits of its own.
+func checkDirtyWorktreeGitlinks(ctx context.Context, wtPath, head, tree string) error {
+	headLinks, err := gitlinksInTree(ctx, wtPath, head)
+	if err != nil {
+		return err
+	}
+	treeLinks, err := gitlinksInTree(ctx, wtPath, tree)
+	if err != nil {
+		return err
+	}
+	for path := range treeLinks {
+		if _, ok := headLinks[path]; !ok {
+			return &dirtyWorktreeKeptError{reason: fmt.Sprintf("nested git repository at %s", path)}
+		}
+	}
+	for path, headSHA := range headLinks {
+		if treeSHA, ok := treeLinks[path]; ok && treeSHA != headSHA {
+			return &dirtyWorktreeKeptError{reason: fmt.Sprintf("submodule %s moved to commit %s", path, shortCommit(treeSHA))}
+		}
+		subDir := filepath.Join(wtPath, filepath.FromSlash(path))
+		if _, err := os.Stat(filepath.Join(subDir, ".git")); err != nil {
+			continue
+		}
+		status, err := gitOutWithContext(ctx, subDir, "status", "--porcelain=v1", "--untracked-files=all")
+		if err != nil || status != "" {
+			return &dirtyWorktreeKeptError{reason: fmt.Sprintf("submodule %s has uncommitted changes", path)}
+		}
+		subHead, err := gitOutWithContext(ctx, subDir, "rev-parse", "--verify", "HEAD")
+		if err != nil || subHead != headSHA {
+			return &dirtyWorktreeKeptError{reason: fmt.Sprintf("submodule %s has commits of its own", path)}
+		}
+		extra, err := gitOutWithContext(ctx, subDir, "rev-list", "--count", "--branches", "--not", headSHA)
+		if err != nil || strings.TrimSpace(extra) != "0" {
+			return &dirtyWorktreeKeptError{reason: fmt.Sprintf("submodule %s has local commits of its own", path)}
+		}
+	}
+	return nil
+}
+
 // saveDirtyWorktreeRef snapshots every uncommitted change in wtPath (tracked
 // modifications, staged changes, deletions, and untracked non-ignored files)
 // into a commit parented on HEAD and stores it at refs/agent-net/leftover/<id>
-// without moving the worker's branch or touching its real index.
+// without moving the worker's branch or touching its real index. When the ref
+// already exists, the old commit is kept as a second parent and update-ref
+// checks the expected old value so an earlier save is never lost.
 func saveDirtyWorktreeRef(ctx context.Context, project, wtPath, workerID, branch string) (string, string, error) {
 	saveCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	if bad, err := worktreeUnreadableDir(wtPath); err != nil {
+		return "", "", &dirtyWorktreeKeptError{reason: fmt.Sprintf("unreadable directory %s: %v", bad, err)}
+	}
 	idxFile, err := os.CreateTemp("", "agent-net-leftover-index-*")
 	if err != nil {
 		return "", "", err
@@ -651,6 +758,15 @@ func saveDirtyWorktreeRef(ctx context.Context, project, wtPath, workerID, branch
 	if err != nil {
 		return "", "", err
 	}
+	if err := checkDirtyWorktreeGitlinks(saveCtx, wtPath, head, tree); err != nil {
+		return "", "", err
+	}
+	ref := leftoverRefPrefix + workerID
+	oldRef, err := gitOutWithContext(saveCtx, project, "for-each-ref", "--format=%(objectname)", ref)
+	if err != nil {
+		return "", "", err
+	}
+	oldRef = strings.TrimSpace(oldRef)
 	commitArgs := []string{"-c", "commit.gpgsign=false"}
 	if v, _ := gitOutWithContext(saveCtx, wtPath, "config", "user.name"); v == "" {
 		commitArgs = append(commitArgs, "-c", "user.name=agent-net")
@@ -659,13 +775,16 @@ func saveDirtyWorktreeRef(ctx context.Context, project, wtPath, workerID, branch
 		commitArgs = append(commitArgs, "-c", "user.email=agent-net@localhost")
 	}
 	msg := fmt.Sprintf("agent-net: leftover changes from worker %s (%s)", workerID, branch)
-	commitArgs = append(commitArgs, "commit-tree", tree, "-p", head, "-m", msg)
+	commitArgs = append(commitArgs, "commit-tree", tree, "-p", head)
+	if oldRef != "" && oldRef != head {
+		commitArgs = append(commitArgs, "-p", oldRef)
+	}
+	commitArgs = append(commitArgs, "-m", msg)
 	sha, err := gitOutWithEnv(saveCtx, wtPath, env, commitArgs...)
 	if err != nil {
 		return "", "", err
 	}
-	ref := leftoverRefPrefix + workerID
-	if _, err := gitOutWithContext(saveCtx, project, "update-ref", ref, sha); err != nil {
+	if _, err := gitOutWithContext(saveCtx, project, "update-ref", ref, sha, oldRef); err != nil {
 		return "", "", err
 	}
 	return ref, sha, nil
@@ -793,9 +912,19 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		if _, locked := worktreeLockReason(ctx, w.Project, w.Path); locked {
 			return nil
 		}
+		// Make unreadable folders readable before saving so their files reach
+		// the leftover ref rather than being skipped and deleted.
+		makeWritable(w.Path)
 		var err error
 		leftoverRef, leftoverSHA, err = saveDirtyWorktreeRef(ctx, w.Project, w.Path, w.ID, w.Branch)
 		if err != nil {
+			var kept *dirtyWorktreeKeptError
+			if errors.As(err, &kept) {
+				if d.log != nil && d.shouldLogWorktreeError(w.Path, kept.reason, now) {
+					d.Logf("worker.worktree_cleanup path=%q kept=true reason=%q", w.Path, kept.reason)
+				}
+				return nil
+			}
 			return err
 		}
 		// Re-check liveness and cwd after the save, which may take seconds on
@@ -815,8 +944,10 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 				return nil
 			}
 		}
-		makeWritable(w.Path)
-		if _, err := gitOut(ctx, w.Project, "worktree", "remove", "--force", w.Path); err != nil {
+		remCtx, cancel := context.WithTimeout(ctx, worktreeRemoveTimeout)
+		_, err = gitOutWithContext(remCtx, w.Project, "worktree", "remove", "--force", w.Path)
+		cancel()
+		if err != nil {
 			return err
 		}
 		reason = "expired_dirty"
@@ -887,7 +1018,8 @@ func (d *Daemon) cleanupProcessCWDs() ([]string, error) {
 	return out, nil
 }
 
-// cleanupHoldsWork keeps tracked changes and non-ignored untracked files.
+// cleanupHoldsWork keeps tracked changes, non-ignored untracked files, and
+// submodules with uncommitted changes.
 func cleanupHoldsWork(ctx context.Context, dir string) (bool, error) {
 	tracked, err := gitOut(ctx, dir, "status", "--porcelain=v1", "--untracked-files=no")
 	if err != nil || tracked != "" {
@@ -896,6 +1028,27 @@ func cleanupHoldsWork(ctx context.Context, dir string) (bool, error) {
 	others, err := gitOut(ctx, dir, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil || others != "" {
 		return others != "", err
+	}
+	// Parent `status --untracked-files=no` hides untracked files inside
+	// submodules; inspect any initialized submodule directly.
+	headLinks, err := gitlinksInTree(ctx, dir, "HEAD")
+	if err != nil {
+		return true, err
+	}
+	for path, headSHA := range headLinks {
+		subDir := filepath.Join(dir, filepath.FromSlash(path))
+		if _, err := os.Stat(filepath.Join(subDir, ".git")); err != nil {
+			continue
+		}
+		if subStatus, err := gitOut(ctx, subDir, "status", "--porcelain=v1", "--untracked-files=all"); err != nil || subStatus != "" {
+			return true, err
+		}
+		if subHead, err := gitOut(ctx, subDir, "rev-parse", "--verify", "HEAD"); err != nil || subHead != headSHA {
+			return true, err
+		}
+		if extra, err := gitOut(ctx, subDir, "rev-list", "--count", "--branches", "--not", headSHA); err != nil || strings.TrimSpace(extra) != "0" {
+			return true, err
+		}
 	}
 	// Git can silently skip an unreadable directory. Do not remove anything
 	// unless every directory can be inspected, even when git reported clean.

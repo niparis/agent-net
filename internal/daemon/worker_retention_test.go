@@ -320,7 +320,7 @@ func TestWorkerCleanupBoundedGitCalls(t *testing.T) {
 	t.Setenv("PATH", wrapperDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	d := &Daemon{st: st, log: log.New(io.Discard, "", 0), cfg: Config{StateDir: root, NodeID: "n_test"}}
 
-	ids, err := d.retainedWorkerSessionIDs()
+	ids, err := d.retainedWorkerSessionIDs(t.Context())
 	if err != nil {
 		t.Fatalf("retainedWorkerSessionIDs: %v", err)
 	}
@@ -454,11 +454,11 @@ func TestExpiredWorkerMessageAndContinue(t *testing.T) {
 	if got := gitHead(t, repo, "refs/heads/agent-net/w_exp"); got != branchHead {
 		t.Fatalf("branch moved or deleted: got %s, want %s", got, branchHead)
 	}
-	if _, err := d.resumeWorkerSession(context.Background(), "s_exp", "s_owner", false); err == nil || !strings.Contains(err.Error(), "expired") || !strings.Contains(err.Error(), "branch") {
-		t.Fatalf("resume expired worker error = %v, want plain expired+branch message", err)
+	if _, err := d.resumeWorkerSession(context.Background(), "s_exp", "s_owner", false); err == nil || !strings.Contains(err.Error(), "expired") || !strings.Contains(err.Error(), "branch as base") {
+		t.Fatalf("resume expired worker error = %v, want plain expired+branch-as-base message", err)
 	}
-	if _, err := d.continueRecord(context.Background(), "s_exp", "s_owner"); err == nil || !strings.Contains(err.Error(), "expired") || !strings.Contains(err.Error(), "branch") {
-		t.Fatalf("continue expired worker error = %v, want plain expired+branch message", err)
+	if _, err := d.continueRecord(context.Background(), "s_exp", "s_owner"); err == nil || !strings.Contains(err.Error(), "expired") || !strings.Contains(err.Error(), "branch as base") {
+		t.Fatalf("continue expired worker error = %v, want plain expired+branch-as-base message", err)
 	}
 }
 
@@ -553,7 +553,7 @@ func TestInboxRetentionFollowsKeepDays(t *testing.T) {
 		age(t, keptProof, 29*24*time.Hour)
 		age(t, oldProof, 31*24*time.Hour)
 
-		cleanFileFoldersWith(state, now, nil, 30*24*time.Hour, 3*24*time.Hour)
+		cleanFileFolders(state, now, nil, 30*24*time.Hour, 3*24*time.Hour)
 
 		for _, gone := range []string{oldOrd, oldProof} {
 			if _, err := os.Stat(gone); !os.IsNotExist(err) {
@@ -583,7 +583,7 @@ func TestInboxRetentionFollowsKeepDays(t *testing.T) {
 			age(t, p, 40*24*time.Hour)
 		}
 
-		cleanFileFoldersWith(state, now, nil, 30*24*time.Hour, 0)
+		cleanFileFolders(state, now, nil, 30*24*time.Hour, 0)
 
 		for _, kept := range []string{oldOrd, oldProof, oldLocal, oldTail} {
 			if _, err := os.Stat(kept); err != nil {
@@ -650,4 +650,281 @@ func TestWorkerCleanupDoesNotSpendDeadlineOnRetainedScan(t *testing.T) {
 	if remaining < 9*time.Second {
 		t.Fatalf("worker.cleanup call started with only %s left on its 10s deadline", remaining)
 	}
+}
+
+// TestDirtyWorktreePreservesEarlierSave checks that a second save after a
+// half-finished removal keeps the earlier commit reachable and never loses its
+// files.
+func TestDirtyWorktreePreservesEarlierSave(t *testing.T) {
+	now := time.Now()
+	id := "w_dirty_partial"
+	project := newRepo(t, "project")
+	state := seededStateDir(t)
+	wtPath := filepath.Join(state, "worktrees", id)
+	if err := os.MkdirAll(filepath.Dir(wtPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/"+id, wtPath)
+	branchHead := gitHead(t, project, "refs/heads/agent-net/"+id)
+
+	if err := os.WriteFile(filepath.Join(wtPath, "first.txt"), []byte("first-file\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wtPath, "second.txt"), []byte("second-file\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ref, firstSHA, err := saveDirtyWorktreeRef(context.Background(), project, wtPath, id, "agent-net/"+id)
+	if err != nil {
+		t.Fatalf("first save: %v", err)
+	}
+	// Simulate a half-finished `git worktree remove --force`: first.txt is gone.
+	if err := os.Remove(filepath.Join(wtPath, "first.txt")); err != nil {
+		t.Fatal(err)
+	}
+	st, err := openState(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.close()
+	ended := now.Add(-8 * 24 * time.Hour)
+	if _, err := st.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at) VALUES(?,?,?,?,?)`,
+		id, project, wtPath, "agent-net/"+id, ended.UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{
+		st:      st,
+		log:     log.New(io.Discard, "", 0),
+		workers: map[string]*worker{},
+		cfg:     Config{StateDir: state, NodeID: "n_test", testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }},
+	}
+	cand := cleanupWorktree{ID: id, Project: project, Path: wtPath, Branch: "agent-net/" + id, EndedAt: ended}
+	if err := d.cleanupWorktree(context.Background(), cand, now); err != nil {
+		t.Fatalf("cleanupWorktree: %v", err)
+	}
+	if got := gitHead(t, project, "refs/heads/agent-net/"+id); got != branchHead {
+		t.Fatalf("worker branch moved: %s != %s", got, branchHead)
+	}
+	// The earlier commit must still be an ancestor of the ref, and first.txt must
+	// be readable from the ref's history.
+	if _, err := gitOut(context.Background(), project, "merge-base", "--is-ancestor", firstSHA, ref); err != nil {
+		t.Fatalf("earlier save commit %s is no longer reachable from %s: %v", firstSHA, ref, err)
+	}
+	if got, err := gitOut(context.Background(), project, "show", firstSHA+":first.txt"); err != nil || got != "first-file" {
+		t.Fatalf("first.txt lost from earlier save: %q (%v)", got, err)
+	}
+	if got, err := gitOut(context.Background(), project, "show", ref+":second.txt"); err != nil || got != "second-file" {
+		t.Fatalf("second.txt missing from latest ref: %q (%v)", got, err)
+	}
+}
+
+// TestDirtyWorktreeKeepsNestedRepoAndDirtySubmodule ensures a nested git repo
+// or a submodule with uncommitted changes or extra commits is never deleted.
+func TestDirtyWorktreeKeepsNestedRepoAndDirtySubmodule(t *testing.T) {
+	now := time.Now()
+	ended := now.Add(-8 * 24 * time.Hour)
+
+	t.Run("nested_git_repo", func(t *testing.T) {
+		id := "w_nested_repo"
+		project := newRepo(t, "project")
+		state := seededStateDir(t)
+		wtPath := filepath.Join(state, "worktrees", id)
+		if err := os.MkdirAll(filepath.Dir(wtPath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/"+id, wtPath)
+		nested := filepath.Join(wtPath, "nested")
+		if err := os.MkdirAll(nested, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, nested, "init", "-q")
+		gitIn(t, nested, "config", "user.email", "test@example.com")
+		gitIn(t, nested, "config", "user.name", "Test")
+		if err := os.WriteFile(filepath.Join(nested, "inner.txt"), []byte("precious\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, nested, "add", "inner.txt")
+		gitIn(t, nested, "commit", "-q", "-m", "inner commit")
+
+		st, err := openState(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.close()
+		if _, err := st.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at) VALUES(?,?,?,?,?)`,
+			id, project, wtPath, "agent-net/"+id, ended.UnixNano()); err != nil {
+			t.Fatal(err)
+		}
+		var logs bytes.Buffer
+		d := &Daemon{
+			st:      st,
+			log:     log.New(&logs, "", 0),
+			workers: map[string]*worker{},
+			cfg:     Config{StateDir: state, NodeID: "n_test", testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }},
+		}
+		cand := cleanupWorktree{ID: id, Project: project, Path: wtPath, Branch: "agent-net/" + id, EndedAt: ended}
+		_ = d.cleanupWorktree(context.Background(), cand, now)
+		if _, err := os.Stat(filepath.Join(nested, "inner.txt")); err != nil {
+			t.Fatalf("worktree with nested git repo was deleted: %v", err)
+		}
+		if logs.Len() == 0 {
+			t.Fatalf("expected log line for kept nested git repo")
+		}
+		logs.Reset()
+		_ = d.cleanupWorktree(context.Background(), cand, now.Add(time.Hour))
+		if logs.Len() != 0 {
+			t.Fatalf("expected once-a-day rate limit on kept log, got: %s", logs.String())
+		}
+	})
+
+	t.Run("submodule_uncommitted_and_extra_commit", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			mutate func(t *testing.T, sub string)
+		}{
+			{
+				name: "uncommitted",
+				mutate: func(t *testing.T, sub string) {
+					if err := os.WriteFile(filepath.Join(sub, "dirty.txt"), []byte("uncommitted\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				},
+			},
+			{
+				name: "extra_commit",
+				mutate: func(t *testing.T, sub string) {
+					if err := os.WriteFile(filepath.Join(sub, "extra.txt"), []byte("commit\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					gitIn(t, sub, "add", "extra.txt")
+					gitIn(t, sub, "commit", "-q", "-m", "local submodule commit")
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				id := "w_sub_" + tc.name
+				subSrc := newRepo(t, "subsrc")
+				project := newRepo(t, "project")
+				gitIn(t, project, "-c", "protocol.file.allow=always", "submodule", "add", "-q", subSrc, "sub")
+				gitIn(t, project, "commit", "-q", "-m", "add submodule")
+
+				state := seededStateDir(t)
+				wtPath := filepath.Join(state, "worktrees", id)
+				if err := os.MkdirAll(filepath.Dir(wtPath), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/"+id, wtPath)
+				gitIn(t, wtPath, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q")
+				tc.mutate(t, filepath.Join(wtPath, "sub"))
+
+				st, err := openState(state)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer st.close()
+				if _, err := st.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at) VALUES(?,?,?,?,?)`,
+					id, project, wtPath, "agent-net/"+id, ended.UnixNano()); err != nil {
+					t.Fatal(err)
+				}
+				var logs bytes.Buffer
+				d := &Daemon{
+					st:      st,
+					log:     log.New(&logs, "", 0),
+					workers: map[string]*worker{},
+					cfg:     Config{StateDir: state, NodeID: "n_test", testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }},
+				}
+				cand := cleanupWorktree{ID: id, Project: project, Path: wtPath, Branch: "agent-net/" + id, EndedAt: ended}
+				_ = d.cleanupWorktree(context.Background(), cand, now)
+				if _, err := os.Stat(wtPath); err != nil {
+					t.Fatalf("worktree with %s submodule was deleted: %v", tc.name, err)
+				}
+				if logs.Len() == 0 {
+					t.Fatalf("expected log line for kept %s submodule", tc.name)
+				}
+			})
+		}
+	})
+}
+
+// TestDirtyWorktreeUnreadableFolder checks that an unreadable folder is made
+// readable before saving so its files reach the leftover ref, and that a folder
+// that still cannot be read refuses to save and keeps the worktree.
+func TestDirtyWorktreeUnreadableFolder(t *testing.T) {
+	now := time.Now()
+	ended := now.Add(-8 * 24 * time.Hour)
+
+	t.Run("made_readable_and_saved", func(t *testing.T) {
+		id := "w_unreadable_fix"
+		project := newRepo(t, "project")
+		state := seededStateDir(t)
+		wtPath := filepath.Join(state, "worktrees", id)
+		if err := os.MkdirAll(filepath.Dir(wtPath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/"+id, wtPath)
+		lockedDir := filepath.Join(wtPath, "secretdir")
+		if err := os.MkdirAll(lockedDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(lockedDir, "hidden.txt"), []byte("must-be-saved\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(lockedDir, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(lockedDir, 0o700) })
+
+		st, err := openState(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.close()
+		if _, err := st.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at) VALUES(?,?,?,?,?)`,
+			id, project, wtPath, "agent-net/"+id, ended.UnixNano()); err != nil {
+			t.Fatal(err)
+		}
+		d := &Daemon{
+			st:      st,
+			log:     log.New(io.Discard, "", 0),
+			workers: map[string]*worker{},
+			cfg:     Config{StateDir: state, NodeID: "n_test", testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }},
+		}
+		cand := cleanupWorktree{ID: id, Project: project, Path: wtPath, Branch: "agent-net/" + id, EndedAt: ended}
+		if err := d.cleanupWorktree(context.Background(), cand, now); err != nil {
+			t.Fatalf("cleanupWorktree: %v", err)
+		}
+		if _, err := os.Stat(wtPath); !os.IsNotExist(err) {
+			t.Fatalf("worktree was not removed: %v", err)
+		}
+		ref := "refs/agent-net/leftover/" + id
+		got, err := gitOut(context.Background(), project, "show", ref+":secretdir/hidden.txt")
+		if err != nil || got != "must-be-saved" {
+			t.Fatalf("file in unreadable folder was not saved to %s: %q (%v)", ref, got, err)
+		}
+	})
+
+	t.Run("still_unreadable_refused", func(t *testing.T) {
+		id := "w_unreadable_stay"
+		project := newRepo(t, "project")
+		state := seededStateDir(t)
+		wtPath := filepath.Join(state, "worktrees", id)
+		if err := os.MkdirAll(filepath.Dir(wtPath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, project, "worktree", "add", "-q", "-b", "agent-net/"+id, wtPath)
+		lockedDir := filepath.Join(wtPath, "lockeddir")
+		if err := os.MkdirAll(lockedDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(lockedDir, "keep.txt"), []byte("stay\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(lockedDir, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(lockedDir, 0o700) })
+
+		if _, _, err := saveDirtyWorktreeRef(context.Background(), project, wtPath, id, "agent-net/"+id); err == nil {
+			t.Fatal("saveDirtyWorktreeRef succeeded despite unreadable directory")
+		}
+	})
 }

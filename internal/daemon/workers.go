@@ -2228,11 +2228,7 @@ func (d *Daemon) adoptWorkerRow(r workerRow) {
 }
 
 // Retain gateway records while a local checkout or branch can be continued.
-func (d *Daemon) retainedWorkerSessionIDs(ctxs ...context.Context) ([]string, error) {
-	ctx := context.Background()
-	if len(ctxs) > 0 && ctxs[0] != nil {
-		ctx = ctxs[0]
-	}
+func (d *Daemon) retainedWorkerSessionIDs(ctx context.Context) ([]string, error) {
 	ids := d.runningSessionIDs()
 	rows, err := d.st.workers()
 	if err != nil {

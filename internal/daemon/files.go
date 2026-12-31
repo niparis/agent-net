@@ -581,24 +581,12 @@ func scanForSecrets(path, name string) error {
 	return nil
 }
 
-// cleanFileFolders is the housekeeping of files between machines: received
-// files go after FileRetention (or workers.keep_days via cleanFileFoldersWith),
-// send snapshots left by a crash after a day, and same-machine or staged
-// Taildrop files nobody collected after the same retention. logf may be nil.
-func cleanFileFolders(state string, now time.Time, logf func(string, ...any), retention ...time.Duration) {
-	proofRetention := 30 * 24 * time.Hour
-	if len(retention) > 0 && retention[0] > 0 {
-		proofRetention = retention[0]
-	}
-	cleanFileFoldersWith(state, now, logf, proofRetention, protocol.FileRetention)
-}
-
-// cleanFileFoldersWith cleans received inbox folders, handoff folders and
-// stale send snapshots. When fileRetention <= 0 (workers.keep_days is 0),
-// inbox, local handoff and Taildrop staging folders are kept for ever; crash
-// snapshots in files/outgoing still expire after a day. Visual proofs keep
-// proofRetention while fileRetention > 0.
-func cleanFileFoldersWith(state string, now time.Time, logf func(string, ...any), proofRetention, fileRetention time.Duration) {
+// cleanFileFolders cleans received inbox folders, handoff folders and stale
+// send snapshots. When fileRetention <= 0 (workers.keep_days is 0), inbox,
+// local handoff and Taildrop staging folders are kept for ever; crash snapshots
+// in files/outgoing still expire after a day. Visual proofs keep
+// proofRetention while fileRetention > 0. logf may be nil.
+func cleanFileFolders(state string, now time.Time, logf func(string, ...any), proofRetention, fileRetention time.Duration) {
 	if proofRetention <= 0 {
 		proofRetention = 30 * 24 * time.Hour
 	}

@@ -815,6 +815,6 @@ func (d *Daemon) filesHousekeepingLoop(ctx context.Context) {
 		if !keepLimited {
 			inbox = 0
 		}
-		cleanFileFoldersWith(d.cfg.StateDir, time.Now(), d.Logf, proof, inbox)
+		cleanFileFolders(d.cfg.StateDir, time.Now(), d.Logf, proof, inbox)
 	})
 }

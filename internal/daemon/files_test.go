@@ -464,7 +464,7 @@ func TestCleanFileFolders(t *testing.T) {
 	age(snapOld, 25*time.Hour)
 	age(snapNew, time.Hour)
 
-	cleanFileFolders(state, now, nil)
+	cleanFileFolders(state, now, nil, 30*24*time.Hour, protocol.FileRetention)
 
 	for _, p := range []string{old, gone, filepath.Join(state, "inbox", "s_gone"), snapOld} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {

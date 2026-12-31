@@ -58,7 +58,7 @@ func noRestartReason(sessionID, why string) string {
 	case noRestartContinued:
 		return fmt.Sprintf("worker %s was continued as a new worker, so it does not start again; send your message to the new worker", sessionID)
 	case noRestartExpired:
-		return fmt.Sprintf("worker %s conversation expired and its local folder was removed; its git branch is still kept", sessionID)
+		return fmt.Sprintf("worker %s conversation expired and its local folder was removed; its git branch is still kept. Start a new worker with the old worker's branch as base to carry on", sessionID)
 	}
 	return ""
 }
