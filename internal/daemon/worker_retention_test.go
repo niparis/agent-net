@@ -928,3 +928,176 @@ func TestDirtyWorktreeUnreadableFolder(t *testing.T) {
 		}
 	})
 }
+
+// offBranchWorktree makes the worktree of an ended worker whose HEAD left the
+// worker's branch: on another branch, or detached with a commit that no branch
+// reaches. It returns the daemon, the recorded row, the worker branch's head and
+// the commit made off that branch.
+func offBranchWorktree(t *testing.T, id, mode string, ended time.Time) (d *Daemon, w cleanupWorktree, own, extra string) {
+	t.Helper()
+	project := newRepo(t, "project")
+	state := seededStateDir(t)
+	st, err := openState(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.close() })
+	dir := filepath.Join(state, "worktrees", id)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	branch := "agent-net/" + id
+	gitIn(t, project, "worktree", "add", "-q", "-b", branch, dir)
+	own = cleanupCommit(t, dir, "own", "on the worker branch")
+	if mode == "detached" {
+		gitIn(t, dir, "checkout", "-q", "--detach")
+	} else {
+		gitIn(t, dir, "checkout", "-q", "-b", "other")
+	}
+	extra = cleanupCommit(t, dir, "extra", "off the worker branch")
+	if _, err := st.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at) VALUES(?,?,?,?,?)`,
+		id, project, dir, branch, ended.UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	d = &Daemon{
+		st:      st,
+		log:     log.New(io.Discard, "", 0),
+		workers: map[string]*worker{},
+		cfg:     Config{StateDir: state, NodeID: "n_test", testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }},
+	}
+	return d, cleanupWorktree{ID: id, Project: project, Path: dir, Branch: branch, EndedAt: ended}, own, extra
+}
+
+func TestOffBranchWorktreeExpires(t *testing.T) {
+	now := time.Now()
+	for _, mode := range []string{"other", "detached"} {
+		for _, dirty := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s_dirty_%v", mode, dirty), func(t *testing.T) {
+				d, w, own, extra := offBranchWorktree(t, "w_off", mode, now.Add(-8*24*time.Hour))
+				if dirty {
+					if err := os.WriteFile(filepath.Join(w.Path, "untracked.txt"), []byte("uncommitted"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := d.cleanupWorktree(context.Background(), w, now); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(w.Path); !os.IsNotExist(err) {
+					t.Fatalf("worktree remains: %v", err)
+				}
+				if got := gitHead(t, w.Project, "refs/heads/"+w.Branch); got != own {
+					t.Fatalf("worker branch = %s, want %s", got, own)
+				}
+				if mode == "other" {
+					if got := gitHead(t, w.Project, "refs/heads/other"); got != extra {
+						t.Fatalf("other branch = %s, want %s", got, extra)
+					}
+				}
+				ref := leftoverRefPrefix + w.ID
+				if mode == "other" && !dirty {
+					if _, err := gitOut(context.Background(), w.Project, "rev-parse", "--verify", "--quiet", ref); err == nil {
+						t.Fatal("a clean worktree on a branch needs no leftover ref")
+					}
+				} else {
+					if got := gitHead(t, w.Project, ref+"^"); got != extra {
+						t.Fatalf("leftover parent = %s, want %s", got, extra)
+					}
+				}
+				if dirty {
+					if got := gitOutT(t, w.Project, "show", ref+":untracked.txt"); got != "uncommitted" {
+						t.Fatalf("saved file = %q", got)
+					}
+				}
+				if rows, err := d.st.cleanupWorktrees(w.Project); err != nil || len(rows) != 0 {
+					t.Fatalf("row remains: %+v %v", rows, err)
+				}
+			})
+		}
+	}
+	t.Run("worker_branch_deleted", func(t *testing.T) {
+		d, w, _, _ := offBranchWorktree(t, "w_off", "other", now.Add(-8*24*time.Hour))
+		gitIn(t, w.Project, "branch", "-q", "-D", w.Branch)
+		if err := d.cleanupWorktree(context.Background(), w, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(w.Path); !os.IsNotExist(err) {
+			t.Fatalf("worktree remains: %v", err)
+		}
+	})
+}
+
+func TestOffBranchWorktreeKept(t *testing.T) {
+	now := time.Now()
+	for _, mode := range []string{"other", "detached"} {
+		for _, kind := range []string{"young", "keep_forever", "live", "process", "locked", "locked_dirty"} {
+			t.Run(mode+"_"+kind, func(t *testing.T) {
+				ended := now.Add(-30 * 24 * time.Hour)
+				if kind == "young" {
+					ended = now.Add(-6 * 24 * time.Hour)
+				}
+				d, w, _, _ := offBranchWorktree(t, "w_off", mode, ended)
+				switch kind {
+				case "keep_forever":
+					setDaemonKeepDays(d, 0, nil)
+				case "live":
+					d.workers[w.ID] = &worker{id: w.ID}
+				case "process":
+					d.cfg.testCleanupProcessCWDs = func() ([]string, error) { return []string{w.Path}, nil }
+				case "locked_dirty":
+					if err := os.WriteFile(filepath.Join(w.Path, "untracked.txt"), []byte("uncommitted"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					gitIn(t, w.Project, "worktree", "lock", w.Path)
+				case "locked":
+					gitIn(t, w.Project, "worktree", "lock", w.Path)
+				}
+				// git refuses to remove a locked clean worktree, and says so.
+				if err := d.cleanupWorktree(context.Background(), w, now); err != nil && kind != "locked" {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(w.Path); err != nil {
+					t.Fatalf("worktree removed: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestOffBranchWorktreeWithoutRecordExpires(t *testing.T) {
+	now := time.Now()
+	for _, mode := range []string{"other", "detached"} {
+		t.Run(mode, func(t *testing.T) {
+			d, w, _, _ := offBranchWorktree(t, "w_off", mode, now)
+			if _, err := d.st.db.Exec(`DELETE FROM cleanup_worktrees`); err != nil {
+				t.Fatal(err)
+			}
+			d.workers[w.ID] = &worker{id: w.ID}
+			if err := d.observeLegacyWorktrees(context.Background(), w.Project, now); err != nil {
+				t.Fatal(err)
+			}
+			if rows, err := d.st.cleanupWorktrees(w.Project); err != nil || len(rows) != 0 {
+				t.Fatalf("active worker recorded: %+v %v", rows, err)
+			}
+			delete(d.workers, w.ID)
+			if err := d.observeLegacyWorktrees(context.Background(), w.Project, now); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := d.st.cleanupWorktrees(w.Project)
+			if err != nil || len(rows) != 1 || rows[0].Branch != w.Branch || !rows[0].EndedAt.Equal(time.Unix(0, now.UnixNano())) {
+				t.Fatalf("recorded: %+v %v", rows, err)
+			}
+			if err := d.cleanupWorktree(context.Background(), rows[0], now.Add(6*24*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(w.Path); err != nil {
+				t.Fatalf("removed before keep_days: %v", err)
+			}
+			if err := d.cleanupWorktree(context.Background(), rows[0], now.Add(8*24*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(w.Path); !os.IsNotExist(err) {
+				t.Fatalf("worktree remains: %v", err)
+			}
+		})
+	}
+}
