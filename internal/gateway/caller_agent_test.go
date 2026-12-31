@@ -25,7 +25,14 @@ type callerAgentRig struct {
 // identity, as a real session has.
 func (r *deliveryRig) sessionOfAgent(harness, native, agent string) string {
 	r.t.Helper()
-	id, err := r.s.UpsertSession(r.a, protocol.SessionInfo{Harness: harness, NativeID: native, Repo: protocol.RepoInfo{Project: "demo"}})
+	return r.sessionOfAgentOn(r.a, harness, native, agent)
+}
+
+// sessionOfAgentOn starts a session on node and gives it the agent's identity.
+// A raw agent_id write is what these tests use; it does not repair a lead pin.
+func (r *deliveryRig) sessionOfAgentOn(node, harness, native, agent string) string {
+	r.t.Helper()
+	id, err := r.s.UpsertSession(node, protocol.SessionInfo{Harness: harness, NativeID: native, Repo: protocol.RepoInfo{Project: "demo"}})
 	if err != nil {
 		r.t.Fatal(err)
 	}
