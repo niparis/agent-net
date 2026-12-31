@@ -549,17 +549,35 @@ func (d *Daemon) isWorktreePath(path, id string) bool {
 	return err == nil && path == filepath.Join(real, id)
 }
 
+// keptLiveWorker is why a worktree stays while a worker or session uses it.
+const keptLiveWorker = "in use by a live worker"
+
+// logKeptWorktree says why a worktree past workers.keep_days stays, at most
+// once a day for each reason.
+func (d *Daemon) logKeptWorktree(w cleanupWorktree, reason string, now time.Time) {
+	keep, limited := d.workerKeepDuration()
+	if d.log == nil || !limited || w.EndedAt.Add(keep).After(now) {
+		return
+	}
+	if _, err := os.Lstat(w.Path); err != nil {
+		return
+	}
+	if d.shouldLogWorktreeError(w.Path, reason, now) {
+		d.Logf("worker.worktree_cleanup path=%q kept=true reason=%q", w.Path, reason)
+	}
+}
+
 // cleanupClaim reads the state that decides whether a worktree may go, under
 // the admission lock and with no git command. It is false when a
 // worker of that ID runs, a start uses the branch or may still come for it, or
 // the row changed.
 // With claim set it also marks the worker as being cleaned up, so a resume
 // waits for the next pass instead of using a worktree that is going away.
-func (d *Daemon) cleanupClaim(w cleanupWorktree, claim bool) (bool, error) {
+func (d *Daemon) cleanupClaim(w cleanupWorktree, claim bool) (string, error) {
 	d.qmu.Lock()
 	defer d.qmu.Unlock()
 	if d.startingBases[w.Branch] > 0 {
-		return false, nil
+		return "its branch is used by a start in progress", nil
 	}
 	// Owner reads and reports take wmu, so the store is read before it. A
 	// resume may slip in between: the caller reads the state again, with the
@@ -567,29 +585,29 @@ func (d *Daemon) cleanupClaim(w cleanupWorktree, claim bool) (bool, error) {
 	if d.st != nil {
 		var active int
 		if err := d.st.db.QueryRow(`SELECT count(*) FROM workers WHERE id=? AND ended_reason=''`, w.ID).Scan(&active); err != nil {
-			return false, err
+			return "", err
 		}
 		if active != 0 {
-			return false, nil
+			return keptLiveWorker, nil
 		}
 		var current int
 		if err := d.st.db.QueryRow(`SELECT count(*) FROM cleanup_worktrees WHERE worker_id=? AND project=? AND path=? AND branch=? AND ended_at=? AND held_until<=?`, w.ID, w.Project, w.Path, w.Branch, w.EndedAt.UnixNano(), time.Now().UnixNano()).Scan(&current); err != nil {
-			return false, err
+			return "", err
 		}
 		if current == 0 {
-			return false, nil
+			return "held for a queued start, or its cleanup record changed", nil
 		}
 	}
 	if d.isOwnerWorktree(w.Path) {
-		return false, nil
+		return "an owner worktree", nil
 	}
 	d.wmu.Lock()
 	defer d.wmu.Unlock()
 	if _, ok := d.workers[w.ID]; ok {
-		return false, nil
+		return keptLiveWorker, nil
 	}
 	if claim && d.cleaningWorkers[w.ID] {
-		return false, nil
+		return "another cleanup is working on it", nil
 	}
 	if claim {
 		if d.cleaningWorkers == nil {
@@ -597,7 +615,7 @@ func (d *Daemon) cleanupClaim(w cleanupWorktree, claim bool) (bool, error) {
 		}
 		d.cleaningWorkers[w.ID] = true
 	}
-	return true, nil
+	return "", nil
 }
 
 // holdWorktrees keeps the worktree of an ended worker, and the worktree that
@@ -806,8 +824,11 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 	// commands below run without them: a slow git (75 worktrees on a busy
 	// machine) held up every resume and start. The claim keeps a resume of this
 	// worker out, and the state is read again before anything is removed.
-	if ok, err := d.cleanupClaim(w, true); err != nil || !ok {
+	if kept, err := d.cleanupClaim(w, true); err != nil {
 		return err
+	} else if kept != "" {
+		d.logKeptWorktree(w, kept, now)
+		return nil
 	}
 	defer d.cleanupRelease(w.ID)
 	info, err := os.Lstat(w.Path)
@@ -894,11 +915,15 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 	})
 	// The git reads above ran with no lock. Read the state again before any
 	// save or removal: a worker may have been registered or a start queued.
-	if ok, err := d.cleanupClaim(w, false); err != nil || !ok {
+	if kept, err := d.cleanupClaim(w, false); err != nil {
 		return err
+	} else if kept != "" {
+		d.logKeptWorktree(w, kept, now)
+		return nil
 	}
 	if !missing {
 		if d.liveWorktree(orphanRecord{id: w.ID, path: w.Path}) {
+			d.logKeptWorktree(w, keptLiveWorker, now)
 			return nil
 		}
 		cwds, err := d.cleanupProcessCWDs()
@@ -907,6 +932,7 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		}
 		for _, cwd := range cwds {
 			if processCWDWithin(cwd, w.Path) {
+				d.logKeptWorktree(w, "a process is inside", now)
 				return nil
 			}
 		}
@@ -926,8 +952,16 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		save = reached == ""
 	}
 	if !missing && save {
-		if _, locked := worktreeLockReason(ctx, w.Project, w.Path); locked {
-			return nil
+		// A cut off `git worktree add` leaves git's own lock behind.
+		if lock, locked := worktreeLockReason(ctx, w.Project, w.Path); locked {
+			unlocked, err := d.unlockStaleInitLock(ctx, w.Project, w.Path, w.ID, now)
+			if err != nil {
+				return err
+			}
+			if !unlocked {
+				d.logKeptWorktree(w, strings.TrimSuffix("locked: "+lock, ": "), now)
+				return nil
+			}
 		}
 		// Make unreadable folders readable before saving so their files reach
 		// the leftover ref rather than being skipped and deleted.
@@ -946,10 +980,14 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		}
 		// Re-check liveness and cwd after the save, which may take seconds on
 		// a large dirty tree.
-		if ok, err := d.cleanupClaim(w, false); err != nil || !ok {
+		if kept, err := d.cleanupClaim(w, false); err != nil {
 			return err
+		} else if kept != "" {
+			d.logKeptWorktree(w, kept, now)
+			return nil
 		}
 		if d.liveWorktree(orphanRecord{id: w.ID, path: w.Path}) {
+			d.logKeptWorktree(w, keptLiveWorker, now)
 			return nil
 		}
 		cwds, err := d.cleanupProcessCWDs()
@@ -958,6 +996,7 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		}
 		for _, cwd := range cwds {
 			if processCWDWithin(cwd, w.Path) {
+				d.logKeptWorktree(w, "a process is inside", now)
 				return nil
 			}
 		}

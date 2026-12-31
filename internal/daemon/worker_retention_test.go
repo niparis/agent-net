@@ -1101,3 +1101,128 @@ func TestOffBranchWorktreeWithoutRecordExpires(t *testing.T) {
 		})
 	}
 }
+
+// cutOffWorktree makes the worktree of a worker whose checkout was cut off:
+// most tracked files missing, a few untracked files and git's lock still on it.
+func cutOffWorktree(t *testing.T, lockReason string, lockAge time.Duration, now time.Time) (*Daemon, cleanupWorktree, *bytes.Buffer) {
+	t.Helper()
+	const id = "w_cut_off"
+	project := newRepo(t, "project")
+	for i := range 20 {
+		if err := os.WriteFile(filepath.Join(project, fmt.Sprintf("tracked%02d.txt", i)), []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, project, "add", ".")
+	gitIn(t, project, "commit", "-q", "-m", "seed files")
+	state := seededStateDir(t)
+	st, err := openState(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.close() })
+	dir := filepath.Join(state, "worktrees", id)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	branch := "agent-net/" + id
+	gitIn(t, project, "worktree", "add", "-q", "-b", branch, dir)
+	for i := 1; i < 20; i++ {
+		if err := os.Remove(filepath.Join(dir, fmt.Sprintf("tracked%02d.txt", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 3 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("untracked%d.txt", i)), []byte("half done"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, project, "worktree", "lock", "--reason", lockReason, dir)
+	locked := now.Add(-lockAge)
+	if err := os.Chtimes(filepath.Join(project, ".git", "worktrees", id, "locked"), locked, locked); err != nil {
+		t.Fatal(err)
+	}
+	ended := now.Add(-9 * 24 * time.Hour)
+	if _, err := st.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at) VALUES(?,?,?,?,?)`,
+		id, project, dir, branch, ended.UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	logs := &bytes.Buffer{}
+	d := &Daemon{
+		st:      st,
+		log:     log.New(logs, "", 0),
+		workers: map[string]*worker{},
+		cfg:     Config{StateDir: state, NodeID: "n_test", testCleanupProcessCWDs: func() ([]string, error) { return nil, nil }},
+	}
+	return d, cleanupWorktree{ID: id, Project: project, Path: dir, Branch: branch, EndedAt: ended}, logs
+}
+
+// TestCutOffWorktreeWithStaleInitLockExpires: git's own lock from a cut off
+// `worktree add` does not keep a dirty worktree past keep_days for ever.
+func TestCutOffWorktreeWithStaleInitLockExpires(t *testing.T) {
+	now := time.Now()
+	d, w, logs := cutOffWorktree(t, "initializing", 2*time.Hour, now)
+	if err := d.cleanupWorktree(context.Background(), w, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(w.Path); !os.IsNotExist(err) {
+		t.Fatalf("worktree remains: %v; log: %s", err, logs.String())
+	}
+	if got := gitOutT(t, w.Project, "show", leftoverRefPrefix+w.ID+":untracked2.txt"); got != "half done" {
+		t.Fatalf("saved file = %q", got)
+	}
+	if rows, err := d.st.cleanupWorktrees(w.Project); err != nil || len(rows) != 0 {
+		t.Fatalf("row remains: %+v %v", rows, err)
+	}
+}
+
+// TestExpiredWorktreeKeptLogsReason: a worktree past keep_days that stays says
+// why, at most once a day.
+func TestExpiredWorktreeKeptLogsReason(t *testing.T) {
+	for _, tc := range []struct {
+		name, lock string
+		lockAge    time.Duration
+		keep       func(d *Daemon, w cleanupWorktree)
+		reason     string
+	}{
+		{name: "young_init_lock", lock: "initializing", lockAge: time.Minute, reason: "locked: initializing"},
+		{name: "other_lock", lock: "on a usb disk", lockAge: 48 * time.Hour, reason: "locked: on a usb disk"},
+		{name: "process", lock: "initializing", lockAge: 2 * time.Hour, reason: "a process is inside",
+			keep: func(d *Daemon, w cleanupWorktree) {
+				d.cfg.testCleanupProcessCWDs = func() ([]string, error) { return []string{w.Path}, nil }
+			}},
+		{name: "live_worker", lock: "initializing", lockAge: 2 * time.Hour, reason: "in use by a live worker",
+			keep: func(d *Daemon, w cleanupWorktree) { d.workers[w.ID] = &worker{id: w.ID} }},
+		{name: "live_session", lock: "initializing", lockAge: 2 * time.Hour, reason: "in use by a live worker",
+			keep: func(d *Daemon, w cleanupWorktree) {
+				d.sessions = map[string]*localSession{"s_1": {info: protocol.SessionInfo{Cwd: w.Path}}}
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now()
+			d, w, logs := cutOffWorktree(t, tc.lock, tc.lockAge, now)
+			if tc.keep != nil {
+				tc.keep(d, w)
+			}
+			want := fmt.Sprintf("worker.worktree_cleanup path=%q kept=true reason=%q\n", w.Path, tc.reason)
+			pass := func(at time.Time, lines int) {
+				t.Helper()
+				if err := d.cleanupWorktree(context.Background(), w, at); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(w.Path); err != nil {
+					t.Fatalf("worktree removed: %v", err)
+				}
+				if got := logs.String(); got != strings.Repeat(want, lines) {
+					t.Fatalf("log = %q, want %d x %q", got, lines, want)
+				}
+			}
+			// A young lock must stay young on the later passes.
+			pass(now, 1)
+			pass(now.Add(10*time.Minute), 1)
+			if tc.name != "young_init_lock" {
+				pass(now.Add(25*time.Hour), 2)
+			}
+		})
+	}
+}
