@@ -356,3 +356,235 @@ func TestHandbackRecordRetryWaitsOutALostLink(t *testing.T) {
 		t.Errorf("change.submit frames = %d, want the timed out submit, the lost link and the recorded retry", got)
 	}
 }
+
+// Run 1 hands back partial with leftovers (no change recorded). The owner
+// continues it by message. Run 2 hands back complete with new tracked and
+// untracked leftovers and names the first commit in its report. The change must
+// record and push the new commit, not the first one.
+func TestPartialContinueNamedEarlierCommitRecordsAndPushesNewHead(t *testing.T) {
+	c, _, repo := deliveryHandbackNode(t, func(cfg *Config) {
+		cfg.testGatewayCall = func(ctx context.Context, typ string, params any) (json.RawMessage, bool, error) {
+			if typ == protocol.FrameDeliveryNeedsPush {
+				raw, err := json.Marshal(protocol.DeliveryNeedsPushResult{NeedsPush: true})
+				return raw, true, err
+			}
+			return nil, false, nil
+		}
+	})
+	withOrigin(t, repo)
+	caller, callerID := deliveryCaller(t, c)
+	res := startDeliveryWorker(t, c, caller, callerID, protocol.WorkerStartRequest{
+		Model: "sonnet", Project: "shop", Harness: "claude",
+		Title: "Partial then complete", Task: "FAKE:dirty FAKE:partial FAKE:handback",
+		Isolation: protocol.IsolationWorktree, AutoContinue: autoContinueOff(),
+	})
+	handbackNotice(t, c, callerID, res.SessionID)
+	eventually(t, "the first run ended", func() bool {
+		row, ok, err := c.d.st.workerBySession(res.SessionID)
+		return c.d.workerCount() == 0 && err == nil && ok && row.EndedReason == protocol.StopHandback
+	})
+	head1 := gitOutT(t, repo, "rev-parse", res.Branch)
+	if row, ok, err := c.d.st.workerBySession(res.SessionID); err != nil || !ok || row.ChangeID != "" {
+		t.Fatalf("after partial hand-back: row=%+v ok=%t err=%v, want empty ChangeID", row.ChangeID, ok, err)
+	}
+	if got := findChanges(t, caller, protocol.ChangesFindArgs{Project: "shop", State: protocol.ChangeListAny}); len(got.Items) != 0 {
+		t.Fatalf("partial hand-back recorded a change: %+v", got.Items)
+	}
+
+	writeFiles(t, res.Worktree, map[string]string{"dirty.txt": "dirty v2\n", "extra.txt": "extra\n"})
+	caller.mustCall("send", map[string]any{"to": res.SessionID, "body": "FAKE:namedhead FAKE:handback"})
+	var notices []protocol.Message
+	eventually(t, "the second hand-back", func() bool {
+		notices = notices[:0]
+		for _, m := range c.messagesOf(t, callerID) {
+			if m.From == res.SessionID && strings.Contains(m.Body, protocol.ReportMarker) {
+				notices = append(notices, m)
+			}
+		}
+		return len(notices) >= 2
+	})
+	head2 := gitOutT(t, repo, "rev-parse", res.Branch)
+	if head2 == head1 {
+		t.Fatalf("the second hand-back did not commit the new leftovers (head stayed %s)", head1)
+	}
+	if files := gitOutT(t, repo, "diff-tree", "--no-commit-id", "--name-only", "-r", head2); !strings.Contains(files, "dirty.txt") || !strings.Contains(files, "extra.txt") {
+		t.Fatalf("new commit %s holds %q, want dirty.txt and extra.txt", head2, files)
+	}
+	changes := findChanges(t, caller, protocol.ChangesFindArgs{Project: "shop", State: protocol.ChangeListAny})
+	if len(changes.Items) != 1 {
+		t.Fatalf("changes = %d, want exactly one", len(changes.Items))
+	}
+	ch := changes.Items[0].Change
+	if ch.HeadCommit != head2 || ch.Revision != 1 || ch.Branch != res.Branch {
+		t.Errorf("change %+v, want branch %s at %s as revision 1", ch, res.Branch, head2)
+	}
+	if remote := gitRemoteHead(t, repo, res.Branch); remote != head2 {
+		t.Errorf("remote head = %s, want %s", remote, head2)
+	}
+}
+
+// A complete hand-back's record times out, and the background retry records
+// it after the worker ended. The stored row must hold that change ID (including
+// after reopening the state DB), and resuming the worker with new work whose
+// report names the earlier commit must record the new commit as revision 2 of
+// the same change.
+func TestResumedWorkerAfterRetriedRecordRevisesSameChange(t *testing.T) {
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	var timedOut atomic.Bool
+	c, _, repo := deliveryHandbackNode(t, func(cfg *Config) {
+		cfg.testHandbackPushRetryDelays = []time.Duration{10 * time.Millisecond}
+		cfg.testRecordRetryHold = gate
+		cfg.testGatewayCall = func(ctx context.Context, typ string, params any) (json.RawMessage, bool, error) {
+			if typ != protocol.FrameChangeSubmit || timedOut.Swap(true) {
+				return nil, false, nil
+			}
+			return nil, true, context.DeadlineExceeded
+		}
+	})
+	t.Cleanup(release)
+	caller, callerID := deliveryCaller(t, c)
+	res := startDeliveryWorker(t, c, caller, callerID, protocol.WorkerStartRequest{
+		Model: "sonnet", Project: "shop", Harness: "claude",
+		Title: "Timeout then resume", Task: "FAKE:dirty FAKE:handback",
+		Isolation: protocol.IsolationWorktree, AutoContinue: autoContinueOff(),
+	})
+	n := handbackNotice(t, c, callerID, res.SessionID)
+	if !strings.Contains(n.Body, "retrying the change record") {
+		t.Fatalf("first hand-back did not start a record retry:\n%s", n.Body)
+	}
+	eventually(t, "the first worker ended", func() bool {
+		row, ok, err := c.d.st.workerBySession(res.SessionID)
+		return c.d.workerCount() == 0 && err == nil && ok && row.EndedReason == protocol.StopHandback && row.Reported
+	})
+	head1 := gitOutT(t, repo, "rev-parse", res.Branch)
+
+	release()
+	eventually(t, "the record retry notice", func() bool {
+		for _, m := range c.messagesOf(t, callerID) {
+			if m.From == res.SessionID && strings.Contains(m.Body, "after a retry") {
+				return true
+			}
+		}
+		return false
+	})
+	first := findChanges(t, caller, protocol.ChangesFindArgs{Project: "shop", State: protocol.ChangeListAny})
+	if len(first.Items) != 1 {
+		t.Fatalf("changes after retry = %d, want 1", len(first.Items))
+	}
+	ch1 := first.Items[0].Change
+	if ch1.HeadCommit != head1 || ch1.Revision != 1 {
+		t.Fatalf("change after retry: %+v, want head %s revision 1", ch1, head1)
+	}
+	row, ok, err := c.d.st.workerBySession(res.SessionID)
+	if err != nil || !ok {
+		t.Fatalf("worker row after retry: ok=%t err=%v", ok, err)
+	}
+	if row.ChangeID != ch1.ID || row.EndedReason != protocol.StopHandback || !row.Resumable || !row.Reported {
+		t.Fatalf("worker row after retry: change=%q ended=%q resumable=%t reported=%t, want %q handback true true",
+			row.ChangeID, row.EndedReason, row.Resumable, row.Reported, ch1.ID)
+	}
+	reopened, err := openState(c.d.cfg.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { reopened.close() })
+	rowAfterRestart, ok, err := reopened.workerBySession(res.SessionID)
+	if err != nil || !ok || rowAfterRestart.ChangeID != ch1.ID {
+		t.Fatalf("worker row after restart: change=%q ok=%t err=%v, want %q", rowAfterRestart.ChangeID, ok, err, ch1.ID)
+	}
+
+	writeFiles(t, res.Worktree, map[string]string{"dirty.txt": "dirty v2\n", "more.txt": "more\n"})
+	caller.mustCall("send", map[string]any{"to": res.SessionID, "body": "FAKE:namedhead FAKE:handback"})
+	var notices []protocol.Message
+	eventually(t, "the second hand-back", func() bool {
+		notices = notices[:0]
+		for _, m := range c.messagesOf(t, callerID) {
+			if m.From == res.SessionID && strings.Contains(m.Body, protocol.ReportMarker) {
+				notices = append(notices, m)
+			}
+		}
+		return len(notices) >= 2
+	})
+	head2 := gitOutT(t, repo, "rev-parse", res.Branch)
+	if head2 == head1 {
+		t.Fatalf("the resumed hand-back did not commit the new work (head stayed %s)", head1)
+	}
+	after := findChanges(t, caller, protocol.ChangesFindArgs{Project: "shop", State: protocol.ChangeListAny})
+	if len(after.Items) != 1 {
+		t.Fatalf("changes after resume = %+v, want only %s", after.Items, ch1.ID)
+	}
+	ch2 := after.Items[0].Change
+	if ch2.ID != ch1.ID || ch2.HeadCommit != head2 || ch2.Revision != 2 {
+		t.Errorf("change after resume: %+v, want %s at %s as revision 2", ch2, ch1.ID, head2)
+	}
+}
+
+// A complete hand-back's record times out, and the background retry records
+// it after the worker ended. Continuing it as a new worker must carry that
+// change ID and record revision 2 of the same change.
+func TestContinuedWorkerAfterRetriedRecordRevisesSameChange(t *testing.T) {
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	var timedOut atomic.Bool
+	c, _, repo := deliveryHandbackNode(t, func(cfg *Config) {
+		cfg.testHandbackPushRetryDelays = []time.Duration{10 * time.Millisecond}
+		cfg.testRecordRetryHold = gate
+		cfg.testGatewayCall = func(ctx context.Context, typ string, params any) (json.RawMessage, bool, error) {
+			if typ != protocol.FrameChangeSubmit || timedOut.Swap(true) {
+				return nil, false, nil
+			}
+			return nil, true, context.DeadlineExceeded
+		}
+	})
+	t.Cleanup(release)
+	caller, callerID := deliveryCaller(t, c)
+	first := startDeliveryWorker(t, c, caller, callerID, protocol.WorkerStartRequest{
+		Model: "sonnet", Project: "shop", Harness: "claude",
+		Title: "Timeout then continue", Task: "FAKE:dirty FAKE:handback",
+		Isolation: protocol.IsolationWorktree, AutoContinue: autoContinueOff(),
+	})
+	n := handbackNotice(t, c, callerID, first.SessionID)
+	if !strings.Contains(n.Body, "retrying the change record") {
+		t.Fatalf("first hand-back did not start a record retry:\n%s", n.Body)
+	}
+	eventually(t, "the first worker ended", func() bool {
+		row, ok, err := c.d.st.workerBySession(first.SessionID)
+		return c.d.workerCount() == 0 && err == nil && ok && row.EndedReason == protocol.StopHandback && row.Reported
+	})
+	release()
+	eventually(t, "the record retry notice", func() bool {
+		for _, m := range c.messagesOf(t, callerID) {
+			if m.From == first.SessionID && strings.Contains(m.Body, "after a retry") {
+				return true
+			}
+		}
+		return false
+	})
+	initial := findChanges(t, caller, protocol.ChangesFindArgs{Project: "shop", State: protocol.ChangeListAny})
+	if len(initial.Items) != 1 {
+		t.Fatalf("changes after retry = %d, want 1", len(initial.Items))
+	}
+	ch1 := initial.Items[0].Change
+
+	var next protocol.WorkerStartResult
+	if err := json.Unmarshal(caller.mustCall("worker_start", protocol.WorkerStartRequest{
+		Continue: first.SessionID, Task: "FAKE:edit FAKE:handback",
+	}), &next); err != nil || next.SessionID == "" {
+		t.Fatalf("continue: %+v %v", next, err)
+	}
+	handbackNotice(t, c, callerID, next.SessionID)
+	row, ok, err := c.d.st.workerBySession(next.SessionID)
+	if err != nil || !ok {
+		t.Fatalf("continued worker row: ok=%t err=%v", ok, err)
+	}
+	head2 := gitOutT(t, repo, "rev-parse", row.Branch)
+	after := findChanges(t, caller, protocol.ChangesFindArgs{Project: "shop", State: protocol.ChangeListAny})
+	if len(after.Items) != 1 {
+		t.Fatalf("changes after continue = %+v, want only %s", after.Items, ch1.ID)
+	}
+	ch2 := after.Items[0].Change
+	if ch2.ID != ch1.ID || ch2.HeadCommit != head2 || ch2.Revision != 2 || row.ChangeID != ch1.ID {
+		t.Errorf("change after continue: %+v row.ChangeID=%q, want %s at %s as revision 2", ch2, row.ChangeID, ch1.ID, head2)
+	}
+}

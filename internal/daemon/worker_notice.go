@@ -460,7 +460,7 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 	if t.complete {
 		beforeCommit := t.committedFrom
 		d.wmu.Lock()
-		reworked := w.changeID != "" && (w.fixCount > 0 || w.continueCount > 0)
+		reworked := w.fixCount > 0 || w.continueCount > 0
 		d.wmu.Unlock()
 		if committed != "" && reworked {
 			beforeCommit = ""
@@ -668,7 +668,7 @@ func (d *Daemon) commitAtHandback(w *worker, req protocol.WorkerHandbackRequest)
 	d.wmu.Lock()
 	subject := strings.TrimSpace(strings.SplitN(w.title, "\n", 2)[0])
 	dir, base, branch := w.worktree, w.base, w.branch
-	reworked := w.changeID != "" && (w.fixCount > 0 || w.continueCount > 0)
+	reworked := w.fixCount > 0 || w.continueCount > 0
 	d.wmu.Unlock()
 	if subject == "" {
 		subject = strings.TrimSpace(strings.SplitN(req.Report, "\n", 2)[0])

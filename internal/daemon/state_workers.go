@@ -273,6 +273,13 @@ func (s *state) setWorkerOwner(sessionID, owner string) error {
 	return err
 }
 
+// setWorkerChangeID records changeID on the worker's row without rewriting its
+// end state.
+func (s *state) setWorkerChangeID(id, changeID string) error {
+	_, err := s.db.Exec(`UPDATE workers SET change_id=? WHERE id=?`, changeID, id)
+	return err
+}
+
 func (s *state) deleteWorker(id string) error {
 	if err := s.deleteWorkerIdleNotice(id); err != nil {
 		return err
