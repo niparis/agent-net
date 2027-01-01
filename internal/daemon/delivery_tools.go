@@ -682,9 +682,19 @@ func fillChangeView(v protocol.ChangeView) protocol.ChangeView {
 	return v
 }
 
-// deliveryRecordTimeout is how long a hand-back waits for the gateway to
-// record its change. The hand-back goes on without the record after it.
+// deliveryRecordTimeout is how long one gateway step of a hand-back may take.
+// The git reads and the remote check share this limit. The push and the change
+// record each get one of their own, so a slow step does not use up the next
+// one's time. The hand-back goes on without the record after it.
 const deliveryRecordTimeout = 10 * time.Second
+
+// deliveryBudget is deliveryRecordTimeout, or the test value that replaces it.
+func (d *Daemon) deliveryBudget() time.Duration {
+	if d.cfg.testDeliveryRecordTimeout > 0 {
+		return d.cfg.testDeliveryRecordTimeout
+	}
+	return deliveryRecordTimeout
+}
 
 // frictionReportTimeout bounds the best-effort send of a hand-back's friction
 // list, so an unreachable gateway does not hold the notice long.
@@ -868,10 +878,9 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	if dir == "" || branch == "" || owner == "" {
 		return rec
 	}
-	timeout := deliveryRecordTimeout
-	if d.cfg.testDeliveryRecordTimeout > 0 {
-		timeout = d.cfg.testDeliveryRecordTimeout
-	}
+	timeout := d.deliveryBudget()
+	// The git reads and the remote check share this limit. The push and the
+	// record get their own, below.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	fail := func(err error) handbackRecord {
@@ -954,39 +963,58 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 		if uncommitted {
 			pushProblem = handbackUncommittedPushProblem
 		} else {
+			pushCtx, stopPush := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 			var pushErr error
-			pushProblem, failedPush, pushErr = d.pushHandbackCommit(ctx, dir, branch, head, true, timeout)
+			pushProblem, failedPush, pushErr = d.pushHandbackCommit(pushCtx, dir, branch, head, true, timeout)
+			stopPush()
 			if failedPush != nil {
 				d.Logf("worker.handback_push worker=%s session=%s branch=%s head=%s result=failed error=%q", w.id, sid, branch, shortHash(head), pushErrorText(pushErr))
 			}
 		}
 	}
-	var out protocol.ChangeSubmitResult
-	err = d.deliveryCall(ctx, protocol.FrameChangeSubmit, q, &out)
-	if err != nil && kept != "" && strings.Contains(err.Error(), "takes no new head") {
-		// The kept change was merged or closed: this work is a new change.
-		q.ChangeID = ""
-		out = protocol.ChangeSubmitResult{}
-		err = d.deliveryCall(ctx, protocol.FrameChangeSubmit, q, &out)
-	}
+	// The record goes after the push, so a remote step owner that gets its task
+	// can fetch the branch. It has its own budget.
+	recordCtx, stopRecord := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	out, err := d.submitChangeRequest(recordCtx, &q)
+	stopRecord()
 	if err != nil {
 		rec = fail(err)
-		if pushProblem != "" {
-			rec.problem = pushProblem + "; " + rec.problem
+		if !rec.offline && retryableRecordError(err) && d.scheduleHandbackRecordRetry(w, q) {
+			rec.problem += "; " + handbackRecordRetryProblem
 		}
-		return rec
+	} else {
+		rec.changeID = out.Change.Change.ID
+		d.wmu.Lock()
+		w.changeID = rec.changeID
+		d.wmu.Unlock()
+		d.Logf("worker.delivery_record worker=%s session=%s change=%s revision=%d head=%s claimed=%s", w.id, sid, rec.changeID, out.Change.Change.Revision, head, pick.claimed)
 	}
-	id := out.Change.Change.ID
-	d.wmu.Lock()
-	w.changeID = id
-	d.wmu.Unlock()
-	d.Logf("worker.delivery_record worker=%s session=%s change=%s revision=%d head=%s claimed=%s", w.id, sid, id, out.Change.Change.Revision, head, pick.claimed)
-	rec.changeID, rec.problem = id, pushProblem
+	// The push retry starts whether or not the record landed: the branch needs
+	// origin either way.
 	if failedPush != nil {
-		failedPush.changeID = id
+		failedPush.changeID = rec.changeID
 		d.scheduleHandbackPushRetry(w, *failedPush)
 	}
+	if pushProblem != "" {
+		if rec.problem != "" {
+			pushProblem += "; " + rec.problem
+		}
+		rec.problem = pushProblem
+	}
 	return rec
+}
+
+// submitChangeRequest sends change.submit. A kept change that is merged or
+// closed takes no new head, so the work goes in again as a new change.
+func (d *Daemon) submitChangeRequest(ctx context.Context, q *protocol.ChangeSubmitRequest) (protocol.ChangeSubmitResult, error) {
+	var out protocol.ChangeSubmitResult
+	err := d.deliveryCall(ctx, protocol.FrameChangeSubmit, *q, &out)
+	if err != nil && q.ChangeID != "" && strings.Contains(err.Error(), "takes no new head") {
+		q.ChangeID = ""
+		out = protocol.ChangeSubmitResult{}
+		err = d.deliveryCall(ctx, protocol.FrameChangeSubmit, *q, &out)
+	}
+	return out, err
 }
 
 // needsHandbackPush asks the gateway whether a remote caller, step owner or

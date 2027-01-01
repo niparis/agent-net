@@ -120,11 +120,12 @@ type Config struct {
 	// count attempts and make one fail.
 	testMCPRestart func(ctx context.Context, sessionID string) error
 	testFreePort   func() (int, error) // deterministic collision tests
-	// testDeliveryRecordTimeout replaces deliveryRecordTimeout, how long a
-	// hand-back waits for the gateway to record its change.
+	// testDeliveryRecordTimeout replaces deliveryRecordTimeout, the time each
+	// gateway step of a hand-back gets (see deliveryBudget).
 	testDeliveryRecordTimeout time.Duration
-	// testHandbackPushRetryDelays replaces the hand-back push retry waits. An
-	// empty non-nil slice turns the retries off.
+	// testHandbackPushRetryDelays replaces the hand-back retry waits, for the
+	// push and for a change record that timed out. An empty non-nil slice turns
+	// the retries off.
 	testHandbackPushRetryDelays []time.Duration
 	// testResumeWait replaces resumeAnswerWait, how long a worker.resume
 	// from the gateway may take before this daemon answers.
