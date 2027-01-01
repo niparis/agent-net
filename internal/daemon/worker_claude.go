@@ -292,7 +292,8 @@ func (d *Daemon) claudeWorkerSettings(w *worker, env map[string]string) map[stri
 // nobody answers.
 //
 // mcp__agent-net__agent_handback is allowed so Claude Code's auto mode check
-// cannot block a worker's final report. Every other action is still checked.
+// cannot block a worker's final report. No other agent-net tool is on the
+// allow list.
 func claudeWorkerPermissions(level, dir string, addDirs ...string) map[string]any {
 	perms := map[string]any{
 		"blockWritesOutsideWorkingDirectories": true,
