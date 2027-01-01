@@ -4,10 +4,62 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
+
+// handbackLine is the record state of one line of work: a worker and the
+// workers that continue it. While one of its change record retries is pending,
+// the line holds the head of its latest complete hand-back. A retry sends its
+// head only while that head is still the latest, so an older head never goes
+// back on top of a newer one.
+type handbackLine struct {
+	mu      sync.Mutex
+	sent    *sync.Cond // signalled when a retry's change.submit ends
+	head    string     // the head of the latest complete hand-back of the line
+	sending int        // retry change.submit calls in flight
+	pending int        // record retries of the line not yet ended; guarded by Daemon.wmu
+}
+
+func newHandbackLine(head string) *handbackLine {
+	l := &handbackLine{head: head}
+	l.sent = sync.NewCond(&l.mu)
+	return l
+}
+
+// setHead makes head the latest head of the line. No retry starts a send of an
+// older head after it. It then waits for a send already in flight, so that send
+// lands before the newer head does. The wait holds no daemon lock.
+func (l *handbackLine) setHead(head string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.head = head
+	for l.sending > 0 {
+		l.sent.Wait()
+	}
+}
+
+// claimSend reserves a retry's send of head. It reports false when head is no
+// longer the latest, and then the retry stops without sending.
+func (l *handbackLine) claimSend(head string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.head != head {
+		return false
+	}
+	l.sending++
+	return true
+}
+
+// endSend ends a send that claimSend reserved.
+func (l *handbackLine) endSend() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sending--
+	l.sent.Broadcast()
+}
 
 // A complete hand-back whose change record timed out is sent again in the
 // background, on the retry schedule of the push. The gateway keeps one open
@@ -43,12 +95,72 @@ func (d *Daemon) scheduleHandbackRecordRetry(w *worker, q protocol.ChangeSubmitR
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.goBackground(func() { d.retryHandbackRecord(ctx, w, q, delays) })
+	line := d.retainRecordLine(w.id, q.HeadCommit)
+	if !d.goBackground(func() { d.retryHandbackRecord(ctx, w, q, delays, line) }) {
+		d.releaseRecordLine(line)
+		return false
+	}
+	return true
 }
 
-// retryHandbackRecord sends the record again after each wait. It stops at the
-// first answer that is not a timeout, and sends one notice for the outcome.
-func (d *Daemon) retryHandbackRecord(ctx context.Context, w *worker, q protocol.ChangeSubmitRequest, delays []time.Duration) {
+// recordLineOf returns the record line of worker id while one of its record
+// retries is pending, and nil otherwise.
+func (d *Daemon) recordLineOf(id string) *handbackLine {
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	return d.handbackLines[id]
+}
+
+// retainRecordLine registers a pending record retry of worker id. The retry
+// joins the line the worker already has, or starts one at head.
+func (d *Daemon) retainRecordLine(id, head string) *handbackLine {
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	if d.handbackLines == nil {
+		d.handbackLines = map[string]*handbackLine{}
+	}
+	line := d.handbackLines[id]
+	if line == nil {
+		line = newHandbackLine(head)
+		d.handbackLines[id] = line
+	}
+	line.pending++
+	return line
+}
+
+// releaseRecordLine ends a pending record retry of line. When none is left, the
+// line is forgotten under every worker ID that names it.
+func (d *Daemon) releaseRecordLine(line *handbackLine) {
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	line.pending--
+	if line.pending > 0 {
+		return
+	}
+	for id, l := range d.handbackLines {
+		if l == line {
+			delete(d.handbackLines, id)
+		}
+	}
+}
+
+// shareRecordLine gives worker to the record line of the worker it continues,
+// while a record retry of that line is pending.
+func (d *Daemon) shareRecordLine(from, to string) {
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	if line := d.handbackLines[from]; line != nil && to != "" {
+		d.handbackLines[to] = line
+	}
+}
+
+// retryHandbackRecord sends the record again after each wait. Before each send
+// it checks that its head is still the latest of the line: when a newer
+// complete hand-back of the line has submitted another head, it stops quietly.
+// It stops at the first answer that is neither a timeout nor a lost link, and
+// sends one notice for the outcome.
+func (d *Daemon) retryHandbackRecord(ctx context.Context, w *worker, q protocol.ChangeSubmitRequest, delays []time.Duration, line *handbackLine) {
+	defer d.releaseRecordLine(line)
 	logf := func(format string, args ...any) {
 		all := append([]any{w.id, w.sessionID, q.Branch, shortHash(q.HeadCommit)}, args...)
 		d.Logf("worker.delivery_record_retry worker=%s session=%s branch=%s head=%s "+format, all...)
@@ -59,10 +171,22 @@ func (d *Daemon) retryHandbackRecord(ctx context.Context, w *worker, q protocol.
 		if !handbackPushWait(ctx, wait) {
 			return
 		}
+		if hold := d.cfg.testRecordRetryHold; hold != nil {
+			select {
+			case <-hold:
+			case <-ctx.Done():
+				return
+			}
+		}
+		if !line.claimSend(q.HeadCommit) {
+			logf("attempt=%d result=superseded", attempts+1)
+			return
+		}
 		attempts++
 		recordCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), d.deliveryBudget())
 		out, err := d.submitChangeRequest(recordCtx, &q)
 		stop()
+		line.endSend()
 		if ctx.Err() != nil {
 			return
 		}
@@ -78,7 +202,9 @@ func (d *Daemon) retryHandbackRecord(ctx context.Context, w *worker, q protocol.
 		}
 		lastErr = err
 		logf("attempt=%d error=%q", attempts, pushErrorText(err))
-		if !retryableRecordError(err) {
+		// A lost link is waited out like a timeout: the next wait may find the
+		// gateway back. The first submit keeps its offline path (see submitHandbackChangeFrom).
+		if !retryableRecordError(err) && !errors.Is(err, errNotConnected) {
 			break
 		}
 	}

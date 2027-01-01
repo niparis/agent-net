@@ -427,6 +427,9 @@ func (d *Daemon) continueWorker(ctx context.Context, p protocol.WorkerContinue) 
 	if out.NoRoom {
 		return protocol.WorkerContinued{WorkerLaunched: out}, nil
 	}
+	// The continued worker shares the record line of the worker it continues, so
+	// a pending record retry of the old head stops once the new head records.
+	d.shareRecordLine(r.ID, out.WorkerID)
 	if err := d.st.markNoRestart(r.SessionID, noRestartContinued); err != nil {
 		d.Logf("worker %s: mark continued: %v", r.ID, err)
 	}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -265,5 +266,93 @@ func TestHandbackRecordRefusalIsNotRetried(t *testing.T) {
 	}
 	if strings.Contains(notice, "retrying") {
 		t.Errorf("notice says a retry is coming after a refusal:\n%s", notice)
+	}
+}
+
+// The first submit times out and the gateway does not store it. The worker is
+// continued, and the continued worker records a newer head on its own branch.
+// The older retry is held until then. When it goes on, it must stop: the change
+// stays at the newer head, with one change and no extra revision.
+func TestStaleRecordRetryDoesNotPutAnOldHeadBack(t *testing.T) {
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	var timedOut atomic.Bool
+	c, _, repo := deliveryHandbackNode(t, func(cfg *Config) {
+		cfg.testHandbackPushRetryDelays = []time.Duration{10 * time.Millisecond}
+		cfg.testRecordRetryHold = gate
+		cfg.testGatewayCall = func(ctx context.Context, typ string, params any) (json.RawMessage, bool, error) {
+			if typ != protocol.FrameChangeSubmit || timedOut.Swap(true) {
+				return nil, false, nil
+			}
+			return nil, true, context.DeadlineExceeded
+		}
+	})
+	t.Cleanup(release)
+	caller, callerID := deliveryCaller(t, c)
+	first := startDeliveryWorker(t, c, caller, callerID, protocol.WorkerStartRequest{Model: "sonnet", Project: "shop", Harness: "claude",
+		Title: "Add the work file", Task: "FAKE:edit FAKE:handback", Isolation: protocol.IsolationWorktree})
+	n := handbackNotice(t, c, callerID, first.SessionID)
+	if !strings.Contains(n.Body, "retrying the change record") {
+		t.Fatalf("the first hand-back does not hold a retry:\n%s", n.Body)
+	}
+	eventually(t, "the first worker ended", func() bool { return c.d.workerCount() == 0 })
+
+	var next protocol.WorkerStartResult
+	if err := json.Unmarshal(caller.mustCall("worker_start", protocol.WorkerStartRequest{Continue: first.SessionID,
+		Task: "FAKE:newbranch FAKE:edit FAKE:handback"}), &next); err != nil || next.SessionID == "" {
+		t.Fatalf("continue: %+v %v", next, err)
+	}
+	handbackNotice(t, c, callerID, next.SessionID)
+	y := changeOnBranch(t, caller, "chore/pin")
+
+	release()
+	eventually(t, "the held retry stops", func() bool {
+		return strings.Contains(strings.Join(c.logs.lines(), "\n"), "result=superseded")
+	})
+	changes := findChanges(t, caller, protocol.ChangesFindArgs{Project: "shop", State: protocol.ChangeListAny})
+	head := gitOutT(t, repo, "rev-parse", "chore/pin")
+	if len(changes.Items) != 1 || changes.Items[0].Change.ID != y.ID || y.HeadCommit != head || y.Revision != 1 {
+		t.Errorf("changes after the stale retry: %+v, want only %s at %s as revision 1", changes.Items, y.ID, head)
+	}
+	for _, m := range c.messagesOf(t, callerID) {
+		if m.From == first.SessionID && (strings.Contains(m.Body, "after a retry") || strings.Contains(m.Body, "was not recorded after")) {
+			t.Errorf("the stale retry sent a notice:\n%s", m.Body)
+		}
+	}
+}
+
+// A lost gateway link during a retry is waited out like a timeout: the next
+// attempt goes on, and the record lands once the gateway answers.
+func TestHandbackRecordRetryWaitsOutALostLink(t *testing.T) {
+	w, _, _ := leftoverWorker(t)
+	d, f := handbackRecordDaemon(t)
+	d.cfg.testHandbackPushRetryDelays = []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}
+	f.mu.Lock()
+	answer := f.answers[protocol.FrameChangeSubmit]
+	f.mu.Unlock()
+	var calls atomic.Int32
+	f.answer(protocol.FrameChangeSubmit, func(raw json.RawMessage) (any, error) {
+		switch calls.Add(1) {
+		case 1:
+			return nil, context.DeadlineExceeded
+		case 2:
+			return nil, errNotConnected
+		}
+		return answer(raw)
+	})
+	if _, err := d.handbackFlow(context.Background(), w, handbackDone, "", "", "", false, nil, nil); err != nil {
+		t.Fatalf("hand-back: %v", err)
+	}
+	var kinds map[string]protocol.MsgSend
+	eventually(t, "the hand-back and record notices", func() bool {
+		var n int
+		kinds, n = outboxByKind(t, d)
+		return n == 2
+	})
+	if body := kinds["record"].Body; !strings.Contains(body, "after a retry") || !strings.Contains(body, "change ch_1") {
+		t.Errorf("record notice does not say the change was recorded after a retry:\n%s", body)
+	}
+	if got := len(f.frames(protocol.FrameChangeSubmit)); got != 3 {
+		t.Errorf("change.submit frames = %d, want the timed out submit, the lost link and the recorded retry", got)
 	}
 }

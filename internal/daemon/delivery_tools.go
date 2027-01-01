@@ -974,6 +974,11 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	}
 	// The record goes after the push, so a remote step owner that gets its task
 	// can fetch the branch. It has its own budget.
+	// A pending record retry of this line holds an older head. Make this head the
+	// latest first, so that retry stops before it can send the older head.
+	if line := d.recordLineOf(w.id); line != nil {
+		line.setHead(head)
+	}
 	recordCtx, stopRecord := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	out, err := d.submitChangeRequest(recordCtx, &q)
 	stopRecord()
