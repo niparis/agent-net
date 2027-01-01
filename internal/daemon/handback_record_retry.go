@@ -186,20 +186,31 @@ func (d *Daemon) retryHandbackRecord(ctx context.Context, w *worker, q protocol.
 		recordCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), d.deliveryBudget())
 		out, err := d.submitChangeRequest(recordCtx, &q)
 		stop()
-		line.endSend()
 		if ctx.Err() != nil {
+			line.endSend()
 			return
 		}
 		if err == nil {
 			id := out.Change.Change.ID
 			d.wmu.Lock()
 			w.changeID = id
+			if cur := d.workers[w.id]; cur != nil && cur != w && cur.changeID == "" {
+				cur.changeID = id
+			}
+			write := d.workerWrites.next(func() {
+				if err := d.st.setWorkerChangeID(w.id, id); err != nil {
+					d.Logf("worker %s: save change %s: %v", w.id, id, err)
+				}
+			})
 			d.wmu.Unlock()
+			write()
+			line.endSend()
 			logf("attempt=%d change=%s revision=%d result=recorded", attempts, id, out.Change.Change.Revision)
 			d.sendHandbackRecordNotice(ctx, w, q, protocol.StatusDone,
 				fmt.Sprintf("change %s is recorded for branch %s at %s after a retry; the caller can report steps on it", id, q.Branch, shortHash(q.HeadCommit)))
 			return
 		}
+		line.endSend()
 		lastErr = err
 		logf("attempt=%d error=%q", attempts, pushErrorText(err))
 		// A lost link is waited out like a timeout: the next wait may find the
