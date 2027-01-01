@@ -572,12 +572,11 @@ type (
 		// harness of the notice from its own record of that start and ignores
 		// the fields below. Without a Ref (an older machine, which sends its
 		// own notice) the gateway only records the event.
-		Ref         string `json:"ref,omitempty"`
-		Owner       string `json:"owner_session"`
-		Project     string `json:"project"`
-		Harness     string `json:"harness"`
-		Reason      string `json:"reason"`
-		Permissions string `json:"permissions,omitempty"`
+		Ref     string `json:"ref,omitempty"`
+		Owner   string `json:"owner_session"`
+		Project string `json:"project"`
+		Harness string `json:"harness"`
+		Reason  string `json:"reason"`
 	}
 	// WorkerQueuedStart is "worker.queued_start", machine to gateway: a queued
 	// start has become a worker. The gateway passes it to the owner's machine

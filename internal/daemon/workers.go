@@ -915,7 +915,7 @@ func (d *Daemon) runWorkerStart(ctx context.Context, l protocol.WorkerLaunch, se
 		// during the checkout leaves it for the next daemon, as an accepted start
 		// does (holdAcceptedStart). It is dropped once the gateway has the task.
 		if l.StartRef != "" {
-			d.holdStartOutcome(notStartedOutcomeKey(l.StartRef), outcomeNotStarted, protocol.WorkerNotStarted{Ref: l.StartRef, Owner: l.Owner, Project: l.Project, Harness: l.Harness, Reason: restartedStartNote, Permissions: l.Permissions})
+			d.holdStartOutcome(notStartedOutcomeKey(l.StartRef), outcomeNotStarted, protocol.WorkerNotStarted{Ref: l.StartRef, Owner: l.Owner, Project: l.Project, Harness: l.Harness, Reason: restartedStartNote})
 		}
 		d.wg.Add(1)
 		transferredBase = true

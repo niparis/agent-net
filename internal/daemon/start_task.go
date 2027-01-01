@@ -117,7 +117,7 @@ func (d *Daemon) notStarted(ctx context.Context, l protocol.WorkerLaunch, why st
 	if d.stopping() {
 		why = stopInterruptedStartNote
 	}
-	p := protocol.WorkerNotStarted{Ref: l.StartRef, Owner: l.Owner, Project: l.Project, Harness: l.Harness, Reason: why, Permissions: l.Permissions}
+	p := protocol.WorkerNotStarted{Ref: l.StartRef, Owner: l.Owner, Project: l.Project, Harness: l.Harness, Reason: why}
 	d.reportStartOutcome(ctx, notStartedOutcomeKey(l.StartRef), outcomeNotStarted, p)
 }
 

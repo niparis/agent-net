@@ -93,6 +93,29 @@ func TestNotStartedNoticeIsFromAgentNet(t *testing.T) {
 	}
 }
 
+func TestNotStartedNoticeOmitsPermissionsFromLegacyReport(t *testing.T) {
+	for _, harness := range protocol.WorkerHarnesses {
+		t.Run(harness, func(t *testing.T) {
+			f := newStartsFixture(t)
+			if err := f.s.trackWorkerStart("q_1", f.nodeA, f.a, "shop", harness, "sandboxed"); err != nil {
+				t.Fatal(err)
+			}
+			legacy := json.RawMessage(`{"ref":"q_1","reason":"base branch is missing","permissions":"sandboxed"}`)
+			if err := f.frame(t, f.nodeA, "worker.not_started", legacy); err != nil {
+				t.Fatal(err)
+			}
+			ns := f.notices(t, f.a)
+			if len(ns) != 1 {
+				t.Fatalf("notices: %d", len(ns))
+			}
+			body := ns[0].Body
+			if !strings.Contains(body, "base branch is missing") || strings.Contains(body, "\npermissions:") {
+				t.Fatalf("body: %q", body)
+			}
+		})
+	}
+}
+
 // A machine can report only a start the gateway handed to it. Any other report
 // is refused and sends nothing: no other machine can make the gateway speak as
 // agent-net to a session of its choice, and the notice says what the gateway

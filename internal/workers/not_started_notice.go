@@ -46,7 +46,7 @@ func notStartedReasonText(reason string) string {
 // the owner session of a machine: that sender carries the owner's label and
 // authority in every harness frame, and a system notice must not.
 //
-// The recipient, project, harness and permissions come from the gateway's own
+// The recipient, project and harness come from the gateway's own
 // record of the start. The machine only supplies the reason, which is cut to
 // one short line and marked as the machine's words. No notice is stored for
 // the owner (the TUI feed shows the event), for a bot, or for a session that
@@ -67,8 +67,7 @@ func (s *Store) notStartedNotice(tx *sql.Tx, w WorkerStart, host, reason string)
 	if strings.Contains(reason, "registered profiles:") {
 		why = "the machine " + oneLine(host, 60) + " reported:\n" + notStartedReasonText(reason)
 	}
-	body := protocol.WorkerNotStartedText(oneLine(w.Project, 100), oneLine(w.Harness, 40), why) +
-		protocol.WorkerPermissionsText(oneLine(w.Permissions, 40), oneLine(w.Harness, 40)) + "\n"
+	body := protocol.WorkerNotStartedText(oneLine(w.Project, 100), oneLine(w.Harness, 40), why)
 	now := s.now()
 	n := protocol.Message{ID: protocol.NewID("m"), ConversationID: protocol.NewID("c"),
 		From: "agent-net", FromName: "agent-net", FromHarness: "agent-net", To: w.Owner, Type: protocol.TypeNotification,

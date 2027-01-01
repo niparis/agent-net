@@ -164,6 +164,50 @@ func TestWorktreeBaseRequestedBaseIgnoresUpstream(t *testing.T) {
 	}
 }
 
+func TestWorktreeBaseFallsBackToOrigin(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		tracked bool
+		local   bool
+	}{
+		{name: "campaign/tracked", tracked: true},
+		{name: "campaign/untracked"},
+		{name: "topic"},
+		{name: "campaign/local", tracked: true, local: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, _, other := baseTestRepo(t)
+			if tc.tracked {
+				gitIn(t, other, "push", "-q", "origin", "HEAD:refs/heads/"+tc.name)
+				gitIn(t, repo, "fetch", "-q", "origin")
+			}
+			want := baseTestCommit(t, other, "remote-tip.txt")
+			gitIn(t, other, "push", "-q", "origin", "HEAD:refs/heads/"+tc.name)
+			if tc.local {
+				gitIn(t, repo, "branch", tc.name)
+				want = baseTestHead(t, repo)
+			}
+
+			d, w, _ := baseTestWorker(t, repo)
+			if err := d.createWorktree(t.Context(), w, tc.name); err != nil {
+				t.Fatal(err)
+			}
+			if got := baseTestHead(t, w.worktree); got != want || w.base != want {
+				t.Fatalf("worktree head %s, worker base %s, want %s", got, w.base, want)
+			}
+		})
+	}
+}
+
+func TestWorktreeBaseMissingLocallyAndOnOrigin(t *testing.T) {
+	repo, _, _ := baseTestRepo(t)
+	d, w, _ := baseTestWorker(t, repo)
+	err := d.createWorktree(t.Context(), w, "campaign/missing")
+	if err == nil || !strings.Contains(err.Error(), `base branch "campaign/missing" does not exist locally or on origin`) {
+		t.Fatalf("createWorktree error = %v, want both lookup locations", err)
+	}
+}
+
 func TestWorktreeBaseRequestedRemoteBranchFetchesFreshTip(t *testing.T) {
 	repo, _, other := baseTestRepo(t)
 	tip := baseTestCommit(t, other, "landed-by-pr.txt")

@@ -133,25 +133,26 @@ func (d *Daemon) createWorktree(ctx context.Context, w *worker, requestedBase ..
 // such as a fetch that was killed, keeps git's reason instead.
 type baseBranchError struct {
 	name    string
+	remote  string
 	missing bool
 	err     error
 }
 
 func (e *baseBranchError) Error() string {
 	if e.missing {
-		return fmt.Sprintf("base branch %q does not exist: %v", e.name, e.err)
+		if e.remote != "" {
+			return fmt.Sprintf("base branch %q does not exist locally or on %s: %v", e.name, e.remote, e.err)
+		}
+		return fmt.Sprintf("base branch %q does not exist locally: %v", e.name, e.err)
 	}
 	return fmt.Sprintf("base branch %q: %v", e.name, e.err)
 }
 
 func (e *baseBranchError) Unwrap() error { return e.err }
 
-// fetchRequestedRemoteBase resolves remote/branch only after the same name
-// failed as a local branch, so local branches keep precedence.
+// fetchRequestedRemoteBase runs only after the local branch lookup failed.
+// A configured remote prefix selects that remote. Other names use origin.
 func (d *Daemon) fetchRequestedRemoteBase(ctx context.Context, repo, name string) (string, bool, error) {
-	if !strings.Contains(name, "/") {
-		return "", false, nil
-	}
 	remotes, err := gitOut(ctx, repo, "remote")
 	if err != nil || remotes == "" {
 		return "", false, nil
@@ -159,26 +160,32 @@ func (d *Daemon) fetchRequestedRemoteBase(ctx context.Context, repo, name string
 	remoteNames := strings.Split(remotes, "\n")
 	// Remote names may contain slashes, so prefer the longest configured name.
 	slices.SortFunc(remoteNames, func(a, b string) int { return len(b) - len(a) })
-	for _, remote := range remoteNames {
-		prefix := remote + "/"
-		if remote == "" || !strings.HasPrefix(name, prefix) || len(name) == len(prefix) {
-			continue
+	var remote string
+	branch := name
+	for _, candidate := range remoteNames {
+		if suffix, ok := strings.CutPrefix(name, candidate+"/"); ok && suffix != "" {
+			remote, branch = candidate, suffix
+			break
 		}
-		branch := strings.TrimPrefix(name, prefix)
-		remoteRef := "refs/remotes/" + remote + "/" + branch
-		fctx, cancel := context.WithTimeout(ctx, worktreeFetchTimeout)
-		_, fetchErr := gitOutWithContext(fctx, repo, "fetch", "--quiet", "--no-tags", remote, "+refs/heads/"+branch+":"+remoteRef)
-		cancel()
-		if fetchErr != nil {
-			return d.baseAfterFailedFetch(ctx, repo, name, remoteRef, fetchErr)
-		}
-		base, err := gitOut(ctx, repo, "rev-parse", "--verify", remoteRef+"^{commit}")
-		if err != nil {
-			return "", true, &baseBranchError{name: name, err: fmt.Errorf("cannot read %s after the fetch: %w", name, err)}
-		}
-		return base, true, nil
 	}
-	return "", false, nil
+	if remote == "" {
+		if !slices.Contains(remoteNames, "origin") {
+			return "", false, nil
+		}
+		remote = "origin"
+	}
+	remoteRef := "refs/remotes/" + remote + "/" + branch
+	fctx, cancel := context.WithTimeout(ctx, worktreeFetchTimeout)
+	_, fetchErr := gitOutWithContext(fctx, repo, "fetch", "--quiet", "--no-tags", remote, "+refs/heads/"+branch+":"+remoteRef)
+	cancel()
+	if fetchErr != nil {
+		return d.baseAfterFailedFetch(ctx, repo, name, remote, remoteRef, fetchErr)
+	}
+	base, err := gitOut(ctx, repo, "rev-parse", "--verify", remoteRef+"^{commit}")
+	if err != nil {
+		return "", true, &baseBranchError{name: name, err: fmt.Errorf("cannot read %s after the fetch: %w", remoteRef, err)}
+	}
+	return base, true, nil
 }
 
 // baseAfterFailedFetch decides a base after its fetch failed. A remote branch
@@ -186,10 +193,10 @@ func (d *Daemon) fetchRequestedRemoteBase(ctx context.Context, repo, name string
 // timed-out fetch under load, falls back to the remote-tracking ref that an
 // earlier fetch left, and the log says so. Without that ref the start fails
 // and names the fetch.
-func (d *Daemon) baseAfterFailedFetch(ctx context.Context, repo, name, remoteRef string, fetchErr error) (string, bool, error) {
+func (d *Daemon) baseAfterFailedFetch(ctx context.Context, repo, name, remote, remoteRef string, fetchErr error) (string, bool, error) {
 	var gitErr *workerGitError
 	if errors.As(fetchErr, &gitErr) && strings.Contains(gitErr.stderr, "couldn't find remote ref") {
-		return "", true, &baseBranchError{name: name, missing: true, err: fetchErr}
+		return "", true, &baseBranchError{name: name, remote: remote, missing: true, err: fetchErr}
 	}
 	if base, err := gitOut(ctx, repo, "rev-parse", "--verify", remoteRef+"^{commit}"); err == nil {
 		if d.log != nil {
