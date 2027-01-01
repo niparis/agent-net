@@ -9,14 +9,24 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// Hand-back pushes for remote step owners. The hand-back tries the push once
-// before it records the change. A failed push does not hold the change back,
-// so the daemon retries it in the background and sends one short notice when
-// the branch reaches origin or when every retry has failed.
+// Hand-back pushes for remote step owners. The hand-back waits half its record
+// budget for the push. A push still running then is not killed: it goes on in
+// the background, and the retry takes its result. A push that failed does not
+// hold the change back, so the daemon retries it in the background. It sends
+// one short notice when the branch reaches origin or when every retry has
+// failed.
 
 // handbackPushNoticeKeyPrefix marks the idempotency key of a retried push
 // notice.
 const handbackPushNoticeKeyPrefix = "handback-push:"
+
+// handbackPushFirstProblem is the hand-back's text for a first push that failed
+// before the hand-back stopped waiting for it.
+const handbackPushFirstProblem = "first push to origin failed for the remote step owner; agent-net is retrying and will send a notice when the branch is on origin or the retries have failed"
+
+// handbackPushRunningProblem is the hand-back's text for a first push still
+// running when the hand-back stopped waiting. It never says the push failed.
+const handbackPushRunningProblem = "the push to origin for the remote step owner is still running, so the branch may not be on origin yet; agent-net will send a notice when it is on origin, or when the retries have ended without it"
 
 // handbackPushRetryDelays is how long the daemon waits before each retry: about
 // 30 minutes in all.
@@ -30,14 +40,18 @@ var handbackPushRetryDelays = []time.Duration{
 }
 
 // handbackPushJob is one push of a worker's branch to origin for a remote step
-// owner. The lease is the force-with-lease head to expect on an agent-net
+// owner. dir is the project's main repository, which outlives the worktree
+// folder. The lease is the force-with-lease head to expect on an agent-net
 // worker branch, empty for a plain push. workerPushed says the worker had
 // already pushed this head, so a later push is not recorded as the daemon's.
+// running is set while the first push still runs in the background. Its
+// result arrives on it once.
 type handbackPushJob struct {
 	dir, branch, head, tracked string
 	lease                      bool
 	workerPushed               bool
 	changeID                   string
+	running                    <-chan error
 }
 
 func handbackPushArgs(job handbackPushJob) []string {
@@ -51,6 +65,23 @@ func handbackPushArgs(job handbackPushJob) []string {
 func (d *Daemon) pushHandbackBranch(ctx context.Context, job handbackPushJob) error {
 	_, err := gitOut(ctx, job.dir, handbackPushArgs(job)...)
 	return err
+}
+
+// handbackPushContext is the context a hand-back push runs under. It is the
+// daemon's, not the hand-back's, because a push can outlive the hand-back.
+func (d *Daemon) handbackPushContext() context.Context {
+	if d.workerStreamCtx != nil {
+		return d.workerStreamCtx
+	}
+	return context.Background()
+}
+
+// outcome names a push job's state for the daemon log.
+func (j *handbackPushJob) outcome() string {
+	if j.running != nil {
+		return "running"
+	}
+	return "failed"
 }
 
 // handbackPushOnOrigin reports whether origin's branch already points at the
@@ -80,20 +111,20 @@ func (d *Daemon) handbackPushRetrySchedule() []time.Duration {
 // scheduleHandbackPushRetry starts the background retry of a failed hand-back
 // push. No daemon lock is held across the git calls it makes.
 func (d *Daemon) scheduleHandbackPushRetry(w *worker, job handbackPushJob) {
-	if len(d.handbackPushRetrySchedule()) == 0 {
+	// A running first push needs this watcher even with no retries, so its
+	// landed notice still goes out.
+	if len(d.handbackPushRetrySchedule()) == 0 && job.running == nil {
 		return
 	}
-	ctx := d.workerStreamCtx
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx := d.handbackPushContext()
 	if !d.goBackground(func() { d.retryHandbackPush(ctx, w, job) }) {
 		d.Logf("worker.handback_push_retry worker=%s session=%s branch=%s head=%s result=skipped", w.id, w.sessionID, job.branch, job.head)
 	}
 }
 
-// retryHandbackPush retries the push on its backoff, checking origin first so
-// a push that already landed is not sent again. It sends one notice for the
+// retryHandbackPush takes the result of a first push still running in the
+// background, then retries the push on its backoff, checking origin first so a
+// push that already landed is not sent again. It sends one notice for the
 // outcome.
 func (d *Daemon) retryHandbackPush(ctx context.Context, w *worker, job handbackPushJob) {
 	delays := d.handbackPushRetrySchedule()
@@ -102,6 +133,24 @@ func (d *Daemon) retryHandbackPush(ctx context.Context, w *worker, job handbackP
 		d.Logf("worker.handback_push_retry worker=%s session=%s branch=%s head=%s "+format, all...)
 	}
 	var lastErr error
+	if job.running != nil {
+		// Take the running push's result rather than start a second push beside it.
+		select {
+		case <-ctx.Done():
+			return
+		case err := <-job.running:
+			if ctx.Err() != nil {
+				return
+			}
+			if err == nil {
+				logf("first_push result=pushed")
+				d.handbackPushLanded(ctx, w, job)
+				return
+			}
+			lastErr = err
+			logf("first_push error=%q", pushErrorText(err))
+		}
+	}
 	for i, wait := range delays {
 		if !handbackPushWait(ctx, wait) {
 			return
@@ -113,14 +162,14 @@ func (d *Daemon) retryHandbackPush(ctx context.Context, w *worker, job handbackP
 			return
 		}
 		if checkErr != nil && ctx.Err() == nil {
-			logf("attempt=%d check_error=%q", i+1, checkErr.Error())
+			logf("attempt=%d check_error=%q", i+1, pushErrorText(checkErr))
 		}
 		if err := d.pushHandbackBranch(ctx, job); err != nil {
 			if ctx.Err() != nil {
 				return
 			}
 			lastErr = err
-			logf("attempt=%d error=%q", i+1, err.Error())
+			logf("attempt=%d error=%q", i+1, pushErrorText(err))
 			continue
 		}
 		logf("attempt=%d result=pushed", i+1)
@@ -130,11 +179,7 @@ func (d *Daemon) retryHandbackPush(ctx context.Context, w *worker, job handbackP
 	if ctx.Err() != nil {
 		return
 	}
-	errText := ""
-	if lastErr != nil {
-		errText = lastErr.Error()
-	}
-	logf("result=failed attempts=%d error=%q", len(delays), errText)
+	logf("result=failed attempts=%d error=%q", len(delays), pushErrorText(lastErr))
 	d.sendHandbackPushNotice(ctx, w, job, false, len(delays))
 }
 

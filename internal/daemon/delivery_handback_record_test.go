@@ -17,20 +17,6 @@ import (
 // A complete hand-back sends its push and its change record on their own
 // time, and a record that fails on a timeout is sent again.
 
-// slowPushHook makes origin's pre-receive hook sleep for wait seconds, so a
-// push runs past its limit.
-func slowPushHook(t *testing.T, repo, wait string) {
-	t.Helper()
-	origin := gitOutT(t, repo, "config", "--get", "remote.origin.url")
-	hook := filepath.Join(origin, "hooks", "pre-receive")
-	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\nsleep "+wait+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // submitTimesOutOnce makes the first change.submit fail on a deadline and
 // answers the later ones as the fake does.
 func submitTimesOutOnce(f *fakeDeliveryGateway) {
@@ -69,8 +55,10 @@ func outboxByKind(t *testing.T, d *Daemon) (map[string]protocol.MsgSend, int) {
 	return kinds, len(queued)
 }
 
-// The first push uses up its limit, as a loaded machine's push can. The record
-// still gets its own full limit, so the change is recorded.
+// The first push uses up its half of the limit while origin holds it, as a
+// loaded machine's push can. It is not cut off: it is still running when the
+// hand-back stops waiting for it. The record still gets its own full limit, so
+// the change is recorded, and the push lands once origin lets it.
 func TestCompleteHandbackRecordHasItsOwnTimeAfterASlowPush(t *testing.T) {
 	d, f, w, repo, wt := workerPushRig(t, "feat/x")
 	if err := os.WriteFile(filepath.Join(wt, "slow.txt"), []byte("slow\n"), 0o644); err != nil {
@@ -79,11 +67,11 @@ func TestCompleteHandbackRecordHasItsOwnTimeAfterASlowPush(t *testing.T) {
 	gitIn(t, wt, "add", "slow.txt")
 	gitIn(t, wt, "commit", "-q", "-m", "work behind a slow push")
 	head := gitHead(t, wt, w.branch)
-	// The push gets half of this limit and is cut off at about one second. The
-	// record then waits 1.4 seconds: more than what is left of a shared limit,
-	// less than a limit of its own.
+	// The push gets half of this limit, one second, and origin holds it past
+	// that. The record then waits 1.4 seconds: more than what is left of a
+	// shared limit, less than a limit of its own.
 	d.cfg.testDeliveryRecordTimeout = 2 * time.Second
-	slowPushHook(t, repo, "1.5")
+	open, _ := originPushGate(t, repo)
 	d.cfg.testGatewayCall = func(ctx context.Context, typ string, params any) (json.RawMessage, bool, error) {
 		if typ == protocol.FrameChangeSubmit {
 			select {
@@ -96,8 +84,8 @@ func TestCompleteHandbackRecordHasItsOwnTimeAfterASlowPush(t *testing.T) {
 	}
 
 	notice := handBack(t, d, w, handbackDone)
-	if !strings.Contains(notice, wantFirstPushRetryNotice) {
-		t.Fatalf("the push did not fail in this setup:\n%s", notice)
+	if !strings.Contains(notice, "still running") || strings.Contains(notice, "failed") {
+		t.Fatalf("the push is not reported as still running in this setup:\n%s", notice)
 	}
 	if strings.Contains(notice, "context deadline exceeded") {
 		t.Errorf("the record ran out of time although it had its own:\n%s", notice)
@@ -107,6 +95,15 @@ func TestCompleteHandbackRecordHasItsOwnTimeAfterASlowPush(t *testing.T) {
 	}
 	if q := submitted(t, f); q.HeadCommit != head {
 		t.Errorf("submitted head %s, want %s", q.HeadCommit, head)
+	}
+	open()
+	eventually(t, "the held push reaches origin", func() bool {
+		return gitRemoteHead(t, repo, w.branch) == head
+	})
+	landed := waitRetryNotice(t, d)
+	requireRetryNoticeForCaller(t, w, landed)
+	if !strings.Contains(landed.Body, "status: done") {
+		t.Errorf("the push landed but the notice does not say so:\n%s", landed.Body)
 	}
 }
 

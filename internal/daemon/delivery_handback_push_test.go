@@ -23,7 +23,7 @@ func workerPushRig(t *testing.T, branch string) (*Daemon, *fakeDeliveryGateway, 
 	if branch != "feat/x" {
 		gitIn(t, wt, "branch", "-m", branch)
 	}
-	w.id, w.branch = "w_x", branch
+	w.id, w.branch, w.mainPath = "w_x", branch, repo
 	withOrigin(t, repo)
 	gitIn(t, wt, "push", "-q", "origin", branch)
 	gitIn(t, wt, "fetch", "-q", "origin")
@@ -76,17 +76,7 @@ func TestHandbackPushLeaseProtectsMovedAgentNetBranch(t *testing.T) {
 	d, f, w, repo, wt := workerPushRig(t, "agent-net/w_x")
 	tracked := gitOutT(t, wt, "rev-parse", "refs/remotes/origin/agent-net/w_x")
 	head := rebaseWorkerBranch(t, repo, wt, w.branch)
-	origin := gitOutT(t, repo, "config", "--get", "remote.origin.url")
-	external := filepath.Join(t.TempDir(), "external")
-	gitIn(t, repo, "clone", "-q", origin, external)
-	gitIn(t, external, "checkout", "-q", "-b", "remote-move", "origin/agent-net/w_x")
-	if err := os.WriteFile(filepath.Join(external, "remote-only.txt"), []byte("remote\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, external, "add", "remote-only.txt")
-	gitIn(t, external, "commit", "-q", "-m", "remote move")
-	remoteHead := gitHead(t, external, "HEAD")
-	gitIn(t, external, "push", "-q", "origin", "HEAD:refs/heads/agent-net/w_x")
+	remoteHead := moveOriginBranch(t, repo, "agent-net/w_x")
 	if remoteHead == tracked || gitOutT(t, wt, "rev-parse", "refs/remotes/origin/agent-net/w_x") != tracked {
 		t.Fatal("the concurrent push did not move origin beyond the daemon's tracked head")
 	}
@@ -511,5 +501,194 @@ func TestBlockedHandbackSkipsPushWithoutCommitsBeyondBase(t *testing.T) {
 	}
 	if strings.Contains(notice, "pushed to origin branch") {
 		t.Errorf("notice claims a push happened:\n%s", notice)
+	}
+}
+
+// moveOriginBranch pushes a commit from another clone to origin's branch. It
+// returns the new head, so origin no longer holds the head the daemon tracked.
+func moveOriginBranch(t *testing.T, repo, branch string) string {
+	t.Helper()
+	origin := gitOutT(t, repo, "config", "--get", "remote.origin.url")
+	external := filepath.Join(t.TempDir(), "external")
+	gitIn(t, repo, "clone", "-q", origin, external)
+	gitIn(t, external, "checkout", "-q", "-b", "remote-move", "origin/"+branch)
+	if err := os.WriteFile(filepath.Join(external, "remote-only.txt"), []byte("remote\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, external, "add", "remote-only.txt")
+	gitIn(t, external, "commit", "-q", "-m", "remote move")
+	gitIn(t, external, "push", "-q", "origin", "HEAD:refs/heads/"+branch)
+	return gitHead(t, external, "HEAD")
+}
+
+// originPushGate makes origin's pre-receive hook hold every push until open is
+// called. It counts the push attempts, as originPushHook does. The hold ends on
+// its own after about 15 seconds, so a failed test leaves no push running.
+func originPushGate(t *testing.T, repo string) (open func(), pushes func() int) {
+	t.Helper()
+	origin := gitOutT(t, repo, "config", "--get", "remote.origin.url")
+	counter := filepath.Join(t.TempDir(), "pushes")
+	gate := filepath.Join(t.TempDir(), "gate")
+	hook := filepath.Join(origin, "hooks", "pre-receive")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\n" +
+		"echo push >> " + testShellQuote(counter) + "\n" +
+		"i=0\n" +
+		"while [ ! -f " + testShellQuote(gate) + " ] && [ $i -lt 150 ]; do sleep 0.1; i=$((i+1)); done\n" +
+		"exit 0\n"
+	if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	open = func() {
+		if err := os.WriteFile(gate, nil, 0o644); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(open)
+	pushes = func() int {
+		data, err := os.ReadFile(counter)
+		if err != nil {
+			return 0
+		}
+		return strings.Count(string(data), "\n")
+	}
+	return open, pushes
+}
+
+// A push still running when the hand-back stops waiting for it is not killed.
+// The hand-back goes out with its change, the push lands when origin lets it,
+// and one landed notice follows. No notice says the push failed.
+func TestHandbackPushStillRunningIsNotKilledAndLandsOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		req  protocol.WorkerHandbackRequest
+	}{
+		{name: "complete", req: handbackDone},
+		{name: "blocked", req: protocol.WorkerHandbackRequest{Status: protocol.StatusBlocked, Report: "blocked"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _, w, repo, wt := workerPushRig(t, "feat/x")
+			if err := os.WriteFile(filepath.Join(wt, "slow.txt"), []byte("slow\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			gitIn(t, wt, "add", "slow.txt")
+			gitIn(t, wt, "commit", "-q", "-m", "work the origin hook holds")
+			head := gitHead(t, wt, w.branch)
+			open, pushes := originPushGate(t, repo)
+			// The hand-back waits half of this budget for the push.
+			d.cfg.testDeliveryRecordTimeout = time.Second
+			// A retry that started beside the held push would push again.
+			d.cfg.testHandbackPushRetryDelays = []time.Duration{time.Millisecond}
+
+			notice := handBack(t, d, w, tc.req)
+			if !strings.Contains(notice, "still running") || strings.Contains(notice, "failed") || strings.Contains(notice, wantFirstPushRetryNotice) {
+				t.Errorf("notice does not say the push is still running:\n%s", notice)
+			}
+			if got := gitRemoteHead(t, repo, w.branch); got == head {
+				t.Fatal("origin has the new head before the held push could land")
+			}
+			open()
+			eventually(t, "the held push reaches origin", func() bool {
+				return gitRemoteHead(t, repo, w.branch) == head
+			})
+			landed := waitRetryNotice(t, d)
+			requireRetryNoticeForCaller(t, w, landed)
+			if !strings.Contains(landed.Body, "status: done") || !strings.Contains(landed.Body, w.branch) || !strings.Contains(landed.Body, shortHash(head)) {
+				t.Errorf("landed notice does not name the branch and head:\n%s", landed.Body)
+			}
+			if got := pushes(); got != 1 {
+				t.Errorf("push attempts = %d, want the one held push", got)
+			}
+		})
+	}
+}
+
+// The retry runs from the project's main repository, so a worktree folder that
+// is removed before the retry's delay ends does not stop the retry.
+func TestHandbackPushRetryLandsAfterWorktreeFolderIsRemoved(t *testing.T) {
+	d, _, w, repo, wt, pushes := handbackPushRetryRig(t, 1, []time.Duration{time.Second})
+	head := gitHead(t, wt, w.branch)
+
+	notice := handBackRetryNotice(t, d, w, handbackDone)
+	if !strings.Contains(notice, wantFirstPushRetryNotice) {
+		t.Fatalf("the hand-back notice did not report the refused push and retry:\n%s", notice)
+	}
+	// Cleanup removes the worktree folder before the retry's delay ends.
+	gitIn(t, repo, "worktree", "remove", "--force", wt)
+	eventually(t, "the retried push reaches origin", func() bool {
+		return gitRemoteHead(t, repo, w.branch) == head
+	})
+	retry := waitRetryNotice(t, d)
+	requireRetryNoticeForCaller(t, w, retry)
+	if !strings.Contains(retry.Body, "status: done") || strings.Contains(retry.Body, "could not push") {
+		t.Errorf("retry notice does not report the landed branch:\n%s", retry.Body)
+	}
+	if got := pushes(); got != 2 {
+		t.Errorf("push attempts = %d, want the refused first push and one retry", got)
+	}
+}
+
+// A retry from the main repository keeps the force-with-lease rule: a branch
+// that someone else moved on origin is not replaced.
+func TestHandbackPushRetryFromMainRepoKeepsLease(t *testing.T) {
+	d, _, w, repo, wt := workerPushRig(t, "agent-net/w_x")
+	tracked := gitOutT(t, repo, "rev-parse", "refs/remotes/origin/agent-net/w_x")
+	head := rebaseWorkerBranch(t, repo, wt, w.branch)
+	remoteHead := moveOriginBranch(t, repo, w.branch)
+	d.cfg.testHandbackPushRetryDelays = []time.Duration{0}
+	job := handbackPushJob{dir: repo, branch: w.branch, head: head, tracked: tracked, lease: true}
+
+	d.retryHandbackPush(context.Background(), w, job)
+	if got := gitRemoteHead(t, repo, w.branch); got != remoteHead {
+		t.Errorf("the concurrent origin head was replaced: got %s, want %s (rebased local head %s)", got, remoteHead, head)
+	}
+	queued, err := d.st.outbox()
+	if err != nil || len(queued) != 1 {
+		t.Fatalf("outbox: %d messages, err %v; want one failure notice", len(queued), err)
+	}
+	if body := queued[0].msg.Body; !strings.Contains(body, "status: failed") || !strings.Contains(body, "could not push") {
+		t.Errorf("notice does not report the refused retry:\n%s", body)
+	}
+}
+
+// Daemon stop ends a push that is still running, as it ends the retries today.
+// The push does not land and no notice goes out after the stop.
+func TestHandbackPushStopEndsRunningPushCleanly(t *testing.T) {
+	d, _, w, repo, wt := workerPushRig(t, "feat/x")
+	if err := os.WriteFile(filepath.Join(wt, "stop.txt"), []byte("stop\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, wt, "add", "stop.txt")
+	gitIn(t, wt, "commit", "-q", "-m", "work the stop interrupts")
+	head := gitHead(t, wt, w.branch)
+	originPushGate(t, repo)
+	d.cfg.testDeliveryRecordTimeout = time.Second
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	d.workerStreamCtx = ctx
+
+	notice := handBack(t, d, w, handbackDone)
+	if !strings.Contains(notice, "still running") {
+		t.Fatalf("the hand-back did not leave the push running:\n%s", notice)
+	}
+	stop()
+	idle := make(chan struct{})
+	go func() {
+		d.bg.Wait()
+		close(idle)
+	}()
+	select {
+	case <-idle:
+	case <-time.After(scaled(10 * time.Second)):
+		t.Fatal("background work did not end after the daemon stopped")
+	}
+	if got := gitRemoteHead(t, repo, w.branch); got == head {
+		t.Error("the push landed after the daemon stopped")
+	}
+	queued, err := d.st.outbox()
+	if err != nil || len(queued) != 1 {
+		t.Errorf("outbox: %d messages, err %v; a notice went out after the daemon stopped", len(queued), err)
 	}
 }

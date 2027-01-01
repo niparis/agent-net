@@ -873,11 +873,15 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	dir, branch, base, owner, sid := w.worktree, w.branch, w.base, w.owner, w.sessionID
 	harness, model, title, kept := w.harness, w.model, w.title, w.changeID
 	difficulty := first(w.difficultyUsed, w.difficultyAsked)
-	project := w.project
+	project, mainPath := w.project, w.mainPath
 	d.wmu.Unlock()
 	if dir == "" || branch == "" || owner == "" {
 		return rec
 	}
+	// The push and its retries run in the project's main repository. The branch
+	// and its commits live there, and the worktree folder can be removed while a
+	// retry waits. Without a main path, the folder is the only repository known.
+	repo := first(mainPath, dir)
 	timeout := d.deliveryBudget()
 	// The git reads and the remote check share this limit. The push and the
 	// record get their own, below.
@@ -965,15 +969,16 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 		} else {
 			pushCtx, stopPush := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 			var pushErr error
-			pushProblem, failedPush, pushErr = d.pushHandbackCommit(pushCtx, dir, branch, head, true, timeout)
+			pushProblem, failedPush, pushErr = d.pushHandbackCommit(pushCtx, repo, branch, head, true, timeout)
 			stopPush()
 			if failedPush != nil {
-				d.Logf("worker.handback_push worker=%s session=%s branch=%s head=%s result=failed error=%q", w.id, sid, branch, shortHash(head), pushErrorText(pushErr))
+				d.Logf("worker.handback_push worker=%s session=%s branch=%s head=%s result=%s error=%q", w.id, sid, branch, shortHash(head), failedPush.outcome(), pushErrorText(pushErr))
 			}
 		}
 	}
 	// The record goes after the push, so a remote step owner that gets its task
-	// can fetch the branch. It has its own budget.
+	// can fetch the branch. It has its own budget. A push still running when
+	// its wait ends is not waited for: the notice says it is still running.
 	// A pending record retry of this line holds an older head. Make this head the
 	// latest first, so that retry stops before it can send the older head.
 	if line := d.recordLineOf(w.id); line != nil {
@@ -995,7 +1000,8 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 		d.Logf("worker.delivery_record worker=%s session=%s change=%s revision=%d head=%s claimed=%s", w.id, sid, rec.changeID, out.Change.Change.Revision, head, pick.claimed)
 	}
 	// The push retry starts whether or not the record landed: the branch needs
-	// origin either way.
+	// origin either way. A push still running joins that retry, which takes
+	// the push's result.
 	if failedPush != nil {
 		failedPush.changeID = rec.changeID
 		d.scheduleHandbackPushRetry(w, *failedPush)
@@ -1044,24 +1050,42 @@ func pushErrorText(err error) string {
 }
 
 // pushHandbackCommit pushes head to origin/branch using the shared push path.
-// When allowLease is true (complete hand-backs), a rebased agent-net/ worker
-// branch uses --force-with-lease; incomplete hand-backs push without force.
-func (d *Daemon) pushHandbackCommit(ctx context.Context, dir, branch, head string, allowLease bool, timeout time.Duration) (string, *handbackPushJob, error) {
-	tracked, _ := gitOut(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch)
-	pushJob := handbackPushJob{dir: dir, branch: branch, head: head, tracked: tracked,
-		lease:        allowLease && tracked != "" && strings.HasPrefix(branch, "agent-net/") && branch != cleanupDefaultBranch(ctx, dir, ""),
+// repo is the project's main repository. The push waits half the record budget
+// and is not killed when that wait ends: it runs on under the git limit, and
+// the returned job's running channel carries its result to the retry. When
+// allowLease is true (complete hand-backs), a rebased agent-net/ worker branch
+// uses --force-with-lease; incomplete hand-backs push without force.
+func (d *Daemon) pushHandbackCommit(ctx context.Context, repo, branch, head string, allowLease bool, timeout time.Duration) (string, *handbackPushJob, error) {
+	tracked, _ := gitOut(ctx, repo, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch)
+	job := handbackPushJob{dir: repo, branch: branch, head: head, tracked: tracked,
+		lease:        allowLease && tracked != "" && strings.HasPrefix(branch, "agent-net/") && branch != cleanupDefaultBranch(ctx, repo, ""),
 		workerPushed: tracked == head}
-	pushCtx, stopPush := context.WithTimeout(ctx, timeout/2)
-	pushErr := d.pushHandbackBranch(pushCtx, pushJob)
-	stopPush()
-	if pushErr != nil {
-		return "first push to origin failed for the remote step owner; agent-net is retrying and will send a notice when the branch is on origin or the retries have failed", &pushJob, pushErr
+	// The push goroutine has its own copy of the job. The caller writes the
+	// job's change ID and running channel on this side only.
+	started := job
+	done := make(chan error, 1)
+	push := func() { done <- d.pushHandbackBranch(d.handbackPushContext(), started) }
+	// goBackground refuses once the daemon stops. Then the push runs here, as
+	// writeLater does, and the wait below takes its result at once.
+	if !d.goBackground(push) {
+		push()
 	}
-	if tracked != head {
-		// This push is the daemon's, not one the worker made.
-		markDaemonPush(ctx, dir, branch, head)
+	wait := time.NewTimer(timeout / 2)
+	defer wait.Stop()
+	select {
+	case pushErr := <-done:
+		if pushErr != nil {
+			return handbackPushFirstProblem, &job, pushErr
+		}
+		if tracked != head {
+			// This push is the daemon's, not one the worker made.
+			markDaemonPush(ctx, repo, branch, head)
+		}
+		return "", nil, nil
+	case <-wait.C:
+		job.running = done
+		return handbackPushRunningProblem, &job, nil
 	}
-	return "", nil, nil
 }
 
 // pushIncompleteHandback pushes a blocked, failed or partial hand-back's branch
@@ -1070,11 +1094,12 @@ func (d *Daemon) pushHandbackCommit(ctx context.Context, dir, branch, head strin
 // any push failure text.
 func (d *Daemon) pushIncompleteHandback(ctx context.Context, w *worker) (branch string, pushed bool, problem string) {
 	d.wmu.Lock()
-	dir, startBranch, base, owner, sid, project := w.worktree, w.branch, w.base, w.owner, w.sessionID, w.project
+	dir, startBranch, base, owner, sid, project, mainPath := w.worktree, w.branch, w.base, w.owner, w.sessionID, w.project, w.mainPath
 	d.wmu.Unlock()
 	if dir == "" || startBranch == "" || owner == "" || project == "" {
 		return "", false, ""
 	}
+	repo := first(mainPath, dir) // the push runs in the main repository, see submitHandbackChangeFrom
 	timeout := deliveryRecordTimeout
 	if d.cfg.testDeliveryRecordTimeout > 0 {
 		timeout = d.cfg.testDeliveryRecordTimeout
@@ -1101,9 +1126,9 @@ func (d *Daemon) pushIncompleteHandback(ctx context.Context, w *worker) (branch 
 	}
 	var failedPush *handbackPushJob
 	var pushErr error
-	problem, failedPush, pushErr = d.pushHandbackCommit(ctx, dir, branch, head, false, timeout)
+	problem, failedPush, pushErr = d.pushHandbackCommit(ctx, repo, branch, head, false, timeout)
 	if failedPush != nil {
-		d.Logf("worker.handback_push worker=%s session=%s branch=%s head=%s result=failed error=%q", w.id, sid, branch, shortHash(head), pushErrorText(pushErr))
+		d.Logf("worker.handback_push worker=%s session=%s branch=%s head=%s result=%s error=%q", w.id, sid, branch, shortHash(head), failedPush.outcome(), pushErrorText(pushErr))
 		d.scheduleHandbackPushRetry(w, *failedPush)
 		return branch, false, problem
 	}
