@@ -988,11 +988,25 @@ func (p Pipeline) missing(s PipelineStep, c Change, evidence []Evidence) []strin
 	return out
 }
 
+// finishedNote says why a step with no evidence does not run on change c when c
+// is done or stopped, or "" for an open or merged change.
+func finishedNote(c Change) string {
+	switch c.State {
+	case ChangeDone:
+		return "not run: the change is done"
+	case ChangeStopped:
+		return "not run: the change is stopped"
+	}
+	return ""
+}
+
 // Status says where each step of the pipeline stands for change c, in
 // pipeline order. Only evidence of c's current revision on the commit each
-// step runs on counts.
+// step runs on counts. A done or stopped change has nothing left to run, so a
+// step with no evidence is skipped with the reason, never ready or waiting.
 func (p Pipeline) Status(c Change, evidence []Evidence) []StepStatus {
 	out := make([]StepStatus, 0, len(p.Steps))
+	finished := finishedNote(c)
 	for _, s := range p.Steps {
 		st := StepStatus{StepRef: s.StepRef, Owner: s.Owner}
 		ev := latest(s, c, evidence)
@@ -1011,6 +1025,8 @@ func (p Pipeline) Status(c Change, evidence []Evidence) []StepStatus {
 			default:
 				st.State = StepStateNeedsOwner
 			}
+		} else if finished != "" {
+			st.State, st.Note = StepStateSkipped, finished
 		} else if st.Missing = p.missing(s, c, evidence); len(st.Missing) > 0 {
 			st.State = StepStateWaiting
 		} else {

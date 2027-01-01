@@ -371,6 +371,114 @@ func TestCloseStopsTheChange(t *testing.T) {
 	}
 }
 
+// checkStepStates checks the state of every step of a change against want.
+func checkStepStates(t *testing.T, got []StepStatus, want map[StepRef]string) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("%d steps, want %d: %+v", len(got), len(want), got)
+	}
+	for _, st := range got {
+		w, ok := want[st.StepRef]
+		if !ok {
+			t.Errorf("unexpected step %s", st.StepRef)
+			continue
+		}
+		if st.State != w {
+			t.Errorf("%s is %s, want %s (note %q, missing %v)", st.StepRef, st.State, w, st.Note, st.Missing)
+		}
+	}
+}
+
+// A done or stopped change has nothing left to run. A step with no evidence on
+// it is skipped with the reason and has nothing missing, so it is never ready
+// or waiting: nobody can report it. Steps with evidence keep their state.
+func TestFinishedChangeShowsNoReadyOrWaitingStep(t *testing.T) {
+	p := PipelineToday()
+
+	// Done by an external merge that git proves: accept and merge are recorded,
+	// and no after-merge step ran.
+	done := testChange()
+	done.State, done.MergedCommit = ChangeDone, commitM
+	doneEv := []Evidence{pass(done, refAccept, 1, nil), pass(done, refMerge, 2, map[string]string{FieldMergedCommit: commitM})}
+	doneStates := map[StepRef]string{
+		refAccept:    StepStatePassed,
+		refReview:    StepStateSkipped,
+		refTest:      StepStateSkipped,
+		refMerge:     StepStatePassed,
+		refTestAfter: StepStateSkipped,
+		refRelease:   StepStateSkipped,
+		refVerify:    StepStateSkipped,
+	}
+	checkStepStates(t, p.Status(done, doneEv), doneStates)
+	checkFinishedSteps(t, p.Status(done, doneEv), "not run: the change is done")
+
+	// Stopped by a close at accept: nothing after it ran.
+	stopped := testChange()
+	stopped.State = ChangeStopped
+	closed := pass(stopped, refAccept, 1, nil)
+	closed.Result = StepResultClose
+	stoppedStates := map[StepRef]string{
+		refAccept:    StepStateClosed,
+		refReview:    StepStateSkipped,
+		refTest:      StepStateSkipped,
+		refMerge:     StepStateSkipped,
+		refTestAfter: StepStateSkipped,
+		refRelease:   StepStateSkipped,
+		refVerify:    StepStateSkipped,
+	}
+	checkStepStates(t, p.Status(stopped, []Evidence{closed}), stoppedStates)
+	checkFinishedSteps(t, p.Status(stopped, []Evidence{closed}), "not run: the change is stopped")
+}
+
+// checkFinishedSteps checks that each skipped step of a finished change says why
+// it did not run, and that no step names a requirement it waits for.
+func checkFinishedSteps(t *testing.T, got []StepStatus, note string) {
+	t.Helper()
+	for _, st := range got {
+		if len(st.Missing) != 0 {
+			t.Errorf("%s on a finished change lists missing %v", st.StepRef, st.Missing)
+		}
+		if st.State == StepStateSkipped && st.Owner.Kind != OwnerNone && st.Note != note {
+			t.Errorf("%s is skipped with note %q, want %q", st.StepRef, st.Note, note)
+		}
+	}
+}
+
+// Open and merged changes keep the step states they had before a finished
+// change gained its own rule: a step waits until its requirements hold, and is
+// ready once they do.
+func TestOpenAndMergedStepStatesAreUnchanged(t *testing.T) {
+	p := PipelineToday()
+
+	open := testChange()
+	checkStepStates(t, p.Status(open, []Evidence{pass(open, refAccept, 1, nil)}), map[StepRef]string{
+		refAccept:    StepStatePassed,
+		refReview:    StepStateSkipped,
+		refTest:      StepStateReady,
+		refMerge:     StepStateWaiting,
+		refTestAfter: StepStateWaiting,
+		refRelease:   StepStateWaiting,
+		refVerify:    StepStateWaiting,
+	})
+
+	merged := testChange()
+	merged.State, merged.MergedCommit = ChangeMerged, commitM
+	mergedEv := []Evidence{
+		pass(merged, refAccept, 1, nil),
+		pass(merged, refTest, 2, map[string]string{FieldSuite: SuiteChanged}),
+		pass(merged, refMerge, 3, map[string]string{FieldMergedCommit: commitM}),
+	}
+	checkStepStates(t, p.Status(merged, mergedEv), map[StepRef]string{
+		refAccept:    StepStatePassed,
+		refReview:    StepStateSkipped,
+		refTest:      StepStatePassed,
+		refMerge:     StepStatePassed,
+		refTestAfter: StepStateReady,
+		refRelease:   StepStateWaiting,
+		refVerify:    StepStateWaiting,
+	})
+}
+
 // The family is the model maker, so a Sonnet review of an Opus change is not
 // independent, whoever hosts the model.
 func TestModelFamilyIsTheMaker(t *testing.T) {

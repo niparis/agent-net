@@ -502,6 +502,59 @@ func TestDeliveryReconcileExternalProofIsRecorded(t *testing.T) {
 	}
 }
 
+// The caller accepted the change, then git showed its head on the default
+// branch. The change is done. Its steps with no evidence are skipped with the
+// reason, and none reads as ready or waiting: nobody can report them. Checked on
+// the change view and on the list row agents read.
+func TestExternalMergeAfterAcceptLeavesNoOpenStep(t *testing.T) {
+	t.Parallel()
+	r := newDeliveryRig(t)
+	c := r.submit(r.a, r.workerSubmit("feature/accepted", commitA)).Change.Change
+	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: c.ID, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitA})
+	q := externalReconcile(c)
+	q.Proof = protocol.MergeProofAncestor
+	if _, err := deliveryCall[protocol.ChangeView](r, r.a, protocol.FrameChangeReconcile, q); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[protocol.StepRef]string{
+		{Step: protocol.StepAccept}:                    protocol.StepStatePassed,
+		{Step: protocol.StepReview}:                    protocol.StepStateSkipped,
+		{Step: protocol.StepTest}:                      protocol.StepStateSkipped,
+		{Step: protocol.StepMerge}:                     protocol.StepStatePassed,
+		{Step: protocol.StepTest, AfterMerge: true}:    protocol.StepStateSkipped,
+		{Step: protocol.StepRelease, AfterMerge: true}: protocol.StepStateSkipped,
+		{Step: protocol.StepVerify, AfterMerge: true}:  protocol.StepStateSkipped,
+	}
+	checkDoneSteps := func(name string, v protocol.ChangeView) {
+		t.Helper()
+		if v.Change.State != protocol.ChangeDone {
+			t.Fatalf("%s: state %s, want done", name, v.Change.State)
+		}
+		if len(v.Steps) != len(want) {
+			t.Fatalf("%s: %d steps, want %d", name, len(v.Steps), len(want))
+		}
+		for _, st := range v.Steps {
+			if st.State != want[st.StepRef] {
+				t.Errorf("%s: %s is %s, want %s (note %q)", name, st.StepRef, st.State, want[st.StepRef], st.Note)
+			}
+			if st.State == protocol.StepStateSkipped && st.Owner.Kind != protocol.OwnerNone && st.Note != "not run: the change is done" {
+				t.Errorf("%s: %s skipped with note %q", name, st.StepRef, st.Note)
+			}
+		}
+		if len(v.Next) != 0 {
+			t.Errorf("%s: next steps %v on a done change", name, v.Next)
+		}
+	}
+	checkDoneSteps("change", r.get(c.ID))
+
+	page := r.list(protocol.ChangeListRequest{State: protocol.ChangeDone})
+	if len(page.Changes) != 1 {
+		t.Fatalf("done list has %d changes, want 1", len(page.Changes))
+	}
+	checkDoneSteps("list", page.Changes[0])
+}
+
 func TestDeliveryReconcileUnknownProofRejected(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
