@@ -219,6 +219,47 @@ func TestClaudeWorkerGitCommandsAllowMergeAndDenyPush(t *testing.T) {
 	}
 }
 
+// A Claude worker's launch settings allow only mcp__agent-net__agent_handback
+// among MCP and agent-net tools, with no mcp__ wildcard, so Claude Code's auto
+// mode check cannot block the worker's final report. Pushing stays denied.
+func TestClaudeWorkerAllowsOnlyAgentHandbackMCPTool(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	c := startClaudeNode(t, g, shortSet)
+	repo := newRepo(t, "shop")
+	c.register(t, repo)
+
+	res := c.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "claude", Model: "fake/m1",
+		Task: "FAKE:ignore hold the turn", Isolation: protocol.IsolationWorktree})
+	rec := readClaude(t, res.Worktree)
+
+	perms, ok := rec.Settings["permissions"].(map[string]any)
+	if !ok {
+		t.Fatalf("the launch settings carry no permissions: %v", rec.Settings)
+	}
+	allow := stringList(t, perms["allow"], "permissions.allow")
+	var mcpOrAgentNet []string
+	for _, rule := range allow {
+		if strings.HasPrefix(rule, "mcp__") || strings.Contains(rule, "agent-net") || strings.Contains(rule, "agent_handback") || rule == "*" {
+			mcpOrAgentNet = append(mcpOrAgentNet, rule)
+		}
+	}
+	const wantRule = "mcp__agent-net__agent_handback"
+	if len(mcpOrAgentNet) != 1 || mcpOrAgentNet[0] != wantRule {
+		t.Errorf("MCP/agent-net allow rules = %v, want [%s] (all allow rules: %v)", mcpOrAgentNet, wantRule, allow)
+	}
+	deny := stringList(t, perms["deny"], "permissions.deny")
+	for _, want := range []string{"Bash(git push:*)", "Bash(git -* push *)", "Bash(git -* push)"} {
+		if !hasString(deny, want) {
+			t.Errorf("a Claude worker may run %q: %v", want, deny)
+		}
+	}
+	for _, rule := range deny {
+		if rule == wantRule || strings.HasPrefix(rule, "mcp__") {
+			t.Errorf("deny rules block MCP tool %q: %v", rule, deny)
+		}
+	}
+}
+
 // claudeBashRuleMatches implements Claude Code's documented Bash(...) wildcard
 // semantics: `:*` at the end equals ` *`; a trailing ` *` also matches the bare
 // command only when it is the rule's only wildcard.

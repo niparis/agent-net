@@ -290,11 +290,15 @@ func (d *Daemon) claudeWorkerSettings(w *worker, env map[string]string) map[stri
 // allow rules in Claude Code. Rule patterns match the command text, so a
 // non-push git call that names its folder first (git -C) gets a prompt, which
 // nobody answers.
+//
+// mcp__agent-net__agent_handback is allowed so Claude Code's auto mode check
+// cannot block a worker's final report. Every other action is still checked.
 func claudeWorkerPermissions(level, dir string, addDirs ...string) map[string]any {
 	perms := map[string]any{
 		"blockWritesOutsideWorkingDirectories": true,
 		"allow": []string{
 			"WebFetch(domain:*)",
+			"mcp__agent-net__agent_handback",
 			"Bash(git add:*)",
 			"Bash(git commit:*)",
 			"Bash(git status:*)",
