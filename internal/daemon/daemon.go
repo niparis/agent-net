@@ -120,12 +120,17 @@ type Config struct {
 	// count attempts and make one fail.
 	testMCPRestart func(ctx context.Context, sessionID string) error
 	testFreePort   func() (int, error) // deterministic collision tests
-	// testDeliveryRecordTimeout replaces deliveryRecordTimeout, how long a
-	// hand-back waits for the gateway to record its change.
+	// testDeliveryRecordTimeout replaces deliveryRecordTimeout, the time each
+	// gateway step of a hand-back gets (see deliveryBudget).
 	testDeliveryRecordTimeout time.Duration
-	// testHandbackPushRetryDelays replaces the hand-back push retry waits. An
-	// empty non-nil slice turns the retries off.
+	// testHandbackPushRetryDelays replaces the hand-back retry waits, for the
+	// push and for a change record that timed out. An empty non-nil slice turns
+	// the retries off.
 	testHandbackPushRetryDelays []time.Duration
+	// testRecordRetryHold, when set, holds each change record retry after its
+	// wait until the channel is closed. It lets a test decide when a retry checks
+	// whether its head is still the latest.
+	testRecordRetryHold chan struct{}
 	// testResumeWait replaces resumeAnswerWait, how long a worker.resume
 	// from the gateway may take before this daemon answers.
 	testResumeWait time.Duration
@@ -740,9 +745,14 @@ type Daemon struct {
 	// run from now, so the two cannot both start one. guarded by wmu
 	relaunching map[string]string
 	// wmu guards the workers started by this daemon (workers.go).
-	wmu              sync.Mutex
-	workerWrites     writeOrder // of worker records, guarded by wmu
-	workers          map[string]*worker
+	wmu          sync.Mutex
+	workerWrites writeOrder // of worker records, guarded by wmu
+	workers      map[string]*worker
+	// handbackLines holds the record line of each worker whose change record
+	// retry is pending, by worker ID. A continued worker shares its line, so a
+	// retry of an older head stops once a newer hand-back submits (see
+	// handback_record_retry.go). guarded by wmu
+	handbackLines    map[string]*handbackLine
 	unadopted        []int // worker processes not yet in workers, under wmu
 	launchers        map[string]launcher
 	sessionHarnesses map[string]sessionHarness
