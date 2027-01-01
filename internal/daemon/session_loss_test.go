@@ -385,3 +385,122 @@ func writeLossFile(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+// A lasting background Claude session that disappears while a second upsert
+// (for example the MCP hello push) is in flight must wait for that upsert to
+// finish before sending session.remove, and send only one removal with Gone
+// set. Otherwise the delayed upsert lands after session.remove(Gone: true),
+// marks the session online again, makes wakeClaude refuse with "not an offline
+// local Claude owner session", and pushSessionMode follows with a bare removal
+// that drops Gone.
+func TestLostSessionWaitsForInFlightUpsert(t *testing.T) {
+	const native = "lost-upsert-race-1"
+	const sid = "s_lost_race_1"
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	t.Setenv("AGENT_NET_STATE_DIR", t.TempDir())
+	sock := testsock.Path(t, "d.sock")
+	t.Setenv("AGENT_NET_SOCKET", sock)
+
+	var mu sync.Mutex
+	var events []string
+	var removes []protocol.SessionRemove
+	upserts := 0
+	upsert2Started := make(chan struct{})
+	releaseUpsert2 := make(chan struct{})
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(releaseUpsert2) }) })
+	removeSeen := make(chan struct{})
+	var removeOnce sync.Once
+
+	d, err := New(Config{
+		StateDir:          t.TempDir(),
+		SocketPath:        sock,
+		ClaudeSessionsDir: filepath.Join(t.TempDir(), "sessions"),
+		TempFolders:       []string{},
+		testGatewayCall: func(_ context.Context, typ string, params any) (json.RawMessage, bool, error) {
+			switch typ {
+			case "session.upsert":
+				mu.Lock()
+				upserts++
+				n := upserts
+				mu.Unlock()
+				if n == 2 {
+					close(upsert2Started)
+					<-releaseUpsert2
+					mu.Lock()
+					events = append(events, "upsert2")
+					mu.Unlock()
+				}
+				return json.RawMessage(`{"session_id":"` + sid + `"}`), true, nil
+			case "session.remove":
+				mu.Lock()
+				events = append(events, "remove")
+				removes = append(removes, params.(protocol.SessionRemove))
+				mu.Unlock()
+				removeOnce.Do(func() { close(removeSeen) })
+				return nil, true, nil
+			}
+			return nil, true, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Stop)
+
+	info := protocol.SessionInfo{Harness: "claude", NativeID: native, PID: 999999, Cwd: "/work/shop",
+		Name: "shop", Status: "idle", Mode: protocol.ModeBackground}
+	d.SetSessions("claude", []protocol.SessionInfo{info})
+	d.mu.Lock()
+	ls := d.sessions[key("claude", native)]
+	d.mu.Unlock()
+	if ls == nil {
+		t.Fatal("the session was not registered")
+	}
+
+	pushDone := make(chan struct{})
+	go func() {
+		d.pushSession(ls)
+		close(pushDone)
+	}()
+	select {
+	case <-upsert2Started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the second upsert did not start")
+	}
+
+	// Discovery drops the dead session while the second upsert is still in flight.
+	d.SetSessions("claude", nil)
+	select {
+	case <-removeSeen:
+		releaseOnce.Do(func() { close(releaseUpsert2) })
+		<-pushDone
+		t.Fatal("session.remove ran before the in-flight upsert finished")
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	releaseOnce.Do(func() { close(releaseUpsert2) })
+	select {
+	case <-pushDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the second upsert did not finish")
+	}
+	select {
+	case <-removeSeen:
+	case <-time.After(2 * time.Second):
+		t.Fatal("session.remove was never sent after the in-flight upsert finished")
+	}
+	d.Stop()
+
+	mu.Lock()
+	gotEvents := append([]string(nil), events...)
+	gotRemoves := append([]protocol.SessionRemove(nil), removes...)
+	mu.Unlock()
+	if len(gotEvents) != 2 || gotEvents[0] != "upsert2" || gotEvents[1] != "remove" {
+		t.Fatalf("gateway call order = %v, want [upsert2 remove]", gotEvents)
+	}
+	if len(gotRemoves) != 1 || gotRemoves[0].SessionID != sid || !gotRemoves[0].Gone {
+		t.Fatalf("removes = %+v, want one removal for %s with Gone=true", gotRemoves, sid)
+	}
+}

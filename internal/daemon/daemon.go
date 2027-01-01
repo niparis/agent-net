@@ -424,7 +424,11 @@ type localSession struct {
 	pushInvalid atomic.Bool
 	// pushErr is the error the gateway gave the last session report, "" after
 	// a report it took. Protected by d.mu.
-	pushErr       string
+	pushErr string
+	// lossOwned is set under d.mu when reportLostSessions will send this
+	// session's removal after waiting on pushMu, so an in-flight upsert does
+	// not send a bare removal without Lost/Gone/Reason.
+	lossOwned     bool
 	info          protocol.SessionInfo
 	sessionID     string
 	workerWaiting *protocol.Waiting // last unsettled worker wait, protected by d.mu
@@ -1185,6 +1189,7 @@ type sessionRemoval struct {
 // and removal is kept here too: one record holds the loss and its report.
 type lostSession struct {
 	key          string
+	ls           *localSession
 	info         protocol.SessionInfo
 	stopToken    string
 	ownerStopped bool
@@ -1396,8 +1401,9 @@ func (d *Daemon) SetSessions(harness string, infos []protocol.SessionInfo) {
 	for k, ls := range d.sessions {
 		if ls.info.Harness == harness && !ls.plugin() && !ls.owned && !seen[k] {
 			delete(d.sessions, k)
-			l := lostSession{key: k, info: ls.info, stopToken: ls.stopToken, ownerStopped: ls.ownerStopped}
+			l := lostSession{key: k, ls: ls, info: ls.info, stopToken: ls.stopToken, ownerStopped: ls.ownerStopped}
 			if ls.sessionID != "" {
+				ls.lossOwned = true
 				l.remove = protocol.SessionRemove{SessionID: ls.sessionID, Lost: !ls.ownerStopped && ls.info.Worker == nil && ls.info.Status == "busy"}
 				l.hasRemoval = true
 			}
@@ -1427,7 +1433,15 @@ func (d *Daemon) SetSessions(harness string, infos []protocol.SessionInfo) {
 	if len(lost) > 0 {
 		// Explaining a loss touches the session file, the job state, the roster
 		// and the process table. Discovery must not wait for those reads.
-		d.goBackground(func() { d.reportLostSessions(lost) })
+		if !d.goBackground(func() { d.reportLostSessions(lost) }) {
+			d.mu.Lock()
+			for _, l := range lost {
+				if l.ls != nil {
+					l.ls.lossOwned = false
+				}
+			}
+			d.mu.Unlock()
+		}
 	}
 }
 
@@ -1439,6 +1453,21 @@ func (d *Daemon) reportLostSessions(lost []lostSession) {
 		// cause: it is not an unexplained loss.
 		if !l.ownerStopped {
 			l.remove.Reason, l.remove.Gone = d.lostSessionGone(l.info, l.remove.SessionID, l.stopToken)
+		}
+		if l.ls != nil {
+			// Wait for any in-flight upsert for this session to finish on the
+			// gateway before removing it, so a delayed upsert cannot put a gone
+			// session back online and make wake refuse it as already online.
+			l.ls.pushMu.Lock()
+			d.mu.Lock()
+			sid := l.ls.sessionID
+			d.mu.Unlock()
+			l.ls.pushMu.Unlock()
+			if l.remove.SessionID == "" && sid != "" {
+				l.remove.SessionID = sid
+				l.remove.Lost = !l.ownerStopped && l.info.Worker == nil && l.info.Status == "busy"
+				l.hasRemoval = l.remove.Gone || l.remove.Lost || l.remove.Reason != ""
+			}
 		}
 		if !l.hasRemoval {
 			continue
@@ -1768,14 +1797,16 @@ func (d *Daemon) pushSessionMode(ls *localSession, force bool) {
 		d.mu.Lock()
 		ls.sessionID = r.SessionID
 		removed := d.sessions[k] != ls
+		lossOwned := ls.lossOwned
 		d.mu.Unlock()
 		if info.Status == "exited" {
 			d.recordSessionEnd(r.SessionID)
 		}
 		// Discovery can also remove it while the registration is in flight,
 		// before it has an ID to take offline. Finish that removal now, unless
-		// another local session has taken over the gateway identity.
-		if removed && d.sessionByID(r.SessionID) == nil {
+		// another local session has taken over the gateway identity or the
+		// loss reporter already owns sending it with Lost, Gone and Reason.
+		if removed && !lossOwned && d.sessionByID(r.SessionID) == nil {
 			d.removeSession(protocol.SessionRemove{SessionID: r.SessionID}, k)
 		}
 	}
