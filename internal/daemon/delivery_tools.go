@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/redact"
 )
 
 // dispatchDelivery serves the delivery tool methods. handled is false for
@@ -953,7 +954,11 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 		if uncommitted {
 			pushProblem = handbackUncommittedPushProblem
 		} else {
-			pushProblem, failedPush = d.pushHandbackCommit(ctx, dir, branch, head, true, timeout)
+			var pushErr error
+			pushProblem, failedPush, pushErr = d.pushHandbackCommit(ctx, dir, branch, head, true, timeout)
+			if failedPush != nil {
+				d.Logf("worker.handback_push worker=%s session=%s branch=%s head=%s result=failed error=%q", w.id, sid, branch, shortHash(head), pushErrorText(pushErr))
+			}
 		}
 	}
 	var out protocol.ChangeSubmitResult
@@ -998,10 +1003,17 @@ func (d *Daemon) needsHandbackPush(ctx context.Context, w *worker, project, owne
 	return plan.NeedsPush
 }
 
+func pushErrorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return redact.Cut(strings.Join(strings.Fields(redact.Secrets(err.Error())), " "), 300)
+}
+
 // pushHandbackCommit pushes head to origin/branch using the shared push path.
 // When allowLease is true (complete hand-backs), a rebased agent-net/ worker
 // branch uses --force-with-lease; incomplete hand-backs push without force.
-func (d *Daemon) pushHandbackCommit(ctx context.Context, dir, branch, head string, allowLease bool, timeout time.Duration) (string, *handbackPushJob) {
+func (d *Daemon) pushHandbackCommit(ctx context.Context, dir, branch, head string, allowLease bool, timeout time.Duration) (string, *handbackPushJob, error) {
 	tracked, _ := gitOut(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch)
 	pushJob := handbackPushJob{dir: dir, branch: branch, head: head, tracked: tracked,
 		lease:        allowLease && tracked != "" && strings.HasPrefix(branch, "agent-net/") && branch != cleanupDefaultBranch(ctx, dir, ""),
@@ -1010,13 +1022,13 @@ func (d *Daemon) pushHandbackCommit(ctx context.Context, dir, branch, head strin
 	pushErr := d.pushHandbackBranch(pushCtx, pushJob)
 	stopPush()
 	if pushErr != nil {
-		return "could not push the branch to origin for the remote step owner", &pushJob
+		return "first push to origin failed for the remote step owner; agent-net is retrying and will send a notice when the branch is on origin or the retries have failed", &pushJob, pushErr
 	}
 	if tracked != head {
 		// This push is the daemon's, not one the worker made.
 		markDaemonPush(ctx, dir, branch, head)
 	}
-	return "", nil
+	return "", nil, nil
 }
 
 // pushIncompleteHandback pushes a blocked, failed or partial hand-back's branch
@@ -1055,9 +1067,10 @@ func (d *Daemon) pushIncompleteHandback(ctx context.Context, w *worker) (branch 
 		return "", false, ""
 	}
 	var failedPush *handbackPushJob
-	problem, failedPush = d.pushHandbackCommit(ctx, dir, branch, head, false, timeout)
+	var pushErr error
+	problem, failedPush, pushErr = d.pushHandbackCommit(ctx, dir, branch, head, false, timeout)
 	if failedPush != nil {
-		d.Logf("worker.handback_push worker=%s session=%s branch=%s head=%s result=failed", w.id, sid, branch, shortHash(head))
+		d.Logf("worker.handback_push worker=%s session=%s branch=%s head=%s result=failed error=%q", w.id, sid, branch, shortHash(head), pushErrorText(pushErr))
 		d.scheduleHandbackPushRetry(w, *failedPush)
 		return branch, false, problem
 	}

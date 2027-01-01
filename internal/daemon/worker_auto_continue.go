@@ -10,11 +10,11 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-// Automatic continues: when a worker stops early (a partial hand-back, or idle
-// without a hand-back), the daemon sends it one more message from the reserved
-// agent-net sender instead of telling the caller at once. At most
-// protocol.DefaultAutoContinues per worker task. These are not the caller's
-// rework and do not count in the difficulty calibration.
+// Automatic continues: when a worker goes idle without a hand-back, the
+// daemon sends it one more message from the reserved agent-net sender instead
+// of telling the caller at once. At most protocol.DefaultAutoContinues per
+// worker task. These are not the caller's rework and do not count in the
+// difficulty calibration.
 
 // autoContinueEnabledWith combines the run choice with the fixed rule. The
 // rule is always on now, so only the caller can turn it off for one run.

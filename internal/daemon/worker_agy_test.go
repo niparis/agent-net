@@ -789,19 +789,19 @@ func TestAgyWorkerFollowupAndAutoContinue(t *testing.T) {
 	}
 }
 
-func TestAgyWorkerPartialHandbackAutoContinue(t *testing.T) {
+func TestAgyWorkerPartialHandbackReachesCallerAtOnce(t *testing.T) {
 	t.Parallel()
 	set := shortSet
 	set.IdleNotice = time.Hour
 	w, dir, _ := startAgyNode(t, set)
 	w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "agy", Model: "gemini-3.8-flash-low", Task: "FAKE:partial"})
 	n := w.waitNotice(t, 1)[0]
-	if !strings.Contains(n.Body, "auto-continues: 2") || !strings.Contains(n.Body, "3600 in") {
+	if strings.Contains(n.Body, "auto-continues:") || !strings.Contains(n.Body, "1200 in") {
 		t.Fatalf("notice: %s", n.Body)
 	}
 	eventually(t, "partial handback ends", func() bool { return w.d.workerCount() == 0 })
 	rs := agyRecords(dir)
-	if len(rs) != 1 || len(rs[0].Turns) != 3 || rs[0].MCPError != "" {
+	if len(rs) != 1 || len(rs[0].Turns) != 1 || rs[0].MCPError != "" {
 		t.Fatalf("records: %+v", rs)
 	}
 }

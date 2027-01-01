@@ -242,11 +242,6 @@ func (d *Daemon) noticeFor(reason string) (status, note string) {
 	return "", ""
 }
 
-// handbackKeptRunningNote is the reply to a partial hand-back that the daemon
-// continues itself. The worker reads the reply as the result of its call, so
-// it must say the report did not reach the caller and why.
-const handbackKeptRunningNote = "Your report says the work is not complete, so agent-net kept you running. Finish the rest, then hand back with complete: true. Your caller has not been told yet."
-
 // handback serves "worker_handback" from a worker's session: the final report
 // goes to the owner with the facts, and the worker is marked done.
 func (d *Daemon) handback(ctx context.Context, sessionID string, req protocol.WorkerHandbackRequest) (*protocol.WorkerHandbackResult, error) {
@@ -315,8 +310,8 @@ func (d *Daemon) handbackFlow(ctx context.Context, w *worker, req protocol.Worke
 	// The hand-back is the cut between a message that waited for the turn it
 	// ends and one that comes after it. Close the turn queue now, so no queued
 	// message can start a turn while the hand-back is being recorded, and none
-	// can slip in between that recording and the end. A hand-back the daemon
-	// continues itself, or refuses, opens the queue again. A caller message
+	// can slip in between that recording and the end. A hand-back that is
+	// refused opens the queue again. A caller message
 	// that arrives from now on is not queued: onDeliver waits for the end and
 	// starts the worker again.
 	d.wmu.Lock()
@@ -371,13 +366,6 @@ func (d *Daemon) handbackFlow(ctx context.Context, w *worker, req protocol.Worke
 				}
 			}
 		}
-	}
-	// A partial hand-back is a worker that stopped early. Send it one more
-	// message ourselves, up to the limit, and do not tell the caller yet.
-	if req.Status == protocol.StatusDone && !req.IsComplete() && d.tryAutoContinue(ctx, w) {
-		d.Logf("worker.handback worker=%s session=%s status=%s complete=false auto_continue=1", w.id, sessionID, req.Status)
-		reopen()
-		return &protocol.WorkerHandbackResult{Status: req.Status, Complete: false, AutoContinued: true, Note: handbackKeptRunningNote}, nil
 	}
 	complete := req.Status == protocol.StatusDone && req.IsComplete()
 	// Read the run's own trace once, before the harness may be stopped, so

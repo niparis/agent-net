@@ -17,10 +17,10 @@ func autoContinueOff() *bool {
 	return &off
 }
 
-// A partial hand-back gets one automatic continue, then another, and only the
-// third stop reaches the caller, with the count. The automatic continues are
-// kept apart from the caller's rework counters and show in the track record.
-func TestAutoContinuePartialHandbackStopsAtTwo(t *testing.T) {
+// A partial hand-back (status done, complete false) reaches the caller at once
+// with its report, sends the worker no automatic continue, and lets the caller
+// continue the worker afterwards.
+func TestPartialHandbackReachesCallerAtOnce(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	set := shortSet
@@ -32,50 +32,39 @@ func TestAutoContinuePartialHandbackStopsAtTwo(t *testing.T) {
 	res := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1",
 		Task: "FAKE:handback FAKE:partial do half the task"})
 
-	// The worker hands back again as soon as it gets a continue, so the count
-	// can pass 1 and 2 between two polls on a busy machine. Wait for the count
-	// to reach each value, never to equal it. That no notice went out before
-	// the third hand-back is checked at the end: the caller must get exactly
-	// one, and it must say 2 auto-continues.
-	eventually(t, "the first automatic continue", func() bool {
-		return reworkRow(t, w, res.SessionID).AutoContinueCount >= 1 && fakeAutoContinueCount(repo) >= 1
-	})
-	eventually(t, "the second automatic continue", func() bool {
-		return reworkRow(t, w, res.SessionID).AutoContinueCount >= 2 && fakeAutoContinueCount(repo) >= 2
-	})
-
-	// The third partial hand-back is not continued: the caller is told.
 	n := w.waitNotice(t, 1)[0]
 	if !strings.Contains(n.Body, "status: done") {
 		t.Errorf("the notice does not say the run is done:\n%s", n.Body)
 	}
-	if !strings.Contains(n.Body, "auto-continues: 2") {
-		t.Errorf("the notice facts do not carry the automatic continues:\n%s", n.Body)
+	if strings.Contains(n.Body, "auto-continues:") || strings.Contains(n.Body, "automatic continue") {
+		t.Errorf("the partial hand-back notice mentions automatic continues:\n%s", n.Body)
 	}
-	eventually(t, "the worker ends after the third partial hand-back", func() bool { return w.d.workerCount() == 0 })
+	eventually(t, "the worker ends after the partial hand-back", func() bool { return w.d.workerCount() == 0 })
 	if got := len(w.notices(t)); got != 1 {
-		t.Fatalf("the caller got %d notices, want only the one for the third hand-back", got)
+		t.Fatalf("the caller got %d notices, want 1", got)
+	}
+	if got := fakeAutoContinueCount(repo); got != 0 {
+		t.Fatalf("the worker got %d automatic continues, want 0", got)
 	}
 	row := reworkRow(t, w, res.SessionID)
-	if row.AutoContinueCount != 2 || row.AutoContinueRun != 2 {
-		t.Errorf("the worker record: auto continues %d/%d", row.AutoContinueCount, row.AutoContinueRun)
+	if row.AutoContinueCount != 0 || row.AutoContinueRun != 0 {
+		t.Errorf("the worker record: auto continues %d/%d, want 0/0", row.AutoContinueCount, row.AutoContinueRun)
 	}
-	// They are not the caller's continues: the caller sent no message.
 	if row.Continue != 0 || row.Fix != 0 || row.ContinueRun != 0 || row.FixRun != 0 {
-		t.Errorf("automatic continues counted as caller rework: %+v", row)
+		t.Errorf("caller rework counters should be zero: %+v", row)
 	}
 
-	// The gateway's track record shows them apart from continue and fix.
-	eventually(t, "the automatic continues reach the track record", func() bool {
-		tr, ok, err := g.gw.Store().TrackRecord(w.d.NodeID(), "opencode", "fake/m1", 30*24*time.Hour)
-		return err == nil && ok && tr.AutoContinue == 2
-	})
-	tr, ok, err := g.gw.Store().TrackRecord(w.d.NodeID(), "opencode", "fake/m1", 30*24*time.Hour)
-	if err != nil || !ok {
-		t.Fatalf("track record: %v %v", ok, err)
+	// The caller can continue the worker afterwards.
+	cont, err := w.startDefault(protocol.WorkerStartRequest{Continue: res.SessionID, Task: "FAKE:handback finish the rest"})
+	if err != nil {
+		t.Fatalf("continue worker: %v", err)
 	}
-	if tr.Continue != 0 || tr.Fix != 0 {
-		t.Errorf("automatic continues leaked into the caller counters: %+v", tr)
+	if cont.SessionID == "" {
+		t.Fatal("continue did not start a new worker")
+	}
+	n2 := w.waitNotice(t, 2)[1]
+	if !strings.Contains(n2.Body, "status: done") {
+		t.Errorf("continued worker notice:\n%s", n2.Body)
 	}
 }
 
@@ -175,12 +164,9 @@ func TestAutoContinueFailedWorkerGetsNone(t *testing.T) {
 	}
 }
 
-// A Codex worker reports "complete: no", gets an automatic continue, and the
-// report of that next turn reaches the caller as a hand-back. The continue
-// comes from the reserved agent-net sender; the report must still go to the
-// caller, not back to that sender (v0.4.93 and earlier: "unknown recipient
-// session", and the caller was told "idle without hand-back").
-func TestAutoContinueCodexReportReachesTheCaller(t *testing.T) {
+// A Codex worker reports "complete: no". The report reaches the caller at once
+// as a hand-back, with no automatic continue.
+func TestCodexPartialHandbackReachesCallerAtOnce(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	set := shortSet
@@ -192,10 +178,14 @@ func TestAutoContinueCodexReportReachesTheCaller(t *testing.T) {
 	res := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "codex", Model: "gpt-fake", Task: "FAKE:partial do half the task"})
 	n := w.waitNotice(t, 1)[0]
 	if strings.Contains(n.Body, "idle without hand-back") || !strings.Contains(n.Body, "status: done") {
-		t.Fatalf("the caller did not get the hand-back after the automatic continue:\n%s", n.Body)
+		t.Fatalf("the caller did not get the partial hand-back:\n%s", n.Body)
 	}
-	if row := reworkRow(t, w, res.SessionID); row.AutoContinueCount != 1 {
-		t.Errorf("automatic continues: %d, want 1", row.AutoContinueCount)
+	if strings.Contains(n.Body, "auto-continues:") {
+		t.Errorf("the partial hand-back notice mentions automatic continues:\n%s", n.Body)
+	}
+	eventually(t, "the Codex worker ends after the partial hand-back", func() bool { return w.d.workerCount() == 0 })
+	if row := reworkRow(t, w, res.SessionID); row.AutoContinueCount != 0 {
+		t.Errorf("automatic continues: %d, want 0", row.AutoContinueCount)
 	}
 }
 
@@ -229,9 +219,9 @@ func TestAutoContinueSkipsAPausedModel(t *testing.T) {
 	}
 }
 
-// The hand-back reply to a partial report that the daemon keeps running says
-// so. The worker reads that reply, so it must not look like a failed delivery.
-func TestAutoContinuePartialHandbackReplySaysItKeepsRunning(t *testing.T) {
+// A partial hand-back delivers the report to the caller at once and does not
+// hold it back with a kept-running note.
+func TestPartialHandbackReplyDeliversAtOnce(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	set := shortSet
@@ -248,11 +238,17 @@ func TestAutoContinuePartialHandbackReplySaysItKeepsRunning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("handback: %v", err)
 	}
-	if !out.AutoContinued || out.Complete || out.Note == "" {
-		t.Fatalf("reply to a partial hand-back that was kept running: %+v", out)
+	if out.Sent == nil || out.Complete || out.Note != "" {
+		t.Fatalf("reply to a partial hand-back: %+v, want delivered with no held note", out)
 	}
-	if got := len(w.notices(t)); got != 0 {
-		t.Fatalf("the caller got %d notices for a hand-back that was kept running", got)
+	if got := len(w.notices(t)); got != 1 {
+		t.Fatalf("the caller got %d notices, want 1", got)
+	}
+	if !strings.Contains(w.notices(t)[0].Body, "half done") {
+		t.Fatalf("notice missing report:\n%s", w.notices(t)[0].Body)
+	}
+	if row := reworkRow(t, w, res.SessionID); row.AutoContinueCount != 0 {
+		t.Errorf("automatic continues: %d, want 0", row.AutoContinueCount)
 	}
 }
 

@@ -455,8 +455,8 @@ type WorkerStartRequest struct {
 	// Task is then optional and is added as "Also: ...".
 	Continue string `json:"continue,omitempty"`
 	// AutoContinue lets the daemon send the worker its own continues when it
-	// stops early (a partial hand-back, or idle without a hand-back), up to
-	// DefaultAutoContinues times, before the caller is told. Absent means on.
+	// goes idle without a hand-back, up to DefaultAutoContinues times, before
+	// the caller is told. Absent means on.
 	AutoContinue *bool `json:"auto_continue,omitempty"`
 	// MCPServers is "approve" or "disable". For a Claude worker it is recorded
 	// for the .mcp.json servers in the worker's folder before Claude starts, on
@@ -587,9 +587,6 @@ type WorkerHandbackResult struct {
 	Complete bool     `json:"complete"`
 	Sent     *Message `json:"sent,omitempty"`
 	Queued   bool     `json:"queued,omitempty"`
-	// AutoContinued is true when the daemon kept the worker running with its
-	// own continue instead of telling the caller.
-	AutoContinued bool `json:"auto_continued,omitempty"`
 	// Checking is true when the reply came before the project's hand-back
 	// check ended. The check runs on, and its result comes with the notice.
 	Checking bool `json:"checking,omitempty"`

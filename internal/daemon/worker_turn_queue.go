@@ -54,8 +54,8 @@ func (d *Daemon) queueOpenCodeTurn(w *worker, m protocol.Message) (queued, retry
 }
 
 // queueAutoTurn queues the daemon's own automatic continue. It is allowed
-// while a partial hand-back is being recorded, because it continues the turn
-// that just ended rather than starting a caller's turn.
+// while a hand-back is in flight so a queued continue can run if the
+// hand-back is refused.
 func (d *Daemon) queueAutoTurn(w *worker, m protocol.Message) (queued, retry bool) {
 	return d.queueWorkerTurn(w, m, true)
 }

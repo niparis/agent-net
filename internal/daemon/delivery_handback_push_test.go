@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,6 +14,8 @@ import (
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
+
+const wantFirstPushRetryNotice = "first push to origin failed for the remote step owner; agent-net is retrying and will send a notice when the branch is on origin or the retries have failed"
 
 func workerPushRig(t *testing.T, branch string) (*Daemon, *fakeDeliveryGateway, *worker, string, string) {
 	t.Helper()
@@ -60,7 +64,7 @@ func TestHandbackPushRebasedAgentNetBranch(t *testing.T) {
 	if got := gitRemoteHead(t, repo, "agent-net/w_x"); got != head {
 		t.Errorf("origin has %s, want rebased head %s", got, head)
 	}
-	if strings.Contains(notice, "could not push the branch to origin for the remote step owner") {
+	if strings.Contains(notice, wantFirstPushRetryNotice) {
 		t.Errorf("notice reports a push problem:\n%s", notice)
 	}
 	if q := submitted(t, f); q.Branch != w.branch || q.HeadCommit != head {
@@ -91,8 +95,8 @@ func TestHandbackPushLeaseProtectsMovedAgentNetBranch(t *testing.T) {
 	if got := gitRemoteHead(t, repo, "agent-net/w_x"); got != remoteHead {
 		t.Errorf("the concurrent origin head was replaced: got %s, want %s (rebased local head %s)", got, remoteHead, head)
 	}
-	if !strings.Contains(notice, "could not push the branch to origin for the remote step owner") {
-		t.Errorf("notice does not report the rejected push:\n%s", notice)
+	if !strings.Contains(notice, wantFirstPushRetryNotice) {
+		t.Errorf("notice does not report the rejected push and retry:\n%s", notice)
 	}
 	if q := submitted(t, f); q.HeadCommit != head {
 		t.Errorf("submitted head %s, want local rebased head %s", q.HeadCommit, head)
@@ -149,8 +153,8 @@ func TestHandbackPushDoesNotForceOtherOrDefaultBranches(t *testing.T) {
 			if got := gitRemoteHead(t, repo, branch); got != tracked {
 				t.Errorf("origin branch moved to %s, want unchanged %s", got, tracked)
 			}
-			if !strings.Contains(notice, "could not push the branch to origin for the remote step owner") {
-				t.Errorf("notice does not report the rejected push:\n%s", notice)
+			if !strings.Contains(notice, wantFirstPushRetryNotice) {
+				t.Errorf("notice does not report the rejected push and retry:\n%s", notice)
 			}
 		})
 	}
@@ -258,8 +262,8 @@ func TestHandbackPushRetryLandsBranchAndSendsOneNotice(t *testing.T) {
 	head := gitHead(t, wt, w.branch)
 
 	notice := handBackRetryNotice(t, d, w, handbackDone)
-	if !strings.Contains(notice, "could not push the branch to origin for the remote step owner") {
-		t.Fatalf("the hand-back notice did not report the refused push:\n%s", notice)
+	if !strings.Contains(notice, wantFirstPushRetryNotice) {
+		t.Fatalf("the hand-back notice did not report the refused push and retry:\n%s", notice)
 	}
 	eventually(t, "the retried push reaches origin", func() bool {
 		return gitRemoteHead(t, repo, w.branch) == head
@@ -316,8 +320,8 @@ func TestHandbackPushRetryStopsAfterLastRetryAndSendsOneNotice(t *testing.T) {
 	head := gitHead(t, wt, w.branch)
 
 	notice := handBackRetryNotice(t, d, w, handbackDone)
-	if !strings.Contains(notice, "could not push the branch to origin for the remote step owner") {
-		t.Fatalf("the hand-back notice did not report the refused push:\n%s", notice)
+	if !strings.Contains(notice, wantFirstPushRetryNotice) {
+		t.Fatalf("the hand-back notice did not report the refused push and retry:\n%s", notice)
 	}
 	retry := waitRetryNotice(t, d)
 	requireRetryNoticeForCaller(t, w, retry)
@@ -352,7 +356,7 @@ func TestHandbackPushesBranchWhenNeedsPushCheckErrors(t *testing.T) {
 	if got := gitRemoteHead(t, repo, w.branch); got != head {
 		t.Errorf("origin has %s, want head %s", got, head)
 	}
-	if strings.Contains(notice, "could not push the branch to origin for the remote step owner") ||
+	if strings.Contains(notice, wantFirstPushRetryNotice) ||
 		strings.Contains(notice, "could not check whether a remote step owner needs the branch") {
 		t.Errorf("notice reports a delivery problem:\n%s", notice)
 	}
@@ -370,8 +374,8 @@ func TestHandbackPushRetryWhenNeedsPushCheckErrors(t *testing.T) {
 	head := gitHead(t, wt, w.branch)
 
 	notice := handBackRetryNotice(t, d, w, handbackDone)
-	if !strings.Contains(notice, "could not push the branch to origin for the remote step owner") {
-		t.Fatalf("the hand-back notice did not report the refused push:\n%s", notice)
+	if !strings.Contains(notice, wantFirstPushRetryNotice) {
+		t.Fatalf("the hand-back notice did not report the refused push and retry:\n%s", notice)
 	}
 	eventually(t, "the retried push reaches origin", func() bool {
 		return gitRemoteHead(t, repo, w.branch) == head
@@ -432,11 +436,56 @@ func TestBlockedHandbackDoesNotForceMovedOriginBranch(t *testing.T) {
 	if got := gitRemoteHead(t, repo, w.branch); got != oldRemote {
 		t.Errorf("blocked hand-back force-pushed origin to %s, want unchanged %s", got, oldRemote)
 	}
-	if !strings.Contains(notice, "could not push the branch to origin") || !strings.Contains(notice, w.branch) {
-		t.Errorf("notice does not report the refused push and branch:\n%s", notice)
+	if !strings.Contains(notice, wantFirstPushRetryNotice) || !strings.Contains(notice, w.branch) {
+		t.Errorf("notice does not report the refused push, retry and branch:\n%s", notice)
 	}
 	if len(f.frames(protocol.FrameChangeSubmit)) != 0 {
 		t.Errorf("blocked hand-back recorded a delivery change: %s", f.frames(protocol.FrameChangeSubmit))
+	}
+}
+
+func TestHandbackPushFailureLogsRedactedError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		req  protocol.WorkerHandbackRequest
+	}{
+		{name: "complete", req: handbackDone},
+		{name: "blocked", req: protocol.WorkerHandbackRequest{Status: protocol.StatusBlocked, Report: "blocked"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _, w, repo, wt := workerPushRig(t, "feat/x")
+			if err := os.WriteFile(filepath.Join(wt, "logtest.txt"), []byte("log\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			gitIn(t, wt, "add", "logtest.txt")
+			gitIn(t, wt, "commit", "-q", "-m", "work for push error log")
+			origin := gitOutT(t, repo, "config", "--get", "remote.origin.url")
+			hook := filepath.Join(origin, "hooks", "pre-receive")
+			if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			script := "#!/bin/sh\necho 'push refused for https://alice:hunter2secret@example.com/org/repo.git' >&2\nexit 1\n"
+			if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var logs bytes.Buffer
+			d.log = log.New(&logs, "", 0)
+
+			notice := handBack(t, d, w, tc.req)
+			if !strings.Contains(notice, wantFirstPushRetryNotice) {
+				t.Errorf("notice does not say agent-net is retrying:\n%s", notice)
+			}
+			got := logs.String()
+			if !strings.Contains(got, "worker.handback_push ") || !strings.Contains(got, "result=failed") || !strings.Contains(got, "error=") {
+				t.Fatalf("daemon log missing failed push error:\n%s", got)
+			}
+			if !strings.Contains(got, "push refused") {
+				t.Errorf("daemon log missing git error detail:\n%s", got)
+			}
+			if strings.Contains(got, "hunter2secret") {
+				t.Errorf("daemon log leaked credential:\n%s", got)
+			}
+		})
 	}
 }
 
