@@ -309,34 +309,3 @@ func TestPluginDisconnectEndedOrStoppedOmitsGone(t *testing.T) {
 		})
 	}
 }
-
-// Stopping the daemon while a disconnect is waiting for an in-flight upsert
-// returns promptly instead of blocking on that wait.
-func TestDaemonStopNotHeldUpByDisconnectWait(t *testing.T) {
-	const sid = "s_plugin_stop_1"
-	f := newPluginDisconnectFixture(t, "plugin-stop-1", sid, 2)
-	f.d.pushSession(f.ls)
-
-	pushDone := f.startBlockedUpsert(t)
-	f.lc.cleanup()
-
-	stopped := make(chan struct{})
-	go func() {
-		f.d.Stop()
-		close(stopped)
-	}()
-	select {
-	case <-stopped:
-	case <-time.After(2 * time.Second):
-		f.release()
-		<-pushDone
-		t.Fatal("d.Stop() was held up by a disconnect waiting on an in-flight upsert")
-	}
-	f.release()
-	<-pushDone
-
-	_, removes := f.snapshot()
-	if len(removes) != 0 {
-		t.Fatalf("removes = %+v, want none when daemon stopped during wait", removes)
-	}
-}

@@ -426,12 +426,9 @@ type localSession struct {
 	// a report it took. Protected by d.mu.
 	pushErr string
 	// lossOwned is set under d.mu when reportLostSessions or plugin disconnect
-	// will send this session's removal after waiting for any in-flight upsert,
-	// so pushSessionMode does not send a bare removal without Lost/Gone/Reason.
-	lossOwned bool
-	// pushDone is non-nil while session.upsert is in flight for this session.
-	// Protected by d.mu; closed after the upsert finishes and updates sessionID.
-	pushDone      chan struct{}
+	// will send this session's removal after waiting on pushMu, so an in-flight
+	// upsert does not send a bare removal without Lost/Gone/Reason.
+	lossOwned     bool
 	info          protocol.SessionInfo
 	sessionID     string
 	workerWaiting *protocol.Waiting // last unsettled worker wait, protected by d.mu
@@ -691,7 +688,6 @@ type Daemon struct {
 	// work once Stop begins, so Stop can wait for it before closing the state.
 	bgMu            sync.Mutex
 	bgClosed        bool
-	stopCh          chan struct{}
 	bg              sync.WaitGroup
 	workerEndMu     sync.Mutex
 	workerEndTail   chan struct{}
@@ -1095,13 +1091,6 @@ func (d *Daemon) Stop() {
 	d.closeOwnerCodex()
 	d.bgMu.Lock()
 	d.bgClosed = true
-	if d.stopCh != nil {
-		select {
-		case <-d.stopCh:
-		default:
-			close(d.stopCh)
-		}
-	}
 	d.bgMu.Unlock()
 	if d.cancel != nil {
 		d.cancel()
@@ -1148,19 +1137,6 @@ func (d *Daemon) stopping() bool {
 	d.bgMu.Lock()
 	defer d.bgMu.Unlock()
 	return d.bgClosed
-}
-
-// stopSignal returns a channel closed once Stop begins.
-func (d *Daemon) stopSignal() <-chan struct{} {
-	d.bgMu.Lock()
-	defer d.bgMu.Unlock()
-	if d.stopCh == nil {
-		d.stopCh = make(chan struct{})
-		if d.bgClosed {
-			close(d.stopCh)
-		}
-	}
-	return d.stopCh
 }
 
 // goBackground runs fn in a goroutine that Stop waits for. New work is not
@@ -1481,29 +1457,7 @@ func (d *Daemon) reportLostSessions(lost []lostSession) {
 		if !l.hasRemoval {
 			l.remove.Lost = !l.ownerStopped && l.info.Worker == nil && l.info.Status == "busy"
 		}
-		if !d.removeAfterUpsert(l.ls, l.key, l.remove, l.hasRemoval) {
-			return
-		}
-	}
-}
-
-// waitForSessionUpsert waits for any in-flight session.upsert for ls to finish
-// on the gateway, or until Stop begins. It returns the session's gateway ID
-// and true once no upsert is in flight.
-func (d *Daemon) waitForSessionUpsert(ls *localSession) (string, bool) {
-	for {
-		d.mu.Lock()
-		done := ls.pushDone
-		sid := ls.sessionID
-		d.mu.Unlock()
-		if done == nil {
-			return sid, true
-		}
-		select {
-		case <-done:
-		case <-d.stopSignal():
-			return "", false
-		}
+		d.removeAfterUpsert(l.ls, l.key, l.remove, l.hasRemoval)
 	}
 }
 
@@ -1526,21 +1480,21 @@ func (d *Daemon) sessionTakenOver(id, k string) bool {
 
 // removeAfterUpsert waits for any in-flight upsert of ls to finish before
 // sending remove, so a delayed upsert cannot put a gone session back online.
-// It returns false if Stop interrupted the wait without sending remove. When
-// sendBare is false, a session without Lost, Gone or Reason is left to
+// When sendBare is false, a session without Lost, Gone or Reason is left to
 // pushSessionMode.
-func (d *Daemon) removeAfterUpsert(ls *localSession, k string, remove protocol.SessionRemove, sendBare bool) bool {
+func (d *Daemon) removeAfterUpsert(ls *localSession, k string, remove protocol.SessionRemove, sendBare bool) {
 	if ls != nil {
-		sid, ok := d.waitForSessionUpsert(ls)
-		if !ok {
-			return false
-		}
+		ls.pushMu.Lock()
+		d.mu.Lock()
+		sid := ls.sessionID
+		d.mu.Unlock()
+		ls.pushMu.Unlock()
 		if remove.SessionID == "" {
 			remove.SessionID = sid
 		}
 	}
 	if remove.SessionID == "" || (!sendBare && !remove.Gone && !remove.Lost && remove.Reason == "") {
-		return true
+		return
 	}
 	// A resumed worker or a reconnecting plugin may replace this session before
 	// the wait ends, even before its own first upsert assigns a gateway ID.
@@ -1548,7 +1502,6 @@ func (d *Daemon) removeAfterUpsert(ls *localSession, k string, remove protocol.S
 	if !d.sessionTakenOver(remove.SessionID, k) {
 		d.removeSession(remove, k)
 	}
-	return true
 }
 
 func (ls *localSession) plugin() bool { return ls.conn != nil }
@@ -1837,16 +1790,12 @@ func (d *Daemon) pushSessionMode(ls *localSession, force bool) {
 		d.armPush(ls, wait)
 		return
 	}
-	done := make(chan struct{})
-	ls.pushDone = done
 	d.upserting++
 	d.mu.Unlock()
 	defer func() {
 		d.mu.Lock()
 		d.upserting--
-		ls.pushDone = nil
 		d.mu.Unlock()
-		close(done)
 	}()
 	data, err := d.call(context.Background(), "session.upsert", protocol.SessionUpsert{Session: info})
 	if err != nil {
