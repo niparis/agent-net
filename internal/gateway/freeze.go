@@ -44,13 +44,15 @@ type freezePressureTotal struct {
 }
 
 type freezeSelfStats struct {
-	hasMajflt bool
-	majflt    uint64
-	hasSwap   bool
-	swapBytes uint64
-	io        freezePressureTotal
-	mem       freezePressureTotal
-	cpu       freezePressureTotal
+	hasMajflt    bool
+	majflt       uint64
+	hasSwap      bool
+	swapBytes    uint64
+	hasReadBytes bool
+	readBytes    uint64
+	io           freezePressureTotal
+	mem          freezePressureTotal
+	cpu          freezePressureTotal
 }
 
 type freezePressureDelta struct {
@@ -61,17 +63,19 @@ type freezePressureDelta struct {
 }
 
 type freezeSelfDelta struct {
-	ok           bool
-	sampleMS     int64
-	hasMajflt    bool
-	majfltDelta  uint64
-	hasSwap      bool
-	swapBytes    uint64
-	hasSwapDelta bool
-	swapDelta    int64
-	io           freezePressureDelta
-	mem          freezePressureDelta
-	cpu          freezePressureDelta
+	ok             bool
+	sampleMS       int64
+	hasMajflt      bool
+	majfltDelta    uint64
+	hasSwap        bool
+	swapBytes      uint64
+	hasSwapDelta   bool
+	swapDelta      int64
+	hasReadBytes   bool
+	readBytesDelta uint64
+	io             freezePressureDelta
+	mem            freezePressureDelta
+	cpu            freezePressureDelta
 }
 
 func subClamped(cur, prev uint64) uint64 {
@@ -110,6 +114,10 @@ func computeFreezeSelfDelta(prev, cur freezeSelfStats, elapsed time.Duration) fr
 		d.hasMajflt = true
 		d.majfltDelta = subClamped(cur.majflt, prev.majflt)
 	}
+	if prev.hasReadBytes && cur.hasReadBytes {
+		d.hasReadBytes = true
+		d.readBytesDelta = subClamped(cur.readBytes, prev.readBytes)
+	}
 	if cur.hasSwap {
 		d.hasSwap = true
 		d.swapBytes = cur.swapBytes
@@ -134,6 +142,9 @@ func (d freezeSelfDelta) kv() []any {
 		if d.hasSwapDelta {
 			kv = append(kv, "swap_delta", d.swapDelta)
 		}
+	}
+	if d.hasReadBytes {
+		kv = append(kv, "read_bytes", d.readBytesDelta)
 	}
 	if d.io.hasSome {
 		kv = append(kv, "cg_io_some_ms", d.io.someMS)
@@ -283,10 +294,64 @@ func (f *freezeTracker) releaseWriter() {
 	f.mu.Unlock()
 }
 
+type freezeStatsState struct {
+	base   freezeSelfStats
+	baseOK bool
+	baseAt time.Time
+	prev   freezeSelfStats
+	prevOK bool
+	prevAt time.Time
+}
+
+func (s *freezeStatsState) init(cur freezeSelfStats, ok bool, now time.Time) {
+	s.base, s.baseOK, s.baseAt = cur, ok, now
+	s.prev, s.prevOK, s.prevAt = cur, ok, now
+}
+
+// step updates the stats baseline or computes the delta for a freeze dump.
+// It keeps the baseline from before the oldest triggering call began: when no
+// triggering call is older than poll it advances base to the previous tick's
+// sample, and keeps base pinned while a triggering call stays active.
+func (s *freezeStatsState) step(cur freezeSelfStats, curOK bool, now time.Time, dump bool, oldestTriggerStart time.Time, poll time.Duration) freezeSelfDelta {
+	if dump {
+		var d freezeSelfDelta
+		if s.baseOK && curOK {
+			d = computeFreezeSelfDelta(s.base, cur, now.Sub(s.baseAt))
+		} else if curOK {
+			d = freezeSelfDelta{
+				hasSwap:   cur.hasSwap,
+				swapBytes: cur.swapBytes,
+			}
+		}
+		s.init(cur, curOK, now)
+		return d
+	}
+	if oldestTriggerStart.IsZero() {
+		s.base, s.baseOK, s.baseAt = s.prev, s.prevOK, s.prevAt
+		s.prev, s.prevOK, s.prevAt = cur, curOK, now
+		return freezeSelfDelta{}
+	}
+	if now.Sub(oldestTriggerStart) <= poll {
+		if !s.prevAt.After(oldestTriggerStart) {
+			s.base, s.baseOK, s.baseAt = s.prev, s.prevOK, s.prevAt
+		}
+		if s.baseAt.Before(oldestTriggerStart) && !s.prevAt.Before(oldestTriggerStart) {
+			return freezeSelfDelta{}
+		}
+		s.prev, s.prevOK, s.prevAt = cur, curOK, now
+	}
+	return freezeSelfDelta{}
+}
+
 // check inspects active calls and returns a snapshot if a new freeze dump
 // should be written now. Only triggering work (answered frames and loops) can
 // start a dump or use the cooldown.
 func (f *freezeTracker) check(now time.Time) (freezeSnapshot, bool) {
+	snap, dump, _ := f.checkWithTrigger(now)
+	return snap, dump
+}
+
+func (f *freezeTracker) checkWithTrigger(now time.Time) (freezeSnapshot, bool, time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -304,13 +369,13 @@ func (f *freezeTracker) check(now time.Time) (freezeSnapshot, bool) {
 	}
 	if oldestTriggerStart.IsZero() || now.Sub(oldestTriggerStart) <= f.after {
 		f.inFreeze = false
-		return freezeSnapshot{}, false
+		return freezeSnapshot{}, false, oldestTriggerStart
 	}
 	if f.inFreeze {
-		return freezeSnapshot{}, false
+		return freezeSnapshot{}, false, oldestTriggerStart
 	}
 	if !f.lastDump.IsZero() && now.Sub(f.lastDump) < f.cooldown {
-		return freezeSnapshot{}, false
+		return freezeSnapshot{}, false, oldestTriggerStart
 	}
 	f.inFreeze = true
 	f.lastDump = now
@@ -333,7 +398,7 @@ func (f *freezeTracker) check(now time.Time) (freezeSnapshot, bool) {
 		writerHeld: writerHeld,
 		writerPCs:  writerPCs,
 		writerAge:  writerAge,
-	}, true
+	}, true, oldestTriggerStart
 }
 
 func (g *Gateway) startRequest(method, _ string) func() {
@@ -371,8 +436,9 @@ func (g *Gateway) startFreezeMonitor() {
 	g.freezeWG.Add(1)
 	go func() {
 		defer g.freezeWG.Done()
-		prevAt := time.Now()
-		prev, prevOK := freezeSelfStatsSnapshot()
+		var stats freezeStatsState
+		initCur, initOK := freezeSelfStatsSnapshot()
+		stats.init(initCur, initOK, time.Now())
 		t := time.NewTicker(g.freeze.poll)
 		defer t.Stop()
 		for {
@@ -381,17 +447,16 @@ func (g *Gateway) startFreezeMonitor() {
 				return
 			case <-t.C:
 				now := time.Now()
-				snap, ok := g.freeze.check(now)
+				snap, dump, triggerStart := g.freeze.checkWithTrigger(now)
+				if !dump && !triggerStart.IsZero() && now.Sub(triggerStart) > g.freeze.poll {
+					continue
+				}
 				cur, curOK := freezeSelfStatsSnapshot()
-				if ok {
-					if prevOK && curOK {
-						snap.self = computeFreezeSelfDelta(prev, cur, now.Sub(prevAt))
-					} else if curOK {
-						snap.self = freezeSelfDelta{hasSwap: cur.hasSwap, swapBytes: cur.swapBytes}
-					}
+				delta := stats.step(cur, curOK, now, dump, triggerStart, g.freeze.poll)
+				if dump {
+					snap.self = delta
 					g.writeFreezeDump(snap)
 				}
-				prev, prevOK, prevAt = cur, curOK, now
 			}
 		}
 	}()

@@ -210,6 +210,7 @@ func TestFreezeDumpWhenBothStuck(t *testing.T) {
 			"majflt=",
 			"swap_bytes=",
 			"swap_delta=",
+			"read_bytes=",
 			"cg_io_some_ms=",
 			"cg_io_full_ms=",
 			"cg_mem_some_ms=",
@@ -221,7 +222,7 @@ func TestFreezeDumpWhenBothStuck(t *testing.T) {
 			}
 		}
 	} else if runtime.GOOS == "darwin" {
-		for _, bad := range []string{"io_pressure=", "mem=", "sample_ms=", "majflt=", "swap_bytes=", "swap_delta=", "cg_io_"} {
+		for _, bad := range []string{"io_pressure=", "mem=", "sample_ms=", "majflt=", "swap_bytes=", "swap_delta=", "read_bytes=", "cg_io_"} {
 			if strings.Contains(freezeLine, bad) {
 				t.Fatalf("expected no %q on darwin:\n%s", bad, freezeLine)
 			}
@@ -590,6 +591,87 @@ func TestFreezeWriterNamesCaller(t *testing.T) {
 		logOut := waitForFreezeLog(t, logs, 1900*time.Millisecond)
 		checkWriter(t, extractWriter(t, logOut))
 	})
+}
+
+func TestFreezeBaselinePreservesEarlySpike(t *testing.T) {
+	poll := time.Second
+	after := 10 * time.Second
+	ft := newFreezeTracker(Options{FreezeAfter: after, FreezePollInterval: poll, FreezeCooldown: 10 * time.Minute})
+	baseTime := time.Unix(1000, 0)
+
+	makeStats := func(majflt, swapBytes, readBytes, ioFullUS, memFullUS, cpuSomeUS uint64) freezeSelfStats {
+		return freezeSelfStats{
+			hasMajflt:    true,
+			majflt:       majflt,
+			hasSwap:      true,
+			swapBytes:    swapBytes,
+			hasReadBytes: true,
+			readBytes:    readBytes,
+			io:           freezePressureTotal{hasSome: true, someUsec: ioFullUS, hasFull: true, fullUsec: ioFullUS},
+			mem:          freezePressureTotal{hasSome: true, someUsec: memFullUS, hasFull: true, fullUsec: memFullUS},
+			cpu:          freezePressureTotal{hasSome: true, someUsec: cpuSomeUS},
+		}
+	}
+
+	var state freezeStatsState
+	state.init(makeStats(10, 4096, 1000, 500_000, 200_000, 50_000), true, baseTime)
+
+	// Idle ticks at t=1s and t=2s.
+	for _, sec := range []int{1, 2} {
+		now := baseTime.Add(time.Duration(sec) * time.Second)
+		_, dump, triggerStart := ft.checkWithTrigger(now)
+		if dump {
+			t.Fatalf("unexpected dump at t=%ds", sec)
+		}
+		state.step(makeStats(10, 4096, 1000, 500_000, 200_000, 50_000), true, now, false, triggerStart, poll)
+	}
+
+	// Triggering call starts at t=2.1s.
+	ft.active[1] = activeWork{name: "query.agents", start: baseTime.Add(2100 * time.Millisecond), trigger: true}
+
+	// Counters spike early (between t=2.1s and t=3.5s), including an early tick at t=2.5s.
+	spikePartial := makeStats(35, 6144, 525_288, 2_500_000, 1_200_000, 100_000)
+	spikeFull := makeStats(60, 8192, 1_049_576, 4_500_000, 2_200_000, 150_000)
+
+	t25 := baseTime.Add(2500 * time.Millisecond)
+	_, dump, triggerStart := ft.checkWithTrigger(t25)
+	if dump {
+		t.Fatal("unexpected dump at t=2.5s")
+	}
+	state.step(spikePartial, true, t25, false, triggerStart, poll)
+
+	// t=3s through t=12s: counters remain completely flat at spikeFull.
+	for sec := 3; sec <= 12; sec++ {
+		now := baseTime.Add(time.Duration(sec) * time.Second)
+		_, dump, triggerStart = ft.checkWithTrigger(now)
+		if dump {
+			t.Fatalf("unexpected dump at t=%ds", sec)
+		}
+		state.step(spikeFull, true, now, false, triggerStart, poll)
+	}
+
+	// t=13s: freeze triggers while counters are flat in the last second.
+	t13 := baseTime.Add(13 * time.Second)
+	_, dump, triggerStart = ft.checkWithTrigger(t13)
+	if !dump {
+		t.Fatal("expected dump at t=13s")
+	}
+	d := state.step(spikeFull, true, t13, true, triggerStart, poll)
+	line := formatLine(t13.UTC(), "freeze", d.kv()...)
+	for _, want := range []string{
+		"sample_ms=11000",
+		"majflt=50",
+		"swap_bytes=8192",
+		"swap_delta=4096",
+		"read_bytes=1048576",
+		"cg_io_full_ms=4000",
+		"cg_mem_full_ms=2000",
+		"cg_cpu_some_ms=100",
+	} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("freeze line lost early spike (%q):\n%s", want, line)
+		}
+	}
 }
 
 func BenchmarkFreezeRequest(b *testing.B) {

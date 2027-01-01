@@ -3418,11 +3418,19 @@ gateway writes one `debug=2` goroutine profile under `freeze-profiles/` in its
 data directory (keeping the last 5 files) and one log line:
 `event=freeze oldest=<name> oldest_ms=<ms> waiting=<count> writer=<name> writer_ms=<ms> wal_bytes=<bytes> profile=<path>`.
 Relays, worker starts and MCP calls are included in `waiting` and `oldest` once
-triggered, but never trigger a dump or consume the cooldown. On Linux, the line
-also includes `io_pressure=` from `/proc/pressure/io` and `mem=` from
-`/proc/pressure/memory` (both `some` and `full` lines with totals). At most one
-dump is written per freeze and one per 10 minutes; no call waits for it and no
-store lock is taken.
+triggered, but never trigger a dump or consume the cooldown. On Linux, the line also includes `io_pressure=` from `/proc/pressure/io` and
+`mem=` from `/proc/pressure/memory` (both `some` and `full` lines with totals),
+plus the gateway's own counters when available: `sample_ms=`, `majflt=` (major
+faults from `/proc/self/stat`), `swap_bytes=` and `swap_delta=` (`VmSwap` and
+its signed change from `/proc/self/status`), `read_bytes=` (disk read bytes from
+`/proc/self/io`), and `cg_io_some_ms=`, `cg_io_full_ms=`, `cg_mem_some_ms=`,
+`cg_mem_full_ms=`, `cg_cpu_some_ms=` and `cg_cpu_full_ms=` (stall time totals
+from the gateway's cgroup v2 `io.pressure`, `memory.pressure` and `cpu.pressure`
+files). Each delta covers `sample_ms`, from the baseline sample kept before the
+oldest triggering call began until the dump. The monitor keeps that baseline
+while any triggering call is older than one poll, so activity early in the
+freeze stays in the totals. At most one dump is written per freeze and one per
+10 minutes; no call waits for it and no store lock is taken.
 
 The CTO's start text carries its charter. A Claude CTO gets the current charter on its next prompt after a change. The prompt hook reads `context.get`.
 

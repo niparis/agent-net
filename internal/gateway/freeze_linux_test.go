@@ -33,6 +33,17 @@ func TestParseProcStatusSwap(t *testing.T) {
 	}
 }
 
+func TestParseProcIOReadBytes(t *testing.T) {
+	raw := "rchar: 4092\nwchar: 0\nsyscr: 8\nsyscw: 0\nread_bytes: 16384\nwrite_bytes: 0\n"
+	got, ok := parseProcIOReadBytes(raw)
+	if !ok || got != 16384 {
+		t.Fatalf("parseProcIOReadBytes = (%d, %v), want (16384, true)", got, ok)
+	}
+	if _, ok := parseProcIOReadBytes("rchar: 4092\nwrite_bytes: 0\n"); ok {
+		t.Fatal("expected parseProcIOReadBytes to return ok=false when read_bytes is missing")
+	}
+}
+
 func TestParsePSITotal(t *testing.T) {
 	got := parsePSITotal("some avg10=1.00 avg60=0.50 avg300=0.10 total=123456\nfull avg10=0.80 avg60=0.40 avg300=0.05 total=78900\n")
 	if !got.hasSome || got.someUsec != 123456 || !got.hasFull || got.fullUsec != 78900 {
@@ -79,25 +90,27 @@ func TestFreezeSelfStatsDeltaAndFormat(t *testing.T) {
 	}
 	statPath := filepath.Join(root, "stat")
 	statusPath := filepath.Join(root, "status")
+	ioPath := filepath.Join(root, "io")
 	procCGPath := filepath.Join(root, "cgroup")
 	if err := os.WriteFile(procCGPath, []byte("0::/user.slice/gw.service\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	writeSample := func(majflt, swapKiB, ioSome, ioFull, memSome, memFull, cpuSome, cpuFull string) {
+	writeSample := func(majflt, swapKiB, readBytes, ioSome, ioFull, memSome, memFull, cpuSome, cpuFull string) {
 		t.Helper()
 		_ = os.WriteFile(statPath, []byte("1 (agent-net) R 0 1 1 0 0 0 100 0 "+majflt+" 0 0 0\n"), 0o600)
 		_ = os.WriteFile(statusPath, []byte("VmSwap:\t"+swapKiB+" kB\n"), 0o600)
+		_ = os.WriteFile(ioPath, []byte("rchar: 1\nread_bytes: "+readBytes+"\nwrite_bytes: 0\n"), 0o600)
 		_ = os.WriteFile(filepath.Join(cg, "io.pressure"), []byte("some avg10=0 total="+ioSome+"\nfull avg10=0 total="+ioFull+"\n"), 0o600)
 		_ = os.WriteFile(filepath.Join(cg, "memory.pressure"), []byte("some avg10=0 total="+memSome+"\nfull avg10=0 total="+memFull+"\n"), 0o600)
 		_ = os.WriteFile(filepath.Join(cg, "cpu.pressure"), []byte("some avg10=0 total="+cpuSome+"\nfull avg10=0 total="+cpuFull+"\n"), 0o600)
 	}
 
-	writeSample("100", "2048", "10000", "5000", "20000", "15000", "30000", "10000")
-	prev := readFreezeSelfStatsFrom(statPath, statusPath, procCGPath, root)
+	writeSample("100", "2048", "4096", "10000", "5000", "20000", "15000", "30000", "10000")
+	prev := readFreezeSelfStatsFrom(statPath, statusPath, ioPath, procCGPath, root)
 
-	writeSample("115", "1024", "18500", "12500", "24000", "18000", "31200", "10500")
-	cur := readFreezeSelfStatsFrom(statPath, statusPath, procCGPath, root)
+	writeSample("115", "1024", "12288", "18500", "12500", "24000", "18000", "31200", "10500")
+	cur := readFreezeSelfStatsFrom(statPath, statusPath, ioPath, procCGPath, root)
 
 	d := computeFreezeSelfDelta(prev, cur, 12*time.Second)
 	line := formatLine(time.Unix(0, 0).UTC(), "freeze", d.kv()...)
@@ -106,6 +119,7 @@ func TestFreezeSelfStatsDeltaAndFormat(t *testing.T) {
 		"majflt=15",
 		"swap_bytes=1048576",
 		"swap_delta=-1048576",
+		"read_bytes=8192",
 		"cg_io_some_ms=8",
 		"cg_io_full_ms=7",
 		"cg_mem_some_ms=4",
@@ -120,7 +134,7 @@ func TestFreezeSelfStatsDeltaAndFormat(t *testing.T) {
 
 	// Counter going backwards clamps monotonic deltas to 0 instead of wrapping.
 	clamped := computeFreezeSelfDelta(cur, prev, time.Second)
-	if clamped.majfltDelta != 0 || clamped.io.someMS != 0 || clamped.io.fullMS != 0 {
+	if clamped.majfltDelta != 0 || clamped.readBytesDelta != 0 || clamped.io.someMS != 0 || clamped.io.fullMS != 0 {
 		t.Fatalf("expected backwards monotonic counters clamped to 0, got %+v", clamped)
 	}
 	if clamped.swapDelta != 1024*1024 {

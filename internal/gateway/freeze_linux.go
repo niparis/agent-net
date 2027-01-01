@@ -14,18 +14,21 @@ func freezeSystemStats() (ioPressure, memPressure string) {
 }
 
 func freezeSelfStatsSnapshot() (freezeSelfStats, bool) {
-	s := readFreezeSelfStatsFrom("/proc/self/stat", "/proc/self/status", "/proc/self/cgroup", "/sys/fs/cgroup")
-	ok := s.hasMajflt || s.hasSwap || s.io.hasSome || s.io.hasFull || s.mem.hasSome || s.mem.hasFull || s.cpu.hasSome || s.cpu.hasFull
+	s := readFreezeSelfStatsFrom("/proc/self/stat", "/proc/self/status", "/proc/self/io", "/proc/self/cgroup", "/sys/fs/cgroup")
+	ok := s.hasMajflt || s.hasSwap || s.hasReadBytes || s.io.hasSome || s.io.hasFull || s.mem.hasSome || s.mem.hasFull || s.cpu.hasSome || s.cpu.hasFull
 	return s, ok
 }
 
-func readFreezeSelfStatsFrom(statPath, statusPath, procCGPath, cgroupRoot string) freezeSelfStats {
+func readFreezeSelfStatsFrom(statPath, statusPath, ioPath, procCGPath, cgroupRoot string) freezeSelfStats {
 	var s freezeSelfStats
 	if raw, err := os.ReadFile(statPath); err == nil {
 		s.majflt, s.hasMajflt = parseProcStatMajflt(string(raw))
 	}
 	if raw, err := os.ReadFile(statusPath); err == nil {
 		s.swapBytes, s.hasSwap = parseProcStatusSwap(string(raw))
+	}
+	if raw, err := os.ReadFile(ioPath); err == nil {
+		s.readBytes, s.hasReadBytes = parseProcIOReadBytes(string(raw))
 	}
 	if cg := cgroupDirFromProc(procCGPath, cgroupRoot); cg != "" {
 		if raw, err := os.ReadFile(filepath.Join(cg, "io.pressure")); err == nil {
@@ -73,6 +76,25 @@ func parseProcStatusSwap(raw string) (uint64, bool) {
 			return 0, false
 		}
 		return kib * 1024, true
+	}
+	return 0, false
+}
+
+func parseProcIOReadBytes(raw string) (uint64, bool) {
+	for _, line := range strings.Split(raw, "\n") {
+		rest, ok := strings.CutPrefix(line, "read_bytes:")
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(rest)
+		if len(fields) == 0 {
+			return 0, false
+		}
+		v, err := strconv.ParseUint(fields[0], 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		return v, true
 	}
 	return 0, false
 }
