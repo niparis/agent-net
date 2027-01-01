@@ -52,9 +52,11 @@
 # in one package therefore pays the go test start-up cost once.
 #
 # Every diff also runs the contract set: the migrations lock and append-only
-# tests, the baseline schema lock, the CTO schema and read-size checks, and the tool catalog text. These
-# are small and cross-cutting, and they were the merger's most common pre-merge
-# failures when a branch fell behind the default branch.
+# tests, the baseline schema lock, the CTO schema and read-size checks, the tool
+# catalog text, and the source scanners, which read another package's source or
+# the plugin, install and docs files. These are small and cross-cutting, and
+# they were the merger's most common pre-merge failures when a branch fell behind
+# the default branch.
 #
 # It also runs gofmt -l on the changed files and go vet on the changed packages,
 # and exits non-zero if a run or a check fails.
@@ -84,9 +86,10 @@
 # strings (B9), no lock held across a gateway call beyond lockcall.baseline
 # (B12), and no raw SQL outside internal/db, internal/daemon and
 # internal/sqlitecache (B13, no allowlist). It also checks the Markdown under
-# docs/ when a file there changed. A repository without tools/rulecheck has no
-# rule checks. Its own tests run in CI, with go -C tools/rulecheck test, so a
-# change there is not run here.
+# docs/ when a file there changed. A change to lockcall.baseline checks every
+# package, because the B12 ratchet judges only the packages a run analyses. A
+# repository without tools/rulecheck has no rule checks. Its own tests run in
+# CI, with go -C tools/rulecheck test, so a change there is not run here.
 
 set -u
 
@@ -298,13 +301,23 @@ generated_input() {
   return 1
 }
 
-# contract_runs prints the small set every diff runs, whatever it touches.
+# contract_runs prints the small set every diff runs, whatever it touches. The
+# source scanners are in it too: each reads source or text that another package
+# or file owns, so a change in any package can break it and no rule can name
+# the changed file for it. The gateway, daemon, mcpserver and toolcatalog runs
+# were already in the set, so their scanners add no build. The protocol, model,
+# guidance, scripts/release-key and plugin-folder runs each add one small package.
 contract_runs() {
   printf 'plain %s %s contract\n' "$module/internal/db" '^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestBaselineSchemaIsLocked)$'
-  printf 'plain %s %s contract\n' "$module/internal/gateway" '^(TestDeliveryEvidenceIsAppendOnly)$'
-  printf 'plain %s %s contract\n' "$module/internal/mcpserver" '^(TestCTOSchemaBudget)$'
-  printf 'plain %s %s contract\n' "$module/internal/daemon" '^(TestCTORegisteredReadSizes)$'
-  printf 'plain %s %s contract\n' "$module/internal/toolcatalog" '^(TestDescriptions|TestOutputSchemasCoverProtocolTypes)$'
+  printf 'plain %s %s contract\n' "$module/internal/gateway" '^(TestDeliveryEvidenceIsAppendOnly|TestGatewayTestsChangeConnsOnlyThroughHelpers|TestTestsMoveTheClockOnlyThroughSetAndAdvance|TestGatewayDataDocHasOneHeadingPerTable|TestGatewayDataDocJourneysNameLiveTables)$'
+  printf 'plain %s %s contract\n' "$module/internal/mcpserver" '^(TestCTOSchemaBudget|TestPluginsCarryTheSameNotesAndRules|TestHarnessToolParity)$'
+  printf 'plain %s %s contract\n' "$module/internal/daemon" '^(TestCTORegisteredReadSizes|TestClaudeBackgroundHasOneBuilder|TestNoPrivateCTOLauncher|TestOpenCodePlansNeverHostASessionStandalone)$'
+  printf 'plain %s %s contract\n' "$module/internal/toolcatalog" '^(TestDescriptions|TestOutputSchemasCoverProtocolTypes|TestGeneratedPluginCatalogsAreCurrent)$'
+  printf 'plain %s %s contract\n' "$module/internal/protocol" '^(TestPluginNotesDoNotNameTheOwner|TestPluginsCarryAllAuthorityNoteFragments)$'
+  printf 'plain %s %s contract\n' "$module/internal/model" '^(TestNoFileOutsideTheGateBuildsAGranted|TestOnlyTheModelPackageChecksQuotaOrGrants)$'
+  printf 'plain %s %s contract\n' "$module/internal/guidance" '^(TestNoShippedTextNamesTheChief)$'
+  printf 'plain %s %s contract\n' "$module/scripts/release-key" '^(TestReleasePublicKeysMatch|TestReleaseWorkflowsCoverInstaller)$'
+  printf 'plain %s %s contract\n' "$module/plugins/claude/agent-net-workers" '^(TestEmbeddedFilesMatchTheFolder|TestThePluginFolderHoldsOnlyEmbeddedFilesAndTheTest)$'
 }
 
 # rule_of maps a changed path to the rule that knows what it needs.
@@ -693,6 +706,12 @@ fi
 # they are not in the list. The checker is built with the real Go, then run from
 # the repository root, where its patterns and the lock baseline are relative.
 rule_list=$(awk -F "$(printf '\t')" '$1 ~ /\.go$/ && $2 != "comment" && $3 != "" && $3 !~ /^tools\/rulecheck(\/|$)/ { print "./" $3 }' "$work/files" | sort -u | paste -sd ' ' -)
+# The ratchet on lockcall.baseline judges only the packages a run analyses. A
+# change to the baseline itself therefore runs every package, or a line that
+# grows or goes stale would pass here without any lock site being checked.
+if printf '%s\n' "$changed" | grep -Fxq tools/rulecheck/lockcall.baseline; then
+  rule_list=./...
+fi
 rule_docs=
 if awk -F "$(printf '\t')" '$1 ~ /^docs\/.*\.md$/ { found = 1 } END { exit !found }' "$work/files"; then
   rule_docs=docs
