@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/sqlitecache"
 )
 
 // burnGateway is a gateway with a fixed clock and one machine.
@@ -169,5 +171,127 @@ func TestAutomaticStartLeavesAProviderThatWouldRunOut(t *testing.T) {
 	}
 	if strings.Contains(ans.ModelNote, "held back") {
 		t.Fatalf("no hold expected: %q", ans.ModelNote)
+	}
+}
+
+func addLaunchableNode(t *testing.T, g *Gateway, hostname string, harnesses []protocol.HarnessInfo) string {
+	t.Helper()
+	id, _, err := g.store.CreateNode(hostname, "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.store.SetNodeHello(id, hostname, "1"); err != nil {
+		t.Fatal(err)
+	}
+	launch := true
+	if err := g.store.SetNodeLaunch(id, &launch); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.store.SetNodeHarnesses(id, harnesses); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.store.db.Exec(`INSERT INTO projects(node_id,path,name,added_at,checked_at) VALUES(?,?,?,0,0)`, id, "/src/alpha", "alpha"); err != nil {
+		t.Fatal(err)
+	}
+	setTestConn(t, g, id, &nodeConn{id: id})
+	return id
+}
+
+// One NodesInfo with several online nodes that can launch workers reads the
+// finished burn runs and learned budgets once, not once per node.
+func TestNodesInfoReadsBurnRunsOnceAcrossNodes(t *testing.T) {
+	t.Parallel()
+	g, node1, _, _, c := setupFloorGateway(t)
+	harnesses := []protocol.HarnessInfo{
+		{Name: "claude", Models: []string{"claude-opus-5-5"}},
+		{Name: "codex", Models: []string{"gpt-6.1-terra"}},
+	}
+	addLaunchableNode(t, g, "box2", harnesses)
+	addLaunchableNode(t, g, "box3", harnesses)
+	if _, err := g.store.db.Exec(`INSERT INTO quota_blocks (node_id, provider, window_id, resets_at, at, window_seconds, budget_tokens) VALUES ('', 'codex', 'w18000', 0, 1, 18000, 4000000)`); err != nil {
+		t.Fatal(err)
+	}
+	finishedWorker(t, g, node1, "codex", "gpt-6.1-terra", 500_000, c.t.Add(-3*time.Hour), c.t.Add(-2*time.Hour))
+	if _, err := g.store.UpsertSession(node1, protocol.SessionInfo{Harness: "codex", NativeID: "running1", Model: "gpt-6.1-terra", Status: "busy",
+		Worker: &protocol.WorkerInfo{ID: "w_run", Tokens: 200_000, StartedAt: c.t.Add(-15 * time.Minute).Unix()}}); err != nil {
+		t.Fatal(err)
+	}
+	var burnReads, budgetReads atomic.Int64
+	g.store.connector.SetObserver(func(st sqlitecache.Statement) {
+		if strings.Contains(st.Query, "FROM worker_runs r LEFT JOIN sessions s") {
+			burnReads.Add(1)
+		}
+		if strings.Contains(st.Query, "FROM quota_blocks") && strings.Contains(st.Query, "budget_tokens > 0") {
+			budgetReads.Add(1)
+		}
+	})
+	defer g.store.connector.SetObserver(nil)
+	info, err := g.NodesInfo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Nodes) != 3 {
+		t.Fatalf("got %d nodes, want 3", len(info.Nodes))
+	}
+	t.Logf("NodesInfo (3 online launchable nodes): BurnRuns=%d QuotaBudgets=%d", burnReads.Load(), budgetReads.Load())
+	if got := burnReads.Load(); got != 1 {
+		t.Fatalf("NodesInfo read BurnRuns %d times for 3 online launchable nodes, want 1", got)
+	}
+	if got := budgetReads.Load(); got != 1 {
+		t.Fatalf("NodesInfo read QuotaBudgets %d times for 3 online launchable nodes and 1 provider, want 1", got)
+	}
+}
+
+// A queue pass with 3 queued starts and 3 full online launchable nodes must
+// not call NodesInfo (or read BurnRuns) repeatedly per queued start.
+func TestDrainQueueBurnRunsCount(t *testing.T) {
+	g, node1, owner, _, c := setupFloorGateway(t)
+	t.Cleanup(g.stopBackground)
+	t.Cleanup(func() { removeTestConn(g, node1) })
+	harnesses := []protocol.HarnessInfo{
+		{Name: "claude", Models: []string{"claude-opus-5-5"}},
+		{Name: "codex", Models: []string{"gpt-6.1-terra"}},
+	}
+	node2 := addLaunchableNode(t, g, "box2", harnesses)
+	node3 := addLaunchableNode(t, g, "box3", harnesses)
+	for _, id := range []string{node1, node2, node3} {
+		g.usage.set(id, c.now(), protocol.UsageReport{Workers: &protocol.WorkerLoad{Running: 2, Room: protocol.RoomCap, Headroom: 0}})
+	}
+	if _, err := g.store.db.Exec(`INSERT INTO quota_blocks (node_id, provider, window_id, resets_at, at, window_seconds, budget_tokens) VALUES ('', 'codex', 'w18000', 0, 1, 18000, 4000000)`); err != nil {
+		t.Fatal(err)
+	}
+	finishedWorker(t, g, node1, "codex", "gpt-6.1-terra", 500_000, c.t.Add(-3*time.Hour), c.t.Add(-2*time.Hour))
+	if _, err := g.store.UpsertSession(node1, protocol.SessionInfo{Harness: "codex", NativeID: "running1", Model: "gpt-6.1-terra", Status: "busy",
+		Worker: &protocol.WorkerInfo{ID: "w_run", Tokens: 200_000, StartedAt: c.t.Add(-15 * time.Minute).Unix()}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		ans, err := g.workerStart(context.Background(), &nodeConn{id: node1}, protocol.WorkerStartFrame{
+			Owner: owner, Level: "normal",
+			WorkerStartRequest: protocol.WorkerStartRequest{Project: "alpha", Task: "queued task", Harness: "codex", Model: "gpt-6.1-terra"},
+		})
+		if err != nil {
+			t.Fatalf("enqueue %d: %v", i, err)
+		}
+		if !ans.Queued {
+			t.Fatalf("start %d was not queued: %+v", i, ans)
+		}
+	}
+	g.bgWG.Wait()
+	var burnReads atomic.Int64
+	g.store.connector.SetObserver(func(st sqlitecache.Statement) {
+		if strings.Contains(st.Query, "FROM worker_runs r LEFT JOIN sessions s") {
+			burnReads.Add(1)
+		}
+	})
+	defer g.store.connector.SetObserver(nil)
+	g.workers().DrainQueue(context.Background())
+	g.bgWG.Wait()
+	t.Logf("DrainQueue (3 queued starts, 3 full nodes): BurnRuns=%d", burnReads.Load())
+	// Start #1 still runs pickInputs once before shouldQueueWorker re-queues it;
+	// starts #2 and #3 stop in WorkerQueueCandidates, and neither Start nor
+	// enqueueWaitReason calls NodesInfo anymore.
+	if got := burnReads.Load(); got != 1 {
+		t.Fatalf("DrainQueue read BurnRuns %d times when all 3 nodes are full, want 1", got)
 	}
 }

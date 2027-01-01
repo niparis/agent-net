@@ -806,6 +806,8 @@ type qualityPreviewInputs struct {
 	minimums  map[string]float64
 	floors    protocol.WorkerFloors
 	agents    []protocol.AgentView
+	burn      *protocol.QuotaBurnSet
+	haveBurn  bool
 }
 
 func (g *Gateway) qualityPreviewInputs() (qualityPreviewInputs, error) {
@@ -816,7 +818,7 @@ func (g *Gateway) qualityPreviewInputs() (qualityPreviewInputs, error) {
 	return qualityPreviewInputs{
 		profiles: in.Profiles, providers: in.Providers, protected: in.Protected,
 		scores: in.Scores, minimums: in.Minimums, floors: in.Floors,
-		agents: in.Agents,
+		agents: in.Agents, burn: in.Burn, haveBurn: in.HaveBurn,
 	}, nil
 }
 
@@ -824,7 +826,7 @@ func (g *Gateway) qualityPreviewWith(in qualityPreviewInputs, node protocol.Node
 	win := workers.QualityPreviewInputs{
 		Profiles: in.profiles, Providers: in.providers, Protected: in.protected,
 		Scores: in.scores, Minimums: in.minimums, Floors: in.floors,
-		Agents: in.agents,
+		Agents: in.agents, Burn: in.burn, HaveBurn: in.haveBurn,
 	}
 	build := func(node *protocol.NodeView, profiles []protocol.WorkerProfile, providers protocol.WorkerProviders, quotas *protocol.Quotas) ([]protocol.WorkerModelCandidate, error) {
 		candidates, _, _, err := g.workerModelCandidatesWith(facts, nil, node, profiles, providers, quotas, "")

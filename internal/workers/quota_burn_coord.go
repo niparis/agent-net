@@ -9,6 +9,19 @@ import (
 // store is read only when one does. The reading itself is not changed: the
 // result is a copy.
 func (c *Coordinator) WithQuotaBurn(q *protocol.Quotas, agents []protocol.AgentView) *protocol.Quotas {
+	return applyQuotaBurn(q, c.readQuotaBurnOrLog(agents))
+}
+
+func (c *Coordinator) readQuotaBurnOrLog(agents []protocol.AgentView) *protocol.QuotaBurnSet {
+	set, err := c.readQuotaBurn(agents)
+	if err != nil {
+		c.logf("quota.burn_error", "error", err)
+		return nil
+	}
+	return set
+}
+
+func (c *Coordinator) readQuotaBurn(agents []protocol.AgentView) (*protocol.QuotaBurnSet, error) {
 	now := c.store.now()
 	running := map[string][]protocol.BurnRun{}
 	runningSessions := map[string]bool{}
@@ -24,12 +37,11 @@ func (c *Coordinator) WithQuotaBurn(q *protocol.Quotas, agents []protocol.AgentV
 		runningSessions[a.SessionID] = true
 	}
 	if len(running) == 0 {
-		return q
+		return nil, nil
 	}
 	finished, err := c.store.FinishedBurnRuns(now.Add(-protocol.QuotaBurnLookback()))
 	if err != nil {
-		c.logf("quota.burn_error", "error", err)
-		return q
+		return nil, err
 	}
 	set := &protocol.QuotaBurnSet{Now: now.Unix(), ByProvider: map[string]protocol.QuotaBurn{}}
 	for provider, runs := range running {
@@ -43,10 +55,16 @@ func (c *Coordinator) WithQuotaBurn(q *protocol.Quotas, agents []protocol.AgentV
 		}
 		burn.Runs = append(burn.Runs, runs...)
 		if burn.Budgets, err = c.store.QuotaBudgets(provider); err != nil {
-			c.logf("quota.burn_error", "error", err)
-			return q
+			return nil, err
 		}
 		set.ByProvider[provider] = burn
+	}
+	return set, nil
+}
+
+func applyQuotaBurn(q *protocol.Quotas, set *protocol.QuotaBurnSet) *protocol.Quotas {
+	if set == nil {
+		return q
 	}
 	out := &protocol.Quotas{}
 	if q != nil {

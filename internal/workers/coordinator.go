@@ -159,6 +159,20 @@ func (c *Coordinator) now() time.Time {
 	return time.Now()
 }
 
+// nodesWithState returns the stored nodes with their live connection state and
+// reported harnesses without computing tracks, quotas or quality previews.
+// Callers that do not read those derived fields use it instead of NodesInfo.
+func (c *Coordinator) nodesWithState() ([]protocol.NodeView, error) {
+	if c.deps.NodesWithState != nil {
+		return c.deps.NodesWithState()
+	}
+	if c.deps.NodesInfo == nil {
+		return nil, nil
+	}
+	info, err := c.deps.NodesInfo()
+	return info.Nodes, err
+}
+
 func (c *Coordinator) logf(event string, kv ...any) {
 	if c.deps.Logf != nil {
 		c.deps.Logf(event, kv...)

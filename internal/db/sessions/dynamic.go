@@ -266,7 +266,11 @@ func AgentByID(q RowQuerier, one, id string) (protocol.AgentView, error) {
 // act on the worker is the caller rule's business, so this read does not filter
 // by owner.
 func WorkerByRef(q RowQuerier, one, ref, owner string) (protocol.AgentView, error) {
-	return scanAgent(q.QueryRow(one+` WHERE s.worker<>'' AND (s.id=? OR json_extract(s.worker, '$.id')=?) AND n.id IS NOT NULL ORDER BY (s.id=?) DESC, (json_extract(s.worker, '$.owner')=?) DESC LIMIT 1`, ref, ref, ref, owner))
+	a, err := scanAgent(q.QueryRow(one+` WHERE s.worker<>'' AND s.id=? AND n.id IS NOT NULL LIMIT 1`, ref))
+	if !errors.Is(err, sql.ErrNoRows) {
+		return a, err
+	}
+	return scanAgent(q.QueryRow(one+` WHERE s.worker<>'' AND (CASE WHEN json_valid(s.worker) THEN json_extract(s.worker, '$.id') END)=? AND n.id IS NOT NULL ORDER BY (CASE WHEN json_valid(s.worker) THEN json_extract(s.worker, '$.owner') END=?) DESC LIMIT 1`, ref, owner))
 }
 
 // AgentFilter is the part of a list request that the select applies itself.
