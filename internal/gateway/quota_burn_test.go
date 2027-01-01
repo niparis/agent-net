@@ -193,14 +193,7 @@ func addLaunchableNode(t *testing.T, g *Gateway, hostname string, harnesses []pr
 	if _, err := g.store.db.Exec(`INSERT INTO projects(node_id,path,name,added_at,checked_at) VALUES(?,?,?,0,0)`, id, "/src/alpha", "alpha"); err != nil {
 		t.Fatal(err)
 	}
-	g.mu.Lock()
-	g.conns[id] = &nodeConn{id: id}
-	g.mu.Unlock()
-	t.Cleanup(func() {
-		g.mu.Lock()
-		delete(g.conns, id)
-		g.mu.Unlock()
-	})
+	setTestConn(t, g, id, &nodeConn{id: id})
 	return id
 }
 
@@ -254,13 +247,7 @@ func TestNodesInfoReadsBurnRunsOnceAcrossNodes(t *testing.T) {
 func TestDrainQueueBurnRunsCount(t *testing.T) {
 	g, node1, owner, _, c := setupFloorGateway(t)
 	t.Cleanup(g.stopBackground)
-	t.Cleanup(func() {
-		g.mu.Lock()
-		if nc := g.conns[node1]; nc != nil && nc.ws == nil {
-			delete(g.conns, node1)
-		}
-		g.mu.Unlock()
-	})
+	t.Cleanup(func() { removeTestConn(g, node1) })
 	harnesses := []protocol.HarnessInfo{
 		{Name: "claude", Models: []string{"claude-opus-5-5"}},
 		{Name: "codex", Models: []string{"gpt-6.1-terra"}},
