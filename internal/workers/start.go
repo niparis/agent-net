@@ -214,14 +214,14 @@ func (c *Coordinator) Start(ctx context.Context, nodeID string, p protocol.Worke
 	if err != nil {
 		return none, err
 	}
-	info, err := c.deps.NodesInfo()
+	nodesList, err := c.nodesWithState()
 	if err != nil {
 		return none, err
 	}
 	nodeByID := func(id string) *protocol.NodeView {
-		for i := range info.Nodes {
-			if info.Nodes[i].NodeID == id {
-				return &info.Nodes[i]
+		for i := range nodesList {
+			if nodesList[i].NodeID == id {
+				return &nodesList[i]
 			}
 		}
 		return nil

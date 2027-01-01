@@ -260,14 +260,14 @@ func (c *Coordinator) resumeQueued(ctx context.Context, nodeID string, p protoco
 	if target == nil {
 		return c.EnqueueWorker(ctx, nodeID, p)
 	}
-	info, err := c.deps.NodesInfo()
+	nodes, err := c.nodesWithState()
 	if err != nil {
 		return none, err
 	}
 	cands, err := c.WorkerQueueCandidates(ctx, []protocol.ProjectView{{NodeID: a.NodeID}}, func(id string) *protocol.NodeView {
-		for i := range info.Nodes {
-			if info.Nodes[i].NodeID == id {
-				return &info.Nodes[i]
+		for i := range nodes {
+			if nodes[i].NodeID == id {
+				return &nodes[i]
 			}
 		}
 		return nil
@@ -616,14 +616,14 @@ type queueReasonState struct {
 }
 
 func (c *Coordinator) newQueueReasonState() *queueReasonState {
-	if c.deps.NodesInfo == nil {
+	if c.deps.NodesWithState == nil && c.deps.NodesInfo == nil {
 		return nil
 	}
-	info, err := c.deps.NodesInfo()
-	if err != nil || len(info.Nodes) == 0 {
+	list, err := c.nodesWithState()
+	if err != nil || len(list) == 0 {
 		return nil
 	}
-	nodes := append([]protocol.NodeView(nil), info.Nodes...)
+	nodes := append([]protocol.NodeView(nil), list...)
 	sort.Slice(nodes, func(i, j int) bool {
 		hi, hj := strings.ToLower(nodes[i].Hostname), strings.ToLower(nodes[j].Hostname)
 		if hi != hj {

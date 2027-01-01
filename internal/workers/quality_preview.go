@@ -23,6 +23,12 @@ type QualityPreviewInputs struct {
 	Floors    protocol.WorkerFloors
 	// Agents is the online roster the burn of the start is read from.
 	Agents []protocol.AgentView
+	// Burn is the measured provider burn read once for all nodes in a preview
+	// pass. HaveBurn distinguishes a pre-read nil burn (no running workers or
+	// logged read error) from inputs constructed without calling
+	// QualityPreviewInputs.
+	Burn     *protocol.QuotaBurnSet
+	HaveBurn bool
 }
 
 // QualityPreviewInputs reads the store values a preview needs.
@@ -50,6 +56,8 @@ func (c *Coordinator) QualityPreviewInputs() (QualityPreviewInputs, error) {
 	if in.Agents, err = c.store.OnlineWorkerAgents(); err != nil {
 		return in, err
 	}
+	in.Burn = c.readQuotaBurnOrLog(in.Agents)
+	in.HaveBurn = true
 	return in, nil
 }
 
@@ -72,7 +80,12 @@ func (c *Coordinator) QualityPreview(in QualityPreviewInputs, node protocol.Node
 	}
 	// The start reads the owner's subscriptions once, with the burn of the
 	// workers that run now, so the preview decides on the same reading.
-	quotas := c.WithQuotaBurn(c.ownerQuotas(node.NodeID), in.Agents)
+	var quotas *protocol.Quotas
+	if in.HaveBurn {
+		quotas = applyQuotaBurn(c.ownerQuotas(node.NodeID), in.Burn)
+	} else {
+		quotas = c.WithQuotaBurn(c.ownerQuotas(node.NodeID), in.Agents)
+	}
 	candidates, err := buildCandidates(&node, in.Profiles, in.Providers, quotas)
 	if err != nil {
 		return nil, nil, nil, err

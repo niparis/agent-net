@@ -136,14 +136,14 @@ func (c *Coordinator) workerContinue(ctx context.Context, nodeID string, p proto
 			return none, err
 		}
 	}
-	info, err := c.deps.NodesInfo()
+	nodes, err := c.nodesWithState()
 	if err != nil {
 		return none, err
 	}
 	var node *protocol.NodeView
-	for i := range info.Nodes {
-		if info.Nodes[i].NodeID == old.NodeID {
-			node = &info.Nodes[i]
+	for i := range nodes {
+		if nodes[i].NodeID == old.NodeID {
+			node = &nodes[i]
 			break
 		}
 	}

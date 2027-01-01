@@ -206,14 +206,14 @@ func (c *Coordinator) resumeRefusal(a protocol.AgentView) string {
 	if err != nil {
 		return ""
 	}
-	info, err := c.deps.NodesInfo()
+	nodes, err := c.nodesWithState()
 	if err != nil {
 		return ""
 	}
 	var node *protocol.NodeView
-	for i := range info.Nodes {
-		if info.Nodes[i].NodeID == a.NodeID {
-			node = &info.Nodes[i]
+	for i := range nodes {
+		if nodes[i].NodeID == a.NodeID {
+			node = &nodes[i]
 			break
 		}
 	}
