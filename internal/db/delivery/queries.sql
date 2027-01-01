@@ -194,7 +194,7 @@ VALUES(sqlc.arg(id),sqlc.arg(conversation_id),sqlc.arg(parent_id),sqlc.arg(sende
 ON CONFLICT(sender, idem_key) DO NOTHING;
 
 -- name: RecentStepNotice :one
-SELECT EXISTS(SELECT 1 FROM messages m
+SELECT EXISTS(SELECT 1 FROM messages m INDEXED BY messages_recipient
 WHERE m.recipient=sqlc.arg(recipient) AND m.sender='agent-net' AND m.idem_key GLOB 'step_*' AND m.state<>'expired'
 AND m.created_at>=sqlc.arg(since));
 

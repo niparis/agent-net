@@ -305,11 +305,12 @@ const UnlinkedStepWhere = `sender='agent-net' AND state IN ('stored','dispatched
  AND NOT EXISTS (SELECT 1 FROM ` + noticeLinksSQL + ` WHERE d.value=messages.id AND ` + liveNoticeSQL + `)`
 
 // StepNoticeCurrent says whether the notice with message id is still the live
-// notice of a task that can be reported.
+// notice of a task that can be reported. Filtering on m.id makes SQLite seek
+// the messages primary key instead of walking messages_state.
 func StepNoticeCurrent(q Querier, id string) (bool, error) {
 	var current int
 	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM `+noticeLinksSQL+` JOIN messages m ON m.id=d.value
-		WHERE d.value=? AND `+liveNoticeSQL+` AND m.state IN ('stored','dispatched','failed'))`, id).Scan(&current)
+		WHERE m.id=? AND `+liveNoticeSQL+` AND m.state IN ('stored','dispatched','failed'))`, id).Scan(&current)
 	return current != 0, err
 }
 

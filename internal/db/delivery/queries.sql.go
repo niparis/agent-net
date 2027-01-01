@@ -1071,7 +1071,7 @@ func (q *Queries) ReassignConfiguredMergerTasks(ctx context.Context, arg Reassig
 }
 
 const recentStepNotice = `-- name: RecentStepNotice :one
-SELECT EXISTS(SELECT 1 FROM messages m
+SELECT EXISTS(SELECT 1 FROM messages m INDEXED BY messages_recipient
 WHERE m.recipient=?1 AND m.sender='agent-net' AND m.idem_key GLOB 'step_*' AND m.state<>'expired'
 AND m.created_at>=?2)
 `

@@ -133,3 +133,64 @@ func TestWorkerByRefUsesIndexesAndMatchesSameRows(t *testing.T) {
 	t.Logf("WorkerByRef PK plan: %s", pkPlan)
 	t.Logf("WorkerByRef worker ID plan: %s", workerPlan)
 }
+
+type recordingSessionQuerier struct {
+	db    *sql.DB
+	query string
+	args  []any
+}
+
+func (r *recordingSessionQuerier) Query(query string, args ...any) (*sql.Rows, error) {
+	r.query, r.args = query, args
+	return r.db.Query(query, args...)
+}
+
+func TestStallCandidatesStartsFromRetriesAndMatchesSameRows(t *testing.T) {
+	db := newTestDB(t)
+	if _, err := db.Exec(`INSERT INTO sessions(id,node_id,harness,native_id,last_seen,online,worker,waiting) VALUES
+		('s1','n1','claude','1',1,1,'',''),
+		('s2','n1','claude','2',1,1,'','');
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<=200)
+		INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
+		SELECT 'oldfail-'||i, 'cf-'||i, '', 's2', 's1', 'notification', 'b', 0, 'of-'||i, 5, 999, 'failed' FROM n;
+		INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state) VALUES
+		('m_retry','c1','','s2','s1','notification','b',0,'kr',100,999,'failed'),
+		('m_open','c2','','s2','s1','notification','b',0,'ko',150,999,'stored'),
+		('m_open2','c3','','s1','s2','notification','b',0,'ko2',200,999,'dispatched');
+		INSERT INTO delivery_retries(message_id,attempts,next_at) VALUES('m_retry',1,1000);`); err != nil {
+		t.Fatal(err)
+	}
+	rec := &recordingSessionQuerier{db: db}
+	got, err := StallCandidates(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := map[string]int64{}
+	for _, c := range got {
+		pending[c.ID] = c.Pending
+	}
+	if pending["s1"] != 100 || pending["s2"] != 200 {
+		t.Fatalf("pending = %+v; want s1=100 s2=200", pending)
+	}
+	rows, err := db.Query("EXPLAIN QUERY PLAN "+rec.query, rec.args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	joined := strings.Join(plan, " | ")
+	if strings.Contains(joined, "messages_state") {
+		t.Errorf("StallCandidates plan still scans messages_state: %s", joined)
+	}
+	if !strings.Contains(joined, "sqlite_autoindex_delivery_retries_1") || !strings.Contains(joined, "sqlite_autoindex_messages_1") {
+		t.Errorf("StallCandidates retry_pending did not start from delivery_retries and seek message id: %s", joined)
+	}
+}

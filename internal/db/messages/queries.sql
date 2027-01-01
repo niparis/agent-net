@@ -70,7 +70,7 @@ SELECT COUNT(*) FROM messages WHERE sender='agent-net' AND idem_key GLOB 'check:
 SELECT id FROM messages WHERE recipient=? AND created_at>=? AND sender<>'agent-net' ORDER BY created_at;
 
 -- name: LoopStepIDs :many
-SELECT id FROM messages WHERE recipient=? AND created_at>=? AND sender='agent-net' AND idem_key GLOB 'step_*' ORDER BY created_at;
+SELECT id FROM messages INDEXED BY messages_recipient WHERE recipient=? AND created_at>=? AND sender='agent-net' AND idem_key GLOB 'step_*' ORDER BY created_at;
 
 -- name: NoticeByKey :one
 SELECT id FROM messages WHERE sender=? AND idem_key=?;

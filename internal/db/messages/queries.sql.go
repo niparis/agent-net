@@ -624,7 +624,7 @@ func (q *Queries) LoopMessageIDs(ctx context.Context, arg LoopMessageIDsParams) 
 }
 
 const loopStepIDs = `-- name: LoopStepIDs :many
-SELECT id FROM messages WHERE recipient=? AND created_at>=? AND sender='agent-net' AND idem_key GLOB 'step_*' ORDER BY created_at
+SELECT id FROM messages INDEXED BY messages_recipient WHERE recipient=? AND created_at>=? AND sender='agent-net' AND idem_key GLOB 'step_*' ORDER BY created_at
 `
 
 type LoopStepIDsParams struct {

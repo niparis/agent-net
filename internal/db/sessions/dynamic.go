@@ -616,7 +616,7 @@ func StallCandidates(q Querier) ([]StallCandidate, error) {
   GROUP BY s.id
 ), retry_pending AS MATERIALIZED (
  SELECT m.recipient,MIN(m.created_at) AS created_at
- FROM delivery_retries r JOIN messages m ON m.id=r.message_id
+ FROM delivery_retries r CROSS JOIN messages m ON m.id=r.message_id
  WHERE m.state='failed' GROUP BY m.recipient
 )
  SELECT s.id,s.harness,s.status,s.online,s.worker,s.waiting,

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	storedb "github.com/niparis/agent-net/internal/db"
@@ -250,6 +251,156 @@ func TestStepNoticeRecordedMatchesTheNoticedSession(t *testing.T) {
 		}
 		if got != c.want {
 			t.Fatalf("%s: recorded = %v; want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func explainPlan(t *testing.T, d *storedb.DB, query string, args ...any) string {
+	t.Helper()
+	rows, err := d.Query("EXPLAIN QUERY PLAN "+query, args...)
+	if err != nil {
+		t.Fatalf("explain %q: %v", query, err)
+	}
+	defer rows.Close()
+	var lines []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(lines, " | ")
+}
+
+type recordingQuerier struct {
+	q     *storedb.DB
+	query string
+	args  []any
+}
+
+func (r *recordingQuerier) QueryRow(query string, args ...any) *sql.Row {
+	r.query, r.args = query, args
+	return r.q.QueryRow(query, args...)
+}
+
+func (r *recordingQuerier) Query(query string, args ...any) (*sql.Rows, error) {
+	r.query, r.args = query, args
+	return r.q.Query(query, args...)
+}
+
+func TestRecentStepNoticeUsesRecipientIndexAndMatchesSameRows(t *testing.T) {
+	d := openDB(t)
+	ctx := context.Background()
+	tx, err := d.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Many step notices for other sessions, so seeking by sender+idem_key walks all history.
+	if _, err := tx.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<=500)
+		INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
+		SELECT 'other-'||i, 'c-'||i, '', 'agent-net', 's_other_'||(i%20), 'notification', 'b', 0, 'step_'||i, 1000+i, 999999, 'delivered' FROM n`); err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state) VALUES
+		('m_recent','c','','agent-net','s_recent','notification','b',0,'step_r',200,999999,'delivered'),
+		('m_old','c','','agent-net','s_old','notification','b',0,'step_o',199,999999,'delivered'),
+		('m_exp','c','','agent-net','s_exp','notification','b',0,'step_e',250,999999,'expired'),
+		('m_other_rec','c','','agent-net','s_someone','notification','b',0,'step_sr',250,999999,'delivered'),
+		('m_other_sender','c','','human','s_sender','notification','b',0,'step_ss',250,999999,'delivered'),
+		('m_non_step','c','','agent-net','s_nonstep','notification','b',0,'other_1',250,999999,'delivered')`); err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	plan := explainPlan(t, d, recentStepNotice, "s_recent", int64(200))
+	if !strings.Contains(plan, "messages_recipient") {
+		t.Errorf("RecentStepNotice plan did not use messages_recipient: %s", plan)
+	}
+	if strings.Contains(plan, "sqlite_autoindex_messages_2") {
+		t.Errorf("RecentStepNotice plan still walks sender/idem_key index: %s", plan)
+	}
+
+	q := New(d)
+	cases := []struct {
+		name      string
+		recipient string
+		since     int64
+		want      bool
+	}{
+		{"recent", "s_recent", 200, true},
+		{"too old", "s_old", 200, false},
+		{"expired", "s_exp", 200, false},
+		{"other recipient", "s_none", 200, false},
+		{"other sender", "s_sender", 200, false},
+		{"non-step key", "s_nonstep", 200, false},
+	}
+	for _, c := range cases {
+		got, err := q.RecentStepNotice(ctx, RecentStepNoticeParams{Recipient: c.recipient, Since: c.since})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestStepNoticeCurrentUsesMessagePrimaryKeyAndMatchesSameRows(t *testing.T) {
+	d := openDB(t)
+	openTwoStepChange(t, d)
+	if _, err := d.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state) VALUES
+		('m_disp','conv','','agent-net','s1','step','b',0,'step_d',1,999,'dispatched'),
+		('m_fail','conv','','agent-net','s1','step','b',0,'step_f',1,999,'failed'),
+		('m_exp','conv','','agent-net','s1','step','b',0,'step_e',1,999,'expired');
+		INSERT INTO delivery_changes(id,project,branch,head_commit,revision,origin,state,created_at)
+		VALUES('c_done','p','feat/done','abc',1,'{}','done',1);
+		INSERT INTO delivery_step_tasks(change_id,revision,step,owner_node,claimed_by,notices,created_at)
+		VALUES('c1',1,'review','/caller','','{"s1":"m_disp"}',1),
+		      ('c1',1,'accept','/caller','s2','{"s1":"m_fail"}',1),
+		      ('c_done',1,'test','/caller','','{"s1":"m_exp"}',1);`); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := &recordingQuerier{q: d}
+	got, err := StepNoticeCurrent(rec, "m_test")
+	if err != nil || !got {
+		t.Fatalf("live stored notice: got %v, %v; want true", got, err)
+	}
+	plan := explainPlan(t, d, rec.query, rec.args...)
+	if !strings.Contains(plan, "sqlite_autoindex_messages_1") {
+		t.Errorf("StepNoticeCurrent plan did not seek message primary key: %s", plan)
+	}
+	if strings.Contains(plan, "messages_state") {
+		t.Errorf("StepNoticeCurrent plan still walks messages_state: %s", plan)
+	}
+
+	cases := []struct {
+		name string
+		id   string
+		want bool
+	}{
+		{"live stored", "m_test", true},
+		{"live dispatched", "m_disp", true},
+		{"claimed by other session", "m_fail", false},
+		{"expired on done change", "m_exp", false},
+		{"missing id", "m_missing", false},
+	}
+	for _, c := range cases {
+		got, err := StepNoticeCurrent(d, c.id)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
 	}
 }

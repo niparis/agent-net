@@ -1053,10 +1053,12 @@ func PruneMessages(q DBTX, cut int64) (int64, error) {
 }
 
 // StoredByKeyPrefix lists the stored messages whose idempotency key starts with
-// prefix. It reads through SelectSQL. A row that does not scan is left out, so
-// one bad row does not hold back the rest.
+// prefix. It reads through SelectSQL using messages_stored_idem_key so empty
+// checks seek the partial index instead of walking messages_state. A row that
+// does not scan is left out, so one bad row does not hold back the rest.
 func StoredByKeyPrefix(q rowsQuerier, prefix string) ([]protocol.Message, error) {
-	rows, err := q.Query(SelectSQL+` WHERE m.state='stored' AND m.idem_key GLOB ?`, prefix+"*")
+	sel := strings.Replace(SelectSQL, "FROM messages m ", "FROM messages m INDEXED BY messages_stored_idem_key ", 1)
+	rows, err := q.Query(sel+` WHERE m.state='stored' AND m.idem_key GLOB ?`, prefix+"*")
 	if err != nil {
 		return nil, err
 	}
