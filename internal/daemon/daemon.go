@@ -425,9 +425,9 @@ type localSession struct {
 	// pushErr is the error the gateway gave the last session report, "" after
 	// a report it took. Protected by d.mu.
 	pushErr string
-	// lossOwned is set under d.mu when reportLostSessions will send this
-	// session's removal after waiting on pushMu, so an in-flight upsert does
-	// not send a bare removal without Lost/Gone/Reason.
+	// lossOwned is set under d.mu when reportLostSessions or plugin disconnect
+	// will send this session's removal after waiting on pushMu, so an in-flight
+	// upsert does not send a bare removal without Lost/Gone/Reason.
 	lossOwned     bool
 	info          protocol.SessionInfo
 	sessionID     string
@@ -1454,29 +1454,53 @@ func (d *Daemon) reportLostSessions(lost []lostSession) {
 		if !l.ownerStopped {
 			l.remove.Reason, l.remove.Gone = d.lostSessionGone(l.info, l.remove.SessionID, l.stopToken)
 		}
-		if l.ls != nil {
-			// Wait for any in-flight upsert for this session to finish on the
-			// gateway before removing it, so a delayed upsert cannot put a gone
-			// session back online and make wake refuse it as already online.
-			l.ls.pushMu.Lock()
-			d.mu.Lock()
-			sid := l.ls.sessionID
-			d.mu.Unlock()
-			l.ls.pushMu.Unlock()
-			if l.remove.SessionID == "" && sid != "" {
-				l.remove.SessionID = sid
-				l.remove.Lost = !l.ownerStopped && l.info.Worker == nil && l.info.Status == "busy"
-				l.hasRemoval = l.remove.Gone || l.remove.Lost || l.remove.Reason != ""
-			}
-		}
 		if !l.hasRemoval {
-			continue
+			l.remove.Lost = !l.ownerStopped && l.info.Worker == nil && l.info.Status == "busy"
 		}
-		// A resumed worker may replace a native session while retaining its
-		// gateway ID. Do not take that newly registered session offline.
-		if d.sessionByID(l.remove.SessionID) == nil {
-			d.removeSession(l.remove, l.key)
+		d.removeAfterUpsert(l.ls, l.key, l.remove, l.hasRemoval)
+	}
+}
+
+// sessionTakenOver reports whether a live local session now holds either the
+// given gateway ID or the same harness identity (even before its own first
+// upsert assigns an ID).
+func (d *Daemon) sessionTakenOver(id, k string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if k != "" && d.sessions[k] != nil {
+		return true
+	}
+	for _, ls := range d.sessions {
+		if ls.sessionID == id {
+			return true
 		}
+	}
+	return false
+}
+
+// removeAfterUpsert waits for any in-flight upsert of ls to finish before
+// sending remove, so a delayed upsert cannot put a gone session back online.
+// When sendBare is false, a session without Lost, Gone or Reason is left to
+// pushSessionMode.
+func (d *Daemon) removeAfterUpsert(ls *localSession, k string, remove protocol.SessionRemove, sendBare bool) {
+	if ls != nil {
+		ls.pushMu.Lock()
+		d.mu.Lock()
+		sid := ls.sessionID
+		d.mu.Unlock()
+		ls.pushMu.Unlock()
+		if remove.SessionID == "" {
+			remove.SessionID = sid
+		}
+	}
+	if remove.SessionID == "" || (!sendBare && !remove.Gone && !remove.Lost && remove.Reason == "") {
+		return
+	}
+	// A resumed worker or a reconnecting plugin may replace this session before
+	// the wait ends, even before its own first upsert assigns a gateway ID.
+	// Do not take that newly registered session offline.
+	if !d.sessionTakenOver(remove.SessionID, k) {
+		d.removeSession(remove, k)
 	}
 }
 

@@ -634,18 +634,22 @@ func (lc *localConn) cleanup() {
 	d := lc.d
 	k := key(ls.info.Harness, ls.info.NativeID)
 	d.mu.Lock()
-	var sid string
-	lost := false
-	gone := false
-	if d.sessions[k] == ls {
-		delete(d.sessions, k)
-		sid = ls.sessionID
-		lost = !ended && !ls.ownerStopped && ls.info.Worker == nil && ls.info.Status == "busy"
-		gone = !ended && !ls.ownerStopped && ls.info.Worker == nil && protocol.WakeHarness(ls.info.Harness)
+	if d.sessions[k] != ls {
+		d.mu.Unlock()
+		return
+	}
+	delete(d.sessions, k)
+	ls.lossOwned = true
+	rm := protocol.SessionRemove{
+		SessionID: ls.sessionID,
+		Lost:      !ended && !ls.ownerStopped && ls.info.Worker == nil && ls.info.Status == "busy",
+		Gone:      !ended && !ls.ownerStopped && ls.info.Worker == nil && protocol.WakeHarness(ls.info.Harness),
 	}
 	d.mu.Unlock()
-	if sid != "" {
-		d.removeSession(protocol.SessionRemove{SessionID: sid, Lost: lost, Gone: gone}, k)
+	if !d.goBackground(func() { d.removeAfterUpsert(ls, k, rm, true) }) {
+		d.mu.Lock()
+		ls.lossOwned = false
+		d.mu.Unlock()
 	}
 }
 
