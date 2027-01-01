@@ -264,12 +264,28 @@ secs=$(printf '%s\n' "$line" | sed -n 's/.*-timeout \([0-9]*\)s \.\/internal\/fa
 # a branch is behind: the migrations lock, the CTO schemas and the tool text.
 grep -Fq 'test -count=1 -run ^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestBaselineSchemaIsLocked)$' "$work/go.log" ||
   fail "the contract set did not run the migrations lock tests: $(cat "$work/go.log")"
-grep -Fq 'test -count=1 -run ^(TestDeliveryEvidenceIsAppendOnly)$' "$work/go.log" ||
-  fail "the contract set did not run the delivery evidence test: $(cat "$work/go.log")"
-grep -Fq 'test -count=1 -run ^(TestCTOSchemaBudget)$' "$work/go.log" ||
-  fail "the contract set did not run the CTO schema budget test: $(cat "$work/go.log")"
-grep -Fq 'test -count=1 -run ^(TestDescriptions|TestOutputSchemasCoverProtocolTypes)$' "$work/go.log" ||
+grep -Fq 'test -count=1 -run ^(TestDeliveryEvidenceIsAppendOnly|TestGatewayTestsChangeConnsOnlyThroughHelpers|TestTestsMoveTheClockOnlyThroughSetAndAdvance|TestGatewayDataDocHasOneHeadingPerTable|TestGatewayDataDocJourneysNameLiveTables)$' "$work/go.log" ||
+  fail "the contract set did not run the delivery evidence and gateway source scanners: $(cat "$work/go.log")"
+grep -Fq 'test -count=1 -run ^(TestCTOSchemaBudget|TestPluginsCarryTheSameNotesAndRules|TestHarnessToolParity)$' "$work/go.log" ||
+  fail "the contract set did not run the CTO schema budget and plugin text tests: $(cat "$work/go.log")"
+grep -Fq 'test -count=1 -run ^(TestDescriptions|TestOutputSchemasCoverProtocolTypes|TestGeneratedPluginCatalogsAreCurrent)$' "$work/go.log" ||
   fail "the contract set did not run the tool catalog tests: $(cat "$work/go.log")"
+
+# A new gateway test file that writes g.conns directly passed this script and
+# failed CI (ch_856cc0a7b6dd1b15). The gateway scanner runs for it, and no other
+# gateway test changed.
+reset_tree
+cat >internal/gateway/quota_burn_test.go <<'EOF'
+package gateway
+
+func quotaBurnProbe(g *Gateway) {
+	g.conns["node"] = nil
+}
+EOF
+run_check
+grep -F 'TestGatewayTestsChangeConnsOnlyThroughHelpers' "$work/go.log" | grep -Fq ' ./internal/gateway' ||
+  fail "a new gateway test file did not run TestGatewayTestsChangeConnsOnlyThroughHelpers: $(cat "$work/go.log")"
+reset_tree
 
 # The rule checker runs on the changed package, with the package as its
 # argument, and passes the changed docs with -docs.
@@ -298,6 +314,62 @@ run_plan
 [ "$status" = 0 ] || fail "--plan exited $status: $(cat "$work/plan")"
 grep -q '\[contract\].*TestMigrationsAreAppendOnly' "$work/plan" ||
   fail "--plan does not list the contract set: $(cat "$work/plan")"
+
+# --plan names each source scanner with the package it runs in. A scanner
+# reads source or text that another package or file owns, so a change anywhere
+# can break it, and the rule table cannot name the changed file for it.
+for pair in \
+  "internal/gateway TestGatewayTestsChangeConnsOnlyThroughHelpers" \
+  "internal/gateway TestTestsMoveTheClockOnlyThroughSetAndAdvance" \
+  "internal/gateway TestGatewayDataDocHasOneHeadingPerTable" \
+  "internal/gateway TestGatewayDataDocJourneysNameLiveTables" \
+  "internal/daemon TestClaudeBackgroundHasOneBuilder" \
+  "internal/daemon TestNoPrivateCTOLauncher" \
+  "internal/daemon TestOpenCodePlansNeverHostASessionStandalone" \
+  "internal/mcpserver TestPluginsCarryTheSameNotesAndRules" \
+  "internal/mcpserver TestHarnessToolParity" \
+  "internal/toolcatalog TestGeneratedPluginCatalogsAreCurrent" \
+  "internal/protocol TestPluginNotesDoNotNameTheOwner" \
+  "internal/protocol TestPluginsCarryAllAuthorityNoteFragments" \
+  "internal/model TestNoFileOutsideTheGateBuildsAGranted" \
+  "internal/model TestOnlyTheModelPackageChecksQuotaOrGrants" \
+  "internal/guidance TestNoShippedTextNamesTheChief" \
+  "scripts/release-key TestReleasePublicKeysMatch" \
+  "scripts/release-key TestReleaseWorkflowsCoverInstaller" \
+  "plugins/claude/agent-net-workers TestEmbeddedFilesMatchTheFolder" \
+  "plugins/claude/agent-net-workers TestThePluginFolderHoldsOnlyEmbeddedFilesAndTheTest"; do
+  set -- $pair
+  grep '\[contract\]' "$work/plan" | grep -F "$2" | grep -Fq " ./$1" ||
+    fail "--plan does not run $2 in ./$1 as part of the contract set: $(cat "$work/plan")"
+done
+
+# Every name the contract set runs must be a test in its package. go test -run
+# with a name that matches no test passes with "no tests to run", so a renamed
+# test would leave the contract silently empty. This reads the real repository.
+real_plan=$work/real-plan
+(cd "$root" && TEST_CHANGED_GO="$real_go" sh "$script" HEAD --plan) >"$real_plan" 2>&1 ||
+  fail "--plan failed in this repository: $(cat "$real_plan")"
+sed -n "s/^  \[contract\] go test -count=1 -run '^(\(.*\))\$' -timeout [0-9]*s \.\/\(.*\)\$/\2 \1/p" "$real_plan" >"$work/contract-names"
+[ "$(grep -c '\[contract\]' "$real_plan")" = "$(grep -c . "$work/contract-names")" ] ||
+  fail "--plan has contract runs that the name check cannot read: $(cat "$real_plan")"
+: >"$work/missing"
+while read -r pkg names; do
+  printf '%s\n' "$names" | tr '|' '\n' | while IFS= read -r name; do
+    grep -Eq "^func $name\(" "$root/$pkg"/*_test.go 2>/dev/null || printf '%s %s\n' "$pkg" "$name" >>"$work/missing"
+  done
+done <"$work/contract-names"
+[ ! -s "$work/missing" ] || fail "the contract set names tests that do not exist: $(cat "$work/missing")"
+
+# A change to the lock baseline runs the rule checker over every package. The
+# ratchet judges only the packages a run analyses, so a baseline-only diff would
+# pass without judging any lock site.
+reset_tree
+mkdir -p tools/rulecheck
+printf '1\tgithub.com/niparis/agent-net/internal/fake fake.Value\n' >tools/rulecheck/lockcall.baseline
+run_check
+grep -Fq 'rulecheck args: ./...' "$work/out" ||
+  fail "a lock baseline change did not run the rule checker over every package: $(cat "$work/out")"
+reset_tree
 
 # --plan lists the temp cleanup check for a changed path under scripts/.
 reset_tree
@@ -469,7 +541,7 @@ run_check
 [ "$status" = 0 ] || fail "a changed gateway test exited $status: $(cat "$work/out")"
 [ "$(grep -c '^test .*\./internal/gateway$' "$work/go.log")" = 1 ] ||
   fail "a changed gateway test and the contract set did not make one go test run: $(cat "$work/go.log")"
-grep -Fq 'test -count=1 -run ^(TestDeliveryEvidenceIsAppendOnly|TestStoreValue)$ -timeout ' "$work/go.log" ||
+grep -Fq 'test -count=1 -run ^(TestDeliveryEvidenceIsAppendOnly|TestGatewayTestsChangeConnsOnlyThroughHelpers|TestTestsMoveTheClockOnlyThroughSetAndAdvance|TestGatewayDataDocHasOneHeadingPerTable|TestGatewayDataDocJourneysNameLiveTables|TestStoreValue)$ -timeout ' "$work/go.log" ||
   fail "the gateway run did not merge the contract names with the changed test: $(cat "$work/go.log")"
 
 # A package with an all-tests run and a run of named tests gets the all-tests
@@ -584,7 +656,7 @@ reset_tree
 printf 'package gateway\n\nfunc StoreValue() int { return 2 }\n' >internal/gateway/store.go
 run_check
 [ "$status" = 0 ] || fail "a plain store.go change exited $status: $(cat "$work/out")"
-grep -Fq -- '-run ^(TestDeliveryEvidenceIsAppendOnly|TestStoreValue)$' "$work/go.log" ||
+grep -Fq -- '-run ^(TestDeliveryEvidenceIsAppendOnly|TestGatewayTestsChangeConnsOnlyThroughHelpers|TestTestsMoveTheClockOnlyThroughSetAndAdvance|TestGatewayDataDocHasOneHeadingPerTable|TestGatewayDataDocJourneysNameLiveTables|TestStoreValue)$' "$work/go.log" ||
   fail "a plain store.go change did not run its same-name test file: $(cat "$work/go.log")"
 if grep -q 'Migrat|Baseline|Replay|Upgrade|Cutover' "$work/go.log"; then
   fail "a plain store.go change ran the migration set: $(cat "$work/go.log")"
