@@ -33,6 +33,127 @@ type freezeSnapshot struct {
 	writerHeld bool
 	writerPCs  []uintptr
 	writerAge  time.Duration
+	self       freezeSelfDelta
+}
+
+type freezePressureTotal struct {
+	hasSome  bool
+	someUsec uint64
+	hasFull  bool
+	fullUsec uint64
+}
+
+type freezeSelfStats struct {
+	hasMajflt bool
+	majflt    uint64
+	hasSwap   bool
+	swapBytes uint64
+	io        freezePressureTotal
+	mem       freezePressureTotal
+	cpu       freezePressureTotal
+}
+
+type freezePressureDelta struct {
+	hasSome bool
+	someMS  int64
+	hasFull bool
+	fullMS  int64
+}
+
+type freezeSelfDelta struct {
+	ok           bool
+	sampleMS     int64
+	hasMajflt    bool
+	majfltDelta  uint64
+	hasSwap      bool
+	swapBytes    uint64
+	hasSwapDelta bool
+	swapDelta    int64
+	io           freezePressureDelta
+	mem          freezePressureDelta
+	cpu          freezePressureDelta
+}
+
+func subClamped(cur, prev uint64) uint64 {
+	if cur < prev {
+		return 0
+	}
+	return cur - prev
+}
+
+func computePressureDelta(prev, cur freezePressureTotal) freezePressureDelta {
+	var d freezePressureDelta
+	if prev.hasSome && cur.hasSome {
+		d.hasSome = true
+		d.someMS = int64(subClamped(cur.someUsec, prev.someUsec) / 1000)
+	}
+	if prev.hasFull && cur.hasFull {
+		d.hasFull = true
+		d.fullMS = int64(subClamped(cur.fullUsec, prev.fullUsec) / 1000)
+	}
+	return d
+}
+
+func computeFreezeSelfDelta(prev, cur freezeSelfStats, elapsed time.Duration) freezeSelfDelta {
+	ms := elapsed.Milliseconds()
+	if ms < 0 {
+		ms = 0
+	}
+	d := freezeSelfDelta{
+		ok:       true,
+		sampleMS: ms,
+		io:       computePressureDelta(prev.io, cur.io),
+		mem:      computePressureDelta(prev.mem, cur.mem),
+		cpu:      computePressureDelta(prev.cpu, cur.cpu),
+	}
+	if prev.hasMajflt && cur.hasMajflt {
+		d.hasMajflt = true
+		d.majfltDelta = subClamped(cur.majflt, prev.majflt)
+	}
+	if cur.hasSwap {
+		d.hasSwap = true
+		d.swapBytes = cur.swapBytes
+		if prev.hasSwap {
+			d.hasSwapDelta = true
+			d.swapDelta = int64(cur.swapBytes) - int64(prev.swapBytes)
+		}
+	}
+	return d
+}
+
+func (d freezeSelfDelta) kv() []any {
+	var kv []any
+	if d.ok {
+		kv = append(kv, "sample_ms", d.sampleMS)
+	}
+	if d.hasMajflt {
+		kv = append(kv, "majflt", d.majfltDelta)
+	}
+	if d.hasSwap {
+		kv = append(kv, "swap_bytes", d.swapBytes)
+		if d.hasSwapDelta {
+			kv = append(kv, "swap_delta", d.swapDelta)
+		}
+	}
+	if d.io.hasSome {
+		kv = append(kv, "cg_io_some_ms", d.io.someMS)
+	}
+	if d.io.hasFull {
+		kv = append(kv, "cg_io_full_ms", d.io.fullMS)
+	}
+	if d.mem.hasSome {
+		kv = append(kv, "cg_mem_some_ms", d.mem.someMS)
+	}
+	if d.mem.hasFull {
+		kv = append(kv, "cg_mem_full_ms", d.mem.fullMS)
+	}
+	if d.cpu.hasSome {
+		kv = append(kv, "cg_cpu_some_ms", d.cpu.someMS)
+	}
+	if d.cpu.hasFull {
+		kv = append(kv, "cg_cpu_full_ms", d.cpu.fullMS)
+	}
+	return kv
 }
 
 type freezeTracker struct {
@@ -250,6 +371,8 @@ func (g *Gateway) startFreezeMonitor() {
 	g.freezeWG.Add(1)
 	go func() {
 		defer g.freezeWG.Done()
+		prevAt := time.Now()
+		prev, prevOK := freezeSelfStatsSnapshot()
 		t := time.NewTicker(g.freeze.poll)
 		defer t.Stop()
 		for {
@@ -257,9 +380,18 @@ func (g *Gateway) startFreezeMonitor() {
 			case <-g.freezeStop:
 				return
 			case <-t.C:
-				if snap, ok := g.freeze.check(time.Now()); ok {
+				now := time.Now()
+				snap, ok := g.freeze.check(now)
+				cur, curOK := freezeSelfStatsSnapshot()
+				if ok {
+					if prevOK && curOK {
+						snap.self = computeFreezeSelfDelta(prev, cur, now.Sub(prevAt))
+					} else if curOK {
+						snap.self = freezeSelfDelta{hasSwap: cur.hasSwap, swapBytes: cur.swapBytes}
+					}
 					g.writeFreezeDump(snap)
 				}
+				prev, prevOK, prevAt = cur, curOK, now
 			}
 		}
 	}()
@@ -292,7 +424,7 @@ func (g *Gateway) writeFreezeDump(snap freezeSnapshot) {
 	if snap.writerHeld {
 		writer = resolveWriterName(snap.writerPCs)
 	}
-	g.logLine("freeze",
+	kv := []any{
 		"oldest", snap.oldestName,
 		"oldest_ms", snap.oldestAge.Milliseconds(),
 		"waiting", snap.waiting,
@@ -301,8 +433,10 @@ func (g *Gateway) writeFreezeDump(snap freezeSnapshot) {
 		"wal_bytes", walBytes,
 		"io_pressure", ioPressure,
 		"mem", memPressure,
-		"profile", profPath,
-	)
+	}
+	kv = append(kv, snap.self.kv()...)
+	kv = append(kv, "profile", profPath)
+	g.logLine("freeze", kv...)
 	if profPath != "" {
 		writeFn := writeFreezeProfileFile
 		if g.freeze != nil && g.freeze.writeProfile != nil {

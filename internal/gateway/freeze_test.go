@@ -205,9 +205,26 @@ func TestFreezeDumpWhenBothStuck(t *testing.T) {
 				}
 			}
 		}
+		for _, want := range []string{
+			"sample_ms=",
+			"majflt=",
+			"swap_bytes=",
+			"swap_delta=",
+			"cg_io_some_ms=",
+			"cg_io_full_ms=",
+			"cg_mem_some_ms=",
+			"cg_mem_full_ms=",
+			"cg_cpu_some_ms=",
+		} {
+			if !strings.Contains(freezeLine, want) {
+				t.Fatalf("freeze line missing linux self stat %q:\n%s", want, freezeLine)
+			}
+		}
 	} else if runtime.GOOS == "darwin" {
-		if strings.Contains(freezeLine, "io_pressure=") || strings.Contains(freezeLine, "mem=") {
-			t.Fatalf("expected no io_pressure or mem on darwin:\n%s", freezeLine)
+		for _, bad := range []string{"io_pressure=", "mem=", "sample_ms=", "majflt=", "swap_bytes=", "swap_delta=", "cg_io_"} {
+			if strings.Contains(freezeLine, bad) {
+				t.Fatalf("expected no %q on darwin:\n%s", bad, freezeLine)
+			}
 		}
 	}
 
